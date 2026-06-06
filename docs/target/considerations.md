@@ -1,4 +1,4 @@
-# Considerations — SayAgain (Prototype)
+# Considerations — SayAgain (Target)
 
 **Updated:** 2026-06-06
 
@@ -31,6 +31,13 @@
 - A short debounce (e.g. 200–300 ms) before pausing may reduce micro-pauses from cursors passing through the subtitle area.
 - This feature is desktop-only: hover does not exist on mobile or touch devices.
 - YouTube's subtitle position and DOM structure may change; the hover zone detection will need to be maintained over time.
+
+## Spaced Repetition Review Session
+
+- Review is audio-first: the video moment plays automatically when a card opens. The phrase text and translation are hidden until the user taps to reveal them.
+- Rating is two-button only: "Remember" / "Don't remember". No granular Anki-style scoring.
+- The user can replay the video moment before rating — this is the core differentiator from text-based SRS tools.
+- Replay during review always streams through YouTube. If the video is unavailable or deleted, the card falls back to showing text only.
 
 ## UX and Review Flow
 

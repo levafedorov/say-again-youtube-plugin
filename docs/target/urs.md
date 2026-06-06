@@ -68,7 +68,7 @@ Users access the extension in one of three tiers:
 - As a learner, I can configure whether the video pauses at the end of a replay or continues playing, so I can decide between focused review and uninterrupted watching.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 
-**Review flow**
+**Phrase list flow**
 
 - As a learner, I can open my saved phrase list from the extension icon so I can see all phrases I have collected.
 - As a learner, I can click any saved phrase card so the video opens (or switches) to the exact timestamp and plays the phrase.
@@ -76,8 +76,11 @@ Users access the extension in one of three tiers:
 
 **Spaced repetition flow**
 
-- As a learner, I can start a review session where saved phrases are shown to me one by one according to a spaced repetition schedule.
-- As a learner, I can rate how well I recalled each phrase so the schedule adjusts and surfaces harder phrases more often.
+- As a learner, I can start a review session where saved phrases are presented one by one according to a spaced repetition schedule.
+- As a learner, when a review card opens, the original video moment plays automatically so I can try to understand the phrase by ear before seeing the text.
+- As a learner, I can tap to reveal the phrase text and translation after listening.
+- As a learner, I can replay the video moment as many times as I need before rating myself.
+- As a learner, I rate each phrase as "Remember" or "Don't remember" so the schedule adjusts and surfaces harder phrases more often.
 
 **Export flow**
 

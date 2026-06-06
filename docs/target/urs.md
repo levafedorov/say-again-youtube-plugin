@@ -15,7 +15,13 @@ SayAgain is a browser extension for YouTube. It lets a language learner select a
 |---|---|
 | Language Learner | Primary user. Watches YouTube to study a foreign language. Wants to capture and revisit natural speech. |
 
-An account is optional. Local storage is the default; account sign-in enables cloud sync across devices.
+Users access the extension in one of three tiers:
+
+| Tier | Storage | Card Limit |
+|---|---|---|
+| Anonymous | Local storage (browser) | 100 cards |
+| Registered (free) | Cloud database | 100 cards |
+| Subscribed | Cloud database | Unlimited |
 
 ---
 
@@ -37,6 +43,9 @@ An account is optional. Local storage is the default; account sign-in enables cl
 | UN-12 | I need to see a translation or dictionary entry for a saved phrase without switching to another app. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
 | UN-14 | I need the extension to work in my preferred browser. |
+| UN-15 | I need to see how many phrase cards I have left before reaching my limit. |
+| UN-16 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
+| UN-17 | I need to know that my cards can be recovered if I resubscribe within 30 days of canceling. |
 
 ---
 
@@ -79,13 +88,26 @@ An account is optional. Local storage is the default; account sign-in enables cl
 - As a learner, I can sign in to an account so my phrase collection syncs across all my devices.
 - As a learner, I can use the extension in Chrome, Firefox, and Safari.
 
+**Limit and upgrade flow**
+
+- As a learner, when I reach my 100-card limit, I can still view and replay all my saved phrases but cannot save new ones until I upgrade.
+- As a learner, I can subscribe to remove the card limit and save an unlimited number of phrases.
+
+**Cancellation flow**
+
+- As a learner, when I cancel my subscription, I see a banner telling me I can get my cards back if I resubscribe within 30 days.
+- As a learner, if I resubscribe within 30 days, all my archived cards are restored automatically.
+- As a learner, if I do not resubscribe within 30 days, I understand that cards above 100 are permanently deleted.
+
 ---
 
 ## 5. User-Facing Constraints
 
 | ID | Constraint |
 |---|---|
-| CON-02 | Local storage is the default. Cloud sync is available via optional account sign-in. |
+| CON-02 | Anonymous users store phrase data in local browser storage. Registered and subscribed users store data in the cloud. |
 | CON-04 | The extension must not interrupt or block video playback during normal use. |
-| CON-06 | The extension must not collect or transmit user data externally without explicit user consent. Sync is opt-in and requires account creation. |
+| CON-06 | The extension must not collect or transmit user data externally without explicit user consent. Cloud storage requires account creation. |
 | CON-07 | The extension must not download, cache, or store YouTube video or audio content outside of YouTube's own player. Replay always streams through YouTube. |
+| CON-08 | Anonymous and registered free users are limited to 100 saved phrase cards. At the limit, saving new cards is blocked but all existing cards remain fully accessible. |
+| CON-09 | After subscription cancellation, cards above 100 are immediately archived and hidden from the user. A banner is shown: "Resubscribe and your cards will come back." If the user does not resubscribe within 30 days, archived cards are permanently deleted and the account returns to the free tier. |

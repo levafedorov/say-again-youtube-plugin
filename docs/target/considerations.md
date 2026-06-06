@@ -1,6 +1,6 @@
 # Considerations — SayAgain (Prototype)
 
-**Updated:** 2026-06-05
+**Updated:** 2026-06-06
 
 ## Replay Behavior
 
@@ -16,6 +16,14 @@
 - The extension needs to account for YouTube URL and video changes during normal navigation.
 - YouTube layout, subtitle behavior, and page structure may change over time, potentially breaking extension functionality.
 
+## Sign-in Merge Behavior
+
+- When a registered user signs back in after an offline session, local storage cards must be merged into the database automatically.
+- Deduplication is by (video URL + timestamp): if the same phrase from the same moment exists in both local and DB, one copy is kept.
+- If the merged total exceeds the user's tier limit, the newest cards are archived using the same rule as subscription cancellation.
+- No prompt is shown to the user — merge is silent with a brief notification ("N cards added from your offline session").
+- This requires a dedicated merge system as a first-class architectural component.
+
 ## UX and Review Flow
 
 - Grouping phrases by video may make review smoother and reduce unnecessary navigation.
@@ -24,6 +32,11 @@
 
 - The extension must not store or redistribute YouTube audio or video clips because of platform terms and copyright risks.
 
-## Account System
+## Account System and Data Tiers
 
-- v1 stores all phrase data locally in the browser with no account required. This is a deliberate tradeoff, not a permanent design decision.
+- Anonymous users store data in local browser storage with a 100-card limit. Data is lost if the user clears browser storage — this is a known risk, not a bug.
+- Registered free users store data in the cloud with the same 100-card limit. Local cards migrate to the database automatically on registration.
+- Subscribed users have unlimited cloud storage.
+- The 100-card limit is intentional: enough to experience the product's value, clear enough as an upgrade incentive.
+- On subscription cancellation, cards above 100 are immediately archived and hidden — not shown to the user. A banner prompts resubscription: "Resubscribe and your cards will come back." If the user does not resubscribe within 30 days, archived cards are permanently deleted and the account reverts to the free tier.
+- Archived cards are the newest ones (those added beyond the 100-card free limit). The first 100 cards remain fully accessible throughout.

@@ -47,6 +47,9 @@ Users access the extension in one of three tiers:
 | UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
 | UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
 | UN-18 | I need to know that my cards can be recovered if I resubscribe within 30 days of canceling. |
+| UN-19 | I need to see a live transcript of what has been said in the current video so I can navigate back to any moment. |
+| UN-20 | I need to click a word in the transcript to jump to that moment in the video and open a phrase card. |
+| UN-21 | I need to search the transcript for a word and see a list of timestamps showing where it was said. |
 
 ---
 
@@ -94,6 +97,15 @@ Users access the extension in one of three tiers:
 
 - As a learner, I can sign in to an account so my phrase collection syncs across all my devices.
 - As a learner, I can use the extension in Chrome, Firefox, and Safari.
+
+**Transcript flow**
+
+- As a learner, I can open a collapsible overlay panel showing a live transcript of everything said in the video so far.
+- As a learner, I can collapse and expand the transcript overlay without losing my scroll position.
+- As a learner, I can click any word in the transcript so the video jumps to that moment and a phrase card opens, following the same flow as selecting from subtitles directly.
+- As a learner, I can search the transcript by typing at least 3 characters and see a list of up to 50 timestamps where the word appears.
+- As a learner, I can click a search result to jump to that video moment and open a phrase card while the result list stays visible.
+- As a learner, I can close the search results with an X button to return to the full transcript view.
 
 **Limit and upgrade flow**
 

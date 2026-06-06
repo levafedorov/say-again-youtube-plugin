@@ -32,6 +32,15 @@
 - This feature is desktop-only: hover does not exist on mobile or touch devices.
 - YouTube's subtitle position and DOM structure may change; the hover zone detection will need to be maintained over time.
 
+## Live Transcript Panel
+
+- The transcript overlay must not overlap YouTube's subtitle area (bottom-center) or video controls (bottom bar). Default top-right position avoids both.
+- Word-level timestamp mapping depends on subtitle timing data from YouTube. Precision may vary across subtitle sources (auto-generated vs manual captions).
+- Lazy rendering is required: long videos (2+ hours) can produce thousands of subtitle entries. Rendering all at once would degrade performance.
+- Hover-to-pause must explicitly exclude the transcript overlay element from its detection zone.
+- Search is capped at 50 results to prevent overwhelming the UI for common short words. Minimum 3 characters prevents trivially large result sets.
+- The transcript accumulates only past content — it is not a preview of upcoming subtitles. This is a deliberate scope decision.
+
 ## Spaced Repetition Review Session
 
 - Review is audio-first: the video moment plays automatically when a card opens. The phrase text and translation are hidden until the user taps to reveal them.

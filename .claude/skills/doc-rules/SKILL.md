@@ -8,7 +8,7 @@ When working with documentation in this project, apply the following rules from 
 
 ```
 docs/
-  idea.md             — product concept, shared across all stages
+  brs.md              — business requirements specification, shared across all stages
   DOC_RULES.md        — documentation rules
   target/             — full product vision, all planned functionality (not yet built)
   prototype/          — current active stage, subset of target/
@@ -32,7 +32,7 @@ Relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 5. **Stage completion** — when a stage is done, add `STAGE_COMPLETE.md` inside its folder with the completion date and a short summary of what was built. Do not edit completed stage folders after that.
 
-6. **One active stage at a time** — only the current stage folder receives updates. Completed folders are frozen. `target/` is updated only when the overall product vision changes.
+6. **One active stage at a time** — only the current stage folder receives updates. Completed folders are frozen. `target/` is updated freely as the product vision evolves.
 
 7. **Commit discipline** — each document update is a separate git commit with a clear, descriptive message.
 

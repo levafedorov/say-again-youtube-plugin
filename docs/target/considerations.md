@@ -24,6 +24,14 @@
 - No prompt is shown to the user — merge is silent with a brief notification ("N cards added from your offline session").
 - This requires a dedicated merge system as a first-class architectural component.
 
+## Hover-to-Pause on Subtitles
+
+- Hover-to-pause is active only when the extension is enabled, reducing accidental triggers during normal browsing.
+- The hover detection zone must match YouTube's subtitle area precisely — too large a zone will catch cursor movements toward video controls.
+- A short debounce (e.g. 200–300 ms) before pausing may reduce micro-pauses from cursors passing through the subtitle area.
+- This feature is desktop-only: hover does not exist on mobile or touch devices.
+- YouTube's subtitle position and DOM structure may change; the hover zone detection will need to be maintained over time.
+
 ## UX and Review Flow
 
 - Grouping phrases by video may make review smoother and reduce unnecessary navigation.

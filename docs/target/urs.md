@@ -43,9 +43,10 @@ Users access the extension in one of three tiers:
 | UN-12 | I need to see a translation or dictionary entry for a saved phrase without switching to another app. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
 | UN-14 | I need the extension to work in my preferred browser. |
-| UN-15 | I need to see how many phrase cards I have left before reaching my limit. |
-| UN-16 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
-| UN-17 | I need to know that my cards can be recovered if I resubscribe within 30 days of canceling. |
+| UN-15 | I need the video to pause automatically when I hover over subtitles so I have time to read and select a phrase without it disappearing, and I need to be able to turn this behavior on or off. |
+| UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
+| UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
+| UN-18 | I need to know that my cards can be recovered if I resubscribe within 30 days of canceling. |
 
 ---
 
@@ -53,6 +54,8 @@ Users access the extension in one of three tiers:
 
 **Capture flow**
 
+- As a learner, when hover-to-pause is enabled and I hover over the subtitle area, the video pauses automatically so I can read and select a phrase without it disappearing.
+- As a learner, when I move my cursor away from the subtitle area, the video resumes from where it paused.
 - As a learner, when I select a word or phrase from YouTube subtitles, a phrase card appears so that I can take action on it without disrupting playback.
 - As a learner, I can press Replay on the phrase card so the video jumps back to the phrase's timestamp and plays it again.
 - As a learner, I can press Save on the phrase card so the phrase is stored with its video title, URL, timestamp, and today's date.
@@ -63,6 +66,7 @@ Users access the extension in one of three tiers:
 - As a learner, I can open extension settings and choose the capture mode: phrase only, or phrase with surrounding context.
 - As a learner, when context mode is enabled, I can set how many sentences before and after the selected phrase are included, so the saved card and replay cover the full context I want.
 - As a learner, I can configure whether the video pauses at the end of a replay or continues playing, so I can decide between focused review and uninterrupted watching.
+- As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 
 **Review flow**
 

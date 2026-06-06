@@ -7,7 +7,7 @@
 
 | ID | Constraint |
 |---|---|
-| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3). Firefox support is out of scope for v1. |
+| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3), Firefox, and Safari. |
 | CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. |
 
@@ -30,14 +30,3 @@
 | AC-11 | The settings panel exposes a post-replay behavior toggle: "pause after replay" vs "continue playing". |
 | AC-12 | When "pause after replay" is on, the player stops at the end of the replayed segment. When off, playback continues normally from that point. |
 
----
-
-## 3. Out of Scope
-
-- Spaced repetition scheduling
-- Flashcard export (Anki, CSV)
-- Audio clip extraction or download
-- Translation or dictionary lookup
-- Cloud sync or multi-device support
-- Support for non-YouTube video platforms
-- Firefox or Safari support

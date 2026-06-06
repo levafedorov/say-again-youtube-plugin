@@ -5,7 +5,7 @@
 
 ## 1. Purpose
 
-SayAgain is a browser extension for YouTube. It lets a language learner select any phrase from a video, instantly replay the moment it was spoken, and save it as a phrase card linked to the exact timestamp. The goal is a personal, replayable phrase library built from real videos.
+SayAgain is a browser extension for YouTube. It lets a language learner select any phrase from a video, instantly replay the moment it was spoken, and save it as a phrase card linked to the exact timestamp. Saved phrases feed into a full review cycle: spaced repetition, translation lookup, and export to external study tools. The goal is a personal, replayable phrase library built from real videos — and a system for retaining what you hear.
 
 ---
 
@@ -15,7 +15,7 @@ SayAgain is a browser extension for YouTube. It lets a language learner select a
 |---|---|
 | Language Learner | Primary user. Watches YouTube to study a foreign language. Wants to capture and revisit natural speech. |
 
-No account system is required for the initial version. Data is stored locally in the browser.
+An account is optional. Local storage is the default; account sign-in enables cloud sync across devices.
 
 ---
 
@@ -32,6 +32,11 @@ No account system is required for the initial version. Data is stored locally in
 | UN-07 | I need to remove saved phrases I no longer want. |
 | UN-08 | I need to configure how much context is captured around a selected phrase — either the phrase only, or a configurable number of surrounding subtitle sentences. |
 | UN-09 | I need to configure whether the video stops at the end of a replay or continues playing, so I can choose between focused review and uninterrupted watching. |
+| UN-10 | I need to review my saved phrases on a spaced repetition schedule so I can retain them over time. |
+| UN-11 | I need to export my phrase collection to a format compatible with other study tools such as Anki or CSV. |
+| UN-12 | I need to see a translation or dictionary entry for a saved phrase without switching to another app. |
+| UN-13 | I need my phrase collection to be available across all my devices. |
+| UN-14 | I need the extension to work in my preferred browser. |
 
 ---
 
@@ -56,12 +61,31 @@ No account system is required for the initial version. Data is stored locally in
 - As a learner, I can click any saved phrase card so the video opens (or switches) to the exact timestamp and plays the phrase.
 - As a learner, I can delete a saved phrase from the list so my collection stays relevant.
 
+**Spaced repetition flow**
+
+- As a learner, I can start a review session where saved phrases are shown to me one by one according to a spaced repetition schedule.
+- As a learner, I can rate how well I recalled each phrase so the schedule adjusts and surfaces harder phrases more often.
+
+**Export flow**
+
+- As a learner, I can export my saved phrases as a CSV or Anki-compatible file so I can continue studying in other tools.
+
+**Translation and lookup flow**
+
+- As a learner, I can view a translation or dictionary entry for a saved phrase directly inside the extension without opening another app.
+
+**Sync and access flow**
+
+- As a learner, I can sign in to an account so my phrase collection syncs across all my devices.
+- As a learner, I can use the extension in Chrome, Firefox, and Safari.
+
 ---
 
 ## 5. User-Facing Constraints
 
 | ID | Constraint |
 |---|---|
-| CON-02 | All phrase data is stored locally using the browser's storage API. No server, no account, no sync. |
+| CON-02 | Local storage is the default. Cloud sync is available via optional account sign-in. |
 | CON-04 | The extension must not interrupt or block video playback during normal use. |
-| CON-06 | The extension must not collect or transmit any user data externally. |
+| CON-06 | The extension must not collect or transmit user data externally without explicit user consent. Sync is opt-in and requires account creation. |
+| CON-07 | The extension must not download, cache, or store YouTube video or audio content outside of YouTube's own player. Replay always streams through YouTube. |

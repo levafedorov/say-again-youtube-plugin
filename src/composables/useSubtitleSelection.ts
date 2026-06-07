@@ -16,6 +16,11 @@ export function useSubtitleSelection() {
     return !!(e.target as Element)?.closest?.('.ytp-caption-window-container')
   }
 
+  // Offset applied to currentTime when capturing a phrase timestamp.
+  // Subtitle text appears 1–3 s before the user finishes selecting it,
+  // so rewinding by this amount lands closer to the start of the phrase.
+  const REPLAY_OFFSET_SEC = 10
+
   function isInSubtitleArea(node: Node): boolean {
     const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as Element
     return !!el?.closest('.ytp-caption-window-container')
@@ -74,7 +79,7 @@ export function useSubtitleSelection() {
     const rect = range.getBoundingClientRect()
     selectedPhrase.value = {
       text,
-      timestamp: getCurrentTime(),
+      timestamp: Math.max(0, getCurrentTime() - REPLAY_OFFSET_SEC),
       x: rect.left + rect.width / 2,
       y: rect.top,
     }

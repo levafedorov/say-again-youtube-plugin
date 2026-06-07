@@ -35,29 +35,7 @@ export function useYoutubePlayer() {
       seekTo(timestamp)
     } else {
       targetUrl.searchParams.set('t', String(Math.floor(timestamp)))
-      const newPath = targetUrl.pathname + targetUrl.search
-      const prevTitle = document.title
-      const prevVideoSrc = getVideo()?.src ?? ''
-
-      // Attempt SPA navigation via pushState + popstate.
-      // YouTube's router may intercept popstate and load the new video without a full reload.
-      history.pushState(null, '', newPath)
-      window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
-      console.log('[SA] dispatched pushState + popstate, watching for video change...')
-
-      // After 1.5s check if the player actually changed (title or video src).
-      // If not, YouTube ignored our events — fall back to full reload.
-      setTimeout(() => {
-        const titleChanged = document.title !== prevTitle
-        const srcChanged = (getVideo()?.src ?? '') !== prevVideoSrc
-        console.log('[SA] titleChanged:', titleChanged, '| srcChanged:', srcChanged)
-        if (!titleChanged && !srcChanged) {
-          console.log('[SA] SPA navigation failed, falling back to reload')
-          window.location.href = targetUrl.toString()
-        } else {
-          console.log('[SA] SPA navigation succeeded')
-        }
-      }, 1500)
+      window.location.href = targetUrl.toString()
     }
   }
 

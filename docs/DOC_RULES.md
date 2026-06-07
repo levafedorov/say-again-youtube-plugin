@@ -33,6 +33,13 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 ## Documents Per Stage
 
+**`target/`** — living product vision, not a stage:
+
+- `urs.md` — user requirements specification
+- `srs.md` — software requirements specification
+- `dd.md` — design document
+- `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
+
 **`prototype/`** uses a single lightweight document:
 
 - `spec.md` — covers core features, hypotheses, definition of done, tech stack, and architecture sketch
@@ -43,11 +50,9 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 - `urs.md` — user requirements specification
 - `considerations.md` — risks and constraints specific to this stage
 - `srs.md` — software requirements specification
-- `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
-
-Additional documents added as the project matures:
-
 - `dd.md` — design document
+- `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
+- `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
 
 `brs.md` lives in `docs/` root — it is not duplicated per stage.
 

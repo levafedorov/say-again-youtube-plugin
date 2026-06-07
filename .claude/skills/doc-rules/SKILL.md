@@ -22,12 +22,17 @@ Relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 ## Documents Per Stage
 
+**`target/`** — living vision, not a stage:
+- `urs.md`, `srs.md`, `dd.md`, `dd/` (diagrams and schemas)
+
 **`prototype/`** — single file only:
 - `spec.md` — core features, hypotheses, definition of done, tech stack, architecture sketch
 - `STAGE_COMPLETE.md` — added on completion
 
 **`mvp/` and `release/`** — full set:
-- `urs.md`, `considerations.md`, `srs.md`, `STAGE_COMPLETE.md`
+- `urs.md`, `considerations.md`, `srs.md`
+- `dd.md`, `dd/` (diagrams and schemas)
+- `STAGE_COMPLETE.md` — added on completion
 
 `brs.md` lives in `docs/` root — not duplicated per stage.
 

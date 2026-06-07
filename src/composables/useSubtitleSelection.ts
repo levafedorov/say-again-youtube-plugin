@@ -19,7 +19,7 @@ export function useSubtitleSelection() {
   // Offset applied to currentTime when capturing a phrase timestamp.
   // Subtitle text appears 1–3 s before the user finishes selecting it,
   // so rewinding by this amount lands closer to the start of the phrase.
-  const REPLAY_OFFSET_SEC = 10
+  const REPLAY_OFFSET_SEC = 7
 
   function isInSubtitleArea(node: Node): boolean {
     const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as Element

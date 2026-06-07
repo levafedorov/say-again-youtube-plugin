@@ -33,15 +33,20 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 ## Documents Per Stage
 
-Base set (present in `target/` and every active stage):
+**`prototype/`** uses a single lightweight document:
+
+- `spec.md` — covers core features, hypotheses, definition of done, tech stack, and architecture sketch
+- `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
+
+**`mvp/` and `release/`** use a full document set:
 
 - `urs.md` — user requirements specification
 - `considerations.md` — risks and constraints specific to this stage
+- `srs.md` — software requirements specification
 - `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
 
 Additional documents added as the project matures:
 
-- `srs.md` — software requirements specification
 - `dd.md` — design document
 
 `brs.md` lives in `docs/` root — it is not duplicated per stage.

@@ -20,6 +20,17 @@ docs/
 Stage progression: `prototype/` → `mvp/` → `release/`
 Relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
+## Documents Per Stage
+
+**`prototype/`** — single file only:
+- `spec.md` — core features, hypotheses, definition of done, tech stack, architecture sketch
+- `STAGE_COMPLETE.md` — added on completion
+
+**`mvp/` and `release/`** — full set:
+- `urs.md`, `considerations.md`, `srs.md`, `STAGE_COMPLETE.md`
+
+`brs.md` lives in `docs/` root — not duplicated per stage.
+
 ## Rules
 
 1. **`Updated:` field** — every document has an `Updated:` date in its header. Update it in the same commit as the content change, always, no exceptions.

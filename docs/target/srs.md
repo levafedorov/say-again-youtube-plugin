@@ -1,11 +1,27 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-06-06 | **Status:** Draft
+**Updated:** 2026-06-09 | **Status:** Draft
 
 ---
 
 ## 1. Scope
 
 This document defines the system requirements for SayAgain. For business objectives and product goals, see `docs/brs.md`. For user needs and user stories, see `docs/target/urs.md`.
+
+**In scope**
+- Phrase capture from YouTube subtitles with instant translation at the moment of selection
+- Replay of captured phrases using YouTube's existing player
+- Phrase library with search, filter, and spaced repetition review
+- Export to CSV and Anki-compatible formats
+- Optional account creation and cloud sync across devices
+- Subscription-based tier management
+- User-configurable settings (capture mode, native language, replay behavior, hover-to-pause)
+- Live transcript panel with clickable words and search
+
+**Out of scope**
+- Bilibili and other video platforms (architecture is designed to accommodate future platform adapters; see `docs/temp/architecture-platform-abstraction.md`)
+- Mobile application or standalone desktop app (backend API is designed without extension-specific coupling to enable future clients)
+- AI-generated content (explanations, example sentences, quizzes)
+- Video downloading or buffering outside of YouTube's player
 
 ---
 
@@ -15,7 +31,7 @@ This document defines the system requirements for SayAgain. For business objecti
 |---|---|
 | CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3), Firefox, and Safari. |
 | CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
-| CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. |
+| CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant with this constraint. |
 | CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, and sync. |
 | CON-11 | All data transmitted between the extension and cloud services must be encrypted in transit. |
 
@@ -33,9 +49,10 @@ This document defines the system requirements for SayAgain. For business objecti
 **Dependencies**
 - YouTube DOM and player API — subtitle element detection, timestamp seeking, playback control.
 - YouTube SPA navigation — the extension must handle URL changes without a full page reload.
-- Browser extension storage API (`chrome.storage.local` or equivalent) — for anonymous and cached data.
+- Browser extension storage API — anonymous users use `chrome.storage.local`; registered users use IndexedDB for local card cache and SRS state. See `docs/temp/storage-strategy.md`.
 - Cloud database and authentication service — for registered and subscribed users.
-- Third-party translation API — for translation and dictionary lookup feature.
+- Third-party translation API — for translation displayed on phrase cards.
+- Payment gateway — for subscription purchase, cancellation, and renewal (required for tier management in 4.8).
 
 ---
 
@@ -65,24 +82,64 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 
 ### 4.3 Phrase Library
 
-The system shall persist and display saved phrase cards.
+The system shall persist and display saved phrase cards across two UI surfaces: the sidebar panel and the library page.
 
-- The system shall store for each card: phrase text, video title, video URL, timestamp (seconds), save date, and context window content.
-- The system shall display saved cards in reverse-chronological order.
-- The system shall support permanent deletion of individual cards.
+**Data**
+- The system shall store for each card: phrase text, translation, video title, video URL, timestamp (seconds), save date, and context window content.
+- The system shall display saved cards in reverse-chronological order in both surfaces.
+- The system shall support permanent deletion of individual cards from both surfaces.
 - For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
 - The system shall block new saves and notify the user when the 100-card limit is reached.
+
+**Sidebar panel** (accessible while watching YouTube)
+- The sidebar shall display saved phrase cards from all videos.
+- The sidebar shall include a "Current video only" toggle that filters the list to show only cards captured from the video currently being watched.
+- The "Current video only" toggle shall update automatically when the user navigates to a different video.
+
+**Library page** (opens in a new browser tab from the extension)
+- The library page shall display the user's full phrase collection.
+- The library page shall support searching cards by phrase text; results shall filter after 2 or more characters are entered.
+- The library page shall support filtering cards by video; the user selects a video from a list of all videos they have saved phrases from.
+- Search and video filter may be applied simultaneously.
+- The library page is the primary surface for export, bulk management, and review session entry.
+
+**Future**
+- The library page is planned to migrate to a standalone website (e.g., app.sayagain.com) once a backend exists. The extension new tab implementation is the initial approach; the interface and feature set remain the same.
 
 ### 4.4 Spaced Repetition Review
 
 The system shall schedule and present saved cards for spaced repetition review.
 
-- The system shall schedule cards using a spaced repetition algorithm, adjusting intervals based on user ratings.
-- When a review card opens, the system shall automatically play the source video moment.
-- The system shall hide phrase text and translation until the user explicitly reveals them.
-- The system shall accept two ratings per card: "Remember" and "Don't remember".
-- "Don't remember" shall shorten the next review interval; "Remember" shall lengthen it.
-- If the source video is unavailable or deleted, the system shall fall back to displaying phrase text only, without playback.
+- The system shall schedule cards using the FSRS algorithm, adjusting intervals based on user ratings and tracked memory parameters (stability, difficulty, retrievability).
+- The scheduling algorithm shall be isolated behind an interface, so alternative algorithms (e.g. SM-2) can be substituted without changes to the review UI or card storage model.
+- **MVP note:** The MVP stage will use a simpler algorithm (SM-2 or equivalent); the architecture must allow migration to FSRS without data loss. See `docs/temp/srs-algorithm.md`.
+- When a review card opens, the system shall automatically play the source video moment using an embedded YouTube IFrame player within the library page.
+- The embedded player shall load the source video and seek to the phrase timestamp automatically on card open.
+- **MVP note:** In the MVP stage, review sessions are accessible only from the sidebar while on youtube.com; the existing YouTube player is used directly. The library page iframe approach is a target-stage feature.
+- Before the user reveals the answer, the review card shall display: the embedded video player, a Reveal button, and the current session progress (e.g. "Card 3 of 20"). No other card metadata shall be visible.
+- Upon reveal, the card shall display the phrase text, translation, video title, and the four rating buttons.
+- The system shall accept four ratings per card: Again, Hard, Good, and Easy.
+- Again: the card is rescheduled for immediate re-review; stability resets.
+- Hard: the interval grows slowly; difficulty increases.
+- Good: the interval grows as scheduled; difficulty is unchanged.
+- Easy: the interval grows faster than scheduled; difficulty decreases.
+- Final user-facing labels for these four grades are a UX design decision, defined in the design spec.
+- If the source video is unavailable, deleted, or the user is offline, the system shall fall back to displaying phrase text only, without playback.
+- When offline, the review session shall remain fully functional in fallback mode; the review queue and FSRS scheduling shall be calculated from the local card cache.
+- Ratings recorded during an offline review session shall be stored locally and synced to the cloud upon reconnection.
+
+**Card lifecycle**
+- A saved card enters the review queue immediately upon saving.
+- When a card is permanently deleted, its SRS state is destroyed with it.
+- When a card is archived, its SRS state is preserved and restored alongside the card if it is unarchived.
+- If a restored card's scheduled review date has passed, the system shall treat it as due immediately.
+
+**Session management**
+- The system shall display the number of cards due for review before the session starts.
+- The system shall limit the number of cards reviewed per day to the user's configured daily review limit.
+- When the daily limit is reached, the session shall end even if more due cards remain.
+- The session shall end when all cards scheduled for the current session have been reviewed.
+- Upon session completion, the system shall display a summary showing the total cards reviewed and the distribution of ratings (Again / Hard / Good / Easy).
 
 ### 4.5 Export
 
@@ -91,22 +148,25 @@ The system shall allow users to export their phrase collection.
 - The system shall export cards as a CSV file containing: phrase text, video title, video URL, timestamp, and save date.
 - The system shall export cards in an Anki-compatible format.
 
-### 4.6 Translation and Lookup
+### 4.6 Translation
 
-The system shall provide in-extension translation and dictionary lookup.
+The system shall automatically display a translation of the selected phrase when the phrase card opens.
 
-- The system shall display a translation or dictionary entry for a saved phrase without navigating away from the extension.
+- Translation shall appear on the phrase card at the moment of selection, before the user decides to save.
+- Translation shall be rendered in the user's configured native language (see 4.10 Settings).
 - Translation shall be fetched from a third-party API and cached to avoid redundant requests.
+- The translation shall be stored alongside the phrase when saved, so it is available in the library and review sessions without a second API call.
 
 ### 4.7 Account and Sync
 
 The system shall support optional account creation and cloud sync.
 
 - Account creation and sign-in shall be optional; the extension must be fully functional without an account.
-- The system shall sync phrase data to the cloud for registered users.
+- The system shall sync phrase data and SRS state (intervals, next review date, stability, difficulty) to the cloud for registered users.
 - Upon first sign-in, the system shall automatically migrate all local storage cards to the cloud database.
-- Upon subsequent sign-ins after an offline session, the system shall merge local cards into the cloud database.
+- Upon subsequent sign-ins after an offline session, the system shall merge local cards and their SRS state into the cloud database.
 - Merge deduplication shall be performed by (video URL + timestamp); duplicate entries shall be collapsed to one.
+- When the same card has conflicting SRS state across devices (e.g. reviewed offline on two devices simultaneously), the system shall resolve the conflict using last-write-wins based on the rating timestamp.
 - If the merged total exceeds the user's tier limit, the newest cards above the limit shall be archived.
 
 ### 4.8 Subscription and Tier Management
@@ -117,7 +177,7 @@ The system shall enforce tier-based card limits and manage subscription state.
 - The system shall grant unlimited card storage to subscribed users.
 - Upon subscription cancellation, the system shall immediately archive cards above 100 and hide them from the user.
 - The system shall display a resubscription prompt for 30 days after cancellation.
-- If the user resubscribes within 30 days, the system shall restore all archived cards automatically.
+- If the user resubscribes within 30 days, the system shall restore all archived cards automatically, including their SRS state.
 - If the user does not resubscribe within 30 days, the system shall permanently delete archived cards and revert the account to the free tier.
 
 ### 4.9 Live Transcript Panel
@@ -137,6 +197,41 @@ The system shall display a collapsible overlay panel with a live transcript of s
 - When the result count exceeds 50, the system shall display a "showing first 50 results" indicator.
 - Clicking a search result shall seek the video to that timestamp and open a phrase card; the result list shall remain visible.
 - The user shall be able to dismiss search results and return to the full transcript view via an X button.
+
+### 4.11 Review Statistics
+
+The system shall display review statistics accessible from the library page.
+
+- The system shall display the number of cards reviewed per day for the last 30 days.
+- The system shall display the user's current review streak (consecutive days with at least one completed review session).
+- The system shall display the user's overall retention rate (percentage of reviews rated Good or Easy out of all reviews).
+- The system shall display the total review count for each individual card, visible in the card detail view.
+- Statistics shall be calculated from locally stored review history and synced to the cloud for registered users.
+
+---
+
+### 4.10 Settings
+
+The system shall expose a user-configurable settings panel within the extension UI.
+
+- The settings panel shall be accessible from the extension UI without navigating away from YouTube.
+- Settings changes shall take effect immediately without requiring a page reload.
+- Settings shall be persisted in browser extension storage and survive page reloads and browser restarts.
+- For registered users, settings shall sync to the cloud alongside phrase data.
+- The system shall expose the following configurable options:
+
+| Setting | Options | Default |
+|---|---|---|
+| Native language | Supported language list | None (prompt on first use) |
+| Capture mode | Phrase only / With context | Phrase only |
+| Context window | 1–5 sentences before and after | 1 sentence each side |
+| Post-replay behavior | Pause after replay / Continue playing | Continue playing |
+| Hover-to-pause | On / Off | Off |
+| Daily review limit | 5–100 cards / Unlimited | 20 cards |
+
+- The native language setting controls the target language for all translations displayed in the extension.
+- If no native language is configured, the system shall prompt the user to set it on first phrase selection.
+- The context window setting shall only apply when capture mode is set to "With context".
 
 ---
 
@@ -183,7 +278,7 @@ The system shall display a collapsible overlay panel with a live transcript of s
 | AC-14 | Moving the cursor away from the subtitle area resumes playback from the paused position. |
 | AC-15 | When the 100-card limit is reached, the Save action is disabled and a limit indicator is shown to the user. |
 | AC-16 | A review session presents cards in spaced repetition order and plays the source video moment automatically on card open. |
-| AC-17 | Rating "Don't remember" reschedules the card for an earlier review; rating "Remember" extends the interval. |
+| AC-17 | The four ratings (Again / Hard / Good / Easy) produce distinct scheduling outcomes: Again resets the interval; Hard grows it slowly; Good grows it as scheduled; Easy grows it faster than scheduled. |
 | AC-18 | If the source video is unavailable during a review session, the card displays phrase text without attempting playback. |
 | AC-19 | Export produces a valid CSV file containing phrase text, video title, URL, timestamp, and save date for each card. |
 | AC-20 | Signing in for the first time migrates all local storage cards to the user's cloud account. |
@@ -200,3 +295,17 @@ The system shall display a collapsible overlay panel with a live transcript of s
 | AC-31 | Clicking a search result seeks the video to that timestamp and opens a phrase card; the result list remains visible. |
 | AC-32 | An X button dismisses search results and returns the panel to the full transcript view. |
 | AC-33 | Hovering over the transcript overlay does not trigger hover-to-pause. |
+| AC-34 | The phrase library supports text search; cards filter to matches after 2 or more characters are entered. |
+| AC-35 | The phrase library supports filtering by video source; selecting a video shows only cards captured from that video. |
+| AC-36 | Search and video filter can be applied simultaneously. |
+| AC-37 | The settings panel is accessible from the extension UI without leaving YouTube. |
+| AC-38 | Settings changes take effect immediately without a page reload. |
+| AC-39 | Settings persist across page reloads and browser restarts. |
+| AC-40 | The context window setting is inactive when capture mode is set to "Phrase only". |
+| AC-41 | The review entry point displays the number of cards due today before the session starts. |
+| AC-42 | When the daily review limit is reached, the session ends automatically even if more due cards remain. |
+| AC-43 | Upon session completion, a summary screen displays the total cards reviewed and the count of each rating given. |
+| AC-44 | The statistics view displays cards reviewed per day for the last 30 days. |
+| AC-45 | The statistics view displays the current review streak in consecutive days. |
+| AC-46 | The statistics view displays the overall retention rate as a percentage of Good or Easy ratings out of all ratings. |
+| AC-47 | The card detail view displays the total number of times that card has been reviewed. |

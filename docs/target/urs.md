@@ -1,5 +1,5 @@
 # URS — SayAgain YouTube Extension
-**Updated:** 2026-06-06 | **Status:** Draft
+**Updated:** 2026-06-09 | **Status:** Draft
 
 ---
 
@@ -33,14 +33,16 @@ Users access the extension in one of three tiers:
 | UN-02 | I need to immediately hear how the phrase was spoken before deciding to save it. |
 | UN-03 | I need to save a phrase so I can come back to it later. |
 | UN-04 | I need the saved phrase to stay connected to the exact moment in the video where it appeared. |
-| UN-05 | I need to browse all my saved phrases in one place. |
+| UN-05 | I need to see my saved phrases while watching a video without leaving YouTube. |
+| UN-05b | I need a dedicated full-screen page where I can browse, search, and manage my entire phrase collection. |
 | UN-06 | I need to replay any saved phrase directly from my phrase list, returning to the original video moment. |
 | UN-07 | I need to remove saved phrases I no longer want. |
 | UN-08 | I need to configure how much context is captured around a selected phrase — either the phrase only, or a configurable number of surrounding subtitle sentences. |
 | UN-09 | I need to configure whether the video stops at the end of a replay or continues playing, so I can choose between focused review and uninterrupted watching. |
 | UN-10 | I need to review my saved phrases on a spaced repetition schedule so I can retain them over time. |
 | UN-11 | I need to export my phrase collection to a format compatible with other study tools such as Anki or CSV. |
-| UN-12 | I need to see a translation or dictionary entry for a saved phrase without switching to another app. |
+| UN-12 | I need to see a translation of the selected phrase in my native language as soon as the phrase card opens, so I understand its meaning without leaving the video. |
+| UN-22 | I need to configure my native language in settings so that all translations are displayed in the language I understand. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
 | UN-14 | I need the extension to work in my preferred browser. |
 | UN-15 | I need the video to pause automatically when I hover over subtitles so I have time to read and select a phrase without it disappearing, and I need to be able to turn this behavior on or off. |
@@ -66,16 +68,26 @@ Users access the extension in one of three tiers:
 
 **Configuration flow**
 
+- As a learner, I can configure my native language in settings so that translations on phrase cards appear in the language I understand.
 - As a learner, I can open extension settings and choose the capture mode: phrase only, or phrase with surrounding context.
 - As a learner, when context mode is enabled, I can set how many sentences before and after the selected phrase are included, so the saved card and replay cover the full context I want.
 - As a learner, I can configure whether the video pauses at the end of a replay or continues playing, so I can decide between focused review and uninterrupted watching.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 
-**Phrase list flow**
+**Sidebar flow** (while watching YouTube)
 
-- As a learner, I can open my saved phrase list from the extension icon so I can see all phrases I have collected.
-- As a learner, I can click any saved phrase card so the video opens (or switches) to the exact timestamp and plays the phrase.
-- As a learner, I can delete a saved phrase from the list so my collection stays relevant.
+- As a learner, I can open a sidebar panel while watching YouTube to see my saved phrases without leaving the video.
+- As a learner, I can toggle "current video only" in the sidebar so the list shows only phrases captured from the video I am currently watching.
+- As a learner, I can click any saved phrase card in the sidebar so the video seeks to the exact timestamp and plays the phrase.
+- As a learner, I can delete a saved phrase from the sidebar so my collection stays relevant.
+
+**Library page flow** (full-screen, new browser tab)
+
+- As a learner, I can open a full library page from the extension to browse my entire phrase collection in one place.
+- As a learner, I can search my library by phrase text so I can find a specific phrase quickly.
+- As a learner, I can filter my library by video so I can see all phrases captured from a particular video.
+- As a learner, I can combine search and video filter at the same time.
+- As a learner, I can click any phrase card in the library to open that video at the exact timestamp.
 
 **Spaced repetition flow**
 
@@ -89,9 +101,10 @@ Users access the extension in one of three tiers:
 
 - As a learner, I can export my saved phrases as a CSV or Anki-compatible file so I can continue studying in other tools.
 
-**Translation and lookup flow**
+**Translation flow**
 
-- As a learner, I can view a translation or dictionary entry for a saved phrase directly inside the extension without opening another app.
+- As a learner, when a phrase card opens after I select text from subtitles, I can see an automatic translation of the phrase in my configured native language so I understand it without leaving the video.
+- As a learner, when I open a saved phrase card in the library or a review session, I can see the translation that was captured at save time.
 
 **Sync and access flow**
 

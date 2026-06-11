@@ -24,6 +24,7 @@ Relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 **`target/`** — living vision, not a stage:
 - `urs.md`, `srs.md`, `dd.md`, `dd/` (diagrams and schemas)
+- No `considerations.md` — risks belong in stage folders or `temp/`
 
 **`prototype/`** — single file only:
 - `spec.md` — core features, hypotheses, definition of done, tech stack, architecture sketch

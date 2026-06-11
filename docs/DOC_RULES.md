@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-06-06
+**Updated:** 2026-06-11
 
 ---
 
@@ -39,6 +39,8 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 - `srs.md` — software requirements specification
 - `dd.md` — design document
 - `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
+
+`target/` does NOT have `considerations.md` — risks and constraints belong in stage-specific folders (`mvp/`, `release/`) or in `temp/`.
 
 **`prototype/`** uses a single lightweight document:
 

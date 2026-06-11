@@ -52,6 +52,9 @@ Users access the extension in one of three tiers:
 | UN-19 | I need to see a live transcript of what has been said in the current video so I can navigate back to any moment. |
 | UN-20 | I need to click a word in the transcript to jump to that moment in the video and open a phrase card. |
 | UN-21 | I need to search the transcript for a word and see a list of timestamps showing where it was said. |
+| UN-23 | I need to control how many cards I review in each session so I can fit review into the time I have available. |
+| UN-24 | I need to see my review progress over time so I can stay motivated and track my retention. |
+| UN-25 | I need to be able to review my saved phrases even when I don't have an internet connection. |
 
 ---
 
@@ -73,6 +76,7 @@ Users access the extension in one of three tiers:
 - As a learner, when context mode is enabled, I can set how many sentences before and after the selected phrase are included, so the saved card and replay cover the full context I want.
 - As a learner, I can configure whether the video pauses at the end of a replay or continues playing, so I can decide between focused review and uninterrupted watching.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
+- As a learner, I can set a default daily review limit in settings so the session start screen is pre-filled with my preferred number of cards.
 
 **Sidebar flow** (while watching YouTube)
 
@@ -91,11 +95,20 @@ Users access the extension in one of three tiers:
 
 **Spaced repetition flow**
 
+- As a learner, before starting a review session I can see how many cards are due and set how many I want to review, so I can fit the session into the time I have.
 - As a learner, I can start a review session where saved phrases are presented one by one according to a spaced repetition schedule.
 - As a learner, when a review card opens, the original video moment plays automatically so I can try to understand the phrase by ear before seeing the text.
-- As a learner, I can tap to reveal the phrase text and translation after listening.
+- As a learner, I can reveal the phrase text and translation after listening, so I can check whether I understood correctly.
 - As a learner, I can replay the video moment as many times as I need before rating myself.
-- As a learner, I rate each phrase as "Remember" or "Don't remember" so the schedule adjusts and surfaces harder phrases more often.
+- As a learner, I rate each phrase on a four-point scale so the schedule adjusts precisely based on how well I remembered it.
+- As a learner, if I have no internet connection, I can still complete a review session using phrase text only, so my study habit is not broken by connectivity issues.
+
+**Statistics flow**
+
+- As a learner, I can see how many cards I reviewed each day over the last 30 days so I can understand my study habits.
+- As a learner, I can see my current review streak in consecutive days so I stay motivated to review daily.
+- As a learner, I can see my overall retention rate so I understand how well I am retaining the phrases I have saved.
+- As a learner, I can see how many times I have reviewed a specific phrase card so I know which phrases are hardest for me.
 
 **Export flow**
 

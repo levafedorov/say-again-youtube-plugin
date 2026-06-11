@@ -77,3 +77,5 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 8. **`target/` is not a stage** — it is never "completed" and never gets `STAGE_COMPLETE.md`. It is a living vision document that exists alongside all stages.
 
 9. **Structure changes must be mirrored** — any change to the organization or structure of `docs/` must be reflected in both `docs/DOC_RULES.md` and `.claude/skills/doc-rules/SKILL.md` in the same operation. Neither file is the single source of truth — both must stay in sync.
+
+10. **URS and SRS must stay in sync** — `urs.md` and `srs.md` are updated together. Any user-facing change in `srs.md` must be reflected in `urs.md` (user needs and user stories), and vice versa. A change to one without checking the other is incomplete.

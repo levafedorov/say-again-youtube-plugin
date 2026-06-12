@@ -1,5 +1,5 @@
 # URS — SayAgain YouTube Extension
-**Updated:** 2026-06-11 | **Status:** Draft
+**Updated:** 2026-06-12 | **Status:** Draft
 
 ---
 
@@ -71,6 +71,8 @@ Users access the extension in one of three tiers:
 
 **Configuration flow**
 
+- As a learner, I can access the settings panel from the YouTube sidebar while watching a video, and from the library page without having to return to YouTube.
+- As a learner, on my first phrase selection the extension suggests my browser language as my native language so I don't have to configure it from scratch, and I can confirm or change it before proceeding.
 - As a learner, I can configure my native language in settings so that translations on phrase cards appear in the language I understand.
 - As a learner, I can open extension settings and choose the capture mode: phrase only, or phrase with surrounding context.
 - As a learner, when context mode is enabled, I can set how many sentences before and after the selected phrase are included, so the saved card and replay cover the full context I want.

@@ -305,6 +305,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
 | AC-40 | The context window setting is inactive when capture mode is set to "Phrase only". |
+| AC-48 | On first phrase selection with no native language configured, the extension pre-fills the detected browser language and prompts the user to confirm or change it before the phrase card completes. |
 | AC-41 | The session start screen displays the number of cards due today and an editable field for the session card count, pre-filled with the daily review limit setting. |
 | AC-42 | When the daily review limit is reached, the session ends automatically even if more due cards remain. |
 | AC-43 | Upon session completion, a summary screen displays the total cards reviewed and the count of each rating given. |

@@ -29,7 +29,7 @@ This document defines the system requirements for SayAgain. For business objecti
 
 | ID | Constraint |
 |---|---|
-| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3), Firefox, and Safari. |
+| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3) and Firefox on desktop. Safari on macOS is a lower-priority target; all features must work but Safari support may ship later than Chrome and Firefox. Mobile browsers are out of scope. |
 | CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant with this constraint. |
 | CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, and sync. |
@@ -85,7 +85,7 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 The system shall persist and display saved phrase cards across two UI surfaces: the sidebar panel and the library page.
 
 **Data**
-- The system shall store for each card: phrase text, translation, video title, video URL, timestamp (seconds), save date, and context window content.
+- The system shall store for each card: phrase text, translation, video title, video URL, timestamp (seconds), save date, context window content, and translation status (pending or done).
 - The system shall display saved cards in reverse-chronological order in both surfaces.
 - The system shall support permanent deletion of individual cards from both surfaces.
 - For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
@@ -156,6 +156,8 @@ The system shall automatically display a translation of the selected phrase when
 - Translation shall be rendered in the user's configured native language (see 4.10 Settings).
 - Translation shall be fetched from a third-party API and cached to avoid redundant requests.
 - The translation shall be stored alongside the phrase when saved, so it is available in the library and review sessions without a second API call.
+- If the translation API is unavailable at save time, the card shall be saved immediately with translation status set to "pending". The system shall automatically retry and fill in the translation when the API becomes available.
+- Cards with pending translation shall display a visual indicator in the library and review session until the translation is filled.
 
 ### 4.7 Account and Sync
 
@@ -241,23 +243,52 @@ The system shall expose a user-configurable settings panel accessible from both 
 ## 5. Non-functional Requirements
 
 ### Performance
+
+**Phrase capture**
 - The phrase card overlay must appear within 500 ms of text selection.
-- Replay seek must complete and playback must begin within 1 second.
-- The extension must not measurably increase YouTube page load time.
+
+**Replay**
+- Same-video replay: seek must complete and playback must begin within 1 second.
+- Cross-video replay (iframe on library page): playback must begin within 3 seconds on a stable broadband connection. A loading state must be shown immediately while the player buffers.
+
+**Translation**
+- Translation must appear on the phrase card within 500 ms for a cached result.
+- Translation must appear within 2 seconds for a fresh API call. A loading indicator must be shown while the request is in flight.
+
+**UI rendering**
+- The library page must render the first 50 cards within 1 second of opening, regardless of total collection size.
+- Review session card transitions must complete within 300 ms.
+- The transcript panel must render incrementally; no single render pass may block the main thread for more than 50 ms.
+
+**Memory**
+- The content script memory footprint must not exceed 50 MB during a typical YouTube session.
+- The content script must not have unbounded memory growth; transcript accumulation on long videos must not cause noticeable degradation (enforced by lazy rendering in 4.9).
+
+**Network**
+- All sync and translation API calls must be non-blocking; no background network request may delay or freeze the extension UI.
+- The extension must not make network requests during YouTube's page load sequence.
 
 ### Reliability
-- Phrase data must not be lost due to extension errors or crashes.
+- The save confirmation must not be shown to the user until the local storage write has completed successfully. Cloud sync is fire-and-forget and must not block the confirmation.
+- If the translation API is unavailable, the extension must still allow phrase capture and save. The translation shall be filled in automatically when the API recovers (see 4.6).
+- If cloud sync is unavailable, the extension must continue to function fully using local storage. Sync shall resume automatically when connectivity is restored; no local changes shall be lost.
+- If the content script cannot detect subtitle elements, the sidebar panel must display a "Subtitles not detected" message. The library and review session remain fully functional.
 - The extension must handle YouTube DOM changes and SPA navigation without crashing.
 - Registered users must have access to a local cache of their cards for offline use.
+- All existing phrase cards must remain accessible and display correctly after an extension update. Data schema changes between versions must be handled via migration without data loss.
 
 ### Security
-- User credentials must not be stored in plaintext in the browser or extension storage.
+- User credentials and auth tokens must not be stored in plaintext. Auth tokens must be stored in `chrome.storage.local` and must not be accessible to page JavaScript.
 - All cloud data in transit must use HTTPS.
 - The extension must request only the minimum browser permissions necessary.
+- Translation API keys must not be embedded in the extension's client-side code. API calls to the translation service must be proxied through the extension's backend.
+- All user-generated content (phrase text, video titles) must be rendered as plain text, never as HTML, to prevent XSS injection into the YouTube page.
+- The extension must inform users that selected phrase text is sent to a third-party translation API for processing. This must be disclosed in the privacy policy.
 
 ### Compatibility
-- The extension must function correctly across Chrome (MV3), Firefox, and Safari.
-- The extension must handle YouTube SPA navigation, detecting video changes without a full page reload.
+- The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109).
+- Safari on macOS (minimum version 14) is a lower-priority target; all features must work identically but Safari support may ship after Chrome and Firefox.
+- Mobile browsers are out of scope.
 
 ---
 

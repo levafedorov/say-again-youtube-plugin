@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-06-11 | **Status:** Draft
+**Updated:** 2026-06-12 | **Status:** Draft
 
 ---
 
@@ -212,9 +212,11 @@ The system shall display review statistics accessible from the library page.
 
 ### 4.10 Settings
 
-The system shall expose a user-configurable settings panel within the extension UI.
+The system shall expose a user-configurable settings panel accessible from both the YouTube sidebar and the library page.
 
-- The settings panel shall be accessible from the extension UI without navigating away from YouTube.
+- The settings panel shall be accessible from the YouTube sidebar while watching a video.
+- The settings panel shall be accessible from the library page without returning to YouTube.
+- **MVP note:** In the MVP stage, settings are accessible only from the YouTube sidebar. The library page settings surface is a target-stage feature.
 - Settings changes shall take effect immediately without requiring a page reload.
 - Settings shall be persisted in browser extension storage and survive page reloads and browser restarts.
 - For registered users, settings shall sync to the cloud alongside phrase data.
@@ -230,7 +232,8 @@ The system shall expose a user-configurable settings panel within the extension 
 | Daily review limit | 5–100 cards / Unlimited | 20 cards |
 
 - The native language setting controls the target language for all translations displayed in the extension.
-- If no native language is configured, the system shall prompt the user to set it on first phrase selection.
+- If no native language is configured, the system shall detect the user's browser language via `navigator.language` and pre-fill it as the suggested native language on first phrase selection. The user must confirm or change it before proceeding.
+- If the detected browser language cannot be mapped to a supported language, the system shall prompt the user to select from the supported language list without a pre-filled suggestion.
 - The context window setting shall only apply when capture mode is set to "With context".
 
 ---
@@ -298,7 +301,7 @@ The system shall expose a user-configurable settings panel within the extension 
 | AC-34 | The phrase library supports text search; cards filter to matches after 2 or more characters are entered. |
 | AC-35 | The phrase library supports filtering by video source; selecting a video shows only cards captured from that video. |
 | AC-36 | Search and video filter can be applied simultaneously. |
-| AC-37 | The settings panel is accessible from the extension UI without leaving YouTube. |
+| AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video, and from the library page without returning to YouTube. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
 | AC-40 | The context window setting is inactive when capture mode is set to "Phrase only". |

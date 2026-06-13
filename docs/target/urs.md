@@ -1,5 +1,5 @@
 # URS — SayAgain YouTube Extension
-**Updated:** 2026-06-12 | **Status:** Draft
+**Updated:** 2026-06-13 | **Status:** Draft
 
 ---
 
@@ -105,6 +105,7 @@ Users access the extension in one of three tiers:
 - As a learner, I rate each phrase on a four-point scale so the schedule adjusts precisely based on how well I remembered it.
 - As a learner, if I have no internet connection, I can still complete a review session using phrase text only, so my study habit is not broken by connectivity issues.
 - As a learner, if a video has been deleted or made private, I can still see the phrase text and translation during review so the card remains useful even without playback.
+- As a learner, when a review session ends, I can see a summary showing how many cards I reviewed and the breakdown of my ratings, so I can reflect on how the session went.
 
 **Statistics flow**
 

@@ -1,0 +1,29 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Data Model" id="er-06">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="826" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="users" value="auth.users&#10;&#10;PK id : uuid&#10;email : text" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="80" y="120" width="220" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="profiles" value="profiles&#10;&#10;PK,FK user_id : uuid -&gt; auth.users&#10;native_language : text&#10;hover_to_pause : boolean&#10;subscription_status : text&#10;&#160;&#160;(free | active | canceled)&#10;stripe_customer_id : text" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="460" y="60" width="300" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cards" value="cards&#10;&#10;PK id : uuid&#10;FK user_id : uuid -&gt; auth.users&#10;phrase_text : text&#10;translation : text (nullable)&#10;translation_status : text (pending | done)&#10;video_id : text&#10;video_url : text&#10;video_title : text&#10;timestamp_seconds : numeric&#10;created_at : timestamptz&#10;updated_at : timestamptz&#10;&#10;UNIQUE (user_id, video_url, timestamp_seconds)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="460" y="320" width="320" height="280" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note" value="RLS: a row is readable/writable only when user_id = auth.uid()" style="note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="80" y="320" width="320" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel1" value="1 : 1" style="endArrow=classic;startArrow=classic;html=1;" edge="1" parent="1" source="users" target="profiles"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="rel2" value="1 : N" style="endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="users" target="cards"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

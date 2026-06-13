@@ -146,8 +146,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | Hover-to-pause | On / Off | Off |
 
 - The native language setting controls the target language for all translations displayed in the extension.
-- If no native language is configured, the system shall detect the user's browser language via `navigator.language` and pre-fill it as the suggested native language on first phrase selection. The user must confirm or change it before proceeding.
-- If the detected browser language cannot be mapped to a supported language, the system shall prompt the user to select from the supported language list without a pre-filled suggestion.
+- If no native language is configured, the system shall prompt the user to choose it from the supported language list on their first phrase selection, before the translation is shown. There is no automatic detection or pre-filled suggestion in MVP.
 
 ---
 
@@ -201,7 +200,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
-| AC-48 | On first phrase selection with no native language configured, the extension pre-fills the detected browser language and prompts the user to confirm or change it before the phrase card completes. |
+| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the supported list before the phrase card shows a translation. No automatic detection or pre-fill. |
 | AC-49 | The phrase card displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
 | AC-51 | Subscribing via the Stripe Payment Link removes the 100-card limit for the account after the webhook confirms payment. |

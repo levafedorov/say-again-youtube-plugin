@@ -1,0 +1,44 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Replay Flow" id="flow-03">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="826" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="start" value="User clicks Replay&#10;(phrase card or sidebar)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="60" y="160" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="same" value="Saved video == current video?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="320" y="150" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="seek" value="adapter.seekTo(timestamp)&#10;resume playback (same-video, ~1s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="600" y="60" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="nav" value="adapter.navigateTo(url, t)&#10;= window.location.href (full reload)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="600" y="180" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="reason" value="SPA router ignores synthetic nav&#10;(isTrusted gate) - reload is accepted" style="note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666" vertex="1" parent="1">
+          <mxGeometry x="600" y="270" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="ad" value="Cross-video may trigger pre-roll ad&#10;(not controllable; manage expectation)" style="note;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00" vertex="1" parent="1">
+          <mxGeometry x="600" y="340" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="state" value="State preserved: cards persisted&#10;(local cache / Supabase)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="600" y="420" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="play" value="Phrase plays at timestamp" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="940" y="120" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="r1" style="endArrow=classic;html=1;" edge="1" parent="1" source="start" target="same"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r2" value="yes" style="endArrow=classic;html=1;" edge="1" parent="1" source="same" target="seek"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r3" value="no" style="endArrow=classic;html=1;" edge="1" parent="1" source="same" target="nav"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r4" style="endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="nav" target="reason"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r5" style="endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="nav" target="ad"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r6" style="endArrow=classic;html=1;" edge="1" parent="1" source="nav" target="state"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r7" style="endArrow=classic;html=1;" edge="1" parent="1" source="seek" target="play"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="r8" style="endArrow=classic;html=1;" edge="1" parent="1" source="state" target="play"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

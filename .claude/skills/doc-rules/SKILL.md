@@ -31,8 +31,9 @@ Relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 - `STAGE_COMPLETE.md` — added on completion
 
 **`mvp/` and `release/`** — full set:
-- `urs.md`, `considerations.md`, `srs.md`
+- `urs.md`, `srs.md`
 - `dd.md`, `dd/` (diagrams and schemas)
+- `considerations.md` — *optional*: add only when the stage has risks worth recording
 - `STAGE_COMPLETE.md` — added on completion
 
 `brs.md` lives in `docs/` root — not duplicated per stage.

@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-06-11
+**Updated:** 2026-06-13
 
 ---
 
@@ -50,10 +50,10 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 **`mvp/` and `release/`** use a full document set:
 
 - `urs.md` — user requirements specification
-- `considerations.md` — risks and constraints specific to this stage
 - `srs.md` — software requirements specification
 - `dd.md` — design document
 - `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
+- `considerations.md` — *optional*: risks and constraints specific to this stage; add it only when the stage has risks worth recording
 - `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
 
 `brs.md` lives in `docs/` root — it is not duplicated per stage.

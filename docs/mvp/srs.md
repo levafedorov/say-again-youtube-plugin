@@ -54,9 +54,9 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 - YouTube DOM and player API — subtitle detection, timestamp seeking, playback control.
 - YouTube SPA navigation — handle URL changes without a full page reload.
 - Browser extension storage API — `chrome.storage.local` for anonymous users and settings.
-- Supabase — authentication and cloud card storage for registered users.
-- Backend translation proxy — a minimal serverless endpoint (e.g. Supabase Edge Function) that holds the translation API key and returns translations to the client.
-- Stripe — subscription purchase via a hosted Payment Link, with a webhook updating subscription status in Supabase.
+- Backend API service — a single backend the extension talks to for authentication, card sync, translation, and the Stripe webhook. It holds all server-side secrets (translation API key, store credentials).
+- Supabase — backing store behind the backend service: authentication and cloud card storage for registered users. The extension does not call it directly.
+- Stripe — subscription purchase via a hosted Payment Link, with a webhook updating subscription status through the backend service.
 
 ---
 

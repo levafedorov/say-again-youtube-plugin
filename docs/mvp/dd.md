@@ -17,19 +17,16 @@ Diagrams are in `docs/mvp/dd/` (see §11).
 
 Three cooperating parts:
 
-1. **Browser extension** (WXT, Vue 3, Pinia) — runs in the user's browser. Captures phrases on YouTube, stores them, renders all UI, talks to Supabase and the backend.
-2. **Supabase** — authentication, Postgres database (cards + profile/subscription), and Row-Level Security. The source of truth for registered users. Card CRUD goes directly extension → Supabase via `supabase-js` with the user's JWT (API-first; no extension-specific coupling — see `architecture-platform-abstraction.md`).
-3. **Backend service** (Node.js 24) — handles only the operations that require server-held secrets: the translation proxy and the Stripe webhook. It does **not** sit in front of card CRUD.
+1. **Browser extension** (WXT, Vue 3, Pinia) — runs in the user's browser. Captures phrases on YouTube, stores them locally, renders all UI. For anything networked it talks **only to the Node backend** — never to Supabase directly.
+2. **Backend service** (Node.js 24) — the single API the extension talks to. Owns all networked operations: authentication, card sync, translation, and the Stripe webhook. This API is the boundary that keeps Supabase swappable (see DD-04, DD-05).
+3. **Supabase** — sits **behind** the Node backend as the backing store: Postgres (cards + profile/subscription) and Supabase Auth (identity). The extension has no direct line to it.
 
 ```
-Extension  ──(JWT, supabase-js)──▶  Supabase (Auth + Postgres + RLS)
-    │                                      ▲
-    ├──(POST /translate)──▶ Node backend ──┘ (writes subscription status)
-    │                          │
-    │                          ▼
-    │                    Translation API
-    │
-    └──(open Payment Link)──▶ Stripe ──(webhook)──▶ Node backend ──▶ Supabase
+Extension ──(all API calls)──▶ Node backend ──▶ Supabase (Postgres + Auth)
+   │                              │
+   │                              ├──▶ Translation API
+   │                              ▲
+   └──(open Payment Link)──▶ Stripe ──(webhook)──▶ Node backend
 ```
 
 See `dd/01-system-architecture.drawio`.
@@ -62,16 +59,17 @@ Each decision is numbered so we can review them one by one.
 **Decision:** No component mounted in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (phrase card, first-run prompt, delete confirmation) are rendered **inline** inside the full-viewport shadow host using `position: fixed` with viewport coordinates. Reka UI primitives are configured with portalling disabled and used only for in-place behavior.
 **Rationale:** direct carry-over of the prototype rule in `shadow-root-teleport-issue.md`. Shadow-DOM correctness is broader than the teleport target — focus trapping, outside-click detection, and `aria-*` id references can also break across the shadow boundary. Rendering inline (no portal) keeps content, styles, and focus inside one boundary. The Dialog focus trap must be validated early on the real shadow-root mount.
 
-### DD-04 — Backend on Node.js 24 (with a challenge)
-**Decision (chosen):** a minimal **Node.js 24** service (current active LTS, supported to Apr 2028) using a lightweight framework (**Hono** recommended — tiny, fast, portable). Two responsibilities: `POST /translate` and the Stripe webhook.
-**Challenge to discuss in review:** the version is fine; the open question is whether MVP needs a *standalone* Node service at all. Supabase already provides auth, Postgres, an auto-generated REST API, and **Edge Functions** (Deno). Translation-proxy + Stripe-webhook could both be Edge Functions — zero extra hosting to operate.
-- **Keep Node** if we want: freedom from Edge runtime limits (cold starts, execution caps), easier local testing, and a clean foundation for the future **API-first backend** that mobile/web clients will share (`architecture-platform-abstraction.md`).
-- **Go Edge-only** if we want the smallest possible MVP ops surface.
-This DD is written for the Node path per the stated preference, but the design is deliberately thin so switching to Edge Functions later costs little.
+### DD-04 — All backend logic through one Node.js 24 service
+**Decision:** Everything networked goes through a single **Node.js 24** service (current active LTS, supported to Apr 2028) using a lightweight framework (**Hono** recommended). The extension talks **only** to this service — card sync, translation, authentication, and the Stripe webhook. We do **not** use Supabase Edge Functions, and the extension never calls Supabase directly.
+**Rationale:** the Node API is a deliberate **boundary**. Because every client (extension today, mobile/web later — `architecture-platform-abstraction.md`) talks only to our API, Supabase is hidden behind it and can be replaced later without touching any client. This is the vendor-neutral seam the product owner asked for.
+**Trade-off accepted (see `considerations.md`):** more of our own code and one Node service to operate, versus the near-zero-ops alternative of going direct to Supabase / using Edge Functions. We take the extra code to own the boundary.
 
-### DD-05 — Supabase for auth + data
-**Decision:** Supabase Auth (email/password, JWT) and Postgres with Row-Level Security. Card CRUD happens extension → Supabase directly via `supabase-js`.
-**Rationale:** fastest path to accounts + cross-device sync; RLS enforces per-user isolation at the database; the auto REST API satisfies the API-first boundary without bespoke server code.
+### DD-05 — Supabase as the backing store behind Node (auth via Option 1)
+**Decision:** Supabase is used **only behind the Node service**: Postgres for data, Supabase Auth for identity. The extension holds an opaque session token and always sends it to Node; Node verifies it and performs all data access. Authentication uses **Supabase Auth server-side (Option 1)** — Node delegates sign up / sign in to Supabase Auth rather than rolling its own password handling.
+**Rationale:** keeps the swappable boundary from DD-04 while avoiding building our own auth (password hashing, sessions, reset) — the area where rolling your own is risky for little MVP gain.
+**Trade-offs accepted (see `considerations.md`):**
+- Per-user isolation moves from database Row-Level Security to **application code in Node** (every query is scoped to the caller). We no longer get the database to enforce it for free.
+- Auth is the one place Supabase is still "felt": fully removing Supabase later means replacing the auth implementation behind Node. The client stays unaffected because it only ever knows an opaque token and the Node API.
 
 ### DD-06 — Stripe via hosted Payment Link
 **Decision:** Upgrade opens a Stripe **Payment Link** (no in-extension card form). A Stripe webhook → Node → Supabase updates subscription status.
@@ -132,28 +130,28 @@ Promotes two prototype findings into the MVP design:
 ### 4.5 Storage layer
 A repository abstraction sits behind the stores so the persistence backend can change without touching UI:
 - **Anonymous users:** `chrome.storage.local` is the store of record.
-- **Registered users:** Supabase is the source of truth; `chrome.storage.local` is a **local cache** hydrated from the cloud, so the extension keeps working when offline (reliability NFR).
+- **Registered users:** the cloud (via the Node backend) is the source of truth; `chrome.storage.local` is a **local cache** hydrated through Node, so the extension keeps working when offline (reliability NFR).
 MVP uses `chrome.storage.local` for the local layer for everyone — the 100-card free cap fits well within quota. IndexedDB is a target-stage migration (`storage-strategy.md`).
 
 ### 4.6 Translation client
 On phrase-card open, the client requests a translation via the background worker → `POST /translate`. Results are cached (in-memory + persisted with the card on save). If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later (SRS 4.6). The translation API **key is never in the client** — see §8.
 
 ### 4.7 Sync service
-For registered users the background worker reconciles the local cache with Supabase:
-- **First sign-in:** upload all local cards, skipping any `(video_url, timestamp)` already present (dedup → AC-21). Enforced additionally by a DB unique constraint (§6).
-- **Steady state:** cloud is authoritative; cards hydrate from Supabase into the local cache on load.
+For registered users the background worker reconciles the local cache with the cloud **through the Node backend** (never Supabase directly):
+- **First sign-in:** upload all local cards; Node skips any `(video_url, timestamp)` already present (dedup → AC-21), additionally backstopped by a DB unique constraint (§6).
+- **Steady state:** the cloud is authoritative; cards hydrate via Node into the local cache on load.
 MVP intentionally omits multi-device offline merge / conflict resolution (target-stage; the broader merge component is tracked separately).
 
 ---
 
 ## 5. Backend Design (Node.js 24)
 
-A small Hono service. Stateless; secrets via environment variables.
+A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it.
 
-- **`POST /translate`** — body `{ text, targetLang }`. Calls the third-party translation API using the server-held key, applies a response cache, returns `{ translation }`. Validates the caller's Supabase JWT.
-- **`POST /webhooks/stripe`** — verifies the Stripe signature, maps the event (checkout completed / subscription updated / canceled) to a subscription status, and writes it to the user's row in Supabase using the service role key.
-
-Card CRUD is **not** routed here — it goes extension → Supabase directly. This keeps the backend minimal and the API-first boundary clean.
+- **Auth** (`/auth/*`) — sign up / sign in / sign out / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node.
+- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node enforces per-user scoping on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, video_url, timestamp_seconds)`.
+- **`POST /translate`** — body `{ text, targetLang }`. Calls the third-party translation API using the server-held key, applies a response cache, returns `{ translation }`.
+- **`POST /webhooks/stripe`** — verifies the Stripe signature, maps the event (checkout completed / subscription updated / canceled) to a subscription status, and writes it to the user's row.
 
 Deployment: any container/Node host (Railway / Fly / Render). HTTPS only.
 
@@ -167,7 +165,7 @@ Supabase Postgres. See `dd/06-data-model.drawio`.
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
-| user_id | uuid FK → auth.users | RLS scopes rows to owner |
+| user_id | uuid FK → auth.users | Node scopes every query to owner |
 | phrase_text | text | rendered as plain text only |
 | translation | text | nullable while pending |
 | translation_status | text | `pending` \| `done` |
@@ -189,7 +187,7 @@ Unique constraint `(user_id, video_url, timestamp_seconds)` → enforces dedup o
 | subscription_status | text | `free` \| `active` \| `canceled` |
 | stripe_customer_id | text | nullable |
 
-Card limit is derived: `active` → unlimited; otherwise 100. RLS policies: a user can read/write only rows where `user_id = auth.uid()`.
+Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation is enforced in the Node backend (every query scoped to the caller); database RLS may be kept as a defense-in-depth backstop.
 
 ---
 
@@ -205,9 +203,9 @@ Card limit is derived: `active` → unlimited; otherwise 100. RLS policies: a us
 ## 8. Cross-cutting Concerns
 
 **Security**
-- Translation API key lives only on the backend; the extension never holds it (SRS Security).
-- Supabase JWT / tokens stored in `chrome.storage.local`, owned by the background worker, never exposed to page JS.
-- RLS isolates each user's cards at the database.
+- The translation API key and the Supabase service credentials live only on the Node backend; the extension never holds them (SRS Security).
+- The opaque session token is stored in `chrome.storage.local`, owned by the background worker, never exposed to page JS, and sent only to the Node backend.
+- Per-user isolation is enforced in the Node backend on every query (database RLS may remain as a defense-in-depth backstop).
 - All user-generated content (phrase text, video titles) is rendered as **plain text, never HTML**, to prevent XSS into the YouTube page.
 - HTTPS for all backend/Supabase traffic. Minimum browser permissions only.
 - Privacy disclosure: selected phrase text is sent to a third-party translation service.
@@ -227,8 +225,7 @@ Card limit is derived: `active` → unlimited; otherwise 100. RLS policies: a us
 - **Translation language is always chosen by the user** — MVP does no browser/video language detection. On first phrase selection the user picks the translation language from the supported list, once. This deliberately sidesteps the same-language problem in `video-language-detection.md` (e.g. an English viewer on an English video getting an English-to-English translation). Auto-detecting the video's subtitle language remains a target-stage idea.
 - **Ads on cross-video replay** (`replay-ad-interruption.md`): clicking a sidebar card from a *different* video may trigger a pre-roll. Same-video replay is smooth. Consider surfacing a small "from another video" hint. We do **not** control YouTube ad behavior.
 - **Smooth SPA cross-video navigation is not achievable** from a content script (`isTrusted` gate). Full reload is the accepted MVP behavior.
-- **Reka UI shadow-DOM portalling** — confirm the portal-target wiring early; fall back to DD-02's hand-rolled primitives if needed.
-- **Node vs Edge Functions** (DD-04) — confirm during review.
+- **Reka UI shadow-DOM behavior** — validate the Dialog focus trap on the real shadow-root mount early; fall back to DD-02's hand-rolled primitives if needed.
 
 ---
 

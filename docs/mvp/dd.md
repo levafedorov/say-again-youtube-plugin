@@ -142,6 +142,24 @@ For registered users the background worker reconciles the local cache with the c
 - **Steady state:** the cloud is authoritative; cards hydrate via Node into the local cache on load.
 MVP intentionally omits multi-device offline merge / conflict resolution (target-stage; the broader merge component is tracked separately).
 
+### 4.8 UI reference (prototype look-and-feel, carried into MVP)
+
+The MVP preserves the prototype's validated visuals (DD-01, DD-02, DD-07). The screenshots below are the reference look for the two core surfaces; they are prototype captures, so exact copy and styling may be refined.
+
+**These are prototype captures — MVP layers more onto the same surfaces and is not fully shown here.** Treat them as the look-and-feel baseline, not the complete MVP UI. On top of what is pictured, MVP adds: the sidebar's **"Current video only"** filter (§4.3), the **remaining-card counter** and **limit-reached notice**, the **"Create account / Sign in"** and **Upgrade** controls (DD-09, §4.1), the **settings panel** and **first-run language selector** (§4.1; SRS 4.10), and the phrase card's **auto-translation** with its **pending-translation indicator** (§4.6). Each of these is specified in its own section; the screenshots are only the visual starting point.
+
+**Phrase card** — appears over the video when the user selects subtitle text; shows the selected phrase and the Play (replay), Save, and dismiss (✕) actions (§4.1).
+
+![Phrase card overlay on selected subtitle text](dd/ui-card.png)
+
+**Sidebar with saved cards** — the SayAgain panel docked in the YouTube right column; each card shows the phrase, its source video title, and the Play (replay) and delete (✕) actions (§4.3).
+
+![Sidebar panel listing saved phrase cards](dd/ui-sidepanel-with-cards.png)
+
+**In-page layout** — both surfaces in context: the panel docked above the recommendations (empty state) and the phrase card over the player.
+
+![SayAgain panel and phrase card in the YouTube watch page](dd/ui.png)
+
 ---
 
 ## 5. Backend Design (Node.js 24)

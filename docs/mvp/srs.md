@@ -114,7 +114,7 @@ The system shall support optional account creation and cloud sync via Supabase.
 - Account creation and sign-in shall be optional; the extension must be fully functional without an account, using local storage.
 - The system shall provide sign-up and sign-in using Supabase authentication.
 - The system shall store phrase data in the cloud for registered users.
-- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card whose (video URL + timestamp) already exists in the account.
+- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card whose (video + timestamp) already exists in the account.
 - After sign-in, the cloud account is the source of truth; cards shall load from the cloud on supported devices, providing cross-device access.
 - **Deferred:** multi-device offline merge, SRS-state synchronization, and last-write-wins conflict resolution are target-stage features and are not implemented in MVP.
 
@@ -196,7 +196,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-14 | Moving the cursor away from the subtitle area resumes playback from the paused position. |
 | AC-15 | When the 100-card limit is reached, the Save action is disabled and a limit indicator is shown to the user. |
 | AC-20 | Signing in for the first time uploads all local storage cards to the user's cloud account. |
-| AC-21 | First-sign-in upload skips cards whose (video URL + timestamp) already exist in the account; no duplicates appear. |
+| AC-21 | First-sign-in upload skips cards whose (video + timestamp) already exist in the account; no duplicates appear. |
 | AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |

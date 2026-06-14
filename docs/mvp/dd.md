@@ -138,7 +138,7 @@ On phrase-card open, the client requests a translation via the background worker
 
 ### 4.7 Sync service
 For registered users the background worker reconciles the local cache with the cloud **through the Node backend** (never Supabase directly):
-- **First sign-in:** upload all local cards; Node skips any `(video_url, timestamp)` already present (dedup → AC-21), additionally backstopped by a DB unique constraint (§6).
+- **First sign-in:** upload all local cards; Node skips any `(youtube_id, timestamp)` already present (dedup → AC-21), additionally backstopped by a DB unique constraint (§6).
 - **Steady state:** the cloud is authoritative; cards hydrate via Node into the local cache on load.
 MVP intentionally omits multi-device offline merge / conflict resolution (target-stage; the broader merge component is tracked separately).
 
@@ -149,7 +149,7 @@ MVP intentionally omits multi-device offline merge / conflict resolution (target
 A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it.
 
 - **Auth** (`/auth/*`) — sign up / sign in / sign out / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node.
-- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node enforces per-user scoping on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, video_url, timestamp_seconds)`.
+- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `youtube_id`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, youtube_id, timestamp_seconds)`.
 - **`POST /translate`** — body `{ text, targetLang }`. Calls the third-party translation API using the server-held key, applies a response cache, returns `{ translation }`.
 - **`POST /webhooks/stripe`** — verifies the Stripe signature, maps the event (checkout completed / subscription updated / canceled) to a subscription status, and writes it to the user's row.
 
@@ -161,22 +161,32 @@ Deployment: any container/Node host (Railway / Fly / Render). HTTPS only.
 
 Supabase Postgres. See `dd/06-data-model.drawio`.
 
+**`videos`** (shared across users — public metadata, no `user_id`)
+| Column | Type | Notes |
+|---|---|---|
+| youtube_id | text PK | stable 11-char YouTube id; natural key for upsert |
+| url | text | for display / replay convenience |
+| title | text | refreshed on re-capture |
+| created_at | timestamptz | |
+| updated_at | timestamptz | |
+
 **`cards`**
 | Column | Type | Notes |
 |---|---|---|
-| id | uuid PK | |
+| id | uuid PK | client-generated (works offline) |
 | user_id | uuid FK → auth.users | Node scopes every query to owner |
+| youtube_id | text FK → videos.youtube_id | the video the phrase is from |
 | phrase_text | text | rendered as plain text only |
 | translation | text | nullable while pending |
 | translation_status | text | `pending` \| `done` |
-| video_id | text | |
-| video_url | text | |
-| video_title | text | |
+| translation_lang | text | target language the translation is in |
 | timestamp_seconds | numeric | |
 | created_at | timestamptz | save date |
 | updated_at | timestamptz | |
 
-Unique constraint `(user_id, video_url, timestamp_seconds)` → enforces dedup on upload (AC-21).
+Unique constraint `(user_id, youtube_id, timestamp_seconds)` → enforces dedup on upload (AC-21).
+
+**Relationships:** one `videos` row has many `cards` (1—N); one user has many `cards` (1—N). `cards` is the link that carries the phrase data, so users↔videos is effectively many-to-many *through* it (no separate join table). The card→video reference is `youtube_id` (text), which keeps offline-created cards valid without a server round-trip. Local storage is denormalized (each card carries its video info); the Node backend normalizes into `videos` + `cards` on upload and re-joins on read.
 
 **`profiles`**
 | Column | Type | Notes |
@@ -244,4 +254,4 @@ Out of MVP, with existing notes: full library page (`architecture-library-page.m
 | `03-replay-flow.drawio` | Flowchart | Same-video seek vs cross-video reload |
 | `04-signin-sync-flow.drawio` | Sequence | Sign-in and first-time local→cloud upload with dedup |
 | `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update |
-| `06-data-model.drawio` | ER | `auth.users`, `cards`, `profiles` |
+| `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards`, `profiles` |

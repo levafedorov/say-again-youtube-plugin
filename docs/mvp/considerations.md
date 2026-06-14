@@ -27,6 +27,7 @@ Scope: trade-offs and stage-specific risks only. The full deferred feature list 
 | T-10 | **Cross-video replay = full page reload** (may show a pre-roll ad) (`cross-video-navigation.md`, `replay-ad-interruption.md`). | A reload pause and possible ad on cross-video replay. | No clean fix from a content script (isTrusted gate); accepted. | YouTube exposes a usable client-side navigation API (unlikely). |
 | T-11 | **Sign out clears the local card cache** (DD-09). | Signed-out user sees an empty list until next sign-in. | Same; acceptable for privacy on shared browsers. | Multi-account / fast-switch UX is wanted. |
 | T-12 | **Phrase timestamp indexed per caption line**, not per word (DD 4.3). | Less precise when selecting a word deep inside a long auto-generated rolling line. | Per-word indexing, ideally from the subtitle track's true cue timing. | More precision is needed for auto-generated captions. |
+| T-13 | **`videos` table keyed by `youtube_id`** (DD §6). | The video key is YouTube-specific; assumes one platform. | Generalize the key (e.g. add a `platform` column) so other platforms can coexist. | A non-YouTube platform is added via `VideoPlayerAdapter`. |
 
 ---
 

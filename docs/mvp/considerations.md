@@ -26,6 +26,7 @@ Scope: trade-offs and stage-specific risks only. The full deferred feature list 
 | T-9 | **Overlays rendered inline, no portal**; Reka UI for behavior only (DD-02, DD-03). | Slightly more manual positioning; constrained component choices. | Same approach holds; revisit only if a richer overlay library is justified. | A UI need can't be met inline. |
 | T-10 | **Cross-video replay = full page reload** (may show a pre-roll ad) (`cross-video-navigation.md`, `replay-ad-interruption.md`). | A reload pause and possible ad on cross-video replay. | No clean fix from a content script (isTrusted gate); accepted. | YouTube exposes a usable client-side navigation API (unlikely). |
 | T-11 | **Sign out clears the local card cache** (DD-09). | Signed-out user sees an empty list until next sign-in. | Same; acceptable for privacy on shared browsers. | Multi-account / fast-switch UX is wanted. |
+| T-12 | **Phrase timestamp indexed per caption line**, not per word (DD 4.3). | Less precise when selecting a word deep inside a long auto-generated rolling line. | Per-word indexing, ideally from the subtitle track's true cue timing. | More precision is needed for auto-generated captions. |
 
 ---
 

@@ -17,7 +17,7 @@
         <mxCell id="select" value="User selects phrase text&#10;(mousemove blocked, dragstart cancelled,&#10;CSS overrides)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="280" y="210" width="240" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="ts" value="Resolve timestamp:&#10;MutationObserver WeakMap lookup&#10;(fallback: currentTime - offset)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+        <mxCell id="ts" value="Resolve timestamp:&#10;per-line appearance time, minus head-start&#10;(fallback: currentTime - offset)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="280" y="310" width="240" height="70" as="geometry" />
         </mxCell>
         <mxCell id="card" value="Build phrase card&#10;(text, video info, timestamp)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">

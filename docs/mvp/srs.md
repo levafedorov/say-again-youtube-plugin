@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-06-13 | **Status:** Draft
+**Updated:** 2026-06-14 | **Status:** Draft
 
 ---
 
@@ -85,7 +85,7 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 The system shall persist and display saved phrase cards in a sidebar panel accessible while watching YouTube.
 
 **Data**
-- The system shall store for each card: phrase text, translation, video title, video URL, timestamp (seconds), save date, and translation status (pending or done).
+- The system shall store each saved phrase together with its translation, the source video, the exact moment it was spoken, the save date, and whether its translation is complete.
 - The system shall display saved cards in reverse-chronological order.
 - The system shall support permanent deletion of individual cards.
 - For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
@@ -104,8 +104,8 @@ The system shall automatically display a translation of the selected phrase when
 - Translation shall be rendered in the user's configured native language (see 4.10 Settings).
 - Translation shall be fetched through the backend proxy and cached to avoid redundant requests.
 - The translation shall be stored alongside the phrase when saved, so it is available in the sidebar without a second API call.
-- If the translation service is unavailable at save time, the card shall be saved immediately with translation status set to "pending". The system shall automatically retry and fill in the translation when the service becomes available.
-- Cards with pending translation shall display a visual indicator until the translation is filled.
+- If the translation service is unavailable at save time, the card shall be saved immediately and marked as awaiting translation. The system shall automatically retry and fill in the translation when the service becomes available.
+- Cards awaiting translation shall display a visual indicator until the translation is filled.
 
 ### 4.7 Account and Sync
 
@@ -114,7 +114,7 @@ The system shall support optional account creation and cloud sync via Supabase.
 - Account creation and sign-in shall be optional; the extension must be fully functional without an account, using local storage.
 - The system shall provide sign-up and sign-in using Supabase authentication.
 - The system shall store phrase data in the cloud for registered users.
-- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card whose (video + timestamp) already exists in the account.
+- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card that already exists in the account (the same phrase from the same video moment).
 - After sign-in, the cloud account is the source of truth; cards shall load from the cloud on supported devices, providing cross-device access.
 - **Deferred:** multi-device offline merge, SRS-state synchronization, and last-write-wins conflict resolution are target-stage features and are not implemented in MVP.
 
@@ -187,7 +187,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 |---|---|
 | AC-01 | Selecting text in an active YouTube subtitle triggers a phrase card overlay within 500 ms. |
 | AC-02 | Pressing Replay seeks the player to the phrase timestamp (±1 second) and resumes playback. |
-| AC-03 | Pressing Save stores: phrase text, translation, video title, video URL, timestamp (seconds), and save date. |
+| AC-03 | Pressing Save stores the phrase with its translation, source video, the exact moment it was spoken, and the save date. |
 | AC-04 | The saved phrase list displays all saved cards in reverse-chronological order. |
 | AC-05 | Clicking a phrase card in the list navigates to the video at the correct timestamp and plays it. |
 | AC-06 | Deleting a phrase card removes it permanently from storage. |
@@ -196,7 +196,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-14 | Moving the cursor away from the subtitle area resumes playback from the paused position. |
 | AC-15 | When the 100-card limit is reached, the Save action is disabled and a limit indicator is shown to the user. |
 | AC-20 | Signing in for the first time uploads all local storage cards to the user's cloud account. |
-| AC-21 | First-sign-in upload skips cards whose (video + timestamp) already exist in the account; no duplicates appear. |
+| AC-21 | First-sign-in upload skips cards that already exist in the account (the same phrase from the same video moment); no duplicates appear. |
 | AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |

@@ -13,11 +13,11 @@
           <mxGeometry x="620" y="40" width="300" height="170" as="geometry" />
         </mxCell>
 
-        <mxCell id="videos" value="videos  (shared across users)&#10;&#10;PK youtube_id : text&#10;url : text&#10;title : text&#10;created_at : timestamptz&#10;updated_at : timestamptz" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="60" y="250" width="260" height="150" as="geometry" />
+        <mxCell id="videos" value="videos  (shared across users)&#10;&#10;PK (platform, video_id)&#10;platform : text  (youtube)&#10;video_id : text&#10;url : text&#10;title : text&#10;created_at : timestamptz&#10;updated_at : timestamptz" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="60" y="250" width="260" height="190" as="geometry" />
         </mxCell>
 
-        <mxCell id="cards" value="cards&#10;&#10;PK id : uuid (client-generated)&#10;FK user_id : uuid -&gt; auth.users&#10;FK youtube_id : text -&gt; videos&#10;phrase_text : text&#10;translation : text (nullable)&#10;translation_status : text (pending | done)&#10;translation_lang : text&#10;timestamp_seconds : numeric&#10;created_at : timestamptz&#10;updated_at : timestamptz&#10;&#10;UNIQUE (user_id, youtube_id, timestamp_seconds)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
+        <mxCell id="cards" value="cards&#10;&#10;PK id : uuid (client-generated)&#10;FK user_id : uuid -&gt; auth.users&#10;FK (platform, video_id) : text -&gt; videos&#10;phrase_text : text&#10;translation : text (nullable)&#10;translation_status : text (pending | done)&#10;translation_lang : text&#10;timestamp_seconds : numeric&#10;created_at : timestamptz&#10;updated_at : timestamptz&#10;&#10;UNIQUE (user_id, platform, video_id, timestamp_seconds)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1" vertex="1" parent="1">
           <mxGeometry x="480" y="270" width="340" height="300" as="geometry" />
         </mxCell>
 

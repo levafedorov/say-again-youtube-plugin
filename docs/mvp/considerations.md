@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-06-13 | **Status:** Draft
+**Updated:** 2026-06-14 | **Status:** Draft
 
 ---
 
@@ -18,7 +18,7 @@ Scope: trade-offs and stage-specific risks only. The full deferred feature list 
 | T-1 | **All backend logic through one Node service**; extension never calls Supabase directly (DD-04). | More of our own code and one Node service to operate, vs near-zero-ops direct-to-Supabase / Edge Functions. | Same boundary keeps; may add more API surface for mobile/web clients. | A second client (mobile/web) is built, or we consider replacing Supabase. |
 | T-2 | **Auth via Supabase Auth behind Node** (Option 1), not our own (DD-05). | Supabase Auth stays a hidden dependency — the one place Supabase is still "felt". | Could move to own/other identity provider behind the same Node boundary. | We decide to drop Supabase entirely. |
 | T-3 | **Per-user isolation enforced in Node app code**, not database RLS (DD-05). | Database no longer enforces "you only see your cards" for free; our code must get every query right. | Keep Node checks; optionally re-enable RLS as defense-in-depth. | Security hardening pass, or audit before wider release. |
-| T-4 | **Sync is upload-only on first sign-in**, dedup by (user_id, video_url, timestamp). No multi-device merge or conflict resolution (SRS 4.7). | Two devices editing offline can diverge; no last-write-wins. | Full merge component: dedup + SRS-state merge + conflict resolution. | SRS / review state exists and multi-device offline becomes real. |
+| T-4 | **Sync is upload-only on first sign-in**, dedup by (user_id, platform, video_id, timestamp_seconds). No multi-device merge or conflict resolution (SRS 4.7). | Two devices editing offline can diverge; no last-write-wins. | Full merge component: dedup + SRS-state merge + conflict resolution. | SRS / review state exists and multi-device offline becomes real. |
 | T-5 | **Subscription has no archival or 30-day grace** (SRS 4.8). On cancel: revert to free, cards above 100 stay viewable, new saves blocked. | No "resubscribe and get your cards back" recovery window. | Archive cards above 100 on cancel; restore within 30 days; else delete. | Billing/retention work in a later stage. |
 | T-6 | **Translation language always chosen by the user**; no browser/video language detection (SRS 4.10, DD §9). | No auto-suggestion; user does one extra pick. Avoids English→English. | Detect the active subtitle language and suggest a sensible default. | Subtitle-language detection from the content script is investigated. |
 | T-7 | **Storage is `chrome.storage.local` for everyone**; no IndexedDB (DD 4.5, `storage-strategy.md`). | Fine within the 100-card cap; not built for large unlimited collections. | Migrate registered users to IndexedDB; define schema + migration. | Subscribed users accumulate large collections, or SRS state is added. |
@@ -27,7 +27,7 @@ Scope: trade-offs and stage-specific risks only. The full deferred feature list 
 | T-10 | **Cross-video replay = full page reload** (may show a pre-roll ad) (`cross-video-navigation.md`, `replay-ad-interruption.md`). | A reload pause and possible ad on cross-video replay. | No clean fix from a content script (isTrusted gate); accepted. | YouTube exposes a usable client-side navigation API (unlikely). |
 | T-11 | **Sign out clears the local card cache** (DD-09). | Signed-out user sees an empty list until next sign-in. | Same; acceptable for privacy on shared browsers. | Multi-account / fast-switch UX is wanted. |
 | T-12 | **Phrase timestamp indexed per caption line**, not per word (DD 4.3). | Less precise when selecting a word deep inside a long auto-generated rolling line. | Per-word indexing, ideally from the subtitle track's true cue timing. | More precision is needed for auto-generated captions. |
-| T-13 | **`videos` table keyed by `youtube_id`** (DD §6). | The video key is YouTube-specific; assumes one platform. | Generalize the key (e.g. add a `platform` column) so other platforms can coexist. | A non-YouTube platform is added via `VideoPlayerAdapter`. |
+| T-13 | **Only YouTube is supported; the data model is already platform-neutral** — `videos` keyed by `(platform, video_id)`, `platform` defaults to `youtube` (DD §6). | No actual second-platform support: no `BilibiliPlayerAdapter`, no platform-specific capture/replay handling. | Build the second adapter and its platform-specific handling; the schema and dedup key already accommodate it with no migration. | A non-YouTube platform (e.g. Bilibili) is actually added via `VideoPlayerAdapter`. |
 
 ---
 

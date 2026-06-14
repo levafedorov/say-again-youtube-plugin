@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-06-12 | **Status:** Draft
+**Updated:** 2026-06-14 | **Status:** Draft
 
 ---
 
@@ -85,7 +85,7 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 The system shall persist and display saved phrase cards across two UI surfaces: the sidebar panel and the library page.
 
 **Data**
-- The system shall store for each card: phrase text, translation, video title, video URL, timestamp (seconds), save date, context window content, and translation status (pending or done).
+- The system shall store each saved phrase together with its translation, the source video, the exact moment it was spoken, any captured context, the save date, and whether its translation is complete.
 - The system shall display saved cards in reverse-chronological order in both surfaces.
 - The system shall support permanent deletion of individual cards from both surfaces.
 - For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
@@ -156,18 +156,18 @@ The system shall automatically display a translation of the selected phrase when
 - Translation shall be rendered in the user's configured native language (see 4.10 Settings).
 - Translation shall be fetched from a third-party API and cached to avoid redundant requests.
 - The translation shall be stored alongside the phrase when saved, so it is available in the library and review sessions without a second API call.
-- If the translation API is unavailable at save time, the card shall be saved immediately with translation status set to "pending". The system shall automatically retry and fill in the translation when the API becomes available.
-- Cards with pending translation shall display a visual indicator in the library and review session until the translation is filled.
+- If the translation API is unavailable at save time, the card shall be saved immediately and marked as awaiting translation. The system shall automatically retry and fill in the translation when the API becomes available.
+- Cards awaiting translation shall display a visual indicator in the library and review session until the translation is filled.
 
 ### 4.7 Account and Sync
 
 The system shall support optional account creation and cloud sync.
 
 - Account creation and sign-in shall be optional; the extension must be fully functional without an account.
-- The system shall sync phrase data and SRS state (intervals, next review date, stability, difficulty) to the cloud for registered users.
+- The system shall sync phrase data and spaced-repetition scheduling state to the cloud for registered users.
 - Upon first sign-in, the system shall automatically migrate all local storage cards to the cloud database.
 - Upon subsequent sign-ins after an offline session, the system shall merge local cards and their SRS state into the cloud database.
-- Merge deduplication shall be performed by (video URL + timestamp); duplicate entries shall be collapsed to one.
+- When merging, duplicate cards — the same phrase captured from the same video moment — shall be collapsed to one.
 - When the same card has conflicting SRS state across devices (e.g. reviewed offline on two devices simultaneously), the system shall resolve the conflict using last-write-wins based on the rating timestamp.
 - If the merged total exceeds the user's tier limit, the newest cards above the limit shall be archived.
 
@@ -298,7 +298,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 |---|---|
 | AC-01 | Selecting text in an active YouTube subtitle triggers a phrase card overlay within 500 ms. |
 | AC-02 | Pressing Replay seeks the player to the phrase timestamp (±1 second) and resumes playback. |
-| AC-03 | Pressing Save stores: phrase text, video title, video URL, timestamp (seconds), and save date. |
+| AC-03 | Pressing Save stores the phrase with its source video, the exact moment it was spoken, and the save date. |
 | AC-04 | The saved phrase list displays all saved cards in reverse-chronological order. |
 | AC-05 | Clicking a phrase card in the list navigates to the video at the correct timestamp and plays it. |
 | AC-06 | Deleting a phrase card removes it permanently from storage. |
@@ -316,7 +316,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 | AC-18 | If the source video is unavailable during a review session, the card displays phrase text without attempting playback. |
 | AC-19 | Export produces a valid CSV file containing phrase text, video title, URL, timestamp, and save date for each card. |
 | AC-20 | Signing in for the first time migrates all local storage cards to the user's cloud account. |
-| AC-21 | Sign-in merge deduplicates cards by (video URL + timestamp); no duplicate entries appear after merge. |
+| AC-21 | Sign-in merge removes duplicate cards (the same phrase from the same video moment); no duplicate entries appear after merge. |
 | AC-22 | Upon subscription cancellation, cards above 100 are immediately hidden and a resubscription banner is displayed. |
 | AC-23 | Resubscribing within 30 days restores all archived cards automatically. |
 | AC-24 | After 30 days without resubscription, archived cards are permanently deleted and the account returns to the free tier. |

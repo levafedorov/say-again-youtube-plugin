@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-06-13 | **Status:** Draft
+**Updated:** 2026-06-14 | **Status:** Draft
 
 ---
 
@@ -57,7 +57,7 @@ Tiers:
 - As a learner, when I move my cursor away from the subtitle area, the video resumes from where it paused.
 - As a learner, when I select a word or phrase from YouTube subtitles, a phrase card appears so that I can take action on it without disrupting playback.
 - As a learner, I can press Replay on the phrase card so the video jumps back to the phrase's timestamp and plays it again.
-- As a learner, I can press Save on the phrase card so the phrase is stored with its video title, URL, timestamp, today's date, and translation.
+- As a learner, I can press Save on the phrase card so the phrase is stored with its source video, the exact moment it was spoken, today's date, and translation.
 - As a learner, I can dismiss the phrase card so the video continues without saving anything.
 
 **Configuration flow**

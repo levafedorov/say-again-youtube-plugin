@@ -142,11 +142,12 @@ The system shall expose a user-configurable settings panel accessible from the Y
 
 | Setting | Options | Default |
 |---|---|---|
-| Native language | Supported language list | None (prompt on first use) |
+| Native language | Searchable supported-language list | None (prompt on first use) |
 | Hover-to-pause | On / Off | Off |
 
 - The native language setting controls the target language for all translations displayed in the extension.
-- If no native language is configured, the system shall prompt the user to choose it from the supported language list on their first phrase selection, before the translation is shown. There is no automatic detection or pre-filled suggestion in MVP.
+- The supported-language list is a fixed set defined by the system. The picker shall let the user type to filter the list (the set of languages is long), and shall only offer languages the system can translate to.
+- If no native language is configured, the system shall prompt the user to choose it from the supported-language list on their first phrase selection, before the translation is shown. There is no automatic detection or pre-filled suggestion in MVP.
 
 ---
 
@@ -200,7 +201,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
-| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the supported list before the phrase card shows a translation. No automatic detection or pre-fill. |
+| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the searchable supported list (type to filter) before the phrase card shows a translation. No automatic detection or pre-fill. |
 | AC-49 | The phrase card displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
 | AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |

@@ -63,7 +63,7 @@ Tiers:
 **Configuration flow**
 
 - As a learner, I can access the settings panel from the YouTube sidebar while watching a video.
-- As a learner, on my first phrase selection the extension asks me which language I want to see translations in, so I set it once before any translation appears.
+- As a learner, on my first phrase selection the extension asks me which language I want to see translations in — I can type to find it quickly in the list — so I set it once before any translation appears.
 - As a learner, I can configure my native language in settings so that translations on phrase cards appear in the language I understand.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 

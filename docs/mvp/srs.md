@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-06-14 | **Status:** Draft
+**Updated:** 2026-06-15 | **Status:** Draft
 
 ---
 
@@ -124,7 +124,7 @@ The system shall enforce tier-based card limits and manage subscription state vi
 
 - The system shall enforce a 100-card limit for anonymous and registered free users.
 - The system shall grant unlimited card storage to subscribed users.
-- The system shall present an Upgrade action that opens a Stripe hosted Payment Link.
+- The system shall present an Upgrade action that opens a Stripe hosted Payment Link. Upgrading requires a signed-in account (the payment is tied to the account); a signed-out user is routed to sign-up / sign-in before the Payment Link opens.
 - A Stripe webhook shall update the user's subscription status in Supabase upon successful payment.
 - The system shall reflect an active subscription by removing the card limit for that account.
 - When a subscription ends, the system shall revert the account to the free tier. Existing cards remain accessible; new saves are blocked while the account is over the 100-card limit.
@@ -203,5 +203,5 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the supported list before the phrase card shows a translation. No automatic detection or pre-fill. |
 | AC-49 | The phrase card displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
-| AC-51 | Subscribing via the Stripe Payment Link removes the 100-card limit for the account after the webhook confirms payment. |
+| AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |
 | AC-52 | When a subscription ends, the account reverts to the free tier; existing cards remain viewable and new saves are blocked while over the 100-card limit. |

@@ -47,7 +47,7 @@
         <mxCell id="write" value="Write to local store&#10;(confirm after local write)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="290" y="900" width="220" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="sync" value="Registered? sync to Supabase&#10;(fire-and-forget)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+        <mxCell id="sync" value="Registered? sync via Node&#10;(fire-and-forget)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
           <mxGeometry x="290" y="980" width="220" height="50" as="geometry" />
         </mxCell>
 

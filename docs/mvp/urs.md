@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-06-14 | **Status:** Draft
+**Updated:** 2026-06-15 | **Status:** Draft
 
 ---
 
@@ -89,6 +89,7 @@ Tiers:
 
 - As a learner, when I reach my 100-card limit, I can still view and replay all my saved phrases but cannot save new ones until I upgrade.
 - As a learner, I can see how many cards I have left before reaching the limit.
+- As a learner, I sign in (or create an account) before subscribing, so my subscription is tied to my account and stays with my phrases.
 - As a learner, I can subscribe to remove the card limit and save an unlimited number of phrases.
 - As a learner, when my subscription ends, my account returns to the free tier; my existing cards stay viewable, but I cannot save new ones while I am over the 100-card limit.
 

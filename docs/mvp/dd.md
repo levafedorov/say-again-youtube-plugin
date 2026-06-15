@@ -72,7 +72,7 @@ Each decision is numbered so we can review them one by one.
 - Auth is the one place Supabase is still "felt": fully removing Supabase later means replacing the auth implementation behind Node. The client stays unaffected because it only ever knows an opaque token and the Node API.
 
 ### DD-06 — Stripe via hosted Payment Link
-**Decision:** Upgrade opens a Stripe **Payment Link** (no in-extension card form). A Stripe webhook → Node → Supabase updates subscription status.
+**Decision:** Upgrade opens a Stripe **Payment Link** (no in-extension card form). A Stripe webhook → Node → Supabase updates subscription status. Upgrade **requires a signed-in account**: the extension appends `?client_reference_id=<user_id>` to the link so the webhook can tie the payment back to the user (see §5, DD-09); a signed-out user is routed to the auth page first.
 **Rationale:** matches the agreed MVP scope (validate willingness to pay without building full billing UI). No PCI surface in the extension.
 
 ### DD-07 — Styling via CSS Modules, injected into the shadow root
@@ -85,7 +85,7 @@ Each decision is numbered so we can review them one by one.
 
 ### DD-09 — Account UX across three surfaces (the popup cannot auto-open)
 **Decision:** Account features are split across three surfaces:
-- **Sidebar** (on YouTube, fully under our control) — every message we need to show proactively: the card counter, the limit-reached notice, the account nudge, the **Upgrade** button (opens the Stripe Payment Link in a new tab — works without the popup), and a "Create account / Sign in" button that opens the auth page.
+- **Sidebar** (on YouTube, fully under our control) — every message we need to show proactively: the card counter, the limit-reached notice, the account nudge, the **Upgrade** button (opens the Stripe Payment Link in a new tab — works without the popup; **requires a signed-in account**, so for a signed-out user it routes to the auth page first, then opens the link with the user's `client_reference_id` — see DD-06, §5), and a "Create account / Sign in" button that opens the auth page.
 - **Popup** (toolbar icon) — the passive account hub the user opens deliberately: status, Sign out, Upgrade. When signed out it routes to the auth page.
 - **Auth page** (`auth.html` in a new tab) — the one place the sign up / sign in forms live; on first sign-in it runs the local→cloud upload.
 **Rationale:** browsers only open the popup on an explicit icon click — it cannot be shown automatically (e.g. on hitting the card limit), so anything proactive must live in the sidebar. The sign-in forms live on a single real extension page (reliable, full-size, never injected into the YouTube DOM), reached from both the sidebar and the popup, so the form is not duplicated. On Sign out, the local card cache is cleared and the on-page list empties; signing back in re-hydrates it from the cloud.
@@ -121,8 +121,8 @@ Each decision is numbered so we can review them one by one.
 ## 4. Frontend Design
 
 ### 4.1 Entrypoints (WXT)
-- **Content script** (`youtube.com/watch*`) — capture, replay, sidebar phrase list, settings panel, first-run language prompt. Also hosts all **proactive** account messaging (see DD-09): card counter, limit-reached notice, account nudge, the Upgrade button, and a "Create account / Sign in" button. Mounts the shadow-root UI.
-- **Background service worker** — owns the Supabase session/auth token, orchestrates sync (local ↔ cloud), routes translation requests to the backend, and brokers `chrome.storage` access. Keeping network + token logic here keeps secrets/tokens out of the page context.
+- **Content script** (`youtube.com/watch*`) — capture, replay, sidebar phrase list, settings panel, first-run language prompt. Also hosts all **proactive** account messaging (see DD-09): card counter, limit-reached notice, account nudge, the Upgrade button (requires sign-in — DD-09), and a "Create account / Sign in" button. Mounts the shadow-root UI.
+- **Background service worker** — owns the Supabase session/auth token, hosts the **SyncEngine** and **MergeService** (§4.7), routes translation requests to the backend, and brokers `chrome.storage` access. Keeping network + token logic here keeps secrets/tokens out of the page context.
 - **Popup** (toolbar icon) — passive account hub the user opens themselves: signed-in email, subscription status, Sign out, Upgrade. When signed out, it routes to the auth page.
 - **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for the sign up / sign in forms; on first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup.
 
@@ -151,8 +151,8 @@ Promotes two prototype findings into the MVP design:
 ### 4.4 State (Pinia)
 Three stores, each backed by the storage repository:
 - **Phrases** — in-memory card list, reads/writes through the storage repository.
-- **Settings** — native language, hover-to-pause preference.
-- **Auth** — session, user identity, subscription status and card limit.
+- **Settings** — native language, hover-to-pause preference. For registered users these are read from `GET /profile` and changes are written back via `PATCH /profile` **while online** — offline the settings are read-only (§4.7); for anonymous users they live only in `chrome.storage.local` and stay editable offline.
+- **Auth** — session, user identity, subscription status and card limit. The subscription status and limit come from `GET /profile` (§5).
 
 ### 4.5 Storage layer
 A repository abstraction sits behind the stores so the persistence backend can change without touching UI:
@@ -163,11 +163,28 @@ MVP uses `chrome.storage.local` for the local layer for everyone — the 100-car
 ### 4.6 Translation client
 On phrase-card open, the client requests a translation via the background worker → `POST /translate`. Results are cached (in-memory + persisted with the card on save). If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later (SRS 4.6). The translation API **key is never in the client** — see §8.
 
-### 4.7 Sync service
-For registered users the background worker reconciles the local cache with the cloud **through the Node backend** (never Supabase directly):
-- **First sign-in:** upload all local cards; Node skips any `(platform, video_id, timestamp)` already present (dedup → AC-21), additionally backstopped by a DB unique constraint (§6).
-- **Steady state:** the cloud is authoritative; cards hydrate via Node into the local cache on load.
-MVP intentionally omits multi-device offline merge / conflict resolution (target-stage; the broader merge component is tracked separately).
+The target language is fixed at capture in the card's `translation_lang`. Changing the native language later does **not** re-translate already-saved cards — each keeps the translation captured at save time (the sidebar may therefore show a mix of languages). A `pending` card's retry uses the card's stored `translation_lang`, **not** the current setting, so a card dispatched before a language change is still filled in the language the user expected when they saved it.
+
+### 4.7 Sync and merge
+Two separate modules in the background worker sit on top of the storage repository (§4.5) and reach the cloud **only through the Node backend** (never Supabase directly). They are split because they differ in lifecycle and algorithm: a one-shot set reconciliation vs. a continuous operation stream.
+
+**MergeService — one-shot, on first sign-in.** Reconciles the anonymous local set into the cloud account: uploads all local cards, skipping any `(platform, video_id, timestamp, phrase_text)` already present (dedup → AC-21), backstopped by a DB unique constraint (§6). It also **merges** the locally chosen settings (native language, hover-to-pause) into the profile via `PATCH /profile` **non-destructively**: a field already set in the cloud (e.g. from another device) is kept, and only unset profile fields are filled from local — so a language picked while anonymous is not lost and an existing cloud preference is not clobbered. The card upload is set-vs-set reconciliation with dedup only — **no conflict resolution** (target-stage, T-4); this is the seam where full merge grows. MVP merge does not archive on limit overflow (deferred, T-5).
+
+**SyncEngine — continuous, steady state.** Keeps this device's local mutations and the cloud eventually consistent:
+- *Save / delete:* the change is written to the local cache first — the confirmation is based on that write (non-blocking, SRS Reliability) — and recorded as an operation in a durable **outbox** in `chrome.storage.local`.
+- *Flush:* a background task sends queued operations to Node (`POST /cards`, `DELETE /cards/:id`) and clears them on success; while offline they stay queued and retry on reconnect, so no local change is lost.
+- *Coalescing:* operations are keyed by the card's client-generated id — a create followed by a delete of the same id while both are still pending cancel out and nothing is sent (covers save-then-delete while offline).
+- *Ordering on reconnect:* the outbox is flushed **up** before hydrating **down**, so a delete made offline reaches the cloud before the cache is re-read — a deleted card cannot reappear via hydration.
+- *Idempotency:* the client-generated id makes a retried create safe; deleting an already-absent card is treated as success.
+- *Hydrate:* in steady state the cloud is authoritative; cards load via Node into the local cache.
+
+**Profile / settings sync (not the card outbox).** The profile is a single small record, so it does **not** use the SyncEngine outbox — it is a last-write-wins sync of one record:
+- *Down:* `GET /profile` on load / sign-in populates the Settings store and the subscription fields of the Auth store (§4.4).
+- *Up:* a registered user's setting change is applied locally and written online via `PATCH /profile`.
+- *Offline (registered):* settings editing **requires connectivity** — the settings controls are read-only when offline. We deliberately do not build offline settings durability (a buffered/dirty-flag sync) for MVP. Anonymous users' settings are local-only and stay editable offline.
+- `subscription_status` flows **down only** (webhook-owned, §5) and is re-fetched via `GET /profile`; the client never writes it.
+
+MVP intentionally omits multi-device offline merge / conflict resolution (target-stage, T-4); the single-device durability above is what the reliability NFR requires, and the MergeService seam is where multi-device merge later grows.
 
 ### 4.8 UI reference (prototype look-and-feel, carried into MVP)
 
@@ -194,9 +211,16 @@ The MVP preserves the prototype's validated visuals (DD-01, DD-02, DD-07). The s
 A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it.
 
 - **Auth** (`/auth/*`) — sign up / sign in / sign out / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node.
-- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds)`.
+- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order (AC-04) survives the first-sign-in upload.
+- **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created on sign-up with `subscription_status = free`.
+  - **`GET /profile`** — returns `native_language`, `hover_to_pause`, `subscription_status` and the derived card limit. This is the source for both the Settings store and the subscription fields of the Auth store (§4.4).
+  - **`PATCH /profile`** — updates **only** the mutable settings (`native_language`, `hover_to_pause`). `subscription_status` is **not** client-writable — it is set only by the Stripe webhook — so the client cannot grant itself a subscription.
 - **`POST /translate`** — body `{ text, targetLang }`. Calls the third-party translation API using the server-held key, applies a response cache, returns `{ translation }`.
-- **`POST /webhooks/stripe`** — verifies the Stripe signature, maps the event (checkout completed / subscription updated / canceled) to a subscription status, and writes it to the user's row.
+- **`POST /webhooks/stripe`** — verifies the Stripe signature, **resolves the user**, maps the event to a subscription status, and writes it to that user's `profiles` row. User resolution depends on the event:
+  - **`checkout.session.completed`** (first payment): the user is `session.client_reference_id` — the extension appends `?client_reference_id=<user_id>` when opening the Payment Link (DD-06). Node also stores `session.customer` as `stripe_customer_id` on that row.
+  - **`customer.subscription.updated` / `.deleted`** (renewal, cancel): these carry no `client_reference_id`, so the user is found by the previously stored `stripe_customer_id`.
+
+  Handling is **idempotent** (Stripe may redeliver an event) — status is written via upsert. See `dd/07-subscription-user-mapping.drawio`.
 
 Deployment: any container/Node host (Railway / Fly / Render). HTTPS only.
 
@@ -230,21 +254,21 @@ Primary key: composite `(platform, video_id)` — the natural key for upsert.
 | translation_status | text | `pending` \| `done` |
 | translation_lang | text | target language the translation is in |
 | timestamp_seconds | numeric | |
-| created_at | timestamptz | save date |
+| created_at | timestamptz | client-set save date; preserved on upload (keeps AC-04 order) |
 | updated_at | timestamptz | |
 
-Composite FK `(platform, video_id)` → `videos(platform, video_id)`. Unique constraint `(user_id, platform, video_id, timestamp_seconds)` → enforces dedup on upload (AC-21).
+Composite FK `(platform, video_id)` → `videos(platform, video_id)`. Unique constraint `(user_id, platform, video_id, timestamp_seconds, phrase_text)` → enforces dedup on upload (AC-21). Every column in the key is load-bearing: the user scopes the dedup, `(platform, video_id)` identifies the video, `timestamp_seconds` distinguishes the same phrase spoken at different moments, and `phrase_text` distinguishes different phrases captured at the same moment (one caption line = one timestamp, §4.3). Dedup is **exact** `phrase_text` equality (no trim/case-folding) — the re-uploaded local card carries the identical stored string, so an exact match is sufficient. Raw `phrase_text` is indexed directly in MVP; the migration to a hashed key for long phrases is deferred (`considerations.md` T-4).
 
 **Relationships:** one `videos` row has many `cards` (1—N); one user has many `cards` (1—N). `cards` is the link that carries the phrase data, so users↔videos is effectively many-to-many *through* it (no separate join table). The card→video reference is the natural key `(platform, video_id)` (text), which keeps offline-created cards valid without a server round-trip — the active `VideoPlayerAdapter` stamps both on capture. `platform` defaults to `youtube` in MVP and is part of the key so a second platform (e.g. Bilibili via `VideoPlayerAdapter`) can coexist without a schema change (T-13). Local storage is denormalized (each card carries its video info); the Node backend normalizes into `videos` + `cards` on upload and re-joins on read.
 
 **`profiles`**
 | Column | Type | Notes |
 |---|---|---|
-| user_id | uuid PK FK → auth.users | |
-| native_language | text | settings sync |
-| hover_to_pause | boolean | settings sync |
-| subscription_status | text | `free` \| `active` \| `canceled` |
-| stripe_customer_id | text | nullable |
+| user_id | uuid PK FK → auth.users | row created on sign-up |
+| native_language | text | settings sync; read/written via `/profile` (§5) |
+| hover_to_pause | boolean | settings sync; read/written via `/profile` (§5) |
+| subscription_status | text | `free` \| `active` \| `canceled`; server-managed (Stripe webhook only), not client-writable |
+| stripe_customer_id | text | nullable; set from `session.customer` on first checkout (user mapped via `client_reference_id`); the key for matching later subscription events (§5) |
 
 Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation is enforced in the Node backend (every query scoped to the caller); database RLS may be kept as a defense-in-depth backstop.
 
@@ -255,7 +279,7 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 - **Capture + translation** — `dd/02-capture-translation-flow.drawio`: hover-pause → select (drag fix) → resolve timestamp (MutationObserver) → build card → request translation → render → Save → local write → (registered) sync.
 - **Replay** — `dd/03-replay-flow.drawio`: same-video → `seekTo` directly; cross-video → full reload via `navigateTo` (YouTube's SPA router ignores synthetic navigation — `cross-video-navigation.md`). State survives because cards are persisted (local/cloud), so reload is acceptable.
 - **Sign-in & local→cloud upload** — `dd/04-signin-sync-flow.drawio`.
-- **Subscription** — `dd/05-subscription-stripe-flow.drawio`: Upgrade → Payment Link → Stripe → webhook → Node → Supabase status → extension lifts the limit.
+- **Subscription** — `dd/05-subscription-stripe-flow.drawio` (happy path) and `dd/07-subscription-user-mapping.drawio` (how a payment is tied to a user): signed-in Upgrade → Payment Link with `client_reference_id` → Stripe → webhook → Node resolves the user (via `client_reference_id` on first payment, via `stripe_customer_id` on later events) and writes status → Supabase → extension re-fetches the profile and lifts the limit.
 
 ---
 
@@ -304,3 +328,4 @@ Out of MVP, with existing notes: full library page (`architecture-library-page.m
 | `04-signin-sync-flow.drawio` | Sequence | Sign-in and first-time local→cloud upload with dedup |
 | `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update |
 | `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards`, `profiles` |
+| `07-subscription-user-mapping.drawio` | Flowchart | How a payment maps to a user: sign-in gate, `client_reference_id` on first payment, `stripe_customer_id` lookup on later events |

@@ -105,15 +105,16 @@ Each decision is numbered so we can review them one by one.
 ### DD-11 — Testing strategy (MVP scope)
 **Decision:** **Vitest** is the single test runner for both packages. No Vue Test Utils, no E2E browser automation in MVP.
 
-| Layer | What to test | Tool |
+| Layer | Tool | Target coverage |
 |---|---|---|
-| Backend | API endpoints (`/auth`, `/cards`, `/translate`, `/webhooks/stripe`) | Vitest + Hono test client |
-| Pinia stores | Business logic — card limit, dedup, subscription status | Vitest (`setActivePinia`) |
+| Backend API endpoints | Vitest + Hono test client | ~80% |
+| Pinia stores + pure composables | Vitest | ~70% |
+| YouTube-DOM-dependent code | Manual testing on YouTube | — |
 | Vue components | Skip for MVP | — |
-| E2E (browser extension) | Skip for MVP | — |
+| E2E | Skip for MVP | — |
 
-**Rationale:** most business logic lives in Pinia stores and the Node backend, not in Vue components. Stores are plain TypeScript and test without mounting any component — no Vue Test Utils needed. Backend endpoints are the critical boundary (see DD-04) and integration-test cleanly with Hono's built-in test client. Vue component tests and E2E add setup cost that is not justified at MVP scale; the prototype already validated the core UI flows in a real browser.
-**Revisit when:** SRS review flow (complex multi-state component logic) is added, or component bugs become a recurring source of regressions.
+**Rationale:** backend endpoints are the critical boundary (DD-04) and test cleanly in isolation. Stores and pure composables contain business logic that is straightforward to unit-test. Code tightly coupled to YouTube's live DOM (player, subtitles, mutations) cannot be meaningfully tested in a synthetic environment — manual testing on YouTube is the only reliable option. Vue component tests and E2E are not justified at MVP scale.
+**Revisit when:** SRS review flow is added, or component/DOM bugs become a recurring source of regressions.
 
 ---
 
@@ -148,9 +149,10 @@ Promotes two prototype findings into the MVP design:
 - **Timestamps — indexed per caption line** (`timestamp-capture-improvement.md`): a `MutationObserver` records `video.currentTime` in a `WeakMap` keyed by each caption line (`.ytp-caption-segment`) as it appears in the DOM. The card timestamp is the appearance time of the line containing the **first selected word**, **minus a small head-start** (~0.5–1 s) so replay begins just before the phrase rather than after it — captions, especially auto-generated ones, appear in the DOM a beat *after* the words are spoken. If no indexed entry exists, fall back to `currentTime − offset`. Per-word indexing (finer precision inside long auto-generated rolling lines) is a deferred refinement — see `considerations.md` T-12. This is an explicit MVP-stage upgrade over the prototype's fixed-offset guess.
 
 ### 4.4 State (Pinia)
-- `usePhrasesStore` — in-memory list, reads/writes through the storage repository.
-- `useSettingsStore` — native language, hover-to-pause.
-- `useAuthStore` — session, user, subscription status / card limit.
+Three stores, each backed by the storage repository:
+- **Phrases** — in-memory card list, reads/writes through the storage repository.
+- **Settings** — native language, hover-to-pause preference.
+- **Auth** — session, user identity, subscription status and card limit.
 
 ### 4.5 Storage layer
 A repository abstraction sits behind the stores so the persistence backend can change without touching UI:
@@ -268,7 +270,7 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 - Privacy disclosure: selected phrase text is sent to a third-party translation service.
 
 **Performance measurement**
-- NFR boundaries (card ≤500 ms, same-video replay ≤1 s, translation ≤500 ms cached / ≤2 s fresh) are measured with `performance.mark()` / `performance.measure()` at event boundaries. **Lighthouse is not used** for MVP — it does not meaningfully apply to a `chrome-extension://` surface or to measuring our code on youtube.com (`lighthouse-future.md`).
+- NFR boundaries (card ≤500 ms, same-video replay ≤1 s, translation ≤500 ms cached / ≤2 s fresh) are measured via the browser Performance API at event boundaries. **Lighthouse is not used** for MVP — it does not meaningfully apply to a `chrome-extension://` surface or to measuring our code on youtube.com (`lighthouse-future.md`).
 
 **Offline / failure handling**
 - Backend down → still capture & save with `translation_status = pending`; retry later.

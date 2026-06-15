@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-06-14 | **Status:** Draft
+**Updated:** 2026-06-15 | **Status:** Draft
 
 ---
 
@@ -37,9 +37,9 @@ See `dd/01-system-architecture.drawio`.
 
 Each decision is numbered so we can review them one by one.
 
-### DD-01 — Keep the prototype frontend stack
-**Decision:** WXT (builder), Vue 3, Pinia (state). Unchanged from `docs/prototype/spec.md`.
-**Rationale:** validated in the prototype; no reason to churn. WXT gives MV3 + Firefox builds from one codebase and the shadow-root UI helper we already rely on.
+### DD-01 — Frontend stack
+**Decision:** WXT (builder), Vue 3, Pinia (state), TypeScript. WXT, Vue 3, and Pinia are carried over from the prototype; TypeScript is added for MVP.
+**Rationale:** WXT gives MV3 + Firefox builds from one codebase and the shadow-root UI helper we already rely on. TypeScript is the natural fit for this stack (WXT and Vue 3 are TypeScript-first) and pays off immediately on the `VideoPlayerAdapter` interface and the Pinia stores, where untyped code would hide bugs at the boundaries between layers.
 
 ### DD-02 — Replace Headless UI with Reka UI
 **Decision:** Drop Headless UI as the component primitive library; adopt **Reka UI** (the actively maintained successor to Radix Vue, v2.x).
@@ -60,7 +60,7 @@ Each decision is numbered so we can review them one by one.
 **Rationale:** direct carry-over of the prototype rule in `shadow-root-teleport-issue.md`. Shadow-DOM correctness is broader than the teleport target — focus trapping, outside-click detection, and `aria-*` id references can also break across the shadow boundary. Rendering inline (no portal) keeps content, styles, and focus inside one boundary. The Dialog focus trap must be validated early on the real shadow-root mount.
 
 ### DD-04 — All backend logic through one Node.js 24 service
-**Decision:** Everything networked goes through a single **Node.js 24** service (current active LTS, supported to Apr 2028) using a lightweight framework (**Hono** recommended). The extension talks **only** to this service — card sync, translation, authentication, and the Stripe webhook. We do **not** use Supabase Edge Functions, and the extension never calls Supabase directly.
+**Decision:** Everything networked goes through a single **Node.js 24 + TypeScript** service (current active LTS, supported to Apr 2028) using a lightweight framework (**Hono** recommended). The extension talks **only** to this service — card sync, translation, authentication, and the Stripe webhook. We do **not** use Supabase Edge Functions, and the extension never calls Supabase directly.
 **Rationale:** the Node API is a deliberate **boundary**. Because every client (extension today, mobile/web later — `architecture-platform-abstraction.md`) talks only to our API, Supabase is hidden behind it and can be replaced later without touching any client. This is the vendor-neutral seam the product owner asked for.
 **Trade-off accepted (see `considerations.md`):** more of our own code and one Node service to operate, versus the near-zero-ops alternative of going direct to Supabase / using Edge Functions. We take the extra code to own the boundary.
 
@@ -89,6 +89,18 @@ Each decision is numbered so we can review them one by one.
 - **Popup** (toolbar icon) — the passive account hub the user opens deliberately: status, Sign out, Upgrade. When signed out it routes to the auth page.
 - **Auth page** (`auth.html` in a new tab) — the one place the sign up / sign in forms live; on first sign-in it runs the local→cloud upload.
 **Rationale:** browsers only open the popup on an explicit icon click — it cannot be shown automatically (e.g. on hitting the card limit), so anything proactive must live in the sidebar. The sign-in forms live on a single real extension page (reliable, full-size, never injected into the YouTube DOM), reached from both the sidebar and the popup, so the form is not duplicated. On Sign out, the local card cache is cleared and the on-page list empties; signing back in re-hydrates it from the cloud.
+
+### DD-10 — Monorepo with pnpm workspaces
+**Decision:** Extension and backend live in one repository, structured as a **pnpm workspace monorepo** with three packages:
+```
+/
+  packages/
+    extension/   — WXT + Vue 3 + TypeScript (browser extension)
+    backend/     — Node.js 24 + Hono + TypeScript (API service)
+    shared/      — shared TypeScript types (API request/response contracts)
+```
+**Rationale:** both packages are TypeScript, so the API contract between them can be expressed as types in `shared/` and imported by both sides — if a backend endpoint changes and the extension client is not updated, the compiler catches it immediately. A single repository also means atomic commits when a feature spans both packages, and one CI pipeline for the whole system.
+**Trade-off accepted:** slightly more tooling setup (pnpm workspaces, per-package `tsconfig`) versus two separate repositories with simpler individual setups. The shared-types benefit makes this worthwhile from day one.
 
 ---
 

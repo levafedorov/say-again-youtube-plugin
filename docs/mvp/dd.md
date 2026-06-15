@@ -102,6 +102,19 @@ Each decision is numbered so we can review them one by one.
 **Rationale:** both packages are TypeScript, so the API contract between them can be expressed as types in `shared/` and imported by both sides — if a backend endpoint changes and the extension client is not updated, the compiler catches it immediately. A single repository also means atomic commits when a feature spans both packages, and one CI pipeline for the whole system.
 **Trade-off accepted:** slightly more tooling setup (pnpm workspaces, per-package `tsconfig`) versus two separate repositories with simpler individual setups. The shared-types benefit makes this worthwhile from day one.
 
+### DD-11 — Testing strategy (MVP scope)
+**Decision:** **Vitest** is the single test runner for both packages. No Vue Test Utils, no E2E browser automation in MVP.
+
+| Layer | What to test | Tool |
+|---|---|---|
+| Backend | API endpoints (`/auth`, `/cards`, `/translate`, `/webhooks/stripe`) | Vitest + Hono test client |
+| Pinia stores | Business logic — card limit, dedup, subscription status | Vitest (`setActivePinia`) |
+| Vue components | Skip for MVP | — |
+| E2E (browser extension) | Skip for MVP | — |
+
+**Rationale:** most business logic lives in Pinia stores and the Node backend, not in Vue components. Stores are plain TypeScript and test without mounting any component — no Vue Test Utils needed. Backend endpoints are the critical boundary (see DD-04) and integration-test cleanly with Hono's built-in test client. Vue component tests and E2E add setup cost that is not justified at MVP scale; the prototype already validated the core UI flows in a real browser.
+**Revisit when:** SRS review flow (complex multi-state component logic) is added, or component bugs become a recurring source of regressions.
+
 ---
 
 ## 4. Frontend Design

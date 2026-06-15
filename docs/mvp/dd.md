@@ -103,6 +103,10 @@ See `dd/01-system-architecture.drawio`.
 
 **Rationale:** backend endpoints are the critical boundary (DD-04) and test cleanly in isolation. Stores and pure composables contain business logic that is straightforward to unit-test. Code tightly coupled to YouTube's live DOM (player, subtitles, mutations) cannot be meaningfully tested in a synthetic environment — manual testing on YouTube is the only reliable option.
 
+### DD-12 — Request validation with Zod 4 Mini (schemas in `shared/`)
+**Decision:** Validate all backend inputs — request bodies for `/cards`, `/profile`, `/translate`, and the Stripe webhook payload — with **Zod 4 Mini** (`zod/v4-mini`). The schemas live in the `shared/` package (DD-10): the backend validates against them at runtime, and both packages derive their TypeScript types from the same schemas.
+**Rationale:** one definition yields both runtime validation and static types, so the API contract cannot drift between extension and backend. Zod 4 Mini's functional API is tree-shakeable, keeping unused schema code out of the extension bundle (memory / UI-render NFRs).
+
 ---
 
 ## 4. Frontend Design
@@ -147,7 +151,7 @@ A repository abstraction sits behind the stores so the persistence backend can c
 The local layer is `chrome.storage.local` for everyone — the 100-card free cap fits well within quota.
 
 ### 4.6 Translation client
-On phrase-card open, the client requests a translation via the background worker → `POST /translate`. Results are cached (in-memory + persisted with the card on save). If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later. The translation API **key is never in the client** — see §8.
+On phrase-card open, the client requests a translation via the background worker → `POST /translate`. The translation is persisted with the card on save, so reopening a saved card shows it instantly without another request. If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later. The translation API **key is never in the client** — see §8.
 
 The target language is fixed at capture in the card's `translation_lang`. Changing the native language later does **not** re-translate already-saved cards — each keeps the translation captured at save time (the sidebar may therefore show a mix of languages). A `pending` card's retry uses the card's stored `translation_lang`, **not** the current setting, so a card dispatched before a language change is still filled in the language the user expected when they saved it.
 
@@ -190,14 +194,14 @@ The screenshots below are the visual reference for the core surfaces; exact copy
 
 ## 5. Backend Design (Node.js 24)
 
-A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it.
+A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it. It talks to Supabase through the official `@supabase/supabase-js` client (Auth + Postgres) and to Stripe through the official `stripe` Node SDK (webhook signature verification). Request bodies are validated with Zod 4 Mini schemas from `shared/` (DD-12).
 
 - **Auth** (`/auth/*`) — sign up / sign in / sign out / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node.
 - **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order survives the first-sign-in upload.
 - **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created on sign-up with `subscription_status = free`.
   - **`GET /profile`** — returns `native_language`, `hover_to_pause`, `subscription_status` and the derived card limit. This is the source for both the Settings store and the subscription fields of the Auth store (§4.4).
   - **`PATCH /profile`** — updates **only** the mutable settings (`native_language`, `hover_to_pause`). `subscription_status` is **not** client-writable — it is set only by the Stripe webhook — so the client cannot grant itself a subscription.
-- **`POST /translate`** — body `{ text, targetLang }`; `targetLang` is validated against the shared supported-language list (§4.4) before any call. Calls the third-party translation API using the server-held key, applies a response cache, returns `{ translation }`.
+- **`POST /translate`** — body `{ text, targetLang }`; `targetLang` is validated against the shared supported-language list (§4.4) before any call. Calls the third-party translation API using the server-held key and returns `{ translation }`.
 - **`POST /webhooks/stripe`** — verifies the Stripe signature, **resolves the user**, maps the event to a subscription status, and writes it to that user's `profiles` row. User resolution depends on the event:
   - **`checkout.session.completed`** (first payment): the user is `session.client_reference_id` — the extension appends `?client_reference_id=<user_id>` when opening the Payment Link (DD-06). Node also stores `session.customer` as `stripe_customer_id` on that row.
   - **`customer.subscription.updated` / `.deleted`** (renewal, cancel): these carry no `client_reference_id`, so the user is found by the previously stored `stripe_customer_id`.

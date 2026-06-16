@@ -57,12 +57,19 @@ See `dd/01-system-architecture.drawio`.
 **Rationale:** the Node API is a deliberate **boundary**. Because every client talks only to our API, Supabase is hidden behind it and can be replaced later without touching any client.
 
 ### DD-05 — Supabase as the backing store behind Node (auth via Option 1)
-**Decision:** Supabase is used **only behind the Node service**: Postgres for data, Supabase Auth for identity. The extension holds an opaque session token and always sends it to Node; Node verifies it and performs all data access. Authentication uses **Supabase Auth server-side (Option 1)** — Node delegates sign up / sign in to Supabase Auth rather than rolling its own password handling.
-**Rationale:** keeps the swappable boundary from DD-04 while avoiding building our own auth (password hashing, sessions, reset). Per-user isolation is enforced in Node application code — every query is scoped to the caller.
+**Decision:** Supabase is used **only behind the Node service**: Postgres for data, Supabase Auth for identity. The extension holds an opaque session token and always sends it to Node; Node verifies it and performs all data access. Authentication uses **Supabase Auth server-side (Option 1)** — Node delegates sign up / sign in / **password reset** to Supabase Auth rather than rolling its own password handling.
 
-### DD-06 — Stripe via hosted Payment Link
+Two sign-in methods are offered, both via Supabase Auth:
+- **Email + password** — sign-up requires **email confirmation** via a **6-digit OTP code**: Supabase emails the code (the email template uses `{{ .Token }}`, not a link), the user enters it on the auth page, and Node verifies it (`verifyOtp`, type `signup`) to activate and sign in the account. **Password reset** works the same way — Supabase emails a recovery code, the user enters it on the auth page with a new password, and Node verifies the code (`verifyOtp`, type `recovery`) then sets the password (`updateUser`). Using codes instead of clickable links is deliberate: an email link can't open a `chrome-extension://` page, so codes keep the whole flow inside our auth page with **no hosted web page** (considerations T-22). Supabase has no hosted "set new password" UI, so a link would have forced us to host one anyway.
+- **Google OAuth** — accounts arrive pre-verified, so no separate confirmation step. The OAuth dance is the **one** place a browser-level redirect touches Supabase directly: the extension obtains the provider authorize URL from Node (`POST /auth/oauth/google`, which calls Supabase `signInWithOAuth({ skipBrowserRedirect: true })`), runs it through `chrome.identity.launchWebAuthFlow` with the extension's `chromiumapp.org` redirect, and Supabase returns the session in the redirect fragment. This is a **user-agent redirect to the identity provider, not a data API call**, so it does not violate DD-04 — and the returned tokens still flow to the background worker, the sole token owner (§4.1), exactly as the email/password path does. Requires the `identity` browser permission (CON-10).
+
+**Rationale:** keeps the swappable boundary from DD-04 while avoiding building our own auth (password hashing, sessions, reset, OAuth). Per-user isolation is enforced in Node application code — every query is scoped to the caller.
+
+### DD-06 — Stripe via hosted Payment Link, managed via Customer Portal
 **Decision:** Upgrade opens a Stripe **Payment Link** (no in-extension card form). A Stripe webhook → Node → Supabase updates subscription status. Upgrade **requires a signed-in account**: the extension appends `?client_reference_id=<user_id>` to the link so the webhook can tie the payment back to the user (see §5, DD-09); a signed-out user is routed to the auth page first.
-**Rationale:** validates willingness to pay without building full billing UI. No PCI surface in the extension.
+
+**Managing / cancelling** a subscription is delegated to the **Stripe Customer Portal** — there is no in-extension billing UI. A "Manage subscription" control (sidebar + popup, DD-09) calls Node (`POST /billing/portal`), which creates a Stripe billing-portal session for the caller's stored `stripe_customer_id` (§6) and returns the one-time URL; the extension opens it in a new tab. The user cancels there; Stripe then fires `customer.subscription.deleted` / `.updated`, which the **existing** webhook (§5.3) maps to `canceled` — so cancellation needs no new server logic beyond creating the portal session.
+**Rationale:** validates willingness to pay and lets users self-serve cancellation without building any billing UI. No PCI surface in the extension; Stripe owns the entire payment and cancellation flow.
 
 ### DD-07 — Styling via CSS Modules, injected into the shadow root
 **Decision:** Component styles use **CSS Modules** (scoped, no global leakage). The compiled CSS is injected into the **shadow root** (via WXT's shadow-root UI), never `document.head`. No utility framework.
@@ -75,8 +82,8 @@ See `dd/01-system-architecture.drawio`.
 ### DD-09 — Account UX across three surfaces (the popup cannot auto-open)
 **Decision:** Account features are split across three surfaces:
 - **Sidebar** (on YouTube, fully under our control) — every message we need to show proactively: the card counter, the limit-reached notice, the account nudge, the **Upgrade** button (opens the Stripe Payment Link in a new tab — works without the popup; **requires a signed-in account**, so for a signed-out user it routes to the auth page first, then opens the link with the user's `client_reference_id` — see DD-06, §5), and a "Create account / Sign in" button that opens the auth page.
-- **Popup** (toolbar icon) — the passive account hub the user opens deliberately: status, Sign out, Upgrade. When signed out it routes to the auth page.
-- **Auth page** (`auth.html` in a new tab) — the one place the sign up / sign in forms live; on first sign-in it runs the local→cloud upload.
+- **Popup** (toolbar icon) — the passive account hub the user opens deliberately: status, Sign out, and the subscription control (Upgrade when free, **Manage subscription** → Stripe Customer Portal when subscribed, DD-06). When signed out it routes to the auth page.
+- **Auth page** (`auth.html` in a new tab) — the one place authentication lives: email/password sign up / sign in, **Continue with Google** (OAuth), **Forgot password?**, and password-recovery (all DD-05); on first sign-in it runs the local→cloud upload.
 **Rationale:** browsers only open the popup on an explicit icon click — it cannot be shown automatically (e.g. on hitting the card limit), so anything proactive must live in the sidebar. The sign-in forms live on a single real extension page (reliable, full-size, never injected into the YouTube DOM), reached from both the sidebar and the popup, so the form is not duplicated. On Sign out, the local card cache is cleared and the on-page list empties; signing back in re-hydrates it from the cloud.
 
 ### DD-10 — Monorepo with pnpm workspaces
@@ -118,8 +125,8 @@ See `dd/01-system-architecture.drawio`.
 ### 4.1 Entrypoints (WXT)
 - **Content script** (`youtube.com/watch*`) — capture, replay, sidebar phrase list, settings panel, first-run language prompt. Also hosts all **proactive** account messaging (DD-09): card counter, limit-reached notice, account nudge, the Upgrade button (requires sign-in), and a "Create account / Sign in" button. Mounts the shadow-root UI.
 - **Background service worker** — owns the Supabase session/auth token, hosts the **SyncEngine** and **MergeService** (§4.7), routes translation requests to the backend, and brokers `chrome.storage` access. Keeping network + token logic here keeps secrets/tokens out of the page context.
-- **Popup** (toolbar icon) — passive account hub the user opens themselves: signed-in email, subscription status, Sign out, Upgrade. When signed out, it routes to the auth page.
-- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for the sign up / sign in forms; on first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup. The page does **not** own the session: on a successful sign-in it hands the returned tokens to the background worker via `chrome.runtime` messaging, and the worker is the sole owner that persists them to `chrome.storage.local` (§8) — the token never lives in two places.
+- **Popup** (toolbar icon) — passive account hub the user opens themselves: signed-in email, subscription status, Sign out, and a subscription control that is **Upgrade** when free / **Manage subscription** when subscribed (opens the Stripe Customer Portal via `POST /billing/portal`, DD-06). When signed out, it routes to the auth page.
+- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for authentication. It hosts: the email + password **sign up / sign in** forms, a **"Continue with Google"** button (launches the OAuth web-auth flow, DD-05), a **"Forgot password?"** flow, and the **code-entry** steps for both email confirmation and password recovery (the user pastes the 6-digit code Supabase emailed; for recovery they also type the new password — DD-05). On first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup. The page does **not** own the session: on a successful sign-in (email/password **or** Google) it hands the returned tokens to the background worker via `chrome.runtime` messaging, and the worker is the sole owner that persists them to `chrome.storage.local` (§8) — the token never lives in two places. After an email/password sign-up the page shows the code-entry step rather than signing the user in (DD-05).
 
 ### 4.2 VideoPlayerAdapter
 A `VideoPlayerAdapter` interface isolates all YouTube-specific DOM/player logic from platform-agnostic business logic:
@@ -250,9 +257,9 @@ Extension ─▶ HTTP layer (Hono)  — routing, auth check, Zod validation, err
 
 ### 5.2 Boundaries (the swappable seams of DD-04 / DD-05)
 - **Data repositories** (`cards`, `profiles`, `videos`) — all Postgres access via `@supabase/supabase-js`. Replacing Supabase Postgres means reimplementing these; the service layer is untouched.
-- **IdentityProvider** — sign up / in / out via Supabase Auth. The session token is **opaque to the client** but is a Supabase-issued **JWT** that the backend **verifies locally** with the project's JWT secret (HS256, `SUPABASE_JWT_SECRET` — §5.5), checking the signature and the `exp` / `aud` claims on every request, so per-request auth is **no round-trip to Supabase Auth** — only sign up / in / out actually call it. This is the one place Supabase Auth is "felt" (DD-05).
+- **IdentityProvider** — sign up / in / out, **token refresh**, **password reset**, and **Google OAuth URL generation** via Supabase Auth (DD-05). The session token is **opaque to the client** but is a Supabase-issued **JWT** that the backend **verifies locally** with the project's JWT secret (HS256, `SUPABASE_JWT_SECRET` — §5.5), checking the signature and the `exp` / `aud` claims on every request, so per-request auth is **no round-trip to Supabase Auth** — only the auth operations themselves actually call it. This is the one place Supabase Auth is "felt" (DD-05).
 - **TranslationProvider** — `translate(text, targetLang)` against **Google Cloud Translation v2** (DD-13) with the server-held key. A `translations` cache (Postgres, §6) is checked before each call and written back on a miss; since translations are immutable for a given `(text, targetLang)`, a hit needs no revalidation. Swapping the translation vendor means reimplementing only this adapter.
-- **Stripe** — the `stripe` SDK is touched only in the webhook route (signature verification) and the subscription service (event → status mapping).
+- **Stripe** — the `stripe` SDK is touched only in the webhook route (signature verification), the subscription service (event → status mapping), and the billing-portal route (creating a Customer Portal session from the caller's `stripe_customer_id`, DD-06).
 
 Because the service layer depends on these interfaces rather than the SDKs, the boundaries are real (a vendor swap is local to one adapter) and testable (backend unit tests run against mocked interfaces — DD-11).
 
@@ -260,9 +267,18 @@ Because the service layer depends on these interfaces rather than the SDKs, the 
 
 ### 5.3 Endpoints
 
-- **Auth** (`/auth/*`) — sign up / sign in / sign out / **token refresh** / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node. `POST /auth/refresh` exchanges the Supabase refresh token for a new access token through Node (DD-04), so the client never calls Supabase to refresh.
+- **Auth** (`/auth/*`) — built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never makes a *data* call to Supabase (the Google OAuth redirect is a user-agent redirect, not a data call — DD-05). The client holds an opaque session token and always sends it to Node.
+  - `POST /auth/signup` — email + password; triggers Supabase's **email-confirmation** mail carrying a 6-digit code. The account stays unconfirmed (cannot sign in) until the code is verified (DD-05).
+  - `POST /auth/confirm-email` — body `{ email, code }`; Node calls `verifyOtp` (type `signup`) to confirm the account and return a session.
+  - `POST /auth/signin` — email + password; rejected with `unauthenticated` while the email is unconfirmed.
+  - `POST /auth/signout` — ends the session.
+  - `POST /auth/refresh` — exchanges the Supabase refresh token for a new access token through Node (DD-04), so the client never calls Supabase to refresh.
+  - `GET /auth/session` — current session / signed-in identity.
+  - `POST /auth/oauth/google` — returns the Supabase **Google authorize URL** (`signInWithOAuth({ skipBrowserRedirect: true })`) for the extension to run via `chrome.identity.launchWebAuthFlow` (DD-05). Google accounts are pre-verified — no confirmation step.
+  - `POST /auth/password-reset` — body `{ email }`; sends a recovery email carrying a 6-digit code (Supabase `resetPasswordForEmail`, template using `{{ .Token }}`).
+  - `POST /auth/password-update` — body `{ email, code, newPassword }`; Node verifies the recovery code (`verifyOtp`, type `recovery`) to obtain a recovery session, then sets the new password (`updateUser`).
 - **Cards** (`/cards`, `/cards/:id`, `/cards/bulk`) — list / create / delete, plus the first-sign-in bulk upload (**`POST /cards/bulk`** — one request carrying an array of cards, capped at the 100-card free limit; each element uses the same dedup, idempotency, and client-supplied `id` / `created_at` rules as a single create). Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order survives the first-sign-in upload.
-- **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created on sign-up with `subscription_status = free`.
+- **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created when the account is first provisioned — email/password sign-up or first Google sign-in (DD-05) — with `subscription_status = free`.
   - **`GET /profile`** — returns `native_language`, `hover_to_pause`, `subscription_status` and the derived card limit. This is the source for both the Settings store and the subscription fields of the Auth store (§4.4).
   - **`PATCH /profile`** — updates **only** the mutable settings (`native_language`, `hover_to_pause`). `subscription_status` is **not** client-writable — it is set only by the Stripe webhook — so the client cannot grant itself a subscription.
 - **`POST /translate`** — body `{ text, targetLang }`; the Zod schema (DD-12) **caps `text` length** and validates `targetLang` against the shared supported-language list (§4.4). Consults the `translations` cache (§6) first; on a miss, calls Google Cloud Translation (DD-13) with the server-held key, stores the result, and returns `{ translation }`. The endpoint is reachable by anonymous users (translation is shown before sign-up), so it is **public** — cost/abuse is bounded by the input cap, the cache, and a vendor-side spend cap (§9).
@@ -273,6 +289,7 @@ Because the service layer depends on these interfaces rather than the SDKs, the 
   **Status mapping** (Stripe subscription status → our `subscription_status`, §6): `active` / `trialing` → `active`; `past_due` / `unpaid` → kept `active` (access is not cut on the first failed charge — Stripe's dunning retries it); `canceled` / `incomplete_expired` → `canceled`; `incomplete` is ignored (no successful payment yet — the row stays `free` until `checkout.session.completed`).
 
   Handling is **idempotent** (Stripe may redeliver an event) — status is written via upsert. See `dd/07-subscription-user-mapping.drawio`.
+- **`POST /billing/portal`** — for a signed-in user with a `stripe_customer_id` (§6), creates a Stripe **Customer Portal** session for that customer and returns its one-time URL; the extension opens it in a new tab (DD-06). The user cancels/manages there, and the resulting `customer.subscription.*` event is handled by the webhook above — so this route only mints the session and writes nothing itself. A caller with no `stripe_customer_id` (never subscribed) gets `not_found`.
 
 ### 5.4 Error handling
 - **One error shape, defined in `shared/`** — every failure returns `{ error: { code, message } }` (DD-12), so the typed client branches on `code`, never on text.
@@ -295,9 +312,12 @@ All secrets and environment-specific values are injected as environment variable
 | `SUPABASE_JWT_SECRET` | Verifies the session JWT locally on every request (§5.2). |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Path to the Google Cloud service-account key for Translation (DD-13). |
 | `GCP_PROJECT_ID` | Google Cloud project hosting the Translation API. |
-| `STRIPE_SECRET_KEY` | Stripe API key for the `stripe` SDK. |
+| `STRIPE_SECRET_KEY` | Stripe API key for the `stripe` SDK (webhook, status mapping, Customer Portal sessions). |
 | `STRIPE_WEBHOOK_SECRET` | Verifies `POST /webhooks/stripe` signatures (§5.3). |
+| `STRIPE_PORTAL_RETURN_URL` | Where Stripe returns the user after the Customer Portal (DD-06, `POST /billing/portal`). |
 | `PORT` / `NODE_ENV` | Standard host / runtime config. |
+
+Google OAuth credentials (client id / secret) are **not** backend env vars — they live in **Supabase Auth's** provider config (DD-05). Supabase's redirect allowlist must include the extension's web-auth redirect URL (`https://<extension-id>.chromiumapp.org/`). Email confirmation and password reset use OTP **codes**, not redirect links (DD-05), so they need no auth-page URL in the allowlist — but the Supabase email templates for "Confirm signup" and "Reset password" must be switched to emit the code (`{{ .Token }}`).
 
 The **extension** build needs only public values — the backend base URL and the Stripe Payment Link URL (DD-06) — injected at build time via WXT env, never secrets.
 
@@ -341,7 +361,7 @@ Composite FK `(platform, video_id)` → `videos(platform, video_id)`. Unique con
 **`profiles`**
 | Column | Type | Notes |
 |---|---|---|
-| user_id | uuid PK FK → auth.users | row created on sign-up |
+| user_id | uuid PK FK → auth.users | row created when the account is first provisioned — email/password sign-up or first Google sign-in (DD-05) |
 | native_language | text | settings sync; read/written via `/profile` (§5) |
 | hover_to_pause | boolean | settings sync; read/written via `/profile` (§5) |
 | subscription_status | text | `free` \| `active` \| `canceled`; server-managed (Stripe webhook only), not client-writable |
@@ -367,7 +387,7 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 - **Capture + translation** — `dd/02-capture-translation-flow.drawio`: hover-pause → select (drag fix) → resolve timestamp (MutationObserver) → build card → request translation → render → Save → local write → (registered) sync.
 - **Replay** — `dd/03-replay-flow.drawio`: same-video → `seekTo` directly; cross-video → full reload via `navigateTo` (YouTube's SPA router ignores synthetic navigation behind the `isTrusted` gate). State survives because cards are persisted (local/cloud), so reload is acceptable.
 - **Sign-in & local→cloud upload** — `dd/04-signin-sync-flow.drawio`.
-- **Subscription** — `dd/05-subscription-stripe-flow.drawio` (happy path) and `dd/07-subscription-user-mapping.drawio` (how a payment is tied to a user): signed-in Upgrade → Payment Link with `client_reference_id` → Stripe → webhook → Node resolves the user (via `client_reference_id` on first payment, via `stripe_customer_id` on later events) and writes status → Supabase → extension re-fetches the profile and lifts the limit.
+- **Subscription** — `dd/05-subscription-stripe-flow.drawio` (happy path) and `dd/07-subscription-user-mapping.drawio` (how a payment is tied to a user): signed-in Upgrade → Payment Link with `client_reference_id` → Stripe → webhook → Node resolves the user (via `client_reference_id` on first payment, via `stripe_customer_id` on later events) and writes status → Supabase → extension re-fetches the profile and lifts the limit. **Manage / cancel:** "Manage subscription" → `POST /billing/portal` → Stripe Customer Portal → the user cancels there → `customer.subscription.deleted/.updated` reaches the same webhook → status `canceled` → profile re-fetched, limit re-applied (DD-06).
 
 ---
 
@@ -399,6 +419,8 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 - **Smooth SPA cross-video navigation is not achievable** from a content script (`isTrusted` gate). Full reload is the accepted behavior.
 - **Reka UI shadow-DOM behavior** — validate the Dialog focus trap on the real shadow-root mount early; fall back to hand-rolled primitives (`position: fixed` inside the shadow host, native `<select>` for language) if it misbehaves across the shadow boundary.
 - **YouTube DOM is the most fragile dependency.** A layout change can break capture/replay. It is contained by the `VideoPlayerAdapter` boundary, graceful degradation, and global error nets (§4.9); persisted data is decoupled, so it is never at risk. Caught via manual testing (DD-11); external error reporting is deferred (`considerations.md`).
+- **Auth confirmation/reset use OTP codes (resolved), but require email-template config.** Email-confirmation and password-reset links cannot open a `chrome-extension://…/auth.html` URL — browsers block navigation to extension pages from the open web, and Supabase has no hosted "set new password" UI. We sidestep this with **6-digit OTP codes** entered in the auth page (DD-05, T-22), so no hosted page is needed. The one requirement: the Supabase "Confirm signup" and "Reset password" email templates must be edited to emit the code (`{{ .Token }}`) instead of the default link — confirm this during setup.
+- **OAuth web-auth-flow parity.** Google sign-in relies on `identity.launchWebAuthFlow` (CON-10). Chrome and Firefox both support it, but the redirect URL shape differs slightly per browser; validate both early and confirm each redirect is in Supabase's allowlist.
 - **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), and a **monthly spend cap + billing alert on the translation vendor account** (Google Cloud Budgets, DD-13). Per-IP rate limiting and per-account quotas are deferred (`considerations.md`).
 
 ---
@@ -410,8 +432,8 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 | `01-system-architecture.drawio` | Component | Extension, Supabase, Node backend, Stripe, Translation API, YouTube |
 | `02-capture-translation-flow.drawio` | Flowchart | Hover→select→timestamp→translate→save→sync |
 | `03-replay-flow.drawio` | Flowchart | Same-video seek vs cross-video reload |
-| `04-signin-sync-flow.drawio` | Sequence | Sign-in and first-time local→cloud upload with dedup |
-| `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update |
+| `04-signin-sync-flow.drawio` | Sequence | Three sign-in methods (email sign-in; email sign-up + OTP-code confirmation; Google OAuth) and the first-time local→cloud upload with dedup |
+| `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update, plus manage/cancel via the Stripe Customer Portal |
 | `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards`, `profiles`, `translations` cache |
 | `07-subscription-user-mapping.drawio` | Flowchart | How a payment maps to a user: sign-in gate, `client_reference_id` on first payment, `stripe_customer_id` lookup on later events |
 | `08-backend-architecture.drawio` | Component | Backend layers (HTTP → service → provider) and the Supabase / Translation API / Stripe boundaries |

@@ -37,7 +37,7 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 | CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3) and Firefox on desktop. Safari and mobile browsers are out of scope for MVP. |
 | CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant. |
-| CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, sync, and translation. |
+| CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, sync, translation, and authentication (the `identity` permission is required for the Google OAuth web-auth flow). |
 | CON-11 | All data transmitted between the extension and cloud services must be encrypted in transit. |
 
 ---
@@ -112,9 +112,11 @@ The system shall automatically display a translation of the selected phrase when
 The system shall support optional account creation and cloud sync via Supabase.
 
 - Account creation and sign-in shall be optional; the extension must be fully functional without an account, using local storage.
-- The system shall provide sign-up and sign-in using Supabase authentication.
+- The system shall provide sign-up and sign-in using Supabase authentication, with two methods: email + password, and Google OAuth.
+- Email + password sign-up shall require email confirmation: the account is not active and cannot sign in until the user enters the code from the confirmation email. Google accounts arrive pre-verified and need no separate confirmation.
+- The system shall let a user who forgot their password request a reset code by email and set a new password by entering that code. (Not applicable to Google-only accounts.)
 - The system shall store phrase data in the cloud for registered users.
-- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card that already exists in the account (the same phrase from the same video moment).
+- Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card that already exists in the account (the same phrase from the same video moment). First-sign-in upload runs after the first *successful* sign-in (i.e. after email confirmation for email/password accounts).
 - After sign-in, the cloud account is the source of truth; cards shall load from the cloud on supported devices, providing cross-device access.
 - A signed-in session shall persist across access-token expiry: the system shall refresh it transparently, without asking the user to sign in again. The user is signed out only on explicit Sign out or when the session can no longer be refreshed.
 - **Deferred:** multi-device offline merge, SRS-state synchronization, and last-write-wins conflict resolution are target-stage features and are not implemented in MVP.
@@ -128,6 +130,7 @@ The system shall enforce tier-based card limits and manage subscription state vi
 - The system shall present an Upgrade action that opens a Stripe hosted Payment Link. Upgrading requires a signed-in account (the payment is tied to the account); a signed-out user is routed to sign-up / sign-in before the Payment Link opens.
 - A Stripe webhook shall update the user's subscription status in Supabase upon successful payment.
 - The system shall reflect an active subscription by removing the card limit for that account.
+- The system shall let a subscribed user manage or cancel the subscription themselves by opening the payment provider's billing portal (Stripe Customer Portal) from the extension; no in-extension billing form is provided. A cancellation made there flows back through the same subscription webhook.
 - When a subscription ends, the system shall revert the account to the free tier. Existing cards remain accessible; new saves are blocked while the account is over the 100-card limit.
 - **Deferred:** archival of cards above 100 and the 30-day resubscription grace period are target-stage features and are not implemented in MVP.
 
@@ -156,6 +159,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 
 ### Performance
 - The phrase card overlay must appear within 500 ms of text selection.
+- When hover-to-pause is enabled, the video must pause within 300 ms of the cursor entering the subtitle area.
 - Same-video replay: seek must complete and playback must begin within 1 second.
 - Translation must appear on the phrase card within 500 ms for a cached result and within 2 seconds for a fresh request. A loading indicator must be shown while the request is in flight.
 - The content script memory footprint must not exceed 50 MB during a typical YouTube session.
@@ -209,3 +213,12 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |
 | AC-52 | A signed-in user stays signed in across token expiry without re-entering credentials; the extension signs the user out only on explicit Sign out or an unrecoverable session. |
 | AC-53 | When a subscription ends, the account reverts to the free tier; existing cards remain viewable and new saves are blocked while over the 100-card limit. |
+| AC-54 | A subscribed user can open the Stripe Customer Portal from the extension and cancel the subscription there; once the cancellation webhook is processed, the account reverts to the free tier per AC-53. |
+| AC-55 | A user who signed up with email and password can request a password-reset code by email and set a new password by entering that code, after which they can sign in with the new password. |
+| AC-56 | A user can sign up and sign in with Google; after sign-in, cards load from the cloud account exactly as for an email/password account. |
+| AC-57 | An email/password sign-up cannot sign in until the code from the confirmation email is entered; the first-sign-in local→cloud upload runs only after that first confirmed sign-in. |
+| AC-58 | The "Current video only" toggle filters the sidebar to cards from the current video and updates automatically when the user navigates to a different video. |
+| AC-59 | A card saved while translation was unavailable (`pending`) shows a pending indicator and is automatically filled with a translation, in the language stored on the card, once the service is reachable again. |
+| AC-60 | For a registered user, a settings change (native language, hover-to-pause) is persisted to the cloud and is reflected after signing in on another device. |
+| AC-61 | For anonymous and free registered users, the sidebar displays the number of saved cards remaining before the 100-card limit, and the count updates as cards are saved or deleted. |
+| AC-62 | When hover-to-pause is turned off in settings, hovering over the subtitle area does not pause the video; turning it on restores the pause-on-hover behavior. |

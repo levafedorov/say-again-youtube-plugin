@@ -169,7 +169,7 @@ Two separate modules in the background worker sit on top of the storage reposito
 - *Hydrate:* in steady state the cloud is authoritative; cards load via Node into the local cache.
 
 **Profile / settings sync (not the card outbox).** The profile is a single small record, so it does **not** use the SyncEngine outbox — it is a last-write-wins sync of one record:
-- *Down:* `GET /profile` on load / sign-in populates the Settings store and the subscription fields of the Auth store (§4.4).
+- *Down:* `GET /profile` on load / sign-in populates the Settings store and the subscription fields of the Auth store (§4.4). The last successful `GET /profile` is cached in `chrome.storage.local`, so settings and subscription stay readable when offline or when the store is unavailable; they refresh on the next successful read.
 - *Up:* a registered user's setting change is applied locally and written online via `PATCH /profile`.
 - *Offline (registered):* settings editing **requires connectivity** — the settings controls are read-only when offline. Anonymous users' settings are local-only and stay editable offline.
 - `subscription_status` flows **down only** (webhook-owned, §5) and is re-fetched via `GET /profile`; the client never writes it.
@@ -194,14 +194,17 @@ The screenshots below are the visual reference for the core surfaces; exact copy
 
 The extension is local-first (§4.5), so **no failure loses user data** — writes land in the local cache first, and network work is retried from the durable outbox (§4.7). On top of that:
 
-- **Session expiry / token refresh (background worker).** The session access token is a short-lived JWT. The API client in the background worker refreshes it transparently — stores and UI never see the token mechanics:
-  - On a `401 unauthenticated` (or proactively near expiry) it calls `POST /auth/refresh` through Node (DD-04), gets a new token, and retries the original request once.
+- **Session expiry / token refresh (background worker).** All calls to Node go through one API client in the background worker; it is the single place that attaches the token, normalizes errors, and refreshes the session transparently — stores and UI never see the token mechanics. The access token is a short-lived JWT:
+  - On a `401 unauthenticated` (or proactively near expiry) it calls `POST /auth/refresh` through Node (DD-04), gets a new token, and retries the original request **once**.
+  - **Single-flight:** concurrent `401`s trigger **one** refresh; the other requests wait for it and then retry — never N parallel refreshes.
+  - **Loop guard:** if the retried request `401`s again after a successful refresh, it is **not** refreshed again — that is treated as a definitive auth failure (below).
   - *Refresh succeeds* → the request is retried; the user notices nothing.
-  - *Offline* (Node unreachable) → no sign-out; the extension keeps working on the local cache and refreshes on reconnect.
-  - *Refresh definitively rejected* (refresh token revoked/expired) → the user drops to the anonymous, local-only mode and is prompted to sign in again.
+  - *Refresh can't complete* — offline / `service_unavailable` (Node or Supabase Auth unreachable) → **no sign-out**; the extension keeps working on the local cache and refreshes on reconnect.
+  - *Refresh definitively rejected* (refresh token revoked/expired) → the session is over: the extension **signs out exactly as an explicit Sign out does — the local card cache is cleared (DD-09)** — and prompts the user to sign in again. Signing back in re-hydrates from the cloud.
 - **Per-category handling** (the API client returns a typed result; the store/UI react to the `code`):
   - `limit_reached` (403) → show the limit-reached notice and Upgrade (DD-09). The client also pre-checks the limit locally (§4.3) for instant feedback; the 403 is the server-side backstop.
   - `translation_unavailable` (503) → save the card as `pending` and queue a retry (§4.6).
+  - `service_unavailable` (503) → treat as a temporary outage: writes stay queued in the outbox and retry (§4.7); reads fall back to the local cache (cards from cache, settings/subscription from the last cached `GET /profile`). A brief "reconnecting" hint, never a hard error.
   - `validation_failed` (400) → should not occur (the client validates with the same `shared/` schemas before sending); if it does, treat it as a bug and show a generic non-blocking error.
   - `internal` (500) / unexpected → a non-blocking message; the data is already safe locally.
 - **Retry with backoff.** The outbox flush and the translation retry use **exponential backoff with a capped number of attempts**, so a persistent backend or vendor outage does not hammer the server — this matters most for the paid `/translate`. Retries resume on reconnect.
@@ -263,10 +266,11 @@ Because the service layer depends on these interfaces rather than the SDKs, the 
 
 ### 5.4 Error handling
 - **One error shape, defined in `shared/`** — every failure returns `{ error: { code, message } }` (DD-12), so the typed client branches on `code`, never on text.
-- **Code set** (with HTTP status): `unauthenticated` (401), `validation_failed` (400), `limit_reached` (403), `not_found` (404), `translation_unavailable` (503), `internal` (500).
+- **Code set** (with HTTP status): `unauthenticated` (401), `validation_failed` (400), `limit_reached` (403), `not_found` (404), `translation_unavailable` (503), `service_unavailable` (503), `internal` (500).
 - **Where errors are produced and mapped (the clean seam):** the service layer throws typed **domain errors** that carry a `code`; a single handler in the HTTP layer (Hono `onError`) maps them to `{ status, code, message }`. Services never build HTTP responses, and the HTTP layer never embeds business rules. Any uncaught or unknown error maps to `internal`.
 - **No internal leakage:** an `internal` (500) returns a generic message; the real cause is logged server-side only.
-- **Translation failure is a contract, not a crash:** when the vendor is unavailable, `/translate` returns `translation_unavailable` (503). That is the client's signal to save the card with `translation_status = pending` and retry later (§4.6, §4.9), not a hard error.
+- **Translation failure is a contract, not a crash:** any vendor failure — timeout (the call is time-bounded to honour the ≤2 s NFR), 5xx, rate limit, or an exhausted vendor spend cap (§9) — maps to `translation_unavailable` (503). The result is not cached and the backend does not retry the vendor itself; this is the client's signal to save the card with `translation_status = pending` and retry later with backoff (§4.6, §4.9), not a hard error.
+- **A transient backing-store failure is `service_unavailable`, not `internal`.** If Supabase Postgres is unreachable or times out, the endpoint returns `service_unavailable` (503) so the client treats it as a temporary outage (queue/retry, fall back to cache) rather than a bug; `internal` (500) is reserved for our own defects. Because token verification is local (§5.2), a Supabase **Auth** outage does not affect already-signed-in requests — only sign up / in / out / refresh depend on it.
 - **Webhook:** an invalid Stripe signature returns 400; a transient processing failure returns 5xx so Stripe redelivers (handling is idempotent, §5.3).
 
 Deployment: any container/Node host. HTTPS only.
@@ -356,7 +360,7 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 
 **Offline / failure handling** (full design: backend §5.4, frontend §4.9)
 - Backend down → still capture & save with `translation_status = pending`; retry later.
-- Supabase down → extension runs fully on the local cache; sync resumes on reconnect, no local loss.
+- Supabase (store) down → backend returns `service_unavailable`; the extension runs fully on the local cache (cards + last cached profile), queued writes retry on reconnect, no local loss. Token verification is local, so signed-in usage continues — only sign-in / refresh need Supabase Auth.
 - Session token expired → the background worker refreshes it transparently via `/auth/refresh`; only an unrecoverable refresh failure signs the user out to anonymous mode (§4.9).
 - Subtitles not detected → sidebar shows "Subtitles not detected".
 

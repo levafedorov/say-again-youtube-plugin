@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-06-15 | **Status:** Draft
+**Updated:** 2026-06-16 | **Status:** Approved
 
 ---
 
@@ -208,4 +208,4 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
 | AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |
 | AC-52 | A signed-in user stays signed in across token expiry without re-entering credentials; the extension signs the user out only on explicit Sign out or an unrecoverable session. |
-| AC-52 | When a subscription ends, the account reverts to the free tier; existing cards remain viewable and new saves are blocked while over the 100-card limit. |
+| AC-53 | When a subscription ends, the account reverts to the free tier; existing cards remain viewable and new saves are blocked while over the 100-card limit. |

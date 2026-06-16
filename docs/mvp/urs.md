@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-06-15 | **Status:** Draft
+**Updated:** 2026-06-16 | **Status:** Approved
 
 ---
 

@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-06-15 | **Status:** Draft
+**Updated:** 2026-06-16 | **Status:** Approved
 
 ---
 
@@ -107,6 +107,10 @@ See `dd/01-system-architecture.drawio`.
 **Decision:** Validate all backend inputs — request bodies for `/cards`, `/profile`, `/translate`, and the Stripe webhook payload — with **Zod 4 Mini** (`zod/v4-mini`). The schemas live in the `shared/` package (DD-10): the backend validates against them at runtime, and both packages derive their TypeScript types from the same schemas.
 **Rationale:** one definition yields both runtime validation and static types, so the API contract cannot drift between extension and backend. Zod 4 Mini's functional API is tree-shakeable, keeping unused schema code out of the extension bundle (memory / UI-render NFRs).
 
+### DD-13 — Translation provider: Google Cloud Translation (v2 Basic)
+**Decision:** The MVP translates through **Google Cloud Translation API v2 (Basic)** via the official `@google-cloud/translate` Node SDK, called **only** from the `TranslationProvider` boundary (§5.2). The server holds the credentials; the extension never sees them. The fixed supported-language list in `shared/` (§4.4) is the subset of Google's translation target languages we expose.
+**Rationale:** broad target-language coverage (~135 languages) so the native-language list can stay wide for learners whose own language is anything; low cost ($20 per million characters) — negligible for short subtitle selections, which are length-capped by Zod (DD-12); an official, maintained Node SDK; results are deterministic per `(text, targetLang)`, matching the immutable `translations` cache (§6); and built-in **budget caps + billing alerts** (Cloud Budgets) that satisfy the spend-cap control in §9. The provider stays swappable (DD-04, §5.2): replacing it touches only this one adapter, so the choice is reversible if quality or price disappoints.
+
 ---
 
 ## 4. Frontend Design
@@ -115,7 +119,7 @@ See `dd/01-system-architecture.drawio`.
 - **Content script** (`youtube.com/watch*`) — capture, replay, sidebar phrase list, settings panel, first-run language prompt. Also hosts all **proactive** account messaging (DD-09): card counter, limit-reached notice, account nudge, the Upgrade button (requires sign-in), and a "Create account / Sign in" button. Mounts the shadow-root UI.
 - **Background service worker** — owns the Supabase session/auth token, hosts the **SyncEngine** and **MergeService** (§4.7), routes translation requests to the backend, and brokers `chrome.storage` access. Keeping network + token logic here keeps secrets/tokens out of the page context.
 - **Popup** (toolbar icon) — passive account hub the user opens themselves: signed-in email, subscription status, Sign out, Upgrade. When signed out, it routes to the auth page.
-- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for the sign up / sign in forms; on first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup.
+- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for the sign up / sign in forms; on first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup. The page does **not** own the session: on a successful sign-in it hands the returned tokens to the background worker via `chrome.runtime` messaging, and the worker is the sole owner that persists them to `chrome.storage.local` (§8) — the token never lives in two places.
 
 ### 4.2 VideoPlayerAdapter
 A `VideoPlayerAdapter` interface isolates all YouTube-specific DOM/player logic from platform-agnostic business logic:
@@ -150,8 +154,10 @@ A repository abstraction sits behind the stores so the persistence backend can c
 
 The local layer is `chrome.storage.local` for everyone — the 100-card free cap fits well within quota.
 
+**Schema versioning & migration.** Every `chrome.storage.local` payload carries a `schema_version` integer. On startup the background worker compares it to the build's current version and, if older, runs ordered idempotent migration steps (`vN → vN+1`) before any store reads the data. Migrations are forward-only and never drop a field without moving its data, so existing cards and settings survive an extension update (Reliability NFR). The version is bumped whenever the persisted card or settings shape changes.
+
 ### 4.6 Translation client
-On phrase-card open, the client requests a translation via the background worker → `POST /translate`. The translation is persisted with the card on save, so reopening a saved card shows it instantly without another request. If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later. The translation API **key is never in the client** — see §8.
+On phrase-card open, the client requests a translation via the background worker → `POST /translate`. The translation is persisted with the card on save, so reopening a saved card shows it instantly without another request. If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later — driven by the background worker's periodic `chrome.alarms` wake-up (§4.7) and on reconnect: each pass re-requests `POST /translate` for every `pending` card using that card's stored `translation_lang`, with the capped backoff of §4.9, and flips the card to `done` (updating the sidebar) on success. The translation API **key is never in the client** — see §8.
 
 The target language is fixed at capture in the card's `translation_lang`. Changing the native language later does **not** re-translate already-saved cards — each keeps the translation captured at save time (the sidebar may therefore show a mix of languages). A `pending` card's retry uses the card's stored `translation_lang`, **not** the current setting, so a card dispatched before a language change is still filled in the language the user expected when they saved it.
 
@@ -167,6 +173,8 @@ Two separate modules in the background worker sit on top of the storage reposito
 - *Ordering on reconnect:* the outbox is flushed **up** before hydrating **down**, so a delete made offline reaches the cloud before the cache is re-read — a deleted card cannot reappear via hydration.
 - *Idempotency:* the client-generated id makes a retried create safe; deleting an already-absent card is treated as success.
 - *Hydrate:* in steady state the cloud is authoritative; cards load via Node into the local cache.
+
+**Background wake-ups (MV3 lifecycle).** The background service worker is event-driven and the browser may terminate it when idle, so neither the outbox flush nor the translation retry (§4.6) can rely on a long-lived in-memory timer. A persistent **`chrome.alarms`** alarm wakes the worker (~1 min while operations or `pending` translations are queued, backing off to a slow heartbeat when nothing is pending) to flush the outbox and retry translations; the worker also flushes opportunistically on reconnect and whenever a new operation is enqueued. Both the outbox and the `pending` cards live in `chrome.storage.local`, so a revived worker rebuilds its work from storage — a termination mid-flush loses nothing and resumes on the next wake-up.
 
 **Profile / settings sync (not the card outbox).** The profile is a single small record, so it does **not** use the SyncEngine outbox — it is a last-write-wins sync of one record:
 - *Down:* `GET /profile` on load / sign-in populates the Settings store and the subscription fields of the Auth store (§4.4). The last successful `GET /profile` is cached in `chrome.storage.local`, so settings and subscription stay readable when offline or when the store is unavailable; they refresh on the next successful read.
@@ -218,7 +226,7 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
 
 ## 5. Backend Design (Node.js 24)
 
-A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it. It talks to Supabase through the official `@supabase/supabase-js` client (Auth + Postgres) and to Stripe through the official `stripe` Node SDK (webhook signature verification). Request bodies are validated with Zod 4 Mini schemas from `shared/` (DD-12).
+A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it. It talks to Supabase through the official `@supabase/supabase-js` client (Auth + Postgres), to Stripe through the official `stripe` Node SDK (webhook signature verification), and to Google Cloud Translation through the official `@google-cloud/translate` SDK (DD-13). Request bodies are validated with Zod 4 Mini schemas from `shared/` (DD-12).
 
 ### 5.1 Layering
 The service is three layers; a request flows top→down and never skips one. See `dd/08-backend-architecture.drawio`.
@@ -233,7 +241,7 @@ Extension ─▶ HTTP layer (Hono)  — routing, auth check, Zod validation, err
             Provider layer      — the only code that imports a vendor SDK
               ├─▶ Data repositories (cards/profiles/videos) ─▶ Supabase Postgres
               ├─▶ IdentityProvider ─▶ Supabase Auth
-              └─▶ TranslationProvider ─▶ third-party Translation API
+              └─▶ TranslationProvider ─▶ Google Cloud Translation (DD-13)
 ```
 
 1. **HTTP layer (Hono)** — routing and middleware only: verify the session token (§5.2), validate request bodies with Zod schemas from `shared/` (DD-12), verify the Stripe signature on the webhook route, and map every failure to the standard error response (§5.4). No business logic.
@@ -242,8 +250,8 @@ Extension ─▶ HTTP layer (Hono)  — routing, auth check, Zod validation, err
 
 ### 5.2 Boundaries (the swappable seams of DD-04 / DD-05)
 - **Data repositories** (`cards`, `profiles`, `videos`) — all Postgres access via `@supabase/supabase-js`. Replacing Supabase Postgres means reimplementing these; the service layer is untouched.
-- **IdentityProvider** — sign up / in / out via Supabase Auth. The session token is **opaque to the client** but is a Supabase-issued **JWT** that the backend **verifies locally** (signature + claims) on every request, so per-request auth is **no round-trip to Supabase Auth** — only sign up / in / out actually call it. This is the one place Supabase Auth is "felt" (DD-05).
-- **TranslationProvider** — `translate(text, targetLang)` against the third-party API with the server-held key. A `translations` cache (Postgres, §6) is checked before each call and written back on a miss; since translations are immutable for a given `(text, targetLang)`, a hit needs no revalidation. Swapping the translation vendor means reimplementing only this adapter.
+- **IdentityProvider** — sign up / in / out via Supabase Auth. The session token is **opaque to the client** but is a Supabase-issued **JWT** that the backend **verifies locally** with the project's JWT secret (HS256, `SUPABASE_JWT_SECRET` — §5.5), checking the signature and the `exp` / `aud` claims on every request, so per-request auth is **no round-trip to Supabase Auth** — only sign up / in / out actually call it. This is the one place Supabase Auth is "felt" (DD-05).
+- **TranslationProvider** — `translate(text, targetLang)` against **Google Cloud Translation v2** (DD-13) with the server-held key. A `translations` cache (Postgres, §6) is checked before each call and written back on a miss; since translations are immutable for a given `(text, targetLang)`, a hit needs no revalidation. Swapping the translation vendor means reimplementing only this adapter.
 - **Stripe** — the `stripe` SDK is touched only in the webhook route (signature verification) and the subscription service (event → status mapping).
 
 Because the service layer depends on these interfaces rather than the SDKs, the boundaries are real (a vendor swap is local to one adapter) and testable (backend unit tests run against mocked interfaces — DD-11).
@@ -253,14 +261,16 @@ Because the service layer depends on these interfaces rather than the SDKs, the 
 ### 5.3 Endpoints
 
 - **Auth** (`/auth/*`) — sign up / sign in / sign out / **token refresh** / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node. `POST /auth/refresh` exchanges the Supabase refresh token for a new access token through Node (DD-04), so the client never calls Supabase to refresh.
-- **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order survives the first-sign-in upload.
+- **Cards** (`/cards`, `/cards/:id`, `/cards/bulk`) — list / create / delete, plus the first-sign-in bulk upload (**`POST /cards/bulk`** — one request carrying an array of cards, capped at the 100-card free limit; each element uses the same dedup, idempotency, and client-supplied `id` / `created_at` rules as a single create). Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order survives the first-sign-in upload.
 - **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created on sign-up with `subscription_status = free`.
   - **`GET /profile`** — returns `native_language`, `hover_to_pause`, `subscription_status` and the derived card limit. This is the source for both the Settings store and the subscription fields of the Auth store (§4.4).
   - **`PATCH /profile`** — updates **only** the mutable settings (`native_language`, `hover_to_pause`). `subscription_status` is **not** client-writable — it is set only by the Stripe webhook — so the client cannot grant itself a subscription.
-- **`POST /translate`** — body `{ text, targetLang }`; the Zod schema (DD-12) **caps `text` length** and validates `targetLang` against the shared supported-language list (§4.4). Consults the `translations` cache (§6) first; on a miss, calls the third-party API with the server-held key, stores the result, and returns `{ translation }`. The endpoint is reachable by anonymous users (translation is shown before sign-up), so it is **public** — cost/abuse is bounded by the input cap, the cache, and a vendor-side spend cap (§9).
+- **`POST /translate`** — body `{ text, targetLang }`; the Zod schema (DD-12) **caps `text` length** and validates `targetLang` against the shared supported-language list (§4.4). Consults the `translations` cache (§6) first; on a miss, calls Google Cloud Translation (DD-13) with the server-held key, stores the result, and returns `{ translation }`. The endpoint is reachable by anonymous users (translation is shown before sign-up), so it is **public** — cost/abuse is bounded by the input cap, the cache, and a vendor-side spend cap (§9).
 - **`POST /webhooks/stripe`** — verifies the Stripe signature, **resolves the user**, maps the event to a subscription status, and writes it to that user's `profiles` row. User resolution depends on the event:
   - **`checkout.session.completed`** (first payment): the user is `session.client_reference_id` — the extension appends `?client_reference_id=<user_id>` when opening the Payment Link (DD-06). Node also stores `session.customer` as `stripe_customer_id` on that row.
   - **`customer.subscription.updated` / `.deleted`** (renewal, cancel): these carry no `client_reference_id`, so the user is found by the previously stored `stripe_customer_id`.
+
+  **Status mapping** (Stripe subscription status → our `subscription_status`, §6): `active` / `trialing` → `active`; `past_due` / `unpaid` → kept `active` (access is not cut on the first failed charge — Stripe's dunning retries it); `canceled` / `incomplete_expired` → `canceled`; `incomplete` is ignored (no successful payment yet — the row stays `free` until `checkout.session.completed`).
 
   Handling is **idempotent** (Stripe may redeliver an event) — status is written via upsert. See `dd/07-subscription-user-mapping.drawio`.
 
@@ -274,6 +284,22 @@ Because the service layer depends on these interfaces rather than the SDKs, the 
 - **Webhook:** an invalid Stripe signature returns 400; a transient processing failure returns 5xx so Stripe redelivers (handling is idempotent, §5.3).
 
 Deployment: any container/Node host. HTTPS only.
+
+### 5.5 Configuration (environment variables)
+All secrets and environment-specific values are injected as environment variables — none are committed — and the service fails fast on startup if a required one is missing.
+
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL` | Supabase project URL (Postgres + Auth via `@supabase/supabase-js`). |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-side key for all data access behind the API (DD-05); never shipped to the client. |
+| `SUPABASE_JWT_SECRET` | Verifies the session JWT locally on every request (§5.2). |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path to the Google Cloud service-account key for Translation (DD-13). |
+| `GCP_PROJECT_ID` | Google Cloud project hosting the Translation API. |
+| `STRIPE_SECRET_KEY` | Stripe API key for the `stripe` SDK. |
+| `STRIPE_WEBHOOK_SECRET` | Verifies `POST /webhooks/stripe` signatures (§5.3). |
+| `PORT` / `NODE_ENV` | Standard host / runtime config. |
+
+The **extension** build needs only public values — the backend base URL and the Stripe Payment Link URL (DD-06) — injected at build time via WXT env, never secrets.
 
 ---
 
@@ -373,7 +399,7 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 - **Smooth SPA cross-video navigation is not achievable** from a content script (`isTrusted` gate). Full reload is the accepted behavior.
 - **Reka UI shadow-DOM behavior** — validate the Dialog focus trap on the real shadow-root mount early; fall back to hand-rolled primitives (`position: fixed` inside the shadow host, native `<select>` for language) if it misbehaves across the shadow boundary.
 - **YouTube DOM is the most fragile dependency.** A layout change can break capture/replay. It is contained by the `VideoPlayerAdapter` boundary, graceful degradation, and global error nets (§4.9); persisted data is decoupled, so it is never at risk. Caught via manual testing (DD-11); external error reporting is deferred (`considerations.md`).
-- **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), and a **monthly spend cap + billing alert on the translation vendor account**. Per-IP rate limiting and per-account quotas are deferred (`considerations.md`).
+- **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), and a **monthly spend cap + billing alert on the translation vendor account** (Google Cloud Budgets, DD-13). Per-IP rate limiting and per-account quotas are deferred (`considerations.md`).
 
 ---
 

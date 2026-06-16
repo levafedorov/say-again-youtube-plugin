@@ -129,7 +129,7 @@ interface VideoPlayerAdapter {
   getSubtitleContainer(): Element | null
 }
 ```
-The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, sidebar, settings, sync) is platform-agnostic.
+The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, sidebar, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present.
 
 ### 4.3 Capture subsystem
 
@@ -190,23 +190,84 @@ The screenshots below are the visual reference for the core surfaces; exact copy
 
 ![SayAgain panel and phrase card in the YouTube watch page](dd/ui.png)
 
+### 4.9 Error handling
+
+The extension is local-first (§4.5), so **no failure loses user data** — writes land in the local cache first, and network work is retried from the durable outbox (§4.7). On top of that:
+
+- **Session expiry / token refresh (background worker).** The session access token is a short-lived JWT. The API client in the background worker refreshes it transparently — stores and UI never see the token mechanics:
+  - On a `401 unauthenticated` (or proactively near expiry) it calls `POST /auth/refresh` through Node (DD-04), gets a new token, and retries the original request once.
+  - *Refresh succeeds* → the request is retried; the user notices nothing.
+  - *Offline* (Node unreachable) → no sign-out; the extension keeps working on the local cache and refreshes on reconnect.
+  - *Refresh definitively rejected* (refresh token revoked/expired) → the user drops to the anonymous, local-only mode and is prompted to sign in again.
+- **Per-category handling** (the API client returns a typed result; the store/UI react to the `code`):
+  - `limit_reached` (403) → show the limit-reached notice and Upgrade (DD-09). The client also pre-checks the limit locally (§4.3) for instant feedback; the 403 is the server-side backstop.
+  - `translation_unavailable` (503) → save the card as `pending` and queue a retry (§4.6).
+  - `validation_failed` (400) → should not occur (the client validates with the same `shared/` schemas before sending); if it does, treat it as a bug and show a generic non-blocking error.
+  - `internal` (500) / unexpected → a non-blocking message; the data is already safe locally.
+- **Retry with backoff.** The outbox flush and the translation retry use **exponential backoff with a capped number of attempts**, so a persistent backend or vendor outage does not hammer the server — this matters most for the paid `/translate`. Retries resume on reconnect.
+- **Unexpected runtime & DOM errors (the YouTube DOM is the fragile boundary).** The `VideoPlayerAdapter` (§4.2) isolates all live-DOM access and fails predictably (`null` / typed failure, never a raw throw into the caller), so the business logic degrades instead of crashing. As a backstop for genuinely unanticipated throws after a YouTube layout change there are **global error nets**: Vue's `app.config.errorHandler` for the shadow-root UI, and `error` / `unhandledrejection` listeners in both the content script and the background worker. Per-feature `try/catch` around DOM operations means one broken operation disables only its own feature, not the whole UI.
+  - *Contained blast radius:* capture/replay are platform-coupled and may degrade, but the sidebar and saved cards come from the local cache (§4.5), independent of the live DOM — a DOM break **never risks saved data**. The extension shows a degraded message ("Subtitles not detected" / "Capture temporarily unavailable") and keeps the rest working.
+  - *Detection:* on mount and on SPA navigation the adapter probes for its required anchors (player, caption container); if absent it enters degraded mode rather than wiring handlers that will throw.
+  - *Reporting:* for MVP the global nets log locally; an external error-reporting service is deferred (`considerations.md`).
+- **Surfacing.** Errors are shown **non-blocking** in the sidebar (our fully controlled surface, DD-09): a short message for failures, the `pending` indicator on a card awaiting translation, and a sign-in prompt on an unrecoverable session loss. Nothing blocks capture or replay.
+
 ---
 
 ## 5. Backend Design (Node.js 24)
 
 A small Hono service — the single API the extension calls. Stateless; secrets via environment variables. Supabase sits behind it. It talks to Supabase through the official `@supabase/supabase-js` client (Auth + Postgres) and to Stripe through the official `stripe` Node SDK (webhook signature verification). Request bodies are validated with Zod 4 Mini schemas from `shared/` (DD-12).
 
-- **Auth** (`/auth/*`) — sign up / sign in / sign out / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node.
+### 5.1 Layering
+The service is three layers; a request flows top→down and never skips one. See `dd/08-backend-architecture.drawio`.
+
+```
+Extension ─▶ HTTP layer (Hono)  — routing, auth check, Zod validation, error mapping
+              │
+              ▼
+            Service layer       — business logic, per-user scoping (DD-05); vendor-agnostic
+              │  (depends only on the interfaces below)
+              ▼
+            Provider layer      — the only code that imports a vendor SDK
+              ├─▶ Data repositories (cards/profiles/videos) ─▶ Supabase Postgres
+              ├─▶ IdentityProvider ─▶ Supabase Auth
+              └─▶ TranslationProvider ─▶ third-party Translation API
+```
+
+1. **HTTP layer (Hono)** — routing and middleware only: verify the session token (§5.2), validate request bodies with Zod schemas from `shared/` (DD-12), verify the Stripe signature on the webhook route, and map every failure to the standard error response (§5.4). No business logic.
+2. **Service layer** — vendor-agnostic business logic. Enforces per-user scoping (DD-05): every data operation carries the caller's `user_id`. Orchestrates multi-step operations (e.g. cards: upsert the `videos` row, then write the card; subscription: map a Stripe event to a status). Depends only on the provider interfaces, never on `supabase-js` or the translation SDK directly.
+3. **Provider layer (boundaries)** — the only code aware of a specific vendor (§5.2).
+
+### 5.2 Boundaries (the swappable seams of DD-04 / DD-05)
+- **Data repositories** (`cards`, `profiles`, `videos`) — all Postgres access via `@supabase/supabase-js`. Replacing Supabase Postgres means reimplementing these; the service layer is untouched.
+- **IdentityProvider** — sign up / in / out via Supabase Auth. The session token is **opaque to the client** but is a Supabase-issued **JWT** that the backend **verifies locally** (signature + claims) on every request, so per-request auth is **no round-trip to Supabase Auth** — only sign up / in / out actually call it. This is the one place Supabase Auth is "felt" (DD-05).
+- **TranslationProvider** — `translate(text, targetLang)` against the third-party API with the server-held key. A `translations` cache (Postgres, §6) is checked before each call and written back on a miss; since translations are immutable for a given `(text, targetLang)`, a hit needs no revalidation. Swapping the translation vendor means reimplementing only this adapter.
+- **Stripe** — the `stripe` SDK is touched only in the webhook route (signature verification) and the subscription service (event → status mapping).
+
+Because the service layer depends on these interfaces rather than the SDKs, the boundaries are real (a vendor swap is local to one adapter) and testable (backend unit tests run against mocked interfaces — DD-11).
+
+**Multi-table writes are not transactional; they self-heal on retry.** A card create upserts the `videos` row (idempotent by `(platform, video_id)`) then inserts the card (idempotent by the client-generated `id`). If the second write fails, retrying repeats both safely — the video upsert becomes a no-op and the card insert completes — so no cross-table transaction is needed.
+
+### 5.3 Endpoints
+
+- **Auth** (`/auth/*`) — sign up / sign in / sign out / **token refresh** / current session. Built on Supabase Auth server-side (Option 1, DD-05): Node calls Supabase Auth; the client never touches Supabase. The client holds an opaque session token and always sends it to Node. `POST /auth/refresh` exchanges the Supabase refresh token for a new access token through Node (DD-04), so the client never calls Supabase to refresh.
 - **Cards** (`/cards`, `/cards/:id`) — list / create / delete, plus the first-sign-in bulk upload. Node upserts the `videos` row (by `(platform, video_id)`) then writes the card. Per-user scoping is enforced on **every** query (`where user_id = <caller>`); authorization lives in application code (DD-05). Dedup on upload by `(user_id, platform, video_id, timestamp_seconds, phrase_text)` — `phrase_text` is part of the key so two distinct phrases captured from the same caption line (same timestamp, see §4.3) are not collapsed. The client-generated `id` and `created_at` (the original save time) are **supplied by the client and preserved as-is** — Node does not regenerate them — so a card keeps its identity and reverse-chronological order survives the first-sign-in upload.
 - **Profile** (`/profile`) — the registered user's profile row, scoped to the caller (DD-05). The row is created on sign-up with `subscription_status = free`.
   - **`GET /profile`** — returns `native_language`, `hover_to_pause`, `subscription_status` and the derived card limit. This is the source for both the Settings store and the subscription fields of the Auth store (§4.4).
   - **`PATCH /profile`** — updates **only** the mutable settings (`native_language`, `hover_to_pause`). `subscription_status` is **not** client-writable — it is set only by the Stripe webhook — so the client cannot grant itself a subscription.
-- **`POST /translate`** — body `{ text, targetLang }`; `targetLang` is validated against the shared supported-language list (§4.4) before any call. Calls the third-party translation API using the server-held key and returns `{ translation }`.
+- **`POST /translate`** — body `{ text, targetLang }`; the Zod schema (DD-12) **caps `text` length** and validates `targetLang` against the shared supported-language list (§4.4). Consults the `translations` cache (§6) first; on a miss, calls the third-party API with the server-held key, stores the result, and returns `{ translation }`. The endpoint is reachable by anonymous users (translation is shown before sign-up), so it is **public** — cost/abuse is bounded by the input cap, the cache, and a vendor-side spend cap (§9).
 - **`POST /webhooks/stripe`** — verifies the Stripe signature, **resolves the user**, maps the event to a subscription status, and writes it to that user's `profiles` row. User resolution depends on the event:
   - **`checkout.session.completed`** (first payment): the user is `session.client_reference_id` — the extension appends `?client_reference_id=<user_id>` when opening the Payment Link (DD-06). Node also stores `session.customer` as `stripe_customer_id` on that row.
   - **`customer.subscription.updated` / `.deleted`** (renewal, cancel): these carry no `client_reference_id`, so the user is found by the previously stored `stripe_customer_id`.
 
   Handling is **idempotent** (Stripe may redeliver an event) — status is written via upsert. See `dd/07-subscription-user-mapping.drawio`.
+
+### 5.4 Error handling
+- **One error shape, defined in `shared/`** — every failure returns `{ error: { code, message } }` (DD-12), so the typed client branches on `code`, never on text.
+- **Code set** (with HTTP status): `unauthenticated` (401), `validation_failed` (400), `limit_reached` (403), `not_found` (404), `translation_unavailable` (503), `internal` (500).
+- **Where errors are produced and mapped (the clean seam):** the service layer throws typed **domain errors** that carry a `code`; a single handler in the HTTP layer (Hono `onError`) maps them to `{ status, code, message }`. Services never build HTTP responses, and the HTTP layer never embeds business rules. Any uncaught or unknown error maps to `internal`.
+- **No internal leakage:** an `internal` (500) returns a generic message; the real cause is logged server-side only.
+- **Translation failure is a contract, not a crash:** when the vendor is unavailable, `/translate` returns `translation_unavailable` (503). That is the client's signal to save the card with `translation_status = pending` and retry later (§4.6, §4.9), not a hard error.
+- **Webhook:** an invalid Stripe signature returns 400; a transient processing failure returns 5xx so Stripe redelivers (handling is idempotent, §5.3).
 
 Deployment: any container/Node host. HTTPS only.
 
@@ -258,6 +319,17 @@ Composite FK `(platform, video_id)` → `videos(platform, video_id)`. Unique con
 
 Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation is enforced in the Node backend (every query scoped to the caller); database RLS may be kept as a defense-in-depth backstop.
 
+**`translations`** (backend cache — shared, no `user_id`, no relationships)
+| Column | Type | Notes |
+|---|---|---|
+| target_lang | text | part of the key |
+| text_hash | text | sha256 of the exact request text — keeps the index fixed-size regardless of phrase length |
+| source_text | text | the original text, for reference |
+| translation | text | the cached result |
+| created_at | timestamptz | |
+
+Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults this cache before calling the vendor and writes back on a miss (§5). Translations are immutable for a given `(text, language)`, so a hit never needs revalidation. This is a standalone cache, intentionally outside the user graph — it has no foreign keys.
+
 ---
 
 ## 7. Key Flows
@@ -282,9 +354,10 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 **Performance measurement**
 - NFR boundaries (card ≤500 ms, same-video replay ≤1 s, translation ≤500 ms cached / ≤2 s fresh) are measured via the browser Performance API at event boundaries.
 
-**Offline / failure handling**
+**Offline / failure handling** (full design: backend §5.4, frontend §4.9)
 - Backend down → still capture & save with `translation_status = pending`; retry later.
 - Supabase down → extension runs fully on the local cache; sync resumes on reconnect, no local loss.
+- Session token expired → the background worker refreshes it transparently via `/auth/refresh`; only an unrecoverable refresh failure signs the user out to anonymous mode (§4.9).
 - Subtitles not detected → sidebar shows "Subtitles not detected".
 
 ---
@@ -295,6 +368,8 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 - **Ads on cross-video replay** — clicking a sidebar card from a *different* video may trigger a pre-roll. Same-video replay is smooth. Consider surfacing a small "from another video" hint. We do **not** control YouTube ad behavior.
 - **Smooth SPA cross-video navigation is not achievable** from a content script (`isTrusted` gate). Full reload is the accepted behavior.
 - **Reka UI shadow-DOM behavior** — validate the Dialog focus trap on the real shadow-root mount early; fall back to hand-rolled primitives (`position: fixed` inside the shadow host, native `<select>` for language) if it misbehaves across the shadow boundary.
+- **YouTube DOM is the most fragile dependency.** A layout change can break capture/replay. It is contained by the `VideoPlayerAdapter` boundary, graceful degradation, and global error nets (§4.9); persisted data is decoupled, so it is never at risk. Caught via manual testing (DD-11); external error reporting is deferred (`considerations.md`).
+- **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), and a **monthly spend cap + billing alert on the translation vendor account**. Per-IP rate limiting and per-account quotas are deferred (`considerations.md`).
 
 ---
 
@@ -307,7 +382,8 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 | `03-replay-flow.drawio` | Flowchart | Same-video seek vs cross-video reload |
 | `04-signin-sync-flow.drawio` | Sequence | Sign-in and first-time local→cloud upload with dedup |
 | `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update |
-| `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards`, `profiles` |
+| `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards`, `profiles`, `translations` cache |
 | `07-subscription-user-mapping.drawio` | Flowchart | How a payment maps to a user: sign-in gate, `client_reference_id` on first payment, `stripe_customer_id` lookup on later events |
+| `08-backend-architecture.drawio` | Component | Backend layers (HTTP → service → provider) and the Supabase / Translation API / Stripe boundaries |
 </content>
 </invoke>

@@ -116,6 +116,7 @@ The system shall support optional account creation and cloud sync via Supabase.
 - The system shall store phrase data in the cloud for registered users.
 - Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card that already exists in the account (the same phrase from the same video moment).
 - After sign-in, the cloud account is the source of truth; cards shall load from the cloud on supported devices, providing cross-device access.
+- A signed-in session shall persist across access-token expiry: the system shall refresh it transparently, without asking the user to sign in again. The user is signed out only on explicit Sign out or when the session can no longer be refreshed.
 - **Deferred:** multi-device offline merge, SRS-state synchronization, and last-write-wins conflict resolution are target-stage features and are not implemented in MVP.
 
 ### 4.8 Subscription and Tier Management
@@ -164,6 +165,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 - The save confirmation must not be shown until the local storage write (for anonymous users) or the local cache write completes successfully. Cloud sync is fire-and-forget and must not block the confirmation.
 - If the translation service is unavailable, the extension must still allow phrase capture and save; the translation is filled in automatically when the service recovers (see 4.6).
 - If cloud sync is unavailable, the extension must continue to function fully using local storage; sync resumes automatically when connectivity is restored, with no local changes lost.
+- When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay.
 - If the content script cannot detect subtitle elements, the sidebar must display a "Subtitles not detected" message.
 - The extension must handle YouTube DOM changes and SPA navigation without crashing.
 - All existing phrase cards must remain accessible after an extension update; schema changes must be handled via migration without data loss.
@@ -205,4 +207,5 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-49 | The phrase card displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
 | AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |
+| AC-52 | A signed-in user stays signed in across token expiry without re-entering credentials; the extension signs the user out only on explicit Sign out or an unrecoverable session. |
 | AC-52 | When a subscription ends, the account reverts to the free tier; existing cards remain viewable and new saves are blocked while over the 100-card limit. |

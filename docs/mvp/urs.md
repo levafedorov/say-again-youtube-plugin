@@ -46,6 +46,7 @@ Tiers:
 | UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
 | UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
 | UN-50 | I need to create an account and sign in so my phrases are stored in the cloud and not lost if I change browsers. |
+| UN-51 | I need to stay signed in over time without re-entering my password, until I choose to sign out. |
 
 ---
 
@@ -83,6 +84,7 @@ Tiers:
 
 - As a learner, I can sign up and sign in to an account so my phrase collection is stored in the cloud and available across all my devices.
 - As a learner, when I sign in for the first time, the phrases I saved locally are uploaded to my account so I don't lose them.
+- As a learner, I stay signed in over time without re-typing my password, until I explicitly sign out.
 - As a learner, I can use the extension in Chrome and Firefox.
 
 **Limit and upgrade flow**

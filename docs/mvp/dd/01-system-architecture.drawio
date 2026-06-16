@@ -1,0 +1,84 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="System Architecture" id="arch-01">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="826" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="ext" value="Browser Extension (WXT, Vue 3, Pinia)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="360" height="410" as="geometry" />
+        </mxCell>
+        <mxCell id="cs" value="Content Script&#10;(capture, replay, sidebar, settings)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="100" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="bg" value="Background Worker&#10;(session, API client)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="230" y="100" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="popup" value="Popup&#10;(account status, Upgrade)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="200" width="150" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="authpage" value="Auth page (new tab)&#10;sign up / sign in" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="230" y="200" width="150" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="store" value="Pinia + storage repo&#10;(chrome.storage.local cache)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="290" width="150" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="adapter" value="VideoPlayerAdapter (YouTube)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="230" y="290" width="150" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="sync" value="Sync engine&#10;(durable outbox &#8596; Node)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="350" width="150" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="merge" value="Merge service&#10;(first sign-in: dedup + settings)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="230" y="350" width="150" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="yt" value="YouTube Page (DOM, subtitles, player)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450" vertex="1" parent="1">
+          <mxGeometry x="60" y="510" width="320" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="node" value="Node.js 24 Backend (Hono) — the single API" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="480" y="80" width="240" height="240" as="geometry" />
+        </mxCell>
+        <mxCell id="auth" value="/auth (sign up / in / session)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="500" y="120" width="200" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="profile" value="/profile (settings + status)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="500" y="160" width="200" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="cards" value="/cards (CRUD + bulk upload)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="500" y="200" width="200" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="translate" value="POST /translate" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="500" y="240" width="200" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="hook" value="POST /webhooks/stripe" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="500" y="280" width="200" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="supabase" value="Supabase (behind Node)&#10;Postgres + Auth&#10;cards, profiles" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="800" y="110" width="200" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="transapi" value="Translation API&#10;(third party)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666" vertex="1" parent="1">
+          <mxGeometry x="810" y="270" width="180" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="stripe" value="Stripe (Payment Link + webhook)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666" vertex="1" parent="1">
+          <mxGeometry x="480" y="360" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="cs" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="popup" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="authpage" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="bg" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" value="DOM + player" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="adapter" target="yt"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" value="all API: auth, cards, translate (opaque token)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="bg" target="node"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" value="Postgres + Auth" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="node" target="supabase"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e8" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="translate" target="transapi"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" value="open Payment Link (client_reference_id)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="popup" target="stripe"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e10" value="webhook" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="stripe" target="hook"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e11" value="local cache" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="sync" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e12" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="merge" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

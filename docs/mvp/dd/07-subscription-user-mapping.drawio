@@ -1,0 +1,72 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Subscription User Mapping" id="flow-07">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="start" value="User clicks Upgrade" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="380" y="40" width="220" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dec" value="Signed in?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="420" y="110" width="140" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="auth" value="Auth page (new tab):&#10;sign up / sign in → obtain user_id" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="640" y="125" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="link" value="Extension opens Payment Link&#10;?client_reference_id=&lt;user_id&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="380" y="230" width="220" height="55" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pay" value="User completes payment on Stripe" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="380" y="325" width="220" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="whA" value="webhook:&#10;checkout.session.completed&#10;(first payment)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="80" y="420" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mapA" value="Node: user_id = session.client_reference_id;&#10;store stripe_customer_id = session.customer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="60" y="515" width="280" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="laterB" value="Later: Stripe billing lifecycle&#10;(renewal / cancel)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="690" y="410" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="whB" value="webhook:&#10;customer.subscription.updated / .deleted&#10;(no client_reference_id)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="660" y="490" width="280" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mapB" value="Node: find user by&#10;stored stripe_customer_id" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="680" y="585" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dbWrite" value="profiles[user_id]:&#10;subscription_status = active | canceled&#10;(+ stripe_customer_id on first payment)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#000000;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="360" y="660" width="320" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="noteIdem" value="Idempotent upsert —&#10;Stripe may redeliver events" style="note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000;align=left;spacingLeft=6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="720" y="665" width="220" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="refetch" value="Extension re-fetches profile on return →&#10;card limit reflects status" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="360" y="775" width="320" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="a1" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="start" target="dec"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a2" value="No" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="dec" target="auth"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a3" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;fontColor=#FFFFFF" edge="1" parent="1" source="auth" target="link"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a4" value="Yes" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="dec" target="link"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a5" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="link" target="pay"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a6" value="fires" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="pay" target="whA"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a7" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="whA" target="mapA"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a8" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="laterB" target="whB"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a9" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="whB" target="mapB"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a10" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="mapA" target="dbWrite"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a11" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="mapB" target="dbWrite"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="a12" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;fontColor=#FFFFFF" edge="1" parent="1" source="dbWrite" target="refetch"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

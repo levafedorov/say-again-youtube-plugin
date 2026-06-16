@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-06-13 | **Status:** Draft
+**Updated:** 2026-06-16 | **Status:** Approved
 
 ---
 
@@ -46,6 +46,10 @@ Tiers:
 | UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
 | UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
 | UN-50 | I need to create an account and sign in so my phrases are stored in the cloud and not lost if I change browsers. |
+| UN-51 | I need to stay signed in over time without re-entering my password, until I choose to sign out. |
+| UN-52 | I need to reset my password if I forget it, so I don't lose access to my account. |
+| UN-53 | I need to sign up and sign in with my Google account, so I don't have to create and remember another password. |
+| UN-54 | I need to cancel or manage my subscription myself, without contacting support. |
 
 ---
 
@@ -57,13 +61,13 @@ Tiers:
 - As a learner, when I move my cursor away from the subtitle area, the video resumes from where it paused.
 - As a learner, when I select a word or phrase from YouTube subtitles, a phrase card appears so that I can take action on it without disrupting playback.
 - As a learner, I can press Replay on the phrase card so the video jumps back to the phrase's timestamp and plays it again.
-- As a learner, I can press Save on the phrase card so the phrase is stored with its video title, URL, timestamp, today's date, and translation.
+- As a learner, I can press Save on the phrase card so the phrase is stored with its source video, the exact moment it was spoken, today's date, and translation.
 - As a learner, I can dismiss the phrase card so the video continues without saving anything.
 
 **Configuration flow**
 
 - As a learner, I can access the settings panel from the YouTube sidebar while watching a video.
-- As a learner, on my first phrase selection the extension suggests my browser language as my native language so I don't have to configure it from scratch, and I can confirm or change it before proceeding.
+- As a learner, on my first phrase selection the extension asks me which language I want to see translations in — I can type to find it quickly in the list — so I set it once before any translation appears.
 - As a learner, I can configure my native language in settings so that translations on phrase cards appear in the language I understand.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 
@@ -82,14 +86,20 @@ Tiers:
 **Account and sync flow**
 
 - As a learner, I can sign up and sign in to an account so my phrase collection is stored in the cloud and available across all my devices.
+- As a learner, I can sign up and sign in with my Google account instead of an email and password, so I don't have to manage another password.
+- As a learner, when I sign up with an email and password, I confirm my email address by entering a code from a confirmation email before my account becomes active, so the account is tied to an address I control.
+- As a learner, if I forget my password, I can request a reset code by email and set a new password, so I regain access without losing my phrases.
 - As a learner, when I sign in for the first time, the phrases I saved locally are uploaded to my account so I don't lose them.
+- As a learner, I stay signed in over time without re-typing my password, until I explicitly sign out.
 - As a learner, I can use the extension in Chrome and Firefox.
 
 **Limit and upgrade flow**
 
 - As a learner, when I reach my 100-card limit, I can still view and replay all my saved phrases but cannot save new ones until I upgrade.
 - As a learner, I can see how many cards I have left before reaching the limit.
+- As a learner, I sign in (or create an account) before subscribing, so my subscription is tied to my account and stays with my phrases.
 - As a learner, I can subscribe to remove the card limit and save an unlimited number of phrases.
+- As a learner, I can open a billing page from the extension to manage or cancel my subscription myself.
 - As a learner, when my subscription ends, my account returns to the free tier; my existing cards stay viewable, but I cannot save new ones while I am over the 100-card limit.
 
 ---

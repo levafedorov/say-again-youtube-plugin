@@ -1,0 +1,51 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Sign-in and Sync" id="seq-04">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="hUser" value="User" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="20" width="120" height="40" as="geometry" /></mxCell>
+        <mxCell id="hExt" value="Extension (auth page + BG worker)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1" vertex="1" parent="1"><mxGeometry x="220" y="20" width="200" height="40" as="geometry" /></mxCell>
+        <mxCell id="hNode" value="Node backend" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1" vertex="1" parent="1"><mxGeometry x="490" y="20" width="140" height="40" as="geometry" /></mxCell>
+        <mxCell id="hSupa" value="Supabase (Auth + DB)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="710" y="20" width="170" height="40" as="geometry" /></mxCell>
+
+        <mxCell id="lUser" style="fontColor=#FFFFFF;endArrow=none;dashed=1;html=1;strokeColor=#999999;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="60" as="sourcePoint" /><mxPoint x="100" y="980" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="lExt" style="fontColor=#FFFFFF;endArrow=none;dashed=1;html=1;strokeColor=#999999;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="60" as="sourcePoint" /><mxPoint x="320" y="980" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="lNode" style="fontColor=#FFFFFF;endArrow=none;dashed=1;html=1;strokeColor=#999999;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="60" as="sourcePoint" /><mxPoint x="560" y="980" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="lSupa" style="fontColor=#FFFFFF;endArrow=none;dashed=1;html=1;strokeColor=#999999;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="795" y="60" as="sourcePoint" /><mxPoint x="795" y="980" as="targetPoint" /></mxGeometry></mxCell>
+
+        <mxCell id="m1" value="open auth page; choose method" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="95" as="sourcePoint" /><mxPoint x="320" y="95" as="targetPoint" /></mxGeometry></mxCell>
+
+        <mxCell id="altFrame" value="alt — sign in (one of three methods)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6c8ebf;dashed=1;verticalAlign=top;align=left;spacingLeft=6;spacingTop=4;fontStyle=2;fontSize=11" vertex="1" parent="1"><mxGeometry x="60" y="115" width="830" height="555" as="geometry" /></mxCell>
+
+        <mxCell id="aLbl" value="A) email + password — sign in" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#cccccc;fontStyle=2;fontSize=10;align=left;spacingLeft=4" vertex="1" parent="1"><mxGeometry x="70" y="126" width="220" height="20" as="geometry" /></mxCell>
+        <mxCell id="a1" value="POST /auth/signin {email, pw}" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="160" as="sourcePoint" /><mxPoint x="560" y="160" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="a2" value="verify credentials" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="196" as="sourcePoint" /><mxPoint x="795" y="196" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="a3" value="identity ok -&gt; session" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="795" y="232" as="sourcePoint" /><mxPoint x="320" y="232" as="targetPoint" /></mxGeometry></mxCell>
+
+        <mxCell id="bLbl" value="B) email + password — sign up + confirm (OTP code)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#cccccc;fontStyle=2;fontSize=10;align=left;spacingLeft=4" vertex="1" parent="1"><mxGeometry x="70" y="252" width="320" height="20" as="geometry" /></mxCell>
+        <mxCell id="b1" value="POST /auth/signup {email, pw}" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="286" as="sourcePoint" /><mxPoint x="560" y="286" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="b2" value="signUp -&gt; email 6-digit code" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="322" as="sourcePoint" /><mxPoint x="795" y="322" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="b3" value="email: confirmation code" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="795" y="358" as="sourcePoint" /><mxPoint x="100" y="358" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="b4" value="enter code on auth page" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="394" as="sourcePoint" /><mxPoint x="320" y="394" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="b5" value="POST /auth/confirm-email {email, code}" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="430" as="sourcePoint" /><mxPoint x="560" y="430" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="b6" value="verifyOtp(type=signup) -&gt; session" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="466" as="sourcePoint" /><mxPoint x="795" y="466" as="targetPoint" /></mxGeometry></mxCell>
+
+        <mxCell id="cLbl" value="C) Google OAuth (launchWebAuthFlow)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#cccccc;fontStyle=2;fontSize=10;align=left;spacingLeft=4" vertex="1" parent="1"><mxGeometry x="70" y="492" width="260" height="20" as="geometry" /></mxCell>
+        <mxCell id="c1" value="POST /auth/oauth/google" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="526" as="sourcePoint" /><mxPoint x="560" y="526" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="c2" value="authorize URL" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="562" as="sourcePoint" /><mxPoint x="320" y="562" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="c3" value="launchWebAuthFlow redirect (user-agent, not a data call)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="598" as="sourcePoint" /><mxPoint x="795" y="598" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="c4" value="session in redirect fragment (pre-verified)" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="795" y="634" as="sourcePoint" /><mxPoint x="320" y="634" as="targetPoint" /></mxGeometry></mxCell>
+
+        <mxCell id="nToken" value="BG worker is sole owner of the opaque session token (§8); auth page hands it over" style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;spacingLeft=6;fontSize=10" vertex="1" parent="1"><mxGeometry x="200" y="688" width="240" height="44" as="geometry" /></mxCell>
+        <mxCell id="m6" value="read local cards (chrome.storage.local)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="220" y="745" width="200" height="40" as="geometry" /></mxCell>
+        <mxCell id="m7" value="POST /cards/bulk (first sign-in only)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="810" as="sourcePoint" /><mxPoint x="560" y="810" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="m8" value="upsert videos; insert cards; dedup (user_id, platform, video_id, timestamp_seconds, phrase_text)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="850" as="sourcePoint" /><mxPoint x="795" y="850" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="m9" value="inserted / duplicates skipped" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="795" y="890" as="sourcePoint" /><mxPoint x="560" y="890" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="m10" value="hydrate cache (cloud = source of truth)" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="560" y="930" as="sourcePoint" /><mxPoint x="320" y="930" as="targetPoint" /></mxGeometry></mxCell>
+        <mxCell id="m11" value="signed in" style="fontColor=#FFFFFF;endArrow=open;html=1;dashed=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="320" y="966" as="sourcePoint" /><mxPoint x="100" y="966" as="targetPoint" /></mxGeometry></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

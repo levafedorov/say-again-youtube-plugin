@@ -1,0 +1,73 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Capture and Translation Flow" id="flow-02">
+    <mxGraphModel dx="1100" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="start" value="User hovers subtitle area" style="fontColor=#000000;ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="300" y="20" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="hover" value="hover-to-pause enabled?" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="320" y="100" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="pause" value="Pause video&#10;(adapter)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="540" y="115" width="130" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="select" value="User selects phrase text&#10;(mousemove blocked, dragstart cancelled,&#10;CSS overrides)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="280" y="210" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="ts" value="Resolve timestamp:&#10;per-line appearance time, minus head-start&#10;(fallback: currentTime - offset)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="280" y="310" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="card" value="Build phrase card&#10;(text, video info, timestamp)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="300" y="410" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="firstrun" value="Native language set?" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="320" y="500" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="prompt" value="Prompt: choose translation&#10;language (supported list)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="540" y="515" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="treq" value="Request translation&#10;(bg worker -&gt; POST /translate)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="300" y="610" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="render" value="Render card with translation&#10;(loading indicator while in flight)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="290" y="700" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="save" value="User presses Save" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="320" y="790" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="limit" value="At 100-card limit&#10;and not subscribed?" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="540" y="790" width="170" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="block" value="Block save,&#10;show limit indicator" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450" vertex="1" parent="1">
+          <mxGeometry x="560" y="900" width="140" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="write" value="Write to local store&#10;(confirm after local write)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="290" y="900" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="sync" value="Registered? sync via Node&#10;(fire-and-forget)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="290" y="980" width="220" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c1" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="start" target="hover"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c2" value="yes" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="hover" target="pause"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c3" value="no" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="hover" target="select"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c3b" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="pause" target="select"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c4" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="select" target="ts"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c5" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="ts" target="card"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c6" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="card" target="firstrun"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c7" value="no" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="firstrun" target="prompt"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c8" value="yes" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="firstrun" target="treq"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c9" style="fontColor=#FFFFFF;endArrow=classic;html=1;exitX=0;exitY=0.5;" edge="1" parent="1" source="prompt" target="treq"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c10" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="treq" target="render"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c11" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="render" target="save"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c12" value="yes" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="save" target="limit"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c13" value="yes" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="limit" target="block"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c14" value="no" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="limit" target="write"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="c15" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="write" target="sync"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

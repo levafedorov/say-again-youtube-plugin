@@ -1,0 +1,25 @@
+{
+  "name": "@say-again/extension",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "zip": "wxt zip"
+  },
+  "dependencies": {
+    "@say-again/shared": "workspace:*",
+    "lucide-vue-next": "^0.474.0",
+    "pinia": "^2.3.0",
+    "reka-ui": "^2.0.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@wxt-dev/module-vue": "^1.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0",
+    "wxt": "^0.19.0"
+  }
+}

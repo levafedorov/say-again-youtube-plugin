@@ -1,19 +1,11 @@
 {
-  "name": "say-again",
-  "version": "0.0.1",
+  "name": "say-again-root",
   "private": true,
   "scripts": {
-    "dev": "wxt",
-    "build": "wxt build",
-    "zip": "wxt zip"
-  },
-  "dependencies": {
-    "@headlessui/vue": "^1.7.23",
-    "pinia": "^2.1.7",
-    "vue": "^3.4.21"
-  },
-  "devDependencies": {
-    "@wxt-dev/module-vue": "^1.0.0",
-    "wxt": "^0.19.1"
+    "build:extension": "pnpm --filter extension build",
+    "dev:extension": "pnpm --filter extension dev",
+    "dev:backend": "pnpm --filter backend dev",
+    "typecheck": "pnpm --filter '*' typecheck",
+    "test": "pnpm --filter '*' test"
   }
 }

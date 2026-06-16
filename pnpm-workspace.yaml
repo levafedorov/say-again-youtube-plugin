@@ -1,0 +1,7 @@
+packages:
+  - 'packages/*'
+
+onlyBuiltDependencies:
+  - esbuild
+  - spawn-sync
+  - vue-demi

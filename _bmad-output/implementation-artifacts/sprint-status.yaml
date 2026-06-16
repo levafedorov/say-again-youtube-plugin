@@ -1,0 +1,80 @@
+# generated: 2026-06-16
+# last_updated: 2026-06-16
+# project: Say Again Youtube Plugin
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+#
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+
+generated: 2026-06-16
+last_updated: 2026-06-16
+project: Say Again Youtube Plugin
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+  # Epic 1: Core Capture, Replay & Phrase Management
+  epic-1: in-progress
+  1-1-project-foundation-and-extension-skeleton: review
+  1-2-subtitle-detection-and-phrase-card: backlog
+  1-3-replay-from-phrase-card: backlog
+  1-4-save-phrase-to-local-storage: backlog
+  1-5-sidebar-phrase-list-and-interactions: backlog
+  1-6-hover-to-pause-and-settings-panel: backlog
+  1-7-card-limit-enforcement-and-remaining-count-display: backlog
+  epic-1-retrospective: optional
+
+  # Epic 2: Instant Translation
+  epic-2: backlog
+  2-1-backend-service-foundation-and-translate-endpoint: backlog
+  2-2-translation-on-phrase-card: backlog
+  2-3-pending-translation-and-auto-retry: backlog
+  2-4-native-language-settings-and-first-run-prompt: backlog
+  epic-2-retrospective: optional
+
+  # Epic 3: Account Creation & Cloud Sync
+  epic-3: backlog
+  3-1-auth-infrastructure-and-email-sign-up-sign-in: backlog
+  3-2-google-oauth-sign-in: backlog
+  3-3-password-reset: backlog
+  3-4-cloud-card-storage-and-cards-api: backlog
+  3-5-first-sign-in-local-cloud-upload: backlog
+  3-6-popup-and-session-management: backlog
+  3-7-cloud-settings-sync: backlog
+  epic-3-retrospective: optional
+
+  # Epic 4: Subscription & Card Limit Upgrade
+  epic-4: backlog
+  4-1-stripe-webhook-and-subscription-status: backlog
+  4-2-upgrade-flow: backlog
+  4-3-subscription-management-and-cancellation: backlog
+  epic-4-retrospective: optional

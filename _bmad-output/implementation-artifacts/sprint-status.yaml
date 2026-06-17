@@ -40,12 +40,13 @@ project: Say Again Youtube Plugin
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
+last_updated: 2026-06-17
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
   epic-1: in-progress
   1-1-project-foundation-and-extension-skeleton: done
-  1-2-subtitle-detection-and-phrase-card: ready-for-dev
+  1-2-subtitle-detection-and-phrase-card: review
   1-3-replay-from-phrase-card: backlog
   1-4-save-phrase-to-local-storage: backlog
   1-5-sidebar-phrase-list-and-interactions: backlog

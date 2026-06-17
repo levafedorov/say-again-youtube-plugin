@@ -4,7 +4,7 @@ baseline_commit: 7a120b93d8be1d6b688cc8a836903a703a346e13
 
 # Story 1.1: Project Foundation & Extension Skeleton
 
-Status: review
+Status: done
 
 ## Story
 
@@ -65,6 +65,19 @@ so that the team has a build-verified, shadow-root-mounted foundation on YouTube
   - [x] Create `.github/workflows/ci.yml`
   - [x] Steps: `pnpm install`, `pnpm --filter extension typecheck`, `pnpm --filter backend typecheck`, `pnpm --filter shared typecheck`
   - [x] Add Vitest run step when test files exist (use `--passWithNoTests` for now)
+
+### Review Findings
+
+Code review 2026-06-17 (high, 3 layers: blind / edge-case / acceptance). Triage: 4 patch, 2 defer, 3 dismissed.
+
+- [x] [Review][Patch] Async race in `mountUi`/`removeUi` — overlapping SPA navigations leak shadow-root hosts and can mount the UI on a non-watch page [packages/extension/src/entrypoints/content/index.ts:31] — fixed via mount-generation token + post-await guard
+- [x] [Review][Patch] Missing `ctx.isInvalid` check after `await createShadowRootUi` — mounting into an invalidated context [packages/extension/src/entrypoints/content/index.ts:34] — folded into the generation guard
+- [x] [Review][Patch] Unhandled promise rejection — `mountUi` is fire-and-forget async; a throw in `createShadowRootUi`/`onMount` rejects silently [packages/extension/src/entrypoints/content/index.ts:34] — wrapped in try/catch
+- [x] [Review][Patch] Injected host-page `<style>` never removed on context invalidation — lingers until full page reload [packages/extension/src/entrypoints/content/index.ts:58] — registered `ctx.onInvalidated` cleanup
+- [x] [Review][Defer] Backend `serve()` has no `error` handler — `EADDRINUSE` crashes the process ungracefully [packages/backend/src/index.ts:8] — deferred, acceptable for skeleton
+- [x] [Review][Defer] `@say-again/shared` `main`/`exports` point at raw `.ts`; backend `tsc` production build will emit an unresolvable bare import once shared exports a runtime value [packages/shared/package.json:4] — deferred, latent (no value import yet)
+
+Dismissed as noise: (1) "missing `ctx.locationWatcher.run()`" — false positive, WXT 0.19.29 `addEventListener('wxt:locationchange')` starts the watcher as a verified side-effect; (2) backend missing `app.notFound()` — Dev Notes example omits it too, default 404 suffices; (3) CI quoting/pnpm-cache ordering — verified correct.
 
 ## Dev Notes
 

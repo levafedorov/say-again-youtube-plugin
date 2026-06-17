@@ -1,0 +1,232 @@
+---
+baseline_commit: 26b5532
+---
+
+# Story 1.2: Subtitle Detection & Phrase Card
+
+Status: ready-for-dev
+
+<!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
+
+## Story
+
+As a language learner,
+I want to select text from YouTube subtitle elements and see a phrase card overlay appear with my selected phrase and Replay, Save, and Dismiss actions,
+so that I can take action on a phrase without disrupting video playback.
+
+## Acceptance Criteria
+
+1. **Given** a YouTube video is playing with subtitles enabled, **When** I select text within a subtitle element, **Then** a phrase card overlay appears within 500 ms containing the selected text rendered as plain text.
+
+2. **Given** the phrase card is visible, **Then** it shows three actions: "▶ Play" (dark/gray), "Save" (red/accent), and "×" dismiss; it does not obstruct the YouTube video controls.
+
+3. **Given** the phrase card is visible, **When** I click anywhere outside the card or press Esc, **Then** the card is dismissed without saving anything and the video continues.
+
+4. **Given** YouTube's native drag behavior on subtitle elements, **When** I try to select subtitle text, **Then** `mousemove` propagation is blocked in capture phase while the mouse button is held inside the caption area, `dragstart` is prevented inside the caption area, and CSS overrides `user-select` and `cursor` on caption segments — so text selection works reliably.
+
+5. **Given** a new caption line appears in the YouTube subtitle DOM, **When** the MutationObserver fires, **Then** `video.currentTime` is recorded in a WeakMap keyed by that caption element.
+
+6. **Given** the user selects text from a subtitle line, **When** the phrase card is built, **Then** the timestamp is the recorded appearance time of the caption line containing the first selected word, minus a head-start offset of approximately 0.5–1 second; if no recorded time exists, the fallback is `currentTime − offset`.
+
+7. **Given** subtitles are not available or not enabled on the current video, **When** the content script initializes, **Then** no phrase card ever triggers and the (interim) UI shows "Subtitles not detected." (final placement is the sidebar in Story 1.5 — see Dev Notes).
+
+8. **Given** a YouTube DOM change occurs (layout update or caption container absent), **When** the VideoPlayerAdapter probes for the subtitle container, **Then** it returns `null` rather than throwing, and the extension enters graceful degradation mode for capture only — the shadow-root UI and (later) saved cards remain functional.
+
+## Tasks / Subtasks
+
+- [ ] **Task 1: Define the `VideoPlayerAdapter` boundary and YouTube implementation** (AC: 5, 6, 8)
+  - [ ] Create `packages/extension/src/lib/adapters/video-player-adapter.ts` — the full interface exactly as DD §4.2 (`getCurrentTime`, `seekTo`, `getCurrentVideoInfo`, `navigateTo`, `getSubtitleContainer`). This is the platform boundary; everything above it is platform-agnostic.
+  - [ ] Create `packages/extension/src/lib/adapters/youtube-player-adapter.ts` implementing the interface for YouTube (port the proven prototype logic in Dev Notes). Implement ALL methods so the interface type-checks, but only `getCurrentTime`, `getSubtitleContainer`, and `getCurrentVideoInfo` are exercised this story; `seekTo` / `navigateTo` are wired to buttons in Story 1.3.
+  - [ ] `getSubtitleContainer()` returns `document.querySelector('.ytp-caption-window-container')` or `null` — never throws (failure contract, DD §4.2).
+  - [ ] `getCurrentVideoInfo()` returns `{ platform: 'youtube', videoId, videoTitle, videoUrl }` (add `platform` — the prototype omitted it; DD §4.2 / §6 require it).
+
+- [ ] **Task 2: Caption timestamp indexing via MutationObserver + WeakMap** (AC: 5, 6)
+  - [ ] Create `packages/extension/src/lib/capture/caption-timestamps.ts`: a factory that, given the player root and a `getCurrentTime` fn, attaches a `MutationObserver` and records `getCurrentTime()` into a `WeakMap<Element, number>` keyed by each `.ytp-caption-segment` as it appears. Observe the player root (`#movie_player`, fallback `.html5-video-player`) with `{ childList: true, subtree: true }` so it survives the caption container appearing/disappearing.
+  - [ ] Expose `getSegmentTime(segment: Element): number | undefined` and a `disconnect()` cleanup.
+  - [ ] Create `packages/extension/src/lib/capture/resolve-timestamp.ts` — a **pure** function `resolveTimestamp({ segment, getSegmentTime, currentTime, headStartSec })` returning the card timestamp: `Math.max(0, (recorded ?? currentTime) − headStartSec)`. Keep this pure and DOM-free so it is unit-testable (DD-11).
+  - [ ] Define `CAPTION_HEAD_START_SEC = 0.75` (range 0.5–1.0). **Do NOT reuse the prototype's `REPLAY_OFFSET_SEC = 7`** — that large value compensated for selection-time capture; the MutationObserver now records appearance time, so only a small head-start is needed (DD §4.3, A-11).
+
+- [ ] **Task 3: Subtitle selection + drag-conflict capture composable** (AC: 1, 4, 6)
+  - [ ] Create `packages/extension/src/lib/capture/use-subtitle-capture.ts` (Vue composable). Port the prototype `useSubtitleSelection` (Dev Notes), but **strip all `console.log`** and integrate the adapter + timestamp index.
+  - [ ] Drag fix (A-11): on `window` capture phase add `mousedown`/`mouseup` to track `captionMouseDown` when inside `.ytp-caption-window-container`; `mousemove` → `stopPropagation()` while `captionMouseDown && e.buttons === 1`; `dragstart` → `preventDefault()` inside caption area. CSS overrides are already injected by `content/index.ts` (do not duplicate).
+  - [ ] On `document` `mouseup` (non-capture): read `window.getSelection()`; if collapsed/empty or the range is not inside `.ytp-caption-window-container`, return. Otherwise build a `SelectedPhrase { text, timestamp, x, y }` where `x/y` come from `range.getBoundingClientRect()` (viewport coords for the fixed-position card) and `timestamp` from `resolveTimestamp` using the segment containing the **first selected word** (`range.startContainer`’s closest `.ytp-caption-segment`; fall back to the range’s common-ancestor query, then to `currentTime − headStart`).
+  - [ ] Attach listeners on composable mount, remove them on unmount (the UI re-mounts per `/watch` SPA navigation — see Dev Notes). Expose `selectedPhrase` ref and `clearSelection()`.
+
+- [ ] **Task 4: PhraseCard component** (AC: 1, 2, 3)
+  - [ ] Create `packages/extension/src/components/PhraseCard.vue`. Render phrase text via Vue text interpolation (`{{ }}`) — **never `v-html`** (XSS / NFR15). Position `fixed` at the selection coords with `transform: translate(-50%, -100%)` so it floats above the caption and clears the bottom-anchored YouTube controls (AC 2).
+  - [ ] Three buttons: "▶ Play" (dark/gray), "Save" (red/accent `#f00`-ish), "×" dismiss. **This story:** dismiss is fully functional (emits `dismiss`); Play and Save emit events but their handlers are stubs/no-ops wired in Story 1.3 (replay) and 1.4 (save) respectively. Add a code comment marking the stubs.
+  - [ ] Style with **CSS Modules** (`<style module>` or `*.module.css`), injected into the shadow root by WXT — never a global `<style>` in `document.head` (DD-07). Use the prototype's visual styling (Dev Notes) as the starting point.
+  - [ ] No Vue `<Teleport>`, no portal — the card renders inline inside the shadow host (DD-03, A-03). Reka UI is **not** used this story (no Switch/Dialog yet).
+
+- [ ] **Task 5: Wire capture into the shadow-root App + dismiss + degradation** (AC: 1, 3, 7, 8)
+  - [ ] Rewrite `packages/extension/src/entrypoints/content/App.vue` to: instantiate the YouTube adapter, probe `getSubtitleContainer()`/player presence on mount, run `use-subtitle-capture`, and render `<PhraseCard>` when `selectedPhrase` is set.
+  - [ ] Dismiss (AC 3): clear the selection on (a) Esc keydown and (b) a `mousedown`/`click` whose target is outside the card. Because the overlay host is full-viewport, set the host wrapper `pointer-events: none` and the card `pointer-events: auto`, so clicks outside the card pass through to YouTube AND are observable for outside-click dismissal (see Dev Notes — add a document-level listener).
+  - [ ] Graceful degradation (AC 7, 8): if the player root is absent, enter degraded mode — do not wire capture, render an interim "Subtitles not detected." message in the shadow-root UI. **Note:** the final home for this message is the sidebar (Story 1.5); for 1.2 render it inline in `App.vue` as interim UI. The adapter must return `null` (never throw) when the DOM is absent.
+  - [ ] Verify `content/index.ts` still owns the one-time subtitle CSS injection and shadow-root mount/SPA re-mount (no change expected — confirm capture re-initialises on cross-video SPA navigation because the Vue app re-mounts).
+
+- [ ] **Task 6: Unit tests for pure logic** (AC: 6) — DD-11
+  - [ ] Create `packages/extension/src/lib/capture/resolve-timestamp.test.ts`: covers recorded-time path, fallback-to-`currentTime` path, head-start subtraction, and the `Math.max(0, …)` floor. Add `vitest.config.ts` to `packages/extension` if not present (first test in this package). Selection/observer/adapter DOM code is manual-test only (DD-11).
+
+- [ ] **Task 7: Manual verification on YouTube** (AC: 1–8)
+  - [ ] Build (`pnpm --filter extension build`), load in Chrome; on a `/watch` video with captions ON: drag-select subtitle text → card appears < 500 ms with correct plain text; caption box does not move during selection; Play/Save/× present; Esc and outside-click dismiss; card does not cover the player controls.
+  - [ ] Replay timestamp sanity: note the displayed timestamp lands ~0.75 s before the phrase (manual, since replay wiring is 1.3 — can log the resolved timestamp temporarily).
+  - [ ] Turn captions OFF / open a video without captions → no card ever appears; interim "Subtitles not detected." shows; no console throws.
+  - [ ] SPA-navigate to another `/watch` video → capture re-initialises (new card works) with no duplicate listeners or stacked overlays.
+
+## Dev Notes
+
+### What this story IS and IS NOT
+
+**IS:** subtitle text selection (with the YouTube drag fix), the phrase card overlay (3 actions, plain-text, inline-in-shadow-root), Esc/outside-click dismiss, per-caption-line timestamp indexing (MutationObserver + WeakMap), the `VideoPlayerAdapter` boundary + YouTube implementation, and graceful degradation when the player/captions are absent.
+
+**IS NOT (deferred to later stories — do not implement):**
+- **Replay** — the "▶ Play" handler is a stub here; wired to `adapter.seekTo` in **Story 1.3**.
+- **Save / storage** — the "Save" handler is a stub here; `chrome.storage.local` write + record shape (`id`, `created_at`, `translation_status`, etc.) is **Story 1.4**. No Pinia `Phrases` store yet.
+- **Sidebar** — the real sidebar (and the permanent home of the "Subtitles not detected" message) is **Story 1.5**. This story shows that message as interim inline UI.
+- **Translation** — Epic 2. No `/translate` call, no translation rendering.
+- **Settings / hover-to-pause** — Story 1.6. No Reka UI components this story.
+
+### Current state of the files you will touch — READ THESE FIRST
+
+`packages/extension/src/entrypoints/content/index.ts` (Story 1.1, do NOT regress):
+- Mounts the shadow-root UI via `createShadowRootUi` (`name: 'say-again-ui'`, `position: 'overlay'`, `zIndex: 9997`) and **re-mounts on every `/watch` SPA navigation** via the `wxt:locationchange` listener, with a `mountSeq` generation guard + `ctx.isInvalid` post-await check + try/catch (hard-won race fixes from the 1.1 code review — keep them).
+- Already injects the one-time subtitle CSS (`#say-again-subtitle-styles`: `user-select: text`, `cursor: text` on `.ytp-caption-segment` / `.caption-window`) into `document.head`, with `ctx.onInvalidated` cleanup. **Do not duplicate this CSS in the composable.**
+- Because the Vue app re-mounts per `/watch` navigation, your capture composable's `onMounted`/`onUnmounted` lifecycle naturally re-initialises per video — rely on that, don't add your own SPA listener.
+
+`packages/extension/src/entrypoints/content/App.vue` — currently just `<div>Hello SayAgain</div>`. You will rewrite it (Task 5).
+
+### Proven prototype patterns to port (from git history, commit `addb0ae`)
+
+These ran in the working prototype — reuse the logic, but **remove every `console.log`** and adapt to the adapter + CSS-Modules structure. Do not reinvent.
+
+**Selection + drag fix** (`src/composables/useSubtitleSelection.ts`):
+```ts
+function inCaption(e: Event): boolean {
+  return !!(e.target as Element)?.closest?.('.ytp-caption-window-container')
+}
+function isInSubtitleArea(node: Node): boolean {
+  const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element)
+  return !!el?.closest('.ytp-caption-window-container')
+}
+let captionMouseDown = false
+// window capture phase:
+//   mousedown:  if (inCaption(e)) captionMouseDown = true
+//   mouseup:    captionMouseDown = false
+//   mousemove:  if (captionMouseDown && e.buttons === 1) e.stopPropagation()
+//   dragstart:  if (inCaption(e)) e.preventDefault()
+// document (non-capture) mouseup → handleMouseUp():
+const selection = window.getSelection()
+if (!selection || selection.isCollapsed) return
+const text = selection.toString().trim()
+if (!text) return
+const range = selection.getRangeAt(0)
+if (!isInSubtitleArea(range.commonAncestorContainer)) return
+const rect = range.getBoundingClientRect()
+// timestamp now comes from resolveTimestamp(...) — NOT currentTime - 7
+```
+Why this works (see `docs/temp/youtube-subtitle-drag-investigation.md`): YouTube repositions the caption box in a JS `mousemove` handler and shows an HTML5 `dragstart` ghost. Blocking `mousemove` propagation in the capture phase starves YouTube of coordinates (OS-level text selection is unaffected); `preventDefault` on `dragstart` kills the ghost. CSS handles `user-select`/`cursor`.
+
+**YouTube adapter** (`src/composables/useYoutubePlayer.ts` — adapt into `youtube-player-adapter.ts`):
+```ts
+getCurrentTime():   document.querySelector('video')?.currentTime ?? 0
+getSubtitleContainer(): document.querySelector('.ytp-caption-window-container')  // Element | null
+getCurrentVideoInfo(): {
+  const id = new URL(location.href).searchParams.get('v') ?? ''
+  const title = document.querySelector('h1.ytd-video-primary-info-renderer yt-formatted-string')
+                  ?.textContent?.trim() ?? document.title.replace(' - YouTube', '').trim()
+  return { platform: 'youtube', videoId: id, videoTitle: title, videoUrl: `https://www.youtube.com/watch?v=${id}` }
+}
+seekTo(ts):     const v = document.querySelector('video'); if (v) { v.currentTime = ts; v.play() }   // wired in 1.3
+navigateTo(url, ts): // same-video → seekTo; else set ?t= and window.location.href = url  // wired in 1.3 / 1.5
+```
+
+**Phrase card visual** (`src/components/PhraseCard.vue`) — reuse the look, but move styles to CSS Modules and render inside the shadow root. Key styling: dark bg `#1a1a1a`, white text, `position: fixed`, `transform: translate(-50%, -100%)`, `z-index` within the shadow host, Play `#444`, Save `#ff0000`, dismiss transparent/gray. Positioned at `left: ${x}px; top: ${y - 8}px`.
+
+### Timestamp design (AC 5, 6) — the important change from the prototype
+
+DD §4.3 / A-11: index the timestamp **per caption line at DOM-appearance time**, not at selection time.
+- A `MutationObserver` on the player root records `video.currentTime` into a `WeakMap` keyed by each `.ytp-caption-segment` when it is added.
+- On selection, look up the segment containing the **first selected word** and use its recorded time, **minus a ~0.5–1 s head-start** (captions — especially auto-generated — appear a beat after the words are spoken). Fallback when no recorded time exists: `currentTime − headStart`.
+- Use a small named constant (`CAPTION_HEAD_START_SEC = 0.75`). The prototype's `7` is obsolete here.
+- **Known limitation (T-12, `considerations.md`):** indexing is per caption *line*, not per word — selecting a word deep inside a long auto-generated rolling line is less precise. Accepted for MVP; do not try to solve per-word cue timing now.
+
+### Shadow-root overlay correctness (DD-03, A-03, T-9)
+
+- The card renders **inline** inside the full-viewport shadow host using `position: fixed` + viewport coords — no `<Teleport>`, no portal. Content teleported to `document.body` would escape the shadow root and lose its scoped CSS-Module styles.
+- The host is a full-viewport overlay (`position: 'overlay'`, z 9997). To avoid swallowing clicks on the YouTube player: set the host/root wrapper to `pointer-events: none` and the card element to `pointer-events: auto`. This satisfies "does not obstruct YouTube video controls" (AC 2) and lets outside clicks reach YouTube.
+- **Outside-click dismiss (AC 3):** with `pointer-events: none` on the wrapper, a click outside the card won't hit a shadow-root element — add a `document`-level (light DOM) `mousedown`/`click` listener while a card is open; if the event target is not within the card, `clearSelection()`. Also dismiss on `Escape` keydown. Remove these listeners when the card closes / on unmount.
+
+### Plain-text rendering — XSS (NFR15)
+
+Render `phrase_text` (and later video titles) with Vue text interpolation only. Never `v-html`. Vue escapes interpolated text by default, which prevents injecting markup into the YouTube page through a crafted caption. This is a hard requirement.
+
+### Graceful degradation & "Subtitles not detected" (AC 7, 8, NFR10, NFR11)
+
+- The adapter's DOM probes return `null` (never throw) — DD §4.2 failure contract.
+- On mount and on each SPA re-mount, probe the player root. If absent → degraded mode: don't attach capture handlers; render the interim "Subtitles not detected." message. The shadow-root UI must not crash on a YouTube layout change — wrap DOM ops in try/catch so one broken probe disables only capture (DD §4.9 contained blast radius).
+- **Caveat to surface honestly:** `.ytp-caption-window-container` only exists while a caption is actually on screen, so it is not a reliable "are captions enabled" signal at mount. For MVP, base the degraded/interim message on **player presence** (and absence of any observed caption activity), and keep the message copy/placement provisional — Story 1.5 owns the final sidebar surface and can refine the detection.
+
+### File structure for this story
+
+```
+packages/extension/src/
+├── lib/
+│   ├── adapters/
+│   │   ├── video-player-adapter.ts      (NEW — interface, DD §4.2)
+│   │   └── youtube-player-adapter.ts    (NEW — YouTube impl)
+│   └── capture/
+│       ├── caption-timestamps.ts        (NEW — MutationObserver + WeakMap)
+│       ├── resolve-timestamp.ts         (NEW — pure, testable)
+│       ├── resolve-timestamp.test.ts    (NEW — Vitest)
+│       └── use-subtitle-capture.ts      (NEW — Vue composable)
+├── components/
+│   └── PhraseCard.vue                    (NEW — CSS Modules)
+└── entrypoints/content/
+    ├── index.ts                          (KEEP — shadow mount, SPA watcher, CSS inject)
+    └── App.vue                           (REWRITE — host capture + card + interim message)
+```
+No backend or `shared/` changes this story. No new runtime dependencies (Reka UI already installed but unused here).
+
+### Project Structure Notes
+
+- `lib/adapters` and `lib/capture` are new folders; Story 1.1 created no `lib/`. They follow the platform-boundary split in DD §4.2 (adapter) vs platform-agnostic logic above it. Stores (`Phrases`/`Settings`/`Auth`) arrive in later stories under a sibling `stores/` folder — do not create them now.
+- The prototype used `src/composables`, `src/components`, `src/store`. We keep `components/`, and place composables/pure logic under `lib/` to group the capture subsystem; this is a deliberate, minor variance from the prototype layout.
+- Vitest config: Story 1.1 added `"test": "vitest run --passWithNoTests"` but no `vitest.config.ts`. Add one to `packages/extension` for the first real test (Task 6).
+
+### Testing standards (DD-11)
+
+- Vitest only. Unit-test the **pure** `resolve-timestamp.ts` (~70% target for pure logic). DOM-coupled code (selection, MutationObserver, adapter, Vue components) is **manual testing on YouTube** — do not attempt jsdom simulation of YouTube's player. No Vue Test Utils, no E2E.
+
+### Previous story intelligence (Story 1.1)
+
+- WXT 0.19.x marks `ContentScriptContext.locationWatcher` as `private`; 1.1 used `import type { ContentScriptContext } from 'wxt/client'`. Follow the same import style; you shouldn't need the location watcher directly (it's already wired in `index.ts`).
+- `tsc --noEmit` needs `.vue` shims — `src/vue-shim.d.ts` already exists; new `.vue` files are covered.
+- Keep imports tree-shakeable; if you add an icon, per-icon ESM import from `lucide-vue-next` only (DD-08, A-10) — though the prototype used Unicode glyphs (▶ ✕), which is simplest and adds no deps. Prefer the glyphs to match the prototype unless you have a reason.
+- Run `pnpm --filter extension typecheck` and `pnpm --filter extension test` before marking done — both gate CI.
+
+### References
+
+- Story ACs & user story [Source: _bmad-output/planning-artifacts/epics.md#Story 1.2]
+- VideoPlayerAdapter interface + failure contract [Source: docs/mvp/dd.md#4.2]
+- Capture subsystem: drag fix + per-line timestamp head-start [Source: docs/mvp/dd.md#4.3], [Source: epics.md#A-11]
+- No Teleport/portal; inline overlay in shadow host [Source: docs/mvp/dd.md#DD-03], [Source: epics.md#A-03]
+- CSS Modules into shadow root [Source: docs/mvp/dd.md#DD-07]
+- Error handling / graceful degradation / blast radius [Source: docs/mvp/dd.md#4.9]
+- Plain-text rendering (XSS) [Source: epics.md#NFR15]
+- Card ≤500 ms [Source: epics.md#NFR1]; subtitles-not-detected [Source: epics.md#NFR10]; DOM resilience [Source: epics.md#NFR11]
+- Phrase card UX (dark overlay, ▶ Play / Save / ×) [Source: epics.md#UX-DR1]
+- Testing strategy [Source: docs/mvp/dd.md#DD-11]
+- Trade-offs: inline overlays (T-9), per-line timestamp precision (T-12) [Source: docs/mvp/considerations.md]
+- YouTube drag root cause + fix [Source: docs/temp/youtube-subtitle-drag-investigation.md]
+- Timestamp MutationObserver rationale [Source: docs/temp/timestamp-capture-improvement.md]
+- Proven prototype code [Source: git addb0ae:src/composables/useSubtitleSelection.ts, useYoutubePlayer.ts, src/components/PhraseCard.vue]
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List

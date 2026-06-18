@@ -2,6 +2,8 @@
   <!-- Wrapper is pointer-events: none so clicks pass through to YouTube -->
   <div :class="$style.overlay">
     <p v-if="degraded" :class="$style.degraded">Subtitles not detected.</p>
+    <!-- Interim replay-error message; final home is the sidebar (Story 1.5, DD §4.9) -->
+    <p v-else-if="replayError" :class="$style.degraded">Couldn't replay — player not found.</p>
     <PhraseCard
       v-if="selectedPhrase"
       :phrase="selectedPhrase.text"
@@ -15,22 +17,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import PhraseCard from '../../components/PhraseCard.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
-import { createCaptionTimestamps, findPlayerRoot } from '../../lib/capture/caption-timestamps'
+import { createCaptionTimestamps } from '../../lib/capture/caption-timestamps'
 import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
 
 const degraded = ref(false)
+const replayError = ref(false)
+let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
 const adapter = new YouTubePlayerAdapter()
-const captionTimestamps = createCaptionTimestamps(() => adapter.getCurrentTime())
+const captionTimestamps = createCaptionTimestamps(adapter)
 
 // Composable is always called (Vue hooks rules); capture events are naturally
 // ignored when no caption container is present in the DOM.
 const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, captionTimestamps)
 
+watch(selectedPhrase, () => {
+  clearReplayError()
+})
+
 onMounted(() => {
-  if (!findPlayerRoot()) {
+  if (!adapter.getPlayerRoot()) {
     degraded.value = true
   }
   document.addEventListener('keydown', onEscape)
@@ -41,10 +49,25 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onEscape)
   document.removeEventListener('mousedown', onOutsideClick)
   captionTimestamps.disconnect()
+  clearReplayError()
 })
 
+function clearReplayError() {
+  if (replayErrorTimer !== null) {
+    clearTimeout(replayErrorTimer)
+    replayErrorTimer = null
+  }
+  replayError.value = false
+}
+
 function onPlay() {
-  // Stub — wired in Story 1.3
+  if (!selectedPhrase.value) return
+  const ok = adapter.seekTo(selectedPhrase.value.timestamp)
+  if (!ok) {
+    clearReplayError()
+    replayError.value = true
+    replayErrorTimer = setTimeout(clearReplayError, 3000)
+  }
 }
 
 function onSave() {

@@ -5,7 +5,6 @@
   >
     <p :class="$style.text">{{ phrase }}</p>
     <div :class="$style.actions">
-      <!-- Handler stub — wired in Story 1.3 -->
       <button :class="[$style.btn, $style.btnPlay]" @click="$emit('play')">▶ Play</button>
       <!-- Handler stub — wired in Story 1.4 -->
       <button :class="[$style.btn, $style.btnSave]" @click="$emit('save')">Save</button>

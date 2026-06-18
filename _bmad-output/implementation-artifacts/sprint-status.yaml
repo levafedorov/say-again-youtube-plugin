@@ -47,7 +47,7 @@ development_status:
   epic-1: in-progress
   1-1-project-foundation-and-extension-skeleton: done
   1-2-subtitle-detection-and-phrase-card: review
-  1-3-replay-from-phrase-card: backlog
+  1-3-replay-from-phrase-card: review
   1-4-save-phrase-to-local-storage: backlog
   1-5-sidebar-phrase-list-and-interactions: backlog
   1-6-hover-to-pause-and-settings-panel: backlog

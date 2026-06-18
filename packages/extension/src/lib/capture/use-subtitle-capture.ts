@@ -10,18 +10,6 @@ export interface SelectedPhrase {
   y: number
 }
 
-const CAPTION_CONTAINER = '.ytp-caption-window-container'
-const CAPTION_SEGMENT = '.ytp-caption-segment'
-
-function inCaption(e: Event): boolean {
-  return !!(e.target as Element)?.closest?.(CAPTION_CONTAINER)
-}
-
-function isInSubtitleArea(node: Node): boolean {
-  const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element)
-  return !!el?.closest(CAPTION_CONTAINER)
-}
-
 export function useSubtitleCapture(
   adapter: VideoPlayerAdapter,
   captionTimestamps: CaptionTimestamps,
@@ -37,7 +25,7 @@ export function useSubtitleCapture(
   }
 
   function handleMouseDown(e: MouseEvent) {
-    if (inCaption(e)) captionMouseDown = true
+    if (adapter.isWithinSubtitle(e.target as Node | null)) captionMouseDown = true
   }
 
   function handleMouseUpCapture(e: MouseEvent) {
@@ -49,7 +37,7 @@ export function useSubtitleCapture(
   }
 
   function handleDragStart(e: DragEvent) {
-    if (inCaption(e)) e.preventDefault()
+    if (adapter.isWithinSubtitle(e.target as Node | null)) e.preventDefault()
   }
 
   function handleMouseUp() {
@@ -58,15 +46,12 @@ export function useSubtitleCapture(
     const text = selection.toString().trim()
     if (!text) return
     const range = selection.getRangeAt(0)
-    if (!isInSubtitleArea(range.commonAncestorContainer)) return
+    if (!adapter.isWithinSubtitle(range.commonAncestorContainer)) return
 
     const rect = range.getBoundingClientRect()
 
     // Find the segment containing the first selected word for timestamp lookup
-    const startNode = range.startContainer
-    const startEl =
-      startNode.nodeType === Node.TEXT_NODE ? startNode.parentElement : (startNode as Element)
-    const segment = startEl?.closest(CAPTION_SEGMENT) ?? null
+    const segment = adapter.getCaptionSegment(range.startContainer)
 
     const timestamp = resolveTimestamp({
       segment,

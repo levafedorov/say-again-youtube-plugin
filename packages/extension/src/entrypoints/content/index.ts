@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { createShadowRootUi } from 'wxt/client'
 import type { ContentScriptContext } from 'wxt/client'
 import App from './App.vue'
+import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 
 const watchPattern = new MatchPattern('*://*.youtube.com/watch*')
 
@@ -79,10 +80,7 @@ function injectSubtitleStyles(ctx: ContentScriptContext) {
   if (document.getElementById('say-again-subtitle-styles')) return
   const style = document.createElement('style')
   style.id = 'say-again-subtitle-styles'
-  style.textContent = `
-    .ytp-caption-segment { user-select: text !important; cursor: text !important; }
-    .caption-window { cursor: text !important; }
-  `
+  style.textContent = new YouTubePlayerAdapter().getSubtitleSelectableCss()
   document.head.appendChild(style)
   // Remove the host-page style when the content-script context is invalidated
   // (extension reload/update) so it doesn't linger until a full page refresh.

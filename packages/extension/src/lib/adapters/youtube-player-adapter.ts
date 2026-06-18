@@ -1,16 +1,34 @@
 import type { VideoPlayerAdapter, VideoInfo } from './video-player-adapter'
 
+// This adapter is the ONLY module that knows YouTube's caption/player markup.
+// Every other module reaches this DOM through the VideoPlayerAdapter interface,
+// so a YouTube class rename is contained to this file.
+const PLAYER_SELECTORS = ['#movie_player', '.html5-video-player'] as const
+const CAPTION_SEGMENT_CLASS = 'ytp-caption-segment'
+const CAPTION_SEGMENT_SELECTOR = `.${CAPTION_SEGMENT_CLASS}`
+const CAPTION_CONTAINER_SELECTOR = '.ytp-caption-window-container'
+
+// Resolve the element to query from: the element itself, or a text node's parent.
+function elementFor(node: Node | null): Element | null {
+  if (!node) return null
+  if (node.nodeType === Node.TEXT_NODE) return node.parentElement
+  return node instanceof Element ? node : null
+}
+
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   getCurrentTime(): number {
     return (document.querySelector('video') as HTMLVideoElement)?.currentTime ?? 0
   }
 
-  seekTo(timestamp: number): void {
-    // Wired in Story 1.3
-    const v = document.querySelector('video') as HTMLVideoElement | null
-    if (v) {
+  seekTo(timestamp: number): boolean {
+    try {
+      const v = document.querySelector('video') as HTMLVideoElement | null
+      if (!v) return false
       v.currentTime = timestamp
-      v.play()
+      void v.play().catch(() => { /* seek already applied; play() may reject under autoplay policy */ })
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -28,7 +46,7 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   navigateTo(url: string, timestamp: number): void {
-    // Wired in Story 1.3 / 1.5
+    // Cross-video navigation wired in Story 1.5
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
     const targetId = new URL(url).searchParams.get('v') ?? ''
     if (currentId && currentId === targetId) {
@@ -42,9 +60,44 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
 
   getSubtitleContainer(): Element | null {
     try {
-      return document.querySelector('.ytp-caption-window-container')
+      return document.querySelector(CAPTION_CONTAINER_SELECTOR)
     } catch {
       return null
     }
+  }
+
+  getPlayerRoot(): Element | null {
+    for (const sel of PLAYER_SELECTORS) {
+      try {
+        const el = document.querySelector(sel)
+        if (el) return el
+      } catch {
+        // Ignore malformed-selector / detached-DOM edge cases and keep probing.
+      }
+    }
+    return null
+  }
+
+  isWithinSubtitle(node: Node | null): boolean {
+    return !!elementFor(node)?.closest(CAPTION_CONTAINER_SELECTOR)
+  }
+
+  getCaptionSegment(node: Node | null): Element | null {
+    return elementFor(node)?.closest(CAPTION_SEGMENT_SELECTOR) ?? null
+  }
+
+  isCaptionSegment(node: Node): boolean {
+    return node instanceof Element && node.classList.contains(CAPTION_SEGMENT_CLASS)
+  }
+
+  findCaptionSegments(root: ParentNode): Element[] {
+    return Array.from(root.querySelectorAll(CAPTION_SEGMENT_SELECTOR))
+  }
+
+  getSubtitleSelectableCss(): string {
+    return `
+    ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }
+    .caption-window { cursor: text !important; }
+  `
   }
 }

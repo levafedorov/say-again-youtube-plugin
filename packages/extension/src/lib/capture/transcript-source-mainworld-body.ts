@@ -14,33 +14,18 @@ export function createMainWorldBodyTimingSource(): CaptionTimingSource {
     if (d?.source !== 'sayagain-sniffer' || d.type !== 'timedtext-body' || !d.body) return
     try {
       const parsed = parseJson3(JSON.parse(d.body))
-      if (parsed.length) {
-        words = parsed
-        console.log('[SayAgain] transcript parsed:', words.length, 'words; first:', words[0])
-      } else {
-        console.warn('[SayAgain] timedtext body parsed but 0 words')
-      }
-    } catch (err) {
-      console.warn('[SayAgain] timedtext body is not json3:', err)
+      if (parsed.length) words = parsed
+    } catch {
+      /* body wasn't json3 (e.g. XML fmt) — ignore for this prototype */
     }
   }
   window.addEventListener('message', onMessage)
 
   return {
     getTimeForSelection(range, currentTimeSec) {
-      if (!words.length) {
-        console.warn('[SayAgain] selection but no transcript yet — using fallback')
-        return undefined
-      }
+      if (!words.length) return undefined
       const ms = findSelectionStartMs(words, range.toString(), currentTimeSec * 1000)
-      const seek = ms == null ? undefined : Math.max(0, ms / 1000 - HEAD_START_SEC)
-      console.log(
-        '[SayAgain] selection:', JSON.stringify(range.toString()),
-        '| matched startMs:', ms,
-        '| currentTime:', currentTimeSec.toFixed(2),
-        '| seek →:', seek?.toFixed(2),
-      )
-      return seek
+      return ms == null ? undefined : Math.max(0, ms / 1000 - HEAD_START_SEC)
     },
     disconnect() {
       window.removeEventListener('message', onMessage)

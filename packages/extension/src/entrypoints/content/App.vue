@@ -20,18 +20,19 @@
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import PhraseCard from '../../components/PhraseCard.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
-import { createCaptionTimestamps } from '../../lib/capture/caption-timestamps'
+import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-source-mainworld-body'
 import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
 
 const degraded = ref(false)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
 const adapter = new YouTubePlayerAdapter()
-const captionTimestamps = createCaptionTimestamps(adapter)
+// PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
+const timingSource = createMainWorldBodyTimingSource()
 
 // Composable is always called (Vue hooks rules); capture events are naturally
 // ignored when no caption container is present in the DOM.
-const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, captionTimestamps)
+const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSource)
 
 watch(selectedPhrase, () => {
   clearReplayError()
@@ -48,7 +49,7 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onEscape)
   document.removeEventListener('mousedown', onOutsideClick)
-  captionTimestamps.disconnect()
+  timingSource.disconnect()
   clearReplayError()
 })
 

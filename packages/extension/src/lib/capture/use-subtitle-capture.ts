@@ -1,7 +1,6 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
-import type { CaptionTimestamps } from './caption-timestamps'
-import { resolveTimestamp } from './resolve-timestamp'
+import type { CaptionTimingSource } from './timing-source'
 
 export interface SelectedPhrase {
   text: string
@@ -10,9 +9,13 @@ export interface SelectedPhrase {
   y: number
 }
 
+// Used only when the timing source has no answer (transcript not yet loaded,
+// word not indexed). currentTime − this lands roughly near the phrase.
+const FALLBACK_HEAD_START_SEC = 0.75
+
 export function useSubtitleCapture(
   adapter: VideoPlayerAdapter,
-  captionTimestamps: CaptionTimestamps,
+  timing: CaptionTimingSource,
 ) {
   const selectedPhrase = ref<SelectedPhrase | null>(null)
   let captionMouseDown = false
@@ -50,14 +53,10 @@ export function useSubtitleCapture(
 
     const rect = range.getBoundingClientRect()
 
-    // Find the segment containing the first selected word for timestamp lookup
-    const segment = adapter.getCaptionSegment(range.startContainer)
-
-    const timestamp = resolveTimestamp({
-      segment,
-      getSegmentTime: (el) => captionTimestamps.getSegmentTime(el),
-      currentTime: adapter.getCurrentTime(),
-    })
+    const currentTime = adapter.getCurrentTime()
+    const timestamp =
+      timing.getTimeForSelection(range, currentTime) ??
+      Math.max(0, currentTime - FALLBACK_HEAD_START_SEC)
 
     selectedPhrase.value = {
       text,

@@ -4,7 +4,7 @@ import { parseJson3, findSelectionStartMs, type TranscriptWord } from './timedte
 // PROTOTYPE: json3 timedtext via main-world sniffer (response body).
 // The main-world sniffer posts the player's raw timedtext body; we parse it
 // directly (no re-fetch). Real per-word spoken times. No extra permissions.
-const HEAD_START_SEC = 2.2
+const HEAD_START_SEC = 0.3
 
 export function createMainWorldBodyTimingSource(): CaptionTimingSource {
   let words: TranscriptWord[] = []

@@ -9,8 +9,10 @@ export default defineContentScript({
   main() {
     const isTimedtext = (u: unknown): u is string =>
       typeof u === 'string' && u.includes('/api/timedtext')
-    const post = (body: string) =>
+    const post = (body: string) => {
+      console.log('[SayAgain][sniffer] timedtext body captured:', body.length, 'chars')
       window.postMessage({ source: 'sayagain-sniffer', type: 'timedtext-body', body }, '*')
+    }
 
     const origFetch = window.fetch
     window.fetch = function (this: unknown) {

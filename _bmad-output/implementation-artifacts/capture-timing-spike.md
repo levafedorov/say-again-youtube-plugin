@@ -1,5 +1,11 @@
 # Capture-timing spike — handoff notes
 
+> **RESOLVED 2026-06-19** via `planning-artifacts/sprint-change-proposal-2026-06-19.md`.
+> Variant chosen: `timedtext-mainworld-body` (json3 response-body sniffer), merged to
+> `mvp-code-qa`. DD §4.2/§4.3, epics A-11, Stories 1.2/1.3 and considerations (T-23 rewrite,
+> T-24 added) are updated. The offset figures below (2.2 / 2.0) are **superseded** by
+> 0.3 s (json3 spoken time) / 0.75 s (no-answer fallback). Retained for history only.
+
 > Working notes for continuing in a fresh context. **Not** the formal decision
 > doc — DD §4.3 / considerations.md / story edits are deliberately deferred
 > until a variant is chosen (see "BMAD state" below). Baseline commit: `45c2d59`

@@ -134,18 +134,26 @@ A `VideoPlayerAdapter` interface isolates all YouTube-specific DOM/player logic 
 ```ts
 interface VideoPlayerAdapter {
   getCurrentTime(): number
-  seekTo(timestamp: number): void
+  seekTo(timestamp: number): boolean   // typed failure: false = player element absent
   getCurrentVideoInfo(): { platform: string; videoId: string; videoTitle: string; videoUrl: string }
   navigateTo(videoUrl: string, timestamp: number): void
-  getSubtitleContainer(): Element | null
+
+  // Caption DOM capabilities — all knowledge of the platform's caption markup
+  // lives behind these, so capture/observer code stays platform-agnostic.
+  getPlayerRoot(): Element | null
+  isWithinSubtitle(node: Node | null): boolean
+  getCaptionSegment(node: Node | null): Element | null
+  isCaptionSegment(node: Node): boolean
+  findCaptionSegments(root: ParentNode): Element[]
+  getSubtitleSelectableCss(): string
 }
 ```
-The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, sidebar, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present.
+The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, sidebar, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller (e.g. `seekTo` returns `boolean`) — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present. The caption-DOM methods (`getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`) are the seam used by the capture subsystem (§4.3) and by the deferred DOM word-index fallback (considerations T-24); subtitle-area tests go through them rather than a single `getSubtitleContainer`.
 
 ### 4.3 Capture subsystem
 
 - **Subtitle text selection vs YouTube drag:** YouTube repositions the caption box via a JS `mousemove` handler and a native HTML5 `dragstart` ghost. To allow text selection we (1) block `mousemove` propagation in the capture phase while the button is held inside the caption area, (2) `preventDefault` on `dragstart` in the caption area, and (3) inject CSS overriding `user-select`/`cursor` on `.ytp-caption-segment` and `.caption-window`.
-- **Timestamps — indexed per caption line:** a `MutationObserver` records `video.currentTime` in a `WeakMap` keyed by each caption line (`.ytp-caption-segment`) as it appears in the DOM. The card timestamp is the appearance time of the line containing the **first selected word**, **minus a small head-start** (~0.5–1 s) so replay begins just before the phrase rather than after it — captions, especially auto-generated ones, appear in the DOM a beat *after* the words are spoken. If no indexed entry exists, fall back to `currentTime − offset`.
+- **Timestamps — real spoken time from the json3 caption track:** YouTube's player fetches its caption track as a timedtext `json3` payload carrying each word's *real spoken* start time (`tStartMs` / per-word `tOffsetMs`) — unlike DOM appearance time, which lags the audio by ~1–2 s. A `world:MAIN` content script sniffs the player's own timedtext **response body** and forwards it (via `postMessage`) to the isolated content script, which parses it (`timedtext.ts`) and, on selection, matches the selected phrase to its words and returns the spoken start time **minus a small head-start (~0.3 s)**. No extra browser permission is needed (we piggyback on the player's own request — no re-fetch). This is a `CaptionTimingSource` (`timing-source.ts`) behind a stable seam so additional sources can be chained later. **Graceful degradation:** if the track was missed (fetched before the sniffer installed, served from cache, or non-json3) the source yields no answer and capture falls back to `currentTime − 0.75 s`, never crashing or blocking (§4.9). A DOM word-index source (caption appearance time) is the documented future fallback (considerations T-24), not in the MVP.
 
 ### 4.4 State (Pinia)
 Three stores, each backed by the storage repository:

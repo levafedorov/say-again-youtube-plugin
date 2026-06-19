@@ -83,7 +83,7 @@ so that I can hear the phrase in its natural spoken context.
 - Already renders the three buttons and `$emit('play' | 'save' | 'dismiss')`. Only the `Story 1.3` stub comment above Play needs removing. `phrase` is rendered with `{{ }}` interpolation (XSS-safe, NFR15) — keep it that way.
 
 `packages/extension/src/lib/capture/use-subtitle-capture.ts` (Story 1.2):
-- Source of `SelectedPhrase` and its `timestamp`. **Read-only this story** — no change. The timestamp is already `resolveTimestamp(...)`'d with the ~0.75 s head-start, so replay lands just *before* the phrase, which is the intended replay feel (DD §4.3). Do not re-apply any offset in the replay path.
+- Source of `SelectedPhrase` and its `timestamp`. **Read-only this story** — no change. The timestamp is already resolved by the json3 `CaptionTimingSource` (spoken time − ~0.3 s head-start; or the `currentTime − 0.75 s` fallback when the track is unavailable), so replay lands just *before* the phrase, which is the intended replay feel (DD §4.3). Do not re-apply any offset in the replay path.
 
 ### Replay design (AC 1, 2) — same-video seek of YouTube's own player
 

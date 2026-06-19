@@ -24,9 +24,9 @@ so that I can take action on a phrase without disrupting video playback.
 
 4. **Given** YouTube's native drag behavior on subtitle elements, **When** I try to select subtitle text, **Then** `mousemove` propagation is blocked in capture phase while the mouse button is held inside the caption area, `dragstart` is prevented inside the caption area, and CSS overrides `user-select` and `cursor` on caption segments — so text selection works reliably.
 
-5. **Given** a new caption line appears in the YouTube subtitle DOM, **When** the MutationObserver fires, **Then** `video.currentTime` is recorded in a WeakMap keyed by that caption element.
+5. **Given** the YouTube player fetches its caption track (json3 timedtext), **When** a `world:MAIN` sniffer observes the request, **Then** the raw timedtext body is forwarded to the content script and parsed into an ordered list of words with their real spoken start times (`tStartMs`/`tOffsetMs`).
 
-6. **Given** the user selects text from a subtitle line, **When** the phrase card is built, **Then** the timestamp is the recorded appearance time of the caption line containing the first selected word, minus a head-start offset of approximately 0.5–1 second; if no recorded time exists, the fallback is `currentTime − offset`.
+6. **Given** the user selects text from a subtitle line, **When** the phrase card is built, **Then** the timestamp is the **real spoken start time** of the first selected word (matched against the parsed json3 words), minus a ~0.3 s head-start; if the timedtext track is unavailable, the fallback is `currentTime − 0.75 s`. The ±1 s replay accuracy of AC-02 is the acceptance target.
 
 7. **Given** subtitles are not available or not enabled on the current video, **When** the content script initializes, **Then** no phrase card ever triggers and the (interim) UI shows "Subtitles not detected." (final placement is the sidebar in Story 1.5 — see Dev Notes).
 
@@ -35,16 +35,16 @@ so that I can take action on a phrase without disrupting video playback.
 ## Tasks / Subtasks
 
 - [x] **Task 1: Define the `VideoPlayerAdapter` boundary and YouTube implementation** (AC: 5, 6, 8)
-  - [x] Create `packages/extension/src/lib/adapters/video-player-adapter.ts` — the full interface exactly as DD §4.2 (`getCurrentTime`, `seekTo`, `getCurrentVideoInfo`, `navigateTo`, `getSubtitleContainer`). This is the platform boundary; everything above it is platform-agnostic.
-  - [x] Create `packages/extension/src/lib/adapters/youtube-player-adapter.ts` implementing the interface for YouTube (port the proven prototype logic in Dev Notes). Implement ALL methods so the interface type-checks, but only `getCurrentTime`, `getSubtitleContainer`, and `getCurrentVideoInfo` are exercised this story; `seekTo` / `navigateTo` are wired to buttons in Story 1.3.
-  - [x] `getSubtitleContainer()` returns `document.querySelector(‘.ytp-caption-window-container’)` or `null` — never throws (failure contract, DD §4.2).
+  - [x] Create `packages/extension/src/lib/adapters/video-player-adapter.ts` — the full interface exactly as DD §4.2 (`getCurrentTime`, `seekTo(): boolean`, `getCurrentVideoInfo`, `navigateTo`, plus the caption-DOM capabilities `getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`). This is the platform boundary; everything above it is platform-agnostic.
+  - [x] Create `packages/extension/src/lib/adapters/youtube-player-adapter.ts` implementing the interface for YouTube (port the proven prototype logic in Dev Notes). Implement ALL methods so the interface type-checks, but only `getCurrentTime`, `getPlayerRoot` / `isWithinSubtitle`, and `getCurrentVideoInfo` are exercised this story; `seekTo` / `navigateTo` are wired to buttons in Story 1.3.
+  - [x] Subtitle-area tests use `isWithinSubtitle(node)` (`closest('.ytp-caption-window-container')`) and `getPlayerRoot()` (`#movie_player`, fallback `.html5-video-player`) — both return `null`/`false` rather than throwing (failure contract, DD §4.2).
   - [x] `getCurrentVideoInfo()` returns `{ platform: ‘youtube’, videoId, videoTitle, videoUrl }` (add `platform` — the prototype omitted it; DD §4.2 / §6 require it).
 
-- [x] **Task 2: Caption timestamp indexing via MutationObserver + WeakMap** (AC: 5, 6)
-  - [x] Create `packages/extension/src/lib/capture/caption-timestamps.ts`: a factory that, given the player root and a `getCurrentTime` fn, attaches a `MutationObserver` and records `getCurrentTime()` into a `WeakMap<Element, number>` keyed by each `.ytp-caption-segment` as it appears. Observe the player root (`#movie_player`, fallback `.html5-video-player`) with `{ childList: true, subtree: true }` so it survives the caption container appearing/disappearing.
-  - [x] Expose `getSegmentTime(segment: Element): number | undefined` and a `disconnect()` cleanup.
-  - [x] Create `packages/extension/src/lib/capture/resolve-timestamp.ts` — a **pure** function `resolveTimestamp({ segment, getSegmentTime, currentTime, headStartSec })` returning the card timestamp: `Math.max(0, (recorded ?? currentTime) − headStartSec)`. Keep this pure and DOM-free so it is unit-testable (DD-11).
-  - [x] Define `CAPTION_HEAD_START_SEC = 0.75` (range 0.5–1.0). **Do NOT reuse the prototype’s `REPLAY_OFFSET_SEC = 7`** — that large value compensated for selection-time capture; the MutationObserver now records appearance time, so only a small head-start is needed (DD §4.3, A-11).
+- [x] **Task 2: Caption timing from the json3 timedtext track (main-world body sniffer)** (AC: 5, 6) — DD §4.3, A-11
+  - [x] Create `packages/extension/src/entrypoints/timedtext-sniffer.content.ts` — a `world:MAIN`, `runAt: document_start` content script that patches `fetch`/`XMLHttpRequest` to detect the player's `/api/timedtext` request and forwards its **response body** to the isolated content script via `window.postMessage({ source: 'sayagain-sniffer', type: 'timedtext-body', body })`. No re-fetch; no extra browser permission.
+  - [x] Create `packages/extension/src/lib/capture/timedtext.ts` — pure parse + match: `parseJson3(json)` → ordered `{ w, startMs }[]` from `events[].segs[]` using `tStartMs` + per-word `tOffsetMs` (real spoken time); `findSelectionStartMs(words, selectedText, currentTimeMs)` matches the tokenized selection to the word stream, disambiguating repeats toward the occurrence at/just before `currentTime`. Keep DOM-free so it is unit-testable (DD-11).
+  - [x] Create `packages/extension/src/lib/capture/timing-source.ts` — the `CaptionTimingSource` seam (`getTimeForSelection(range, currentTimeSec)` → seek time in seconds or `undefined`; `disconnect()`).
+  - [x] Create `packages/extension/src/lib/capture/transcript-source-mainworld-body.ts` — a `CaptionTimingSource` that listens for the sniffer's `postMessage`, parses the body once, and on selection returns `spokenStart − HEAD_START_SEC`. Define `HEAD_START_SEC = 0.3`. **Do NOT reuse the prototype’s large offsets** (the spoken time needs only a small head-start). The no-answer fallback (`currentTime − 0.75 s`) lives in `use-subtitle-capture.ts`.
 
 - [x] **Task 3: Subtitle selection + drag-conflict capture composable** (AC: 1, 4, 6)
   - [x] Create `packages/extension/src/lib/capture/use-subtitle-capture.ts` (Vue composable). Port the prototype `useSubtitleSelection` (Dev Notes), but **strip all `console.log`** and integrate the adapter + timestamp index.
@@ -65,7 +65,7 @@ so that I can take action on a phrase without disrupting video playback.
   - [x] Verify `content/index.ts` still owns the one-time subtitle CSS injection and shadow-root mount/SPA re-mount (no change expected — confirm capture re-initialises on cross-video SPA navigation because the Vue app re-mounts).
 
 - [x] **Task 6: Unit tests for pure logic** (AC: 6) — DD-11
-  - [x] Create `packages/extension/src/lib/capture/resolve-timestamp.test.ts`: covers recorded-time path, fallback-to-`currentTime` path, head-start subtraction, and the `Math.max(0, …)` floor. Add `vitest.config.ts` to `packages/extension` if not present (first test in this package). Selection/observer/adapter DOM code is manual-test only (DD-11).
+  - [x] Create `packages/extension/src/lib/capture/timedtext.test.ts`: covers `parseJson3` (events/segs → ordered words, `tStartMs` + `tOffsetMs` spoken times, non-string segs skipped) and `findSelectionStartMs` (full-phrase match, repeated-phrase disambiguation toward the occurrence at/just-before `currentTime`, first-word fallback, no-match → `undefined`). Add `vitest.config.ts` to `packages/extension` if not present. Sniffer/selection/adapter DOM code is manual-test only (DD-11).
 
 - [x] **Task 7: Manual verification on YouTube** (AC: 1–8)
   - [x] Build (`pnpm --filter extension build`), load in Chrome; on a `/watch` video with captions ON: drag-select subtitle text → card appears < 500 ms with correct plain text; caption box does not move during selection; Play/Save/× present; Esc and outside-click dismiss; card does not cover the player controls.
@@ -142,13 +142,13 @@ navigateTo(url, ts): // same-video → seekTo; else set ?t= and window.location.
 
 **Phrase card visual** (`src/components/PhraseCard.vue`) — reuse the look, but move styles to CSS Modules and render inside the shadow root. Key styling: dark bg `#1a1a1a`, white text, `position: fixed`, `transform: translate(-50%, -100%)`, `z-index` within the shadow host, Play `#444`, Save `#ff0000`, dismiss transparent/gray. Positioned at `left: ${x}px; top: ${y - 8}px`.
 
-### Timestamp design (AC 5, 6) — the important change from the prototype
+### Timestamp design (AC 5, 6) — json3 timedtext, real spoken time
 
-DD §4.3 / A-11: index the timestamp **per caption line at DOM-appearance time**, not at selection time.
-- A `MutationObserver` on the player root records `video.currentTime` into a `WeakMap` keyed by each `.ytp-caption-segment` when it is added.
-- On selection, look up the segment containing the **first selected word** and use its recorded time, **minus a ~0.5–1 s head-start** (captions — especially auto-generated — appear a beat after the words are spoken). Fallback when no recorded time exists: `currentTime − headStart`.
-- Use a small named constant (`CAPTION_HEAD_START_SEC = 0.75`). The prototype's `7` is obsolete here.
-- **Known limitation (T-12, `considerations.md`):** indexing is per caption *line*, not per word — selecting a word deep inside a long auto-generated rolling line is less precise. Accepted for MVP; do not try to solve per-word cue timing now.
+DD §4.3 / A-11: derive the timestamp from the **real spoken time** in YouTube's json3 caption track, not from DOM appearance time (which lags the audio ~1–2 s and was the late-replay root cause — see `capture-timing-spike.md`).
+- A `world:MAIN` sniffer (`timedtext-sniffer.content.ts`, `runAt: document_start`) patches `fetch`/XHR, detects `/api/timedtext`, and forwards the **response body** via `postMessage` — no re-fetch, no extra permission.
+- `timedtext.ts` parses the json3 body into ordered words with spoken times (`tStartMs` + per-word `tOffsetMs`); on selection it matches the tokenized phrase to the word stream and returns the first word's spoken start, **minus a ~0.3 s head-start** (`HEAD_START_SEC = 0.3` in `transcript-source-mainworld-body.ts`).
+- Behind the `CaptionTimingSource` seam (`timing-source.ts`). **Fallback** when the track is unavailable (sniffer missed it, cache, or non-json3): `use-subtitle-capture.ts` uses `currentTime − 0.75 s`. Never crashes/blocks (DD §4.9).
+- **Known limitations (`considerations.md`):** json3/main-world fragility + single source, no DOM fallback in MVP (**T-24**); per-line vs per-word precision (**T-12**); fixed offset, no dynamic calibration (**T-23**). Tightening the matcher beyond ~90% accuracy is deferred for MVP.
 
 ### Shadow-root overlay correctness (DD-03, A-03, T-9)
 
@@ -175,15 +175,18 @@ packages/extension/src/
 │   │   ├── video-player-adapter.ts      (NEW — interface, DD §4.2)
 │   │   └── youtube-player-adapter.ts    (NEW — YouTube impl)
 │   └── capture/
-│       ├── caption-timestamps.ts        (NEW — MutationObserver + WeakMap)
-│       ├── resolve-timestamp.ts         (NEW — pure, testable)
-│       ├── resolve-timestamp.test.ts    (NEW — Vitest)
-│       └── use-subtitle-capture.ts      (NEW — Vue composable)
+│       ├── timedtext.ts                  (NEW — pure: parse json3 + match selection→time)
+│       ├── timedtext.test.ts             (NEW — Vitest, pure)
+│       ├── timing-source.ts              (NEW — CaptionTimingSource seam)
+│       ├── transcript-source-mainworld-body.ts (NEW — json3 source, HEAD_START_SEC = 0.3)
+│       └── use-subtitle-capture.ts       (NEW — Vue composable; currentTime − 0.75 s fallback)
 ├── components/
 │   └── PhraseCard.vue                    (NEW — CSS Modules)
-└── entrypoints/content/
-    ├── index.ts                          (KEEP — shadow mount, SPA watcher, CSS inject)
-    └── App.vue                           (REWRITE — host capture + card + interim message)
+└── entrypoints/
+    ├── timedtext-sniffer.content.ts      (NEW — world:MAIN body sniffer)
+    └── content/
+        ├── index.ts                      (KEEP — shadow mount, SPA watcher, CSS inject)
+        └── App.vue                       (REWRITE — host capture + card + interim message)
 ```
 No backend or `shared/` changes this story. No new runtime dependencies (Reka UI already installed but unused here).
 

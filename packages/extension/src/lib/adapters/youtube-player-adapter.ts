@@ -58,14 +58,6 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     }
   }
 
-  getSubtitleContainer(): Element | null {
-    try {
-      return document.querySelector(CAPTION_CONTAINER_SELECTOR)
-    } catch {
-      return null
-    }
-  }
-
   getPlayerRoot(): Element | null {
     for (const sel of PLAYER_SELECTORS) {
       try {

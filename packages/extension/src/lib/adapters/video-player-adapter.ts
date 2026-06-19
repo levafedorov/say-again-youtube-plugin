@@ -10,7 +10,6 @@ export interface VideoPlayerAdapter {
   seekTo(timestamp: number): boolean
   getCurrentVideoInfo(): VideoInfo
   navigateTo(url: string, timestamp: number): void
-  getSubtitleContainer(): Element | null
 
   // ── Caption DOM capabilities ────────────────────────────────────────────
   // All knowledge of the platform's caption/player markup lives behind these

@@ -1,0 +1,45 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import * as repo from '../lib/storage/ui-state-repository'
+
+// UI panel state (Story 1.5): sidebar open/closed + "current video only" filter,
+// persisted in chrome.storage.local via the repository (DD §4.4/§4.5) so both
+// survive the per-/watch Vue re-mount (that survival is what makes the
+// current-video filter auto-update on SPA navigation — AC 8). This is NOT the
+// Settings store (native_language / hover_to_pause — Story 1.6 / Epic 2).
+export const useUiStore = defineStore('ui', () => {
+  const sidebarOpen = ref(false)
+  const currentVideoOnly = ref(false)
+
+  // Restore persisted state on mount (AC 1). Re-runs per /watch SPA navigation
+  // because the Vue app re-mounts per video.
+  async function hydrate() {
+    const state = await repo.getState()
+    sidebarOpen.value = state.sidebar_open
+    currentVideoOnly.value = state.current_video_only
+  }
+
+  // Persist the full record (last-write-wins of one small record). Fire-and-forget
+  // — the toggle flips instantly; the write is non-secret UI chrome (NFR6), so we
+  // never block the UI on it.
+  function persist() {
+    repo
+      .setState({
+        sidebar_open: sidebarOpen.value,
+        current_video_only: currentVideoOnly.value,
+      })
+      .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
+  }
+
+  function toggleSidebar() {
+    sidebarOpen.value = !sidebarOpen.value
+    persist()
+  }
+
+  function setCurrentVideoOnly(value: boolean) {
+    currentVideoOnly.value = value
+    persist()
+  }
+
+  return { sidebarOpen, currentVideoOnly, hydrate, toggleSidebar, setCurrentVideoOnly }
+})

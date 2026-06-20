@@ -46,7 +46,9 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   navigateTo(url: string, timestamp: number): void {
-    // Cross-video navigation wired in Story 1.5
+    // Same video → seek in place; different video → full reload with the
+    // timestamp in the `t` param (T-10: a content script can't do smooth SPA
+    // cross-video navigation behind YouTube's isTrusted gate).
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
     const targetId = new URL(url).searchParams.get('v') ?? ''
     if (currentId && currentId === targetId) {

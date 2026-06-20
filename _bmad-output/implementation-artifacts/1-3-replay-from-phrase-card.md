@@ -4,7 +4,7 @@ baseline_commit: e4cf3e3
 
 # Story 1.3: Replay from Phrase Card
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

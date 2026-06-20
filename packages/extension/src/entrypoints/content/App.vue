@@ -1,9 +1,14 @@
 <template>
   <!-- Wrapper is pointer-events: none so clicks pass through to YouTube -->
   <div :class="$style.overlay">
+    <!-- Phrase-card feedback stays inline (not in the sidebar): it must work
+         when the sidebar is collapsed, since the card is used independently of
+         the panel. The sidebar (Story 1.5) carries its own messages for its own
+         actions (DD §4.9). -->
     <p v-if="degraded" :class="$style.degraded">Subtitles not detected.</p>
-    <!-- Interim replay-error message; final home is the sidebar (Story 1.5, DD §4.9) -->
     <p v-else-if="replayError" :class="$style.degraded">Couldn't replay — player not found.</p>
+    <p v-else-if="saved" :class="$style.degraded">Saved.</p>
+    <p v-else-if="saveError" :class="$style.degraded">Couldn't save — try again.</p>
     <PhraseCard
       v-if="selectedPhrase"
       :phrase="selectedPhrase.text"
@@ -13,20 +18,31 @@
       @save="onSave"
       @dismiss="clearSelection"
     />
+    <Sidebar :adapter="adapter" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import PhraseCard from '../../components/PhraseCard.vue'
+import Sidebar from '../../components/Sidebar.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-source-mainworld-body'
 import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
+import { usePhrasesStore } from '../../stores/phrases'
+import { useUiStore } from '../../stores/ui'
 
 const degraded = ref(false)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
+// Inline Save feedback (mirrors the replayError pattern). Stays inline rather
+// than moving to the sidebar so it works while the panel is collapsed.
+const saved = ref(false)
+const saveError = ref(false)
+let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 const adapter = new YouTubePlayerAdapter()
+const phrasesStore = usePhrasesStore()
+const uiStore = useUiStore()
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
 const timingSource = createMainWorldBodyTimingSource()
 
@@ -36,12 +52,15 @@ const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSou
 
 watch(selectedPhrase, () => {
   clearReplayError()
+  clearSaveFeedback()
 })
 
 onMounted(() => {
   if (!adapter.getPlayerRoot()) {
     degraded.value = true
   }
+  phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
+  uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   document.addEventListener('keydown', onEscape)
   document.addEventListener('mousedown', onOutsideClick)
 })
@@ -51,6 +70,7 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', onOutsideClick)
   timingSource.disconnect()
   clearReplayError()
+  clearSaveFeedback()
 })
 
 function clearReplayError() {
@@ -61,18 +81,56 @@ function clearReplayError() {
   replayError.value = false
 }
 
+function clearSaveFeedback() {
+  if (saveFeedbackTimer !== null) {
+    clearTimeout(saveFeedbackTimer)
+    saveFeedbackTimer = null
+  }
+  saved.value = false
+  saveError.value = false
+}
+
+// Show exactly one transient save message; clearing replay error keeps the two
+// interim banners mutually exclusive (final home is the sidebar, Story 1.5).
+function flashSaveFeedback(target: 'saved' | 'error') {
+  clearReplayError()
+  clearSaveFeedback()
+  if (target === 'saved') saved.value = true
+  else saveError.value = true
+  saveFeedbackTimer = setTimeout(clearSaveFeedback, 3000)
+}
+
 function onPlay() {
   if (!selectedPhrase.value) return
   const ok = adapter.seekTo(selectedPhrase.value.timestamp)
   if (!ok) {
+    clearSaveFeedback()
     clearReplayError()
     replayError.value = true
     replayErrorTimer = setTimeout(clearReplayError, 3000)
   }
 }
 
-function onSave() {
-  // Stub — wired in Story 1.4
+// Guards against re-entry: a second Save click while the first write is still
+// in flight would otherwise persist a duplicate card and race repo.add's
+// read-modify-write (last write wins → lost card).
+let saving = false
+
+async function onSave() {
+  if (!selectedPhrase.value || saving) return
+  saving = true
+  try {
+    // Await the completed write before confirming — NFR7 requires the
+    // "Saved" message appears only after the local write resolves, never
+    // optimistically. The card stays open (Story 1.3 keep-open decision):
+    // the user dismisses via Esc / outside-click / "×".
+    await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo())
+    flashSaveFeedback('saved')
+  } catch {
+    flashSaveFeedback('error')
+  } finally {
+    saving = false
+  }
 }
 
 function onEscape(e: KeyboardEvent) {

@@ -4,7 +4,7 @@ baseline_commit: 26b5532
 
 # Story 1.2: Subtitle Detection & Phrase Card
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

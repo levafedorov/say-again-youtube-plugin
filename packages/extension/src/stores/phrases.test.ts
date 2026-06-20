@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { setActivePinia, createPinia } from 'pinia'
+import type { StoredCard } from '../lib/storage/card'
+import type { SelectedPhrase } from '../lib/capture/use-subtitle-capture'
+import type { VideoInfo } from '../lib/adapters/video-player-adapter'
+
+// The repository is the storage-coupled boundary (chrome.storage is absent
+// under environment: 'node'); mock it so the store logic is exercised in isolation.
+vi.mock('../lib/storage/cards-repository', () => ({
+  getAll: vi.fn(),
+  add: vi.fn(),
+  remove: vi.fn(),
+}))
+
+import * as repo from '../lib/storage/cards-repository'
+import { usePhrasesStore } from './phrases'
+
+const phrase: SelectedPhrase = { text: 'hello', timestamp: 5, x: 0, y: 0 }
+const info: VideoInfo = {
+  platform: 'youtube',
+  videoId: 'vid1',
+  videoTitle: 'Title',
+  videoUrl: 'https://www.youtube.com/watch?v=vid1',
+}
+
+function makeCard(id: string, overrides: Partial<StoredCard> = {}): StoredCard {
+  return {
+    id,
+    phrase_text: 'existing',
+    platform: 'youtube',
+    video_id: 'old',
+    video_title: 'Old',
+    video_url: 'https://www.youtube.com/watch?v=old',
+    timestamp_seconds: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    translation: null,
+    translation_status: 'pending',
+    translation_lang: null,
+    ...overrides,
+  }
+}
+
+describe('phrases store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('hydrate() populates cards from repo.getAll', async () => {
+    const existing = [makeCard('a'), makeCard('b')]
+    vi.mocked(repo.getAll).mockResolvedValue(existing)
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+
+    expect(repo.getAll).toHaveBeenCalledOnce()
+    expect(store.cards).toEqual(existing)
+  })
+
+  it('save() calls repo.add and prepends the new card (newest-first)', async () => {
+    vi.mocked(repo.getAll).mockResolvedValue([makeCard('a')])
+    vi.mocked(repo.add).mockResolvedValue()
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+    await store.save(phrase, info)
+
+    expect(repo.add).toHaveBeenCalledOnce()
+    const added = vi.mocked(repo.add).mock.calls[0][0]
+    expect(added.phrase_text).toBe('hello')
+    expect(added.video_id).toBe('vid1')
+
+    // Newest-first: the just-saved card is at the head, existing card follows.
+    expect(store.cards).toHaveLength(2)
+    expect(store.cards[0].id).toBe(added.id)
+    expect(store.cards[1].id).toBe('a')
+  })
+
+  it('save() awaits the write before reflecting the card in memory', async () => {
+    let resolveAdd: () => void = () => {}
+    vi.mocked(repo.add).mockReturnValue(new Promise<void>((r) => { resolveAdd = r }))
+
+    const store = usePhrasesStore()
+    const pending = store.save(phrase, info)
+
+    // Write not resolved yet → memory must not reflect the card (NFR7).
+    expect(store.cards).toHaveLength(0)
+    resolveAdd()
+    await pending
+    expect(store.cards).toHaveLength(1)
+  })
+
+  it('remove() calls repo.remove and drops the card from memory', async () => {
+    vi.mocked(repo.getAll).mockResolvedValue([makeCard('a'), makeCard('b')])
+    vi.mocked(repo.remove).mockResolvedValue()
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+    await store.remove('a')
+
+    expect(repo.remove).toHaveBeenCalledWith('a')
+    expect(store.cards.map((c) => c.id)).toEqual(['b'])
+  })
+
+  it('remove() of an absent id leaves cards unchanged', async () => {
+    vi.mocked(repo.getAll).mockResolvedValue([makeCard('a')])
+    vi.mocked(repo.remove).mockResolvedValue()
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+    await store.remove('missing')
+
+    expect(store.cards.map((c) => c.id)).toEqual(['a'])
+  })
+
+  it('byNewest sorts by created_at descending regardless of insertion order', async () => {
+    vi.mocked(repo.getAll).mockResolvedValue([
+      makeCard('older', { created_at: '2026-01-01T00:00:00.000Z' }),
+      makeCard('newest', { created_at: '2026-03-01T00:00:00.000Z' }),
+      makeCard('middle', { created_at: '2026-02-01T00:00:00.000Z' }),
+    ])
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+
+    expect(store.byNewest.map((c) => c.id)).toEqual(['newest', 'middle', 'older'])
+  })
+
+  it('cardsForVideo returns only matching video cards, still newest-first', async () => {
+    vi.mocked(repo.getAll).mockResolvedValue([
+      makeCard('v1-old', { video_id: 'v1', created_at: '2026-01-01T00:00:00.000Z' }),
+      makeCard('v2', { video_id: 'v2', created_at: '2026-02-01T00:00:00.000Z' }),
+      makeCard('v1-new', { video_id: 'v1', created_at: '2026-03-01T00:00:00.000Z' }),
+    ])
+
+    const store = usePhrasesStore()
+    await store.hydrate()
+
+    expect(store.cardsForVideo('v1').map((c) => c.id)).toEqual(['v1-new', 'v1-old'])
+    expect(store.cardsForVideo('v2').map((c) => c.id)).toEqual(['v2'])
+    expect(store.cardsForVideo('none')).toEqual([])
+  })
+})

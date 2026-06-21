@@ -4,7 +4,7 @@ baseline_commit: b531f9b
 
 # Story 1.4: Save Phrase to Local Storage
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

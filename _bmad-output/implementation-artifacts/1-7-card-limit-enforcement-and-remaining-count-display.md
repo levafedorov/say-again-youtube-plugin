@@ -110,13 +110,13 @@ so that I understand my collection capacity and am not surprised when saving is 
   - [x] **Not** unit-tested (manual via Task 6, per DD-11): `Sidebar.vue` and `App.vue` (Vue components are **skip** per DD-11) and the inline-banner timer behaviour (already manual for `saved`/`replayError`). The store is the only new pure logic, and it carries the load-bearing guarantee — that's where the tests go.
   - [x] Run `pnpm --filter extension typecheck` and `pnpm --filter extension test` before marking done — both gate CI. The existing suite (25/25 across 5 files at baseline) plus the new phrases-store cases must pass; `pnpm --filter extension build` must still emit `chrome-mv3` cleanly.
 
-- [ ] **Task 6: Manual verification on YouTube** (AC: 1–5) — DD-11 *(YouTube-DOM-dependent; manual only, performed by Lev)*
-  - [ ] Build (`pnpm --filter extension build`), load unpacked in Chrome; on a `/watch` video with captions ON, open the sidebar (▶). With a few cards saved, confirm the body shows **"N of 100 cards remaining"** with the correct N (AC 1).
-  - [ ] Save a new phrase → the counter decrements by one **immediately**, no reload (AC 2). Delete a card → the counter increments by one immediately (AC 2/5).
-  - [ ] Drive the collection to 100 cards (fastest: DevTools → Application → Extension storage → set `local:cards` to a 100-element array, then reload; or save repeatedly). Confirm the sidebar swaps the counter for the **limit-reached notice** (AC 3 home).
-  - [ ] With 100 cards, select a subtitle phrase and press **Save** → no "Saved" appears, the inline **"Limit reached…"** banner shows instead, and DevTools confirms `local:cards` still has exactly 100 entries (no write — AC 3). Verify existing cards still **view / replay / delete** normally at the limit (AC 4).
-  - [ ] Delete one card (now 99) → the limit notice is replaced by **"1 of 100 cards remaining"**, and the next phrase **Save succeeds** and is confirmed (AC 5).
-  - [ ] Regression spot-check: phrase card (1.2), replay (1.3), save below the limit (1.4), sidebar list/filter/delete (1.5), and hover-to-pause + settings panel (1.6) all still work; the settings view does **not** show the counter (it belongs to the list view only).
+- [x] **Task 6: Manual verification on YouTube** (AC: 1–5) — DD-11 *(YouTube-DOM-dependent; manual only, performed by Lev)* — **verified by Lev 2026-06-21.**
+  - [x] Build (`pnpm --filter extension build`), load unpacked in Chrome; on a `/watch` video with captions ON, open the sidebar (▶). With a few cards saved, confirm the body shows **"N of 100 cards remaining"** with the correct N (AC 1).
+  - [x] Save a new phrase → the counter decrements by one **immediately**, no reload (AC 2). Delete a card → the counter increments by one immediately (AC 2/5).
+  - [x] Drive the collection to 100 cards (fastest: DevTools → Application → Extension storage → set `local:cards` to a 100-element array, then reload; or save repeatedly). Confirm the sidebar swaps the counter for the **limit-reached notice** (AC 3 home).
+  - [x] With 100 cards, select a subtitle phrase and press **Save** → no "Saved" appears, the inline **"Limit reached…"** banner shows instead, and DevTools confirms `local:cards` still has exactly 100 entries (no write — AC 3). Verify existing cards still **view / replay / delete** normally at the limit (AC 4).
+  - [x] Delete one card (now 99) → the limit notice is replaced by **"1 of 100 cards remaining"**, and the next phrase **Save succeeds** and is confirmed (AC 5).
+  - [x] Regression spot-check: phrase card (1.2), replay (1.3), save below the limit (1.4), sidebar list/filter/delete (1.5), and hover-to-pause + settings panel (1.6) all still work; the settings view does **not** show the counter (it belongs to the list view only).
 
 ### Review Findings
 
@@ -124,7 +124,7 @@ _Code review 2026-06-21 (bmad-code-review, 3 layers: Blind Hunter / Edge Case Hu
 
 - [x] [Review][Decision] Cross-tab / multi-context cap bypass — `save()`'s guard and `repo.add()` both check only in-memory `cards.value`; there is no `storage.watch`/`onChanged` reconciliation and no limit re-check at the storage boundary, so two tabs each at 99 can both pass the guard and write → `local:cards` exceeds 100. **RESOLVED 2026-06-21 — accepted as an MVP trade-off, no code change.** The client limit is best-effort/instant-feedback only; the real backstop is the server-side 403 `limit_reached` (Story 4.2) plus the merge-upload at first sign-in (Story 3.5), both already on the roadmap and already designated as the enforcement point by DD §4.3 / DD-09. The only residual is a pure-anonymous user who never signs in (local-only, no backend) overshooting by a card or two across tabs — harmless, existing cards stay accessible. Not separately documented in considerations.md (DD §4.3/DD-09 already cover it). [phrases.ts:75, cards-repository.ts `add()`]
 - [x] [Review][Patch] Limit notice hardcodes `{LIMIT}/{LIMIT}` instead of the real count — **FIXED 2026-06-21:** numerator now reads `{{ phrasesStore.count }}` so an over-cap collection reports honestly. [Sidebar.vue:56]
-- [x] [Review][Defer] `hydrate()` full-replace can drop a just-saved card on a concurrent `/watch` SPA remount [phrases.ts `hydrate()`, App.vue `onMounted`] — deferred, pre-existing (Stories 1.1/1.4; see deferred-work.md)
+- [x] [Review][Defer→Fixed] `hydrate()` full-replace could drop a just-saved card on a concurrent `/watch` SPA remount [phrases.ts `hydrate()`, App.vue `onMounted`] — **RESOLVED 2026-06-21 (retro follow-up, T-29):** serialized write-queue in `cards-repository.ts` + `getAll()` awaits it, so hydrate reads only after in-flight writes land (`cards-repository.test.ts`). Deeper persistent-store refactor still deferred to Epic 3 (considerations T-29).
 
 ## Dev Notes
 
@@ -264,3 +264,5 @@ claude-opus-4-8 (BMAD create-story workflow)
 ### Change Log
 
 - 2026-06-21: Implemented client-side 100-card limit (Story 1.7) — `FREE_CARD_LIMIT` + `count`/`remaining`/`atLimit` getters and an authoritative `save()` pre-check (`CardLimitReachedError`) in the Phrases store; remaining-count display + persistent limit-reached notice in the sidebar list view; inline "Limit reached" banner on the phrase card. Added 5 store unit tests (30/30 passing). Tasks 1–5 done; Task 6 (manual YouTube verification by Lev) pending. Status → review.
+- 2026-06-21: Code review (bmad-code-review, 3 layers) — no AC violations; 1 patch applied (limit notice shows real `count`/100 instead of hardcoded `100/100`), 1 cross-tab cap-bypass finding accepted as MVP trade-off (server-403 backstop is Story 4.2/3.5), 1 pre-existing `hydrate()` race deferred. Status → done.
+- 2026-06-21: Task 6 manual YouTube verification completed by Lev — all of AC 1–5 confirmed live; story fully complete.

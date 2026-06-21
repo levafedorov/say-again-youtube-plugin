@@ -18,21 +18,44 @@ const cardsItem = storage.defineItem<StoredCard[]>('local:cards', {
   },
 })
 
-export function getAll(): Promise<StoredCard[]> {
+// Serialize every write through one promise chain so concurrent read-modify-
+// writes can't clobber each other (rapid add/remove, or operations from a
+// re-mounted store after SPA navigation). This module lives for the whole page
+// session — only the Vue app + Pinia re-mount per `/watch` navigation — so the
+// chain spans navigations. `getAll()` awaits it, so a fresh `hydrate()` reads
+// the disk only AFTER any in-flight write has landed: this closes the Story 1.7
+// review's deferred `hydrate`-vs-save race (a just-saved card could be dropped
+// when a new mount's read resolved against the pre-write snapshot). See T-29.
+let writeChain: Promise<unknown> = Promise.resolve()
+
+function enqueue(op: () => Promise<void>): Promise<void> {
+  // Run `op` after the current tail settles (success or failure), then keep the
+  // chain alive with a swallowed copy so one failed write can't wedge the queue.
+  const run = writeChain.then(op, op)
+  writeChain = run.catch(() => {})
+  return run
+}
+
+export async function getAll(): Promise<StoredCard[]> {
+  await writeChain.catch(() => {})
   return cardsItem.getValue()
 }
 
-export async function add(card: StoredCard): Promise<void> {
+export function add(card: StoredCard): Promise<void> {
   // Prepend (newest-first) so reverse-chronological order (Story 1.5) is the
   // natural read order. No 100-card limit here — that pre-check is Story 1.7.
-  const cards = await cardsItem.getValue()
-  await cardsItem.setValue([card, ...cards])
+  return enqueue(async () => {
+    const cards = await cardsItem.getValue()
+    await cardsItem.setValue([card, ...cards])
+  })
 }
 
-export async function remove(id: string): Promise<void> {
+export function remove(id: string): Promise<void> {
   // Read-modify-write, same shape as add. Removing an absent id is a no-op
   // (filter leaves the array unchanged) — idempotent, matching the DD §4.7
   // "delete already-absent = success" intent (relevant for the Epic 3 outbox).
-  const cards = await cardsItem.getValue()
-  await cardsItem.setValue(cards.filter((c) => c.id !== id))
+  return enqueue(async () => {
+    const cards = await cardsItem.getValue()
+    await cardsItem.setValue(cards.filter((c) => c.id !== id))
+  })
 }

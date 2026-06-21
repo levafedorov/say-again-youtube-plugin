@@ -44,7 +44,7 @@ last_updated: 2026-06-21
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
-  epic-1: in-progress
+  epic-1: done
   1-1-project-foundation-and-extension-skeleton: done
   1-2-subtitle-detection-and-phrase-card: done
   1-3-replay-from-phrase-card: done
@@ -52,7 +52,7 @@ development_status:
   1-5-sidebar-phrase-list-and-interactions: done
   1-6-hover-to-pause-and-settings-panel: done
   1-7-card-limit-enforcement-and-remaining-count-display: done
-  epic-1-retrospective: optional
+  epic-1-retrospective: done
 
   # Epic 2: Instant Translation
   epic-2: backlog

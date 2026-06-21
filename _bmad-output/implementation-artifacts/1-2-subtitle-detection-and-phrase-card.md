@@ -199,6 +199,7 @@ No backend or `shared/` changes this story. No new runtime dependencies (Reka UI
 ### Testing standards (DD-11)
 
 - Vitest only. Unit-test the **pure** `resolve-timestamp.ts` (~70% target for pure logic). DOM-coupled code (selection, MutationObserver, adapter, Vue components) is **manual testing on YouTube** — do not attempt jsdom simulation of YouTube's player. No Vue Test Utils, no E2E.
+- **Update (mvp-code-qa, considerations T-28):** `use-subtitle-capture.ts` **is** now unit-tested (`use-subtitle-capture.test.ts`). Because it reaches the page only through the `VideoPlayerAdapter` seam plus `window`/`document` listeners, the shared `src/test-utils/mount-composable.ts` harness (no-op renderer + stubbed `window`/`document` + mocked adapter + mocked `CaptionTimingSource`) covers its in-subtitle gate, timing-vs-fallback, and selection-protection logic **without** simulating YouTube's live DOM. This is the documented relaxation of the line above (DD-11 Refinement); real `Selection`/`Range` geometry and event dispatch stay with the Task 7 manual check.
 
 ### Previous story intelligence (Story 1.1)
 
@@ -260,6 +261,10 @@ None — all implementation completed without blocking issues.
 - `packages/extension/src/entrypoints/content/App.vue` (REWRITE)
 - `packages/extension/vitest.config.ts` (NEW)
 
+**Added later (mvp-code-qa follow-up, considerations T-28):**
+- `packages/extension/src/lib/capture/use-subtitle-capture.test.ts` (NEW — 9 cases, via the shared `src/test-utils/mount-composable.ts` harness)
+
 ## Change Log
 
 - 2026-06-17: Story 1.2 implemented. Added VideoPlayerAdapter boundary, YouTubePlayerAdapter, MutationObserver-based caption timestamp indexing (WeakMap), resolveTimestamp pure function, useSubtitleCapture composable with YouTube drag fix, PhraseCard component (CSS Modules, shadow-root inline), App.vue rewrite with dismiss (Esc + outside-click via composedPath), graceful degradation mode, vitest.config.ts, and 5 unit tests for resolveTimestamp. Build and typecheck clean.
+- 2026-06-21: mvp-code-qa — added `use-subtitle-capture.test.ts` (9 cases) covering this story's composable via a stub-`window`/`document` + mocked-adapter harness; documented as a deliberate relaxation of the DOM-coupled "manual-only" rule (considerations T-28, DD-11 Refinement).

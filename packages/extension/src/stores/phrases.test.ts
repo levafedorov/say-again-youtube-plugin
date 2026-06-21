@@ -13,7 +13,7 @@ vi.mock('../lib/storage/cards-repository', () => ({
 }))
 
 import * as repo from '../lib/storage/cards-repository'
-import { usePhrasesStore } from './phrases'
+import { usePhrasesStore, FREE_CARD_LIMIT, CardLimitReachedError } from './phrases'
 
 const phrase: SelectedPhrase = { text: 'hello', timestamp: 5, x: 0, y: 0 }
 const info: VideoInfo = {
@@ -139,5 +139,64 @@ describe('phrases store', () => {
     expect(store.cardsForVideo('v1').map((c) => c.id)).toEqual(['v1-new', 'v1-old'])
     expect(store.cardsForVideo('v2').map((c) => c.id)).toEqual(['v2'])
     expect(store.cardsForVideo('none')).toEqual([])
+  })
+
+  // ── Card-limit logic (Story 1.7) ─────────────────────────────────────────
+
+  // Hydrate the store with exactly `n` cards via the mocked repository.
+  async function hydrateWith(n: number) {
+    vi.mocked(repo.getAll).mockResolvedValue(
+      Array.from({ length: n }, (_, i) => makeCard(String(i))),
+    )
+    const store = usePhrasesStore()
+    await store.hydrate()
+    return store
+  }
+
+  it('count/remaining/atLimit reflect the collection below the cap', async () => {
+    const store = await hydrateWith(3)
+    expect(store.count).toBe(3)
+    expect(store.remaining).toBe(FREE_CARD_LIMIT - 3)
+    expect(store.atLimit).toBe(false)
+  })
+
+  it('remaining clamps at 0 and atLimit is true at the cap', async () => {
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+    expect(store.count).toBe(FREE_CARD_LIMIT)
+    expect(store.remaining).toBe(0)
+    expect(store.atLimit).toBe(true)
+  })
+
+  it('save() throws CardLimitReachedError at the cap and writes nothing', async () => {
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+
+    await expect(store.save(phrase, info)).rejects.toBeInstanceOf(CardLimitReachedError)
+    expect(repo.add).not.toHaveBeenCalled()
+    expect(store.cards).toHaveLength(FREE_CARD_LIMIT)
+  })
+
+  it('save() succeeds at one below the cap (99 → 100 boundary)', async () => {
+    vi.mocked(repo.add).mockResolvedValue()
+    const store = await hydrateWith(FREE_CARD_LIMIT - 1)
+
+    await store.save(phrase, info)
+
+    expect(repo.add).toHaveBeenCalledOnce()
+    expect(store.count).toBe(FREE_CARD_LIMIT)
+    expect(store.atLimit).toBe(true)
+  })
+
+  it('deleting at the cap re-opens save (100 → 99 → permitted)', async () => {
+    vi.mocked(repo.add).mockResolvedValue()
+    vi.mocked(repo.remove).mockResolvedValue()
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+
+    await store.remove('0')
+    expect(store.count).toBe(FREE_CARD_LIMIT - 1)
+    expect(store.atLimit).toBe(false)
+
+    await store.save(phrase, info)
+    expect(repo.add).toHaveBeenCalledOnce()
+    expect(store.count).toBe(FREE_CARD_LIMIT)
   })
 })

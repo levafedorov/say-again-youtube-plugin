@@ -11,6 +11,17 @@ export interface VideoPlayerAdapter {
   getCurrentVideoInfo(): VideoInfo
   navigateTo(url: string, timestamp: number): void
 
+  // ── Playback control (Story 1.6, hover-to-pause) ────────────────────────
+  // Commands return a boolean and queries tolerate an absent player, matching
+  // the seekTo typed-failure contract (§4.9): no <video> ⇒ no-op, never throw.
+
+  /** Pause playback. false = no <video> element (typed failure, §4.9). */
+  pause(): boolean
+  /** Resume playback. false = no <video> element. */
+  play(): boolean
+  /** True if the player is paused OR absent (absent ⇒ treat as "not playing", so hover takes no action). */
+  isPaused(): boolean
+
   // ── Caption DOM capabilities ────────────────────────────────────────────
   // All knowledge of the platform's caption/player markup lives behind these
   // methods, so the capture and observer code stays platform-agnostic.

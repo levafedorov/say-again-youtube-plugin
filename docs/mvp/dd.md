@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-06-16 | **Status:** Approved
+**Updated:** 2026-06-21 | **Status:** Approved
 
 ---
 
@@ -109,6 +109,8 @@ Two sign-in methods are offered, both via Supabase Auth:
 | E2E | Skip | — |
 
 **Rationale:** backend endpoints are the critical boundary (DD-04) and test cleanly in isolation. Stores and pure composables contain business logic that is straightforward to unit-test. Code tightly coupled to YouTube's live DOM (player, subtitles, mutations) cannot be meaningfully tested in a synthetic environment — manual testing on YouTube is the only reliable option.
+
+**Refinement (mvp-code-qa, considerations T-28):** "pure composables" includes the capture composables (`use-subtitle-capture`, `use-hover-to-pause`) whose only DOM coupling is `window`/`document` listener registration plus reaching the page through the `VideoPlayerAdapter` seam. They are unit-tested by mounting through a no-op renderer, stubbing `window`/`document` to capture the registered handlers, and mocking the adapter — so their guard/delegation/timing logic is covered **without** simulating YouTube's live DOM. Only code that genuinely needs that live DOM — the adapter implementations, MutationObserver wiring, and Vue components — stays "Manual"/"Skip" above.
 
 ### DD-12 — Request validation with Zod 4 Mini (schemas in `shared/`)
 **Decision:** Validate all backend inputs — request bodies for `/cards`, `/profile`, `/translate`, and the Stripe webhook payload — with **Zod 4 Mini** (`zod/v4-mini`). The schemas live in the `shared/` package (DD-10): the backend validates against them at runtime, and both packages derive their TypeScript types from the same schemas.

@@ -1,5 +1,5 @@
 # generated: 2026-06-16
-# last_updated: 2026-06-20
+# last_updated: 2026-06-21
 # project: Say Again Youtube Plugin
 # project_key: NOKEY
 # tracking_system: file-system
@@ -35,12 +35,12 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-16
-last_updated: 2026-06-20
+last_updated: 2026-06-21
 project: Say Again Youtube Plugin
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
-last_updated: 2026-06-20
+last_updated: 2026-06-21
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -50,8 +50,8 @@ development_status:
   1-3-replay-from-phrase-card: done
   1-4-save-phrase-to-local-storage: done
   1-5-sidebar-phrase-list-and-interactions: done
-  1-6-hover-to-pause-and-settings-panel: backlog
-  1-7-card-limit-enforcement-and-remaining-count-display: backlog
+  1-6-hover-to-pause-and-settings-panel: done
+  1-7-card-limit-enforcement-and-remaining-count-display: review
   epic-1-retrospective: optional
 
   # Epic 2: Instant Translation

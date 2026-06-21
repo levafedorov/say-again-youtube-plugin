@@ -16,13 +16,20 @@ function elementFor(node: Node | null): Element | null {
 }
 
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
+  // Single seam for the underlying <video>; null when the player isn't rendered.
+  // The 'video' tag-name overload already types this as HTMLVideoElement | null,
+  // so no cast is needed.
+  private getVideo(): HTMLVideoElement | null {
+    return document.querySelector('video')
+  }
+
   getCurrentTime(): number {
-    return (document.querySelector('video') as HTMLVideoElement)?.currentTime ?? 0
+    return this.getVideo()?.currentTime ?? 0
   }
 
   seekTo(timestamp: number): boolean {
     try {
-      const v = document.querySelector('video') as HTMLVideoElement | null
+      const v = this.getVideo()
       if (!v) return false
       v.currentTime = timestamp
       void v.play().catch(() => { /* seek already applied; play() may reject under autoplay policy */ })
@@ -30,6 +37,35 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     } catch {
       return false
     }
+  }
+
+  pause(): boolean {
+    try {
+      const v = this.getVideo()
+      if (!v) return false
+      v.pause()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  play(): boolean {
+    try {
+      const v = this.getVideo()
+      if (!v) return false
+      void v.play().catch(() => { /* autoplay policy may reject; same discipline as seekTo */ })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  isPaused(): boolean {
+    // Absent player ⇒ true ("not playing"), so the hover composable never tries
+    // to pause/resume a player that isn't there.
+    const v = this.getVideo()
+    return v ? v.paused : true
   }
 
   getCurrentVideoInfo(): VideoInfo {

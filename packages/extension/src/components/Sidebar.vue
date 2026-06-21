@@ -4,16 +4,40 @@
   <aside :class="[$style.panel, uiStore.sidebarOpen ? $style.open : $style.collapsed]">
     <div :class="$style.header">
       <span v-if="uiStore.sidebarOpen" :class="$style.brand">SayAgain</span>
-      <button
-        :class="$style.toggle"
-        :aria-label="uiStore.sidebarOpen ? 'Collapse SayAgain panel' : 'Expand SayAgain panel'"
-        @click="uiStore.toggleSidebar()"
-      >
-        {{ uiStore.sidebarOpen ? '▶' : '◀' }}
-      </button>
+      <div :class="$style.headerActions">
+        <button
+          v-if="uiStore.sidebarOpen"
+          :class="$style.toggle"
+          :aria-label="showSettings ? 'Back to phrase list' : 'Open settings'"
+          @click="showSettings = !showSettings"
+        >
+          {{ showSettings ? '‹' : '⚙' }}
+        </button>
+        <button
+          :class="$style.toggle"
+          :aria-label="uiStore.sidebarOpen ? 'Collapse SayAgain panel' : 'Expand SayAgain panel'"
+          @click="uiStore.toggleSidebar()"
+        >
+          {{ uiStore.sidebarOpen ? '▶' : '◀' }}
+        </button>
+      </div>
     </div>
 
-    <div v-if="uiStore.sidebarOpen" :class="$style.body">
+    <!-- Settings view: an in-place swap of the body (no teleport — DD-03). -->
+    <div v-if="uiStore.sidebarOpen && showSettings" :class="$style.body">
+      <label :class="$style.setting">
+        <span :class="$style.settingLabel">Hover to pause</span>
+        <SwitchRoot
+          :model-value="settingsStore.hoverToPause"
+          @update:model-value="settingsStore.setHoverToPause"
+          :class="$style.switchRoot"
+        >
+          <SwitchThumb :class="$style.switchThumb" />
+        </SwitchRoot>
+      </label>
+    </div>
+
+    <div v-else-if="uiStore.sidebarOpen" :class="$style.body">
       <label :class="$style.filter">
         <input
           type="checkbox"
@@ -22,6 +46,16 @@
         />
         Current video only
       </label>
+
+      <!-- Collection status (DD-09 / UX-DR2 / UX-DR3). Read reactively from the
+           store getters — computed off the same `cards` ref as visibleCards, so
+           the count updates immediately on every save/delete (AC 1, 2, 5). The
+           limit notice is persistent: it shows whenever the cap is hit, even
+           without a Save attempt. No Upgrade button / account nudge (Story 4.2). -->
+      <p v-if="phrasesStore.atLimit" :class="$style.limitNotice">
+        Limit reached ({{ FREE_CARD_LIMIT }}/{{ FREE_CARD_LIMIT }}). Delete a card to save a new one.
+      </p>
+      <p v-else :class="$style.counter">{{ phrasesStore.remaining }} of {{ FREE_CARD_LIMIT }} cards remaining</p>
 
       <!-- Non-blocking messages for sidebar-originated actions (DD §4.9). -->
       <p v-if="navigatingAway" :class="$style.notice">Loading the saved video…</p>
@@ -50,16 +84,33 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
+import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import type { VideoPlayerAdapter } from '../lib/adapters/video-player-adapter'
 import type { StoredCard } from '../lib/storage/card'
-import { usePhrasesStore } from '../stores/phrases'
+import { usePhrasesStore, FREE_CARD_LIMIT } from '../stores/phrases'
 import { useUiStore } from '../stores/ui'
+import { useSettingsStore } from '../stores/settings'
 
 const props = defineProps<{ adapter: VideoPlayerAdapter }>()
 
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
+const settingsStore = useSettingsStore()
+
+// Ephemeral panel-view state — which body view (list vs settings) is showing.
+// Not persisted: no AC requires remembering it across reloads, so it stays out of
+// local:ui.
+const showSettings = ref(false)
+
+// Collapsing the panel hides the settings gear, so reset back to the list view —
+// otherwise re-expanding would reopen settings with no visible way to leave it.
+watch(
+  () => uiStore.sidebarOpen,
+  (open) => {
+    if (!open) showSettings.value = false
+  },
+)
 
 // Read once at setup. The Vue app re-mounts per /watch SPA navigation (Story
 // 1.1), so this re-reads the new video on each navigation — which is what makes
@@ -158,6 +209,13 @@ onUnmounted(() => {
   font-weight: 700;
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .toggle {
   cursor: pointer;
   border: none;
@@ -188,9 +246,73 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: #eee;
+  cursor: pointer;
+}
+
+.settingLabel {
+  flex: 1 1 auto;
+}
+
+/* Reka ships unstyled — build the on/off visuals from the data-state attributes
+   it exposes on SwitchRoot/SwitchThumb (DD-07, CSS Modules in the shadow root). */
+.switchRoot {
+  flex: 0 0 auto;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border: none;
+  border-radius: 11px;
+  background: #444;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.switchRoot[data-state='checked'] {
+  background: #3b82f6;
+}
+
+.switchThumb {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(2px);
+  transition: transform 0.15s ease;
+  will-change: transform;
+}
+
+.switchThumb[data-state='checked'] {
+  transform: translateX(20px);
+}
+
 .notice {
   margin: 0 0 8px;
   font-size: 13px;
+  color: #ffd27f;
+}
+
+/* Remaining-count status (DD-07): muted/secondary, like .filter/.empty. */
+.counter {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #aaa;
+}
+
+/* Persistent limit-reached notice (DD-09 / UX-DR3): warning tone, echoing the
+   existing .notice amber. Non-blocking styled text, never a modal (DD-03). */
+.limitNotice {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
   color: #ffd27f;
 }
 

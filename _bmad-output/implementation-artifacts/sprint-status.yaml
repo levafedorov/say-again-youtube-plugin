@@ -51,7 +51,7 @@ development_status:
   1-4-save-phrase-to-local-storage: done
   1-5-sidebar-phrase-list-and-interactions: done
   1-6-hover-to-pause-and-settings-panel: done
-  1-7-card-limit-enforcement-and-remaining-count-display: review
+  1-7-card-limit-enforcement-and-remaining-count-display: done
   epic-1-retrospective: optional
 
   # Epic 2: Instant Translation

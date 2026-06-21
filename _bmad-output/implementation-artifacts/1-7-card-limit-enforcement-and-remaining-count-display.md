@@ -4,7 +4,7 @@ baseline_commit: e9fbe98
 
 # Story 1.7: Card Limit Enforcement & Remaining Count Display
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -117,6 +117,14 @@ so that I understand my collection capacity and am not surprised when saving is 
   - [ ] With 100 cards, select a subtitle phrase and press **Save** → no "Saved" appears, the inline **"Limit reached…"** banner shows instead, and DevTools confirms `local:cards` still has exactly 100 entries (no write — AC 3). Verify existing cards still **view / replay / delete** normally at the limit (AC 4).
   - [ ] Delete one card (now 99) → the limit notice is replaced by **"1 of 100 cards remaining"**, and the next phrase **Save succeeds** and is confirmed (AC 5).
   - [ ] Regression spot-check: phrase card (1.2), replay (1.3), save below the limit (1.4), sidebar list/filter/delete (1.5), and hover-to-pause + settings panel (1.6) all still work; the settings view does **not** show the counter (it belongs to the list view only).
+
+### Review Findings
+
+_Code review 2026-06-21 (bmad-code-review, 3 layers: Blind Hunter / Edge Case Hunter / Acceptance Auditor). Acceptance Auditor: no AC violations — all of AC 1–5 satisfied, no out-of-scope leakage. 20 raw findings → 3 actionable (12 dismissed as noise/false-positives/by-design)._
+
+- [x] [Review][Decision] Cross-tab / multi-context cap bypass — `save()`'s guard and `repo.add()` both check only in-memory `cards.value`; there is no `storage.watch`/`onChanged` reconciliation and no limit re-check at the storage boundary, so two tabs each at 99 can both pass the guard and write → `local:cards` exceeds 100. **RESOLVED 2026-06-21 — accepted as an MVP trade-off, no code change.** The client limit is best-effort/instant-feedback only; the real backstop is the server-side 403 `limit_reached` (Story 4.2) plus the merge-upload at first sign-in (Story 3.5), both already on the roadmap and already designated as the enforcement point by DD §4.3 / DD-09. The only residual is a pure-anonymous user who never signs in (local-only, no backend) overshooting by a card or two across tabs — harmless, existing cards stay accessible. Not separately documented in considerations.md (DD §4.3/DD-09 already cover it). [phrases.ts:75, cards-repository.ts `add()`]
+- [x] [Review][Patch] Limit notice hardcodes `{LIMIT}/{LIMIT}` instead of the real count — **FIXED 2026-06-21:** numerator now reads `{{ phrasesStore.count }}` so an over-cap collection reports honestly. [Sidebar.vue:56]
+- [x] [Review][Defer] `hydrate()` full-replace can drop a just-saved card on a concurrent `/watch` SPA remount [phrases.ts `hydrate()`, App.vue `onMounted`] — deferred, pre-existing (Stories 1.1/1.4; see deferred-work.md)
 
 ## Dev Notes
 

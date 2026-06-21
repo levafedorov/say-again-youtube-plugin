@@ -53,7 +53,7 @@
            limit notice is persistent: it shows whenever the cap is hit, even
            without a Save attempt. No Upgrade button / account nudge (Story 4.2). -->
       <p v-if="phrasesStore.atLimit" :class="$style.limitNotice">
-        Limit reached ({{ FREE_CARD_LIMIT }}/{{ FREE_CARD_LIMIT }}). Delete a card to save a new one.
+        Limit reached ({{ phrasesStore.count }}/{{ FREE_CARD_LIMIT }}). Delete a card to save a new one.
       </p>
       <p v-else :class="$style.counter">{{ phrasesStore.remaining }} of {{ FREE_CARD_LIMIT }} cards remaining</p>
 

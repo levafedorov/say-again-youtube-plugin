@@ -68,6 +68,11 @@
       <ul v-else :class="$style.list">
         <li v-for="card in visibleCards" :key="card.id" :class="$style.card">
           <p :class="$style.phrase">{{ card.phrase_text }}</p>
+          <!-- Stored translation (Story 2.2, AC 5, FR14): plain text (NFR15).
+               null/pending shows nothing — pending indicator is Story 2.3. -->
+          <p v-if="card.translation" :class="$style.cardTranslation">
+            {{ card.translation }}
+          </p>
           <p :class="$style.title">{{ card.video_title }}</p>
           <div :class="$style.actions">
             <button :class="$style.play" @click="onPlay(card)">▶ Play</button>
@@ -338,6 +343,13 @@ onUnmounted(() => {
 .phrase {
   margin: 0 0 4px;
   font-weight: 700;
+  word-break: break-word;
+}
+
+.cardTranslation {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #aaa;
   word-break: break-word;
 }
 

@@ -41,7 +41,7 @@ project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 last_updated: 2026-06-22
-# Epic 2 opened; Story 2.1 contexted ready-for-dev — 2026-06-21
+# Epic 2 in-progress; Story 2.1 done; Story 2.2 done (code-review closed) — 2026-06-22
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -58,7 +58,7 @@ development_status:
   # Epic 2: Instant Translation
   epic-2: in-progress
   2-1-backend-service-foundation-and-translate-endpoint: done
-  2-2-translation-on-phrase-card: backlog
+  2-2-translation-on-phrase-card: done
   2-3-pending-translation-and-auto-retry: backlog
   2-4-native-language-settings-and-first-run-prompt: backlog
   epic-2-retrospective: optional

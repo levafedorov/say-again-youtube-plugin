@@ -1,14 +1,7 @@
-export type ErrorCode =
-  | 'UNAUTHORIZED'
-  | 'FORBIDDEN'
-  | 'NOT_FOUND'
-  | 'VALIDATION_ERROR'
-  | 'INTERNAL_ERROR'
-  | 'RATE_LIMITED'
-
-export type ApiError = {
-  error: {
-    code: ErrorCode
-    message: string
-  }
-}
+// Barrel for the @say-again/shared cross-package contract.
+// IMPORTANT: after changing anything under src/, re-run `pnpm --filter shared build`
+// so the backend/extension typecheck and Vitest resolve the compiled dist/ output
+// (package.json `exports` points at ./dist, not ./src — see Story 2.1 "shared/ build trap").
+export * from './errors.js'
+export * from './languages.js'
+export * from './translate.js'

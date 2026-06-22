@@ -1,6 +1,17 @@
 node_modules
+.agents/
 .output
 .wxt
 /_bmad
 /.claude
 packages/*/dist
+
+# Secrets — never commit (Story 2.1 testing: Supabase + Google creds)
+.env
+.env.*
+google-services-key-*.json
+!.env.example
+# Google Cloud service-account key files
+*gcp*.json
+*service-account*.json
+*credentials*.json

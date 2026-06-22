@@ -1,0 +1,38 @@
+// Typed domain errors (DD §5.4). The service/provider layers throw these
+// carrying a shared `ErrorCode`; a single Hono `onError` (http/error-handler.ts)
+// maps them to the `{ error: { code, message } }` wire shape + HTTP status.
+// Services never build HTTP responses; this is the clean seam.
+import type { ErrorCode } from '@say-again/shared'
+
+export class DomainError extends Error {
+  readonly code: ErrorCode
+  // The underlying cause is kept for SERVER-SIDE logging only — never serialized
+  // to the client (AC7). `message` is the safe, client-showable string.
+  readonly cause?: unknown
+  constructor(code: ErrorCode, message: string, cause?: unknown) {
+    super(message)
+    this.name = 'DomainError'
+    this.code = code
+    this.cause = cause
+  }
+}
+
+// Helper constructors for the codes this story produces.
+export function validationFailed(message: string, cause?: unknown): DomainError {
+  return new DomainError('validation_failed', message, cause)
+}
+
+export function translationUnavailable(cause?: unknown): DomainError {
+  return new DomainError(
+    'translation_unavailable',
+    'Translation is temporarily unavailable. Please try again later.',
+    cause,
+  )
+}
+
+export function serviceUnavailable(
+  message = 'Service is temporarily unavailable. Please try again later.',
+  cause?: unknown,
+): DomainError {
+  return new DomainError('service_unavailable', message, cause)
+}

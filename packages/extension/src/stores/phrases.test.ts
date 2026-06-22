@@ -1,11 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import type { StoredCard } from '../lib/storage/card'
+import type { TranslationSnapshot } from '../lib/storage/card'
 import type { SelectedPhrase } from '../lib/capture/use-subtitle-capture'
 import type { VideoInfo } from '../lib/adapters/video-player-adapter'
 
-// The repository is the storage-coupled boundary (chrome.storage is absent
-// under environment: 'node'); mock it so the store logic is exercised in isolation.
 vi.mock('../lib/storage/cards-repository', () => ({
   getAll: vi.fn(),
   add: vi.fn(),
@@ -22,6 +21,8 @@ const info: VideoInfo = {
   videoTitle: 'Title',
   videoUrl: 'https://www.youtube.com/watch?v=vid1',
 }
+const pendingSnapshot: TranslationSnapshot = { translation: null, status: 'pending', lang: null }
+const doneSnapshot: TranslationSnapshot = { translation: 'привет', status: 'done', lang: 'ru' }
 
 function makeCard(id: string, overrides: Partial<StoredCard> = {}): StoredCard {
   return {
@@ -63,17 +64,41 @@ describe('phrases store', () => {
 
     const store = usePhrasesStore()
     await store.hydrate()
-    await store.save(phrase, info)
+    await store.save(phrase, info, pendingSnapshot)
 
     expect(repo.add).toHaveBeenCalledOnce()
     const added = vi.mocked(repo.add).mock.calls[0][0]
     expect(added.phrase_text).toBe('hello')
     expect(added.video_id).toBe('vid1')
 
-    // Newest-first: the just-saved card is at the head, existing card follows.
     expect(store.cards).toHaveLength(2)
     expect(store.cards[0].id).toBe(added.id)
     expect(store.cards[1].id).toBe('a')
+  })
+
+  it('save() threads the done snapshot into the card', async () => {
+    vi.mocked(repo.add).mockResolvedValue()
+    const store = usePhrasesStore()
+
+    await store.save(phrase, info, doneSnapshot)
+
+    const added = vi.mocked(repo.add).mock.calls[0][0]
+    expect(added.translation).toBe('привет')
+    expect(added.translation_status).toBe('done')
+    expect(added.translation_lang).toBe('ru')
+  })
+
+  it('save() threads a pending snapshot (in-flight save) into the card', async () => {
+    vi.mocked(repo.add).mockResolvedValue()
+    const store = usePhrasesStore()
+    const snapshot: TranslationSnapshot = { translation: null, status: 'pending', lang: 'ru' }
+
+    await store.save(phrase, info, snapshot)
+
+    const added = vi.mocked(repo.add).mock.calls[0][0]
+    expect(added.translation).toBeNull()
+    expect(added.translation_status).toBe('pending')
+    expect(added.translation_lang).toBe('ru')
   })
 
   it('save() awaits the write before reflecting the card in memory', async () => {
@@ -81,9 +106,8 @@ describe('phrases store', () => {
     vi.mocked(repo.add).mockReturnValue(new Promise<void>((r) => { resolveAdd = r }))
 
     const store = usePhrasesStore()
-    const pending = store.save(phrase, info)
+    const pending = store.save(phrase, info, pendingSnapshot)
 
-    // Write not resolved yet → memory must not reflect the card (NFR7).
     expect(store.cards).toHaveLength(0)
     resolveAdd()
     await pending
@@ -143,7 +167,6 @@ describe('phrases store', () => {
 
   // ── Card-limit logic (Story 1.7) ─────────────────────────────────────────
 
-  // Hydrate the store with exactly `n` cards via the mocked repository.
   async function hydrateWith(n: number) {
     vi.mocked(repo.getAll).mockResolvedValue(
       Array.from({ length: n }, (_, i) => makeCard(String(i))),
@@ -170,7 +193,7 @@ describe('phrases store', () => {
   it('save() throws CardLimitReachedError at the cap and writes nothing', async () => {
     const store = await hydrateWith(FREE_CARD_LIMIT)
 
-    await expect(store.save(phrase, info)).rejects.toBeInstanceOf(CardLimitReachedError)
+    await expect(store.save(phrase, info, pendingSnapshot)).rejects.toBeInstanceOf(CardLimitReachedError)
     expect(repo.add).not.toHaveBeenCalled()
     expect(store.cards).toHaveLength(FREE_CARD_LIMIT)
   })
@@ -179,7 +202,7 @@ describe('phrases store', () => {
     vi.mocked(repo.add).mockResolvedValue()
     const store = await hydrateWith(FREE_CARD_LIMIT - 1)
 
-    await store.save(phrase, info)
+    await store.save(phrase, info, pendingSnapshot)
 
     expect(repo.add).toHaveBeenCalledOnce()
     expect(store.count).toBe(FREE_CARD_LIMIT)
@@ -195,7 +218,7 @@ describe('phrases store', () => {
     expect(store.count).toBe(FREE_CARD_LIMIT - 1)
     expect(store.atLimit).toBe(false)
 
-    await store.save(phrase, info)
+    await store.save(phrase, info, pendingSnapshot)
     expect(repo.add).toHaveBeenCalledOnce()
     expect(store.count).toBe(FREE_CARD_LIMIT)
   })

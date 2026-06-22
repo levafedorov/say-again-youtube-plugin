@@ -15,6 +15,7 @@
       :phrase="selectedPhrase.text"
       :x="selectedPhrase.x"
       :y="selectedPhrase.y"
+      :translation-state="translationState"
       @play="onPlay"
       @save="onSave"
       @dismiss="clearSelection"
@@ -25,6 +26,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
+import type { SupportedLanguageCode } from '@say-again/shared'
 import PhraseCard from '../../components/PhraseCard.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
@@ -34,36 +36,36 @@ import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
 import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
+import { useTranslation } from '../../lib/translation/use-translation'
+import type { TranslationSnapshot } from '../../lib/storage/card'
 
 const degraded = ref(false)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
-// Inline Save feedback (mirrors the replayError pattern). Stays inline rather
-// than moving to the sidebar so it works while the panel is collapsed.
 const saved = ref(false)
 const saveError = ref(false)
-// Limit-reached is a fourth mutually-exclusive banner (Story 1.7) — informational
-// only, no Upgrade affordance (that's Story 4.2). Shares the saveFeedbackTimer.
 const limitReached = ref(false)
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 const adapter = new YouTubePlayerAdapter()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
+const { translationState, translate, resetTranslation } = useTranslation()
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
 const timingSource = createMainWorldBodyTimingSource()
 
-// Composable is always called (Vue hooks rules); capture events are naturally
-// ignored when no caption container is present in the DOM.
 const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSource)
 
-// Hover-to-pause (Story 1.6). The getter is re-read at each pointer event, so the
-// live setting always wins (immediate effect, AC 5). Reuses the single adapter.
 useHoverToPause(adapter, () => settingsStore.hoverToPause)
 
-watch(selectedPhrase, () => {
+watch(selectedPhrase, (newPhrase) => {
   clearReplayError()
   clearSaveFeedback()
+  resetTranslation()
+  // AC 8: no request when native language is not configured
+  if (newPhrase && settingsStore.nativeLanguage) {
+    translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
+  }
 })
 
 onMounted(() => {
@@ -83,6 +85,7 @@ onUnmounted(() => {
   timingSource.disconnect()
   clearReplayError()
   clearSaveFeedback()
+  resetTranslation()
 })
 
 function clearReplayError() {
@@ -103,8 +106,6 @@ function clearSaveFeedback() {
   limitReached.value = false
 }
 
-// Show exactly one transient save message; clearing replay error keeps the
-// interim banners mutually exclusive (final home is the sidebar, Story 1.5).
 function flashSaveFeedback(target: 'saved' | 'error' | 'limit') {
   clearReplayError()
   clearSaveFeedback()
@@ -125,31 +126,27 @@ function onPlay() {
   }
 }
 
-// Guards against re-entry: a second Save click while the first write is still
-// in flight would otherwise persist a duplicate card and race repo.add's
-// read-modify-write (last write wins → lost card).
 let saving = false
 
 async function onSave() {
   if (!selectedPhrase.value || saving) return
-  // Up-front limit check: instant point-of-action feedback (the card can float
-  // over the video with the sidebar collapsed, so the sidebar notice alone
-  // isn't enough), and the normal path — no error-as-control-flow, no write.
   if (phrasesStore.atLimit) {
     flashSaveFeedback('limit')
     return
   }
   saving = true
   try {
-    // Await the completed write before confirming — NFR7 requires the
-    // "Saved" message appears only after the local write resolves, never
-    // optimistically. The card stays open (Story 1.3 keep-open decision):
-    // the user dismisses via Esc / outside-click / "×".
-    await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo())
+    // Build snapshot from the current translation state at save time (AC 3 + 4).
+    // Never await the in-flight request — save reads whatever is there now.
+    const tState = translationState.value
+    const snapshot: TranslationSnapshot = {
+      translation: tState.status === 'done' ? tState.text : null,
+      status: tState.status === 'done' ? 'done' : 'pending',
+      lang: settingsStore.nativeLanguage,
+    }
+    await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo(), snapshot)
     flashSaveFeedback('saved')
   } catch (e) {
-    // The store is authoritative (Task 2) — map its limit guard back to the
-    // limit banner rather than a generic "Couldn't save" (defense-in-depth).
     if (e instanceof CardLimitReachedError) flashSaveFeedback('limit')
     else flashSaveFeedback('error')
   } finally {
@@ -163,8 +160,6 @@ function onEscape(e: KeyboardEvent) {
 
 function onOutsideClick(e: MouseEvent) {
   if (!selectedPhrase.value) return
-  // Events from inside our shadow root include the shadow host ('say-again-ui')
-  // in composedPath. A click on the card will have it; a click outside won't.
   const isInsideOurUi = e.composedPath().some(
     (el) => (el as Element).tagName?.toLowerCase() === 'say-again-ui',
   )

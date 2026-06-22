@@ -24,6 +24,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Build shared FIRST: its package.json `exports` now point at dist/, so the
+      # extension/backend typecheck and all Vitest runs resolve @say-again/shared
+      # to compiled output, not source (Story 2.1, AC8).
+      - name: Build shared
+        run: pnpm --filter shared build
+
       - name: Typecheck shared
         run: pnpm --filter shared typecheck
 

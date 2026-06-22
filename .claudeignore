@@ -1,0 +1,7 @@
+# Secrets — Claude must not read these
+.env
+.env.*
+*gcp*.json
+*service-account*.json
+*credentials*.json
+google-services-key-*.json

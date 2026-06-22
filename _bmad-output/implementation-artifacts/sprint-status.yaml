@@ -1,5 +1,5 @@
 # generated: 2026-06-16
-# last_updated: 2026-06-21
+# last_updated: 2026-06-22
 # project: Say Again Youtube Plugin
 # project_key: NOKEY
 # tracking_system: file-system
@@ -35,12 +35,13 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-16
-last_updated: 2026-06-21
+last_updated: 2026-06-22
 project: Say Again Youtube Plugin
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
-last_updated: 2026-06-21
+last_updated: 2026-06-22
+# Epic 2 opened; Story 2.1 contexted ready-for-dev — 2026-06-21
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -55,8 +56,8 @@ development_status:
   epic-1-retrospective: done
 
   # Epic 2: Instant Translation
-  epic-2: backlog
-  2-1-backend-service-foundation-and-translate-endpoint: backlog
+  epic-2: in-progress
+  2-1-backend-service-foundation-and-translate-endpoint: done
   2-2-translation-on-phrase-card: backlog
   2-3-pending-translation-and-auto-retry: backlog
   2-4-native-language-settings-and-first-run-prompt: backlog

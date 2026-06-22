@@ -406,7 +406,7 @@ So that I can understand the phrase's meaning without leaving the video.
 
 **Acceptance Criteria:**
 
-**Given** all required environment variables are set (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCP_PROJECT_ID`),
+**Given** all required environment variables are set (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCP_PROJECT_ID`),
 **When** the backend starts,
 **Then** the Hono service starts successfully and `POST /translate` is reachable.
 

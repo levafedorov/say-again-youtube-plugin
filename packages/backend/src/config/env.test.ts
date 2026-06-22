@@ -1,0 +1,58 @@
+import { describe, it, expect } from 'vitest'
+import { loadEnv, EnvValidationError } from './env.js'
+
+const FULL_ENV = {
+  SUPABASE_URL: 'https://example.supabase.co',
+  SUPABASE_SECRET_KEY: 'secret-key',
+  GOOGLE_APPLICATION_CREDENTIALS: '/secrets/gcp.json',
+  GCP_PROJECT_ID: 'my-gcp-project',
+} satisfies NodeJS.ProcessEnv
+
+describe('loadEnv', () => {
+  it('AC1: returns a typed config when all required vars are present', () => {
+    const config = loadEnv({ ...FULL_ENV })
+    expect(config).toEqual({
+      supabaseUrl: 'https://example.supabase.co',
+      supabaseSecretKey: 'secret-key',
+      googleApplicationCredentials: '/secrets/gcp.json',
+      gcpProjectId: 'my-gcp-project',
+      port: 3000,
+    })
+  })
+
+  it('defaults PORT to 3000 and honours a valid PORT', () => {
+    expect(loadEnv({ ...FULL_ENV }).port).toBe(3000)
+    expect(loadEnv({ ...FULL_ENV, PORT: '8080' }).port).toBe(8080)
+  })
+
+  it('AC2: throws naming the missing variable', () => {
+    const { SUPABASE_SECRET_KEY, ...partial } = FULL_ENV
+    expect(() => loadEnv(partial)).toThrow(EnvValidationError)
+    try {
+      loadEnv(partial)
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError)
+      expect((err as EnvValidationError).missing).toEqual(['SUPABASE_SECRET_KEY'])
+      expect((err as Error).message).toContain('SUPABASE_SECRET_KEY')
+    }
+  })
+
+  it('treats blank/whitespace values as missing and lists every missing var', () => {
+    try {
+      loadEnv({ SUPABASE_URL: '', SUPABASE_SECRET_KEY: '   ' })
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      const missing = (err as EnvValidationError).missing
+      expect(missing).toContain('SUPABASE_URL')
+      expect(missing).toContain('SUPABASE_SECRET_KEY')
+      expect(missing).toContain('GOOGLE_APPLICATION_CREDENTIALS')
+      expect(missing).toContain('GCP_PROJECT_ID')
+    }
+  })
+
+  it('rejects an invalid PORT value', () => {
+    expect(() => loadEnv({ ...FULL_ENV, PORT: 'not-a-port' })).toThrow(EnvValidationError)
+    expect(() => loadEnv({ ...FULL_ENV, PORT: '0' })).toThrow(EnvValidationError)
+  })
+})

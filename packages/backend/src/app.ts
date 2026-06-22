@@ -1,0 +1,40 @@
+// App factory (DD §5.1). Wires routes + the single onError handler and accepts
+// its collaborators as INJECTED dependencies so Vitest can pass mocks and drive
+// the app via `app.request(...)` with no server bind and no real network (DD-11).
+// Bootstrapping (loadEnv, real providers, serve()) lives in index.ts, not here.
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { errorHandler } from './http/error-handler.js'
+import { createTranslateRoute } from './http/routes/translate.js'
+import { validationFailed } from './services/errors.js'
+import type { TranslationService } from './services/translation-service.js'
+
+export interface AppDeps {
+  translationService: TranslationService
+}
+
+// Hard cap on the request body, enforced BEFORE JSON.parse runs. The 1000-char
+// Zod text cap (shared) only applies AFTER parsing, so without this an unbounded
+// body is fully read into memory first — a cheap abuse vector on a public,
+// unauthenticated endpoint (DD §5.3, T-17 narrowed — see DD §5.4). 16 KB
+// comfortably covers a 1000-char multibyte `text` plus the JSON envelope.
+const MAX_BODY_BYTES = 16 * 1024
+
+export function createApp(deps: AppDeps): Hono {
+  const app = new Hono()
+
+  app.onError(errorHandler)
+  app.use(
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      // Throw the shared domain error so the single onError seam maps it to the
+      // standard { error: { code, message } } shape (AC7) — no bespoke response.
+      onError: () => {
+        throw validationFailed('Request body is too large.')
+      },
+    }),
+  )
+  app.route('/translate', createTranslateRoute(deps.translationService))
+
+  return app
+}

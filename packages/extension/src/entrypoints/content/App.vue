@@ -10,6 +10,8 @@
     <p v-else-if="saved" :class="$style.degraded">Saved.</p>
     <p v-else-if="saveError" :class="$style.degraded">Couldn't save — try again.</p>
     <p v-else-if="limitReached" :class="$style.degraded">Limit reached — delete a card to save more.</p>
+    <!-- AC 3: card is built and shown (phrase visible); translation stays idle until
+         language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host. -->
     <PhraseCard
       v-if="selectedPhrase"
       :phrase="selectedPhrase.text"
@@ -20,6 +22,13 @@
       @save="onSave"
       @dismiss="clearSelection"
     />
+    <!-- AC 3/4/7: first-run prompt when no native language is set; card stays
+         visible alongside the prompt so the user can see the captured phrase. -->
+    <FirstRunLanguagePrompt
+      v-if="showFirstRun && selectedPhrase"
+      @confirm="onFirstRunConfirm"
+      @dismiss="onFirstRunDismiss"
+    />
     <Sidebar :adapter="adapter" />
   </div>
 </template>
@@ -28,6 +37,7 @@
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import type { SupportedLanguageCode } from '@say-again/shared'
 import PhraseCard from '../../components/PhraseCard.vue'
+import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-source-mainworld-body'
@@ -41,6 +51,7 @@ import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 
 const degraded = ref(false)
+const showFirstRun = ref(false)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
 const saved = ref(false)
@@ -64,9 +75,14 @@ watch(selectedPhrase, (newPhrase) => {
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
-  // AC 8: no request when native language is not configured
-  if (newPhrase && settingsStore.nativeLanguage) {
+  showFirstRun.value = false
+  if (!newPhrase) return
+  if (settingsStore.nativeLanguage) {
+    // AC 8: language already set — translate immediately, no prompt
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
+  } else {
+    // AC 3: language not set — show first-run prompt; card is built, no request yet
+    showFirstRun.value = true
   }
 })
 
@@ -165,6 +181,20 @@ async function onSave() {
   } finally {
     saving = false
   }
+}
+
+function onFirstRunConfirm(code: SupportedLanguageCode) {
+  // AC 4: save language, close prompt, fire translation with freshly chosen code
+  settingsStore.setNativeLanguage(code)
+  showFirstRun.value = false
+  if (selectedPhrase.value) {
+    translate(selectedPhrase.value.text, code)
+  }
+}
+
+function onFirstRunDismiss() {
+  // AC 7: close prompt; card stays (user can still Save → pending, or Dismiss)
+  showFirstRun.value = false
 }
 
 function onEscape(e: KeyboardEvent) {

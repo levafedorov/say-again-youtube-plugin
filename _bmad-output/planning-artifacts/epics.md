@@ -539,6 +539,55 @@ So that all translations appear in the language I understand without any manual 
 
 ---
 
+### Story 2.5: Keyboard Event Isolation for Picker Inputs
+
+As a language learner,
+I want typing in the native language picker to not trigger YouTube keyboard shortcuts,
+So that searching for a language (e.g. "c" for Chinese) doesn't accidentally toggle captions or pause the video.
+
+**Acceptance Criteria:**
+
+**Given** the native language picker (in settings or the first-run prompt) is open and focused,
+**When** I type any character into the search input,
+**Then** YouTube's global keyboard shortcuts (c = captions, k = play/pause, f = fullscreen, etc.) are not triggered — only the picker reacts to the keypress.
+
+**Given** the picker is open,
+**When** I press arrow keys (↑↓) or Enter to navigate the list,
+**Then** Reka's keyboard navigation works normally and YouTube receives no keydown event.
+
+**Given** the picker is open,
+**When** I press Escape,
+**Then** the picker closes (or the prompt dismisses per existing AC 7) and YouTube does not receive the Escape keydown.
+
+**Given** any other SayAgain text input is focused (future stories),
+**Then** the same isolation applies — no SayAgain input should leak keypresses to the YouTube page.
+
+---
+
+### Story 2.6: Hover-to-Pause Active When Any SayAgain Overlay Is Open
+
+As a language learner,
+I want the video to stay paused while I interact with the native language picker or first-run prompt,
+So that the video doesn't play under my hands while I'm typing or choosing a language.
+
+**Acceptance Criteria:**
+
+**Given** hover-to-pause is enabled and the first-run language prompt is open,
+**When** my cursor moves off the subtitle area to interact with the prompt,
+**Then** the video remains paused — hover-to-pause does not release just because the cursor left the subtitle element.
+
+**Given** hover-to-pause is enabled and the native language picker (in settings) is open,
+**When** my cursor is anywhere in the picker or settings panel,
+**Then** the video is paused for the duration the picker is open and resumes only when the picker closes and the cursor leaves the subtitle area.
+
+**Given** hover-to-pause is enabled and I close the picker/prompt without ever hovering back onto a subtitle,
+**Then** the video resumes normally — hover-to-pause does not get stuck in a paused state.
+
+**Given** hover-to-pause is disabled,
+**Then** opening the picker or prompt has no effect on playback — no regression.
+
+---
+
 ## Epic 3: Account Creation & Cloud Sync
 
 Users can create an account and have their phrase collection synced to the cloud and available across all devices, with transparent session management and graceful offline fallback.

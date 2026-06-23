@@ -3,7 +3,7 @@
        Stays inside the say-again-ui shadow host so onOutsideClick in App.vue
        correctly treats clicks here as "inside" (composedPath includes say-again-ui). -->
   <div :class="$style.backdrop" @mousedown.self="onDismiss">
-    <div :class="$style.card" role="dialog" aria-modal="true" aria-labelledby="frp-title">
+    <div :class="$style.card" role="dialog" aria-modal="true" aria-labelledby="frp-title" @keydown.esc.stop="onDismiss">
       <button :class="$style.close" aria-label="Dismiss" @click="onDismiss">×</button>
       <p id="frp-title" :class="$style.title">Choose your native language</p>
       <p :class="$style.subtitle">Translations will appear in this language.</p>
@@ -29,11 +29,11 @@ const emit = defineEmits<{
   dismiss: []
 }>()
 
-const selectedCode = ref<string | null>(null)
+const selectedCode = ref<SupportedLanguageCode | null>(null)
 
 function onConfirm() {
   if (selectedCode.value) {
-    emit('confirm', selectedCode.value as SupportedLanguageCode)
+    emit('confirm', selectedCode.value)
   }
 }
 

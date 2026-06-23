@@ -4,7 +4,7 @@ baseline_commit: ca57018
 
 # Story 2.4: Native Language Settings & First-Run Prompt
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -209,6 +209,15 @@ packages/extension/src/components/Sidebar.vue (MODIFIED)
 packages/extension/src/entrypoints/content/App.vue (MODIFIED)
 _bmad-output/implementation-artifacts/sprint-status.yaml (MODIFIED)
 _bmad-output/implementation-artifacts/2-4-native-language-settings-and-first-run-prompt.md (MODIFIED)
+
+### Review Findings
+
+- [x] [Review][Patch] `selectedCode` ref typed `string | null` instead of `SupportedLanguageCode | null` — causes unnecessary `as SupportedLanguageCode` cast when emitting; fix: `ref<SupportedLanguageCode | null>(null)` and remove the cast [FirstRunLanguagePrompt.vue:27]
+- [x] [Review][Patch] Esc while Reka Combobox dropdown is open propagates to App.vue `onEscape` → `clearSelection()`, destroying the phrase card when the user only intended to close the dropdown; fix: add `@keydown.esc.stop="onDismiss"` to the `.card` div so Esc dismisses the prompt (card stays, per AC 7) and the second Esc reaches the document listener to clear the card [FirstRunLanguagePrompt.vue:6]
+- [x] [Review][Defer] Modal dialog has `aria-modal="true"` but no focus management — no `autofocus` child and no focus-trap; keyboard/AT users may miss the prompt [FirstRunLanguagePrompt.vue:6] — deferred, pre-existing
+- [x] [Review][Defer] Invalid stored `nativeLanguage` (code removed from `SUPPORTED_LANGUAGES` in a future version) bypasses the first-run prompt because it is non-null, causing a silent backend `validation_failed` translation error [App.vue:~75] — deferred, pre-existing
+- [x] [Review][Defer] Reka `ComboboxContent` internal portal risk — code omits `ComboboxPortal` correctly per v2 docs, but whether Reka renders inline vs. portalling internally requires manual shadow-root verification (already in Task 6 checklist, DD §4.8) [LanguagePicker.vue] — deferred, pre-existing
+- [x] [Review][Defer] "Native language" `<span>` in Sidebar settings has no `aria-labelledby`/`for` association to `ComboboxInput` — screen readers cannot programmatically link the label to the input [Sidebar.vue:~40] — deferred, pre-existing
 
 ## Change Log
 

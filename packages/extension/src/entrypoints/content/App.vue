@@ -34,6 +34,7 @@ import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-so
 import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
 import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
 import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
+import * as cardsRepo from '../../lib/storage/cards-repository'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useTranslation } from '../../lib/translation/use-translation'
@@ -46,6 +47,7 @@ const saved = ref(false)
 const saveError = ref(false)
 const limitReached = ref(false)
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
+let unwatchCards: (() => void) | null = null
 const adapter = new YouTubePlayerAdapter()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
@@ -73,6 +75,10 @@ onMounted(() => {
     degraded.value = true
   }
   phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
+  // Live sidebar update: background worker writes local:cards when a pending
+  // translation resolves → watch fires here → store updates → sidebar re-renders
+  // reactively without a reload (AC 3, AC 6). Unwatch in onUnmounted.
+  unwatchCards = cardsRepo.watch((cards) => phrasesStore.setCards(cards))
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   document.addEventListener('keydown', onEscape)
@@ -82,6 +88,8 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onEscape)
   document.removeEventListener('mousedown', onOutsideClick)
+  unwatchCards?.()
+  unwatchCards = null
   timingSource.disconnect()
   clearReplayError()
   clearSaveFeedback()
@@ -146,6 +154,11 @@ async function onSave() {
     }
     await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo(), snapshot)
     flashSaveFeedback('saved')
+    // Close the phrase-card popover once the card is persisted — including the
+    // `pending` (translation-unavailable) path, which is still a successful save.
+    // Without this the popover stays open and Save can be hit repeatedly, piling
+    // up duplicate cards. The saved translation still surfaces live in the sidebar.
+    clearSelection()
   } catch (e) {
     if (e instanceof CardLimitReachedError) flashSaveFeedback('limit')
     else flashSaveFeedback('error')

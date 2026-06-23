@@ -69,9 +69,17 @@
         <li v-for="card in visibleCards" :key="card.id" :class="$style.card">
           <p :class="$style.phrase">{{ card.phrase_text }}</p>
           <!-- Stored translation (Story 2.2, AC 5, FR14): plain text (NFR15).
-               null/pending shows nothing — pending indicator is Story 2.3. -->
+               Pending badge disappears automatically when the background worker
+               fills the translation (storage.watch in App.vue → store update → re-render). -->
           <p v-if="card.translation" :class="$style.cardTranslation">
             {{ card.translation }}
+          </p>
+          <!-- Only show the badge when translation_lang is set — null-lang cards
+               are skipped by the retry pass (AC 7) so "Translating…" would be
+               misleading. Those cards show nothing until Story 2.4 adds the
+               first-run language prompt. -->
+          <p v-else-if="card.translation_status === 'pending' && card.translation_lang !== null" :class="$style.pendingBadge">
+            Translating…
           </p>
           <p :class="$style.title">{{ card.video_title }}</p>
           <div :class="$style.actions">
@@ -351,6 +359,16 @@ onUnmounted(() => {
   font-size: 13px;
   color: #aaa;
   word-break: break-word;
+}
+
+/* Pending translation indicator (Story 2.3, UX-DR10): muted italic badge shown
+   while the background worker retries POST /translate. Disappears reactively when
+   translation_status flips to done (no reload). Plain text only (NFR15). */
+.pendingBadge {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #888;
+  font-style: italic;
 }
 
 .title {

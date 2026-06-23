@@ -59,3 +59,20 @@ export function remove(id: string): Promise<void> {
     await cardsItem.setValue(cards.filter((c) => c.id !== id))
   })
 }
+
+// Targeted patch through the same write-chain as add/remove. The fresh read
+// inside the enqueued op shrinks the cross-context race window to a few ms
+// (vs the entire network round-trip if we wrote back a pre-fetch snapshot) — T-33.
+// Patching an absent id is a no-op: card was deleted while the network call ran.
+export function update(id: string, patch: Partial<StoredCard>): Promise<void> {
+  return enqueue(async () => {
+    const cards = await cardsItem.getValue()
+    await cardsItem.setValue(cards.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  })
+}
+
+// Wraps the defined item's .watch so callers never import wxt/storage directly
+// (DD §4.5). Returns an unwatch function — call it on teardown (AC 3, AC 6).
+export function watch(cb: (cards: StoredCard[]) => void): () => void {
+  return cardsItem.watch((newVal) => cb(newVal ?? []))
+}

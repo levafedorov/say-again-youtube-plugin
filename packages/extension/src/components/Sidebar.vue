@@ -35,6 +35,14 @@
           <SwitchThumb :class="$style.switchThumb" />
         </SwitchRoot>
       </label>
+      <!-- AC 1, 2: searchable language picker; saves immediately via store (AC 2). -->
+      <div :class="$style.settingGroup">
+        <span :class="$style.settingLabel">Native language</span>
+        <LanguagePicker
+          :model-value="settingsStore.nativeLanguage"
+          @update:model-value="settingsStore.setNativeLanguage"
+        />
+      </div>
     </div>
 
     <div v-else-if="uiStore.sidebarOpen" :class="$style.body">
@@ -99,6 +107,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
+import LanguagePicker from './LanguagePicker.vue'
 import type { VideoPlayerAdapter } from '../lib/adapters/video-player-adapter'
 import type { StoredCard } from '../lib/storage/card'
 import { usePhrasesStore, FREE_CARD_LIMIT } from '../stores/phrases'
@@ -305,6 +314,13 @@ onUnmounted(() => {
 
 .switchThumb[data-state='checked'] {
   transform: translateX(20px);
+}
+
+.settingGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .notice {

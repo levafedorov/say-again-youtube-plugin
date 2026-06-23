@@ -40,7 +40,12 @@ export const usePhrasesStore = defineStore('phrases', () => {
     if (cards.value.length >= FREE_CARD_LIMIT) throw new CardLimitReachedError()
     const card = buildCard(phrase, info, new Date(), snapshot)
     await repo.add(card)
-    cards.value = [card, ...cards.value]
+    // storage.watch in App.vue may have already prepended the card; only update
+    // if it hasn't (prevents the duplicate that arises when the watch fires
+    // before this line in the same tick).
+    if (!cards.value.some((c) => c.id === card.id)) {
+      cards.value = [card, ...cards.value]
+    }
   }
 
   async function remove(id: string) {
@@ -48,5 +53,12 @@ export const usePhrasesStore = defineStore('phrases', () => {
     cards.value = cards.value.filter((c) => c.id !== id)
   }
 
-  return { cards, byNewest, cardsForVideo, count, remaining, atLimit, hydrate, save, remove }
+  // Called by the cards-repository watch subscription in App.vue so the sidebar
+  // updates in real time when the background worker fills in a pending translation
+  // (AC 3, AC 6). Direct assignment — byNewest re-sorts reactively.
+  function setCards(newCards: StoredCard[]) {
+    cards.value = newCards
+  }
+
+  return { cards, byNewest, cardsForVideo, count, remaining, atLimit, hydrate, save, remove, setCards }
 })

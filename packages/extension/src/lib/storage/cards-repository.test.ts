@@ -7,6 +7,7 @@ import type { StoredCard } from './card'
 // old "both reads see the same snapshot, last write wins" clobber. A card with
 // id `__boom__` makes the write reject, to exercise the queue's error recovery.
 let store: StoredCard[] = []
+const watchCallbacks = new Set<(v: StoredCard[] | null) => void>()
 
 vi.mock('wxt/storage', () => ({
   storage: {
@@ -16,12 +17,22 @@ vi.mock('wxt/storage', () => ({
         await Promise.resolve()
         if (v.some((c) => c?.id === '__boom__')) throw new Error('boom')
         store = v
+        // NOTE (fidelity gap): this fires watch callbacks synchronously at the
+        // end of setValue. Real WXT/`chrome.storage.onChanged` dispatches them on
+        // a LATER turn (async). Code whose correctness depends on watch ordering
+        // relative to the post-`setValue` line (e.g. the App.vue/phrases `save()`
+        // dedup) is NOT faithfully exercised here — verify those paths manually.
+        watchCallbacks.forEach((cb) => cb(store))
+      },
+      watch: (cb: (v: StoredCard[] | null) => void) => {
+        watchCallbacks.add(cb)
+        return () => watchCallbacks.delete(cb)
       },
     }),
   },
 }))
 
-import { getAll, add, remove } from './cards-repository'
+import { getAll, add, remove, update, watch } from './cards-repository'
 
 function makeCard(id: string): StoredCard {
   return {
@@ -42,6 +53,7 @@ function makeCard(id: string): StoredCard {
 describe('cards-repository write serialization (T-29)', () => {
   beforeEach(() => {
     store = []
+    watchCallbacks.clear()
   })
 
   it('serializes concurrent adds — neither clobbers the other', async () => {
@@ -73,5 +85,63 @@ describe('cards-repository write serialization (T-29)', () => {
     await expect(add(makeCard('__boom__'))).rejects.toThrow('boom')
     await add(makeCard('ok'))
     expect((await getAll()).map((c) => c.id)).toEqual(['ok'])
+  })
+})
+
+describe('update()', () => {
+  beforeEach(() => {
+    store = []
+    watchCallbacks.clear()
+  })
+
+  it('patches the matching card in place', async () => {
+    await add(makeCard('a'))
+    await update('a', { translation: 'привет', translation_status: 'done' })
+    const cards = await getAll()
+    expect(cards[0]).toMatchObject({ id: 'a', translation: 'привет', translation_status: 'done' })
+  })
+
+  it('no-op when id is absent (card deleted meanwhile)', async () => {
+    await add(makeCard('a'))
+    await update('missing', { translation: 'x', translation_status: 'done' })
+    const cards = await getAll()
+    expect(cards).toHaveLength(1)
+    expect(cards[0].id).toBe('a')
+    expect(cards[0].translation).toBeNull()
+  })
+
+  it('serialized through write-chain — concurrent update and add do not clobber each other', async () => {
+    await add(makeCard('a'))
+    await Promise.all([
+      update('a', { translation: 'патч', translation_status: 'done' }),
+      add(makeCard('b')),
+    ])
+    const ids = (await getAll()).map((c) => c.id).sort()
+    expect(ids).toEqual(['a', 'b'])
+    const a = (await getAll()).find((c) => c.id === 'a')
+    expect(a?.translation).toBe('патч')
+  })
+})
+
+describe('watch()', () => {
+  beforeEach(() => {
+    store = []
+    watchCallbacks.clear()
+  })
+
+  it('callback fires when a card is added', async () => {
+    const received: StoredCard[][] = []
+    watch((cards) => received.push(cards))
+    await add(makeCard('a'))
+    expect(received).toHaveLength(1)
+    expect(received[0].map((c) => c.id)).toContain('a')
+  })
+
+  it('returns an unwatch function that stops callbacks', async () => {
+    const received: StoredCard[][] = []
+    const unwatch = watch((cards) => received.push(cards))
+    unwatch()
+    await add(makeCard('a'))
+    expect(received).toHaveLength(0)
   })
 })

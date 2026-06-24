@@ -1,6 +1,6 @@
 <template>
   <!-- Wrapper is pointer-events: none so clicks pass through to YouTube -->
-  <div :class="$style.overlay">
+  <div :class="$style.overlay" @keydown="isolateKeys" @keyup="isolateKeys">
     <!-- Phrase-card feedback stays inline (not in the sidebar): it must work
          when the sidebar is collapsed, since the card is used independently of
          the panel. The sidebar (Story 1.5) carries its own messages for its own
@@ -36,6 +36,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import type { SupportedLanguageCode } from '@say-again/shared'
+import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import PhraseCard from '../../components/PhraseCard.vue'
 import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
@@ -195,6 +196,10 @@ function onFirstRunConfirm(code: SupportedLanguageCode) {
 function onFirstRunDismiss() {
   // AC 7: close prompt; card stays (user can still Save → pending, or Dismiss)
   showFirstRun.value = false
+}
+
+function isolateKeys(e: KeyboardEvent) {
+  if (isEditableTarget(e.target)) e.stopPropagation()
 }
 
 function onEscape(e: KeyboardEvent) {

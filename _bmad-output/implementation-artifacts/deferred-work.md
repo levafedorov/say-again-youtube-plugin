@@ -30,6 +30,10 @@
 - **Reka `ComboboxContent` internal portal risk unverified** — code omits `ComboboxPortal` per Reka v2 docs (portal is opt-in), but runtime shadow-root behaviour needs manual verification as specified in Task 6 / DD §4.8. If Reka portals internally, the dropdown will escape the shadow root. [LanguagePicker.vue]
 - **No accessible label association for "Native language" picker in Sidebar** — "Native language" is a `<span>` with no `for`/`aria-labelledby` link to the `ComboboxInput`; screen readers cannot programmatically associate the two. Fix: wrap in `<label>` or add `aria-label` to the input. [Sidebar.vue:~40]
 
+## Deferred from: code review of 2-5-keyboard-event-isolation-for-picker-inputs (2026-06-24)
+
+- **`FakeEl.closest()` ignores selector string** — unit tests for `<textarea>`, `<select>`, `[contenteditable]`, and ComboboxInput are structurally identical to the `<input>` test; `FakeEl.closest()` returns a fixed boolean regardless of the selector string passed, so the CSS selector content (`'input, textarea, select, [contenteditable]:not([contenteditable="false"])'`) is never exercised. The production predicate is correct and the real browser validates the selector at runtime; fix when test-quality is prioritised (e.g. add a selector-capture assertion to `FakeEl` or use JSDOM for the contenteditable cases). [`packages/extension/src/lib/keyboard/is-editable-target.test.ts`]
+
 ## Deferred from: code review of story-2.3 (2026-06-23)
 
 - **Background worker wakes every minute even while all retries are backing off** — the 1-min `chrome.alarms` keeps reviving the worker every minute during backoff (up to 1 h) even when no card is due, because `pendingRemaining` counts not-yet-due cards. Harmless: the server is never hit (`nextAttemptAt > now` guard) and no money is spent — only wasted CPU/battery wake-ups. Accepted (Lev, 2026-06-23): not worth complicating the MV3 worker in the MVP. Real fix if it ever matters: schedule the alarm dynamically to the soonest `nextAttemptAt`, or drop to a slow heartbeat (e.g. 15–30 min) when nothing is due. [packages/extension/src/lib/translation/retry-pending.ts:931-936, background.ts:373-377]

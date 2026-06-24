@@ -40,8 +40,8 @@ project: Say Again Youtube Plugin
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
-last_updated: 2026-06-23
-# Epic 2 in-progress; Stories 2.1-2.4 done (all stories complete) — 2026-06-23
+last_updated: 2026-06-24
+# Epic 2 in-progress; Stories 2.1-2.5 done — 2026-06-24
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -61,7 +61,7 @@ development_status:
   2-2-translation-on-phrase-card: done
   2-3-pending-translation-and-auto-retry: done
   2-4-native-language-settings-and-first-run-prompt: done
-  2-5-keyboard-event-isolation-for-picker-inputs: backlog
+  2-5-keyboard-event-isolation-for-picker-inputs: done
   2-6-hover-to-pause-active-when-overlay-open: backlog
   epic-2-retrospective: optional
 

@@ -145,4 +145,80 @@ describe('useHoverToPause', () => {
     expect(listeners.mouseover).toBeUndefined()
     expect(listeners.mouseout).toBeUndefined()
   })
+
+  // Story 2.6: interactionOpen as a second "keep paused" source.
+  // Drive it via a ref so the watch fires after nextTick().
+
+  it('stays paused on hover-out while an interaction overlay is open (AC 1)', async () => {
+    const open = ref(false)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => true, () => open.value))
+
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).toHaveBeenCalledOnce()
+
+    open.value = true
+    await nextTick()
+
+    listeners.mouseout(out(inside, outside))
+    expect(adapter.play).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('pauses a playing video when interactionOpen becomes true with no prior hover', async () => {
+    const open = ref(false)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => true, () => open.value))
+
+    open.value = true
+    await nextTick()
+    expect(adapter.pause).toHaveBeenCalledOnce()
+
+    unmount()
+  })
+
+  it('resumes when overlay closes and cursor is off subtitle (AC 3)', async () => {
+    const open = ref(false)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => true, () => open.value))
+
+    open.value = true
+    await nextTick()
+    expect(adapter.pause).toHaveBeenCalledOnce()
+
+    open.value = false
+    await nextTick()
+    expect(adapter.play).toHaveBeenCalledOnce()
+
+    unmount()
+  })
+
+  it('opening overlay has no effect when hover-to-pause is disabled (AC 4)', async () => {
+    const open = ref(false)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => false, () => open.value))
+
+    open.value = true
+    await nextTick()
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('never calls play on a user-paused video across overlay open/close (AC 6)', async () => {
+    const open = ref(false)
+    const adapter = makeAdapter({ paused: true })
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => true, () => open.value))
+
+    open.value = true
+    await nextTick()
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    open.value = false
+    await nextTick()
+    expect(adapter.play).not.toHaveBeenCalled()
+
+    unmount()
+  })
 })

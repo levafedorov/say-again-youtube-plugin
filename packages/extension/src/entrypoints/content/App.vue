@@ -34,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import PhraseCard from '../../components/PhraseCard.vue'
@@ -70,7 +70,11 @@ const timingSource = createMainWorldBodyTimingSource()
 
 const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSource)
 
-useHoverToPause(adapter, () => settingsStore.hoverToPause)
+// Only the first-run prompt counts as an interaction overlay (AC 7): mirrors its
+// v-if (showFirstRun && selectedPhrase). Settings picker does NOT pause the video
+// by itself — normal hover-out behavior applies when the cursor leaves the subtitle.
+const interactionOpen = computed(() => showFirstRun.value && !!selectedPhrase.value)
+useHoverToPause(adapter, () => settingsStore.hoverToPause, () => interactionOpen.value)
 
 watch(selectedPhrase, (newPhrase) => {
   clearReplayError()

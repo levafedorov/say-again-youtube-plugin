@@ -8,10 +8,10 @@
         <button
           v-if="uiStore.sidebarOpen"
           :class="$style.toggle"
-          :aria-label="showSettings ? 'Back to phrase list' : 'Open settings'"
-          @click="showSettings = !showSettings"
+          :aria-label="uiStore.settingsOpen ? 'Back to phrase list' : 'Open settings'"
+          @click="uiStore.toggleSettings()"
         >
-          {{ showSettings ? '‹' : '⚙' }}
+          {{ uiStore.settingsOpen ? '‹' : '⚙' }}
         </button>
         <button
           :class="$style.toggle"
@@ -24,7 +24,7 @@
     </div>
 
     <!-- Settings view: an in-place swap of the body (no teleport — DD-03). -->
-    <div v-if="uiStore.sidebarOpen && showSettings" :class="$style.body">
+    <div v-if="uiStore.sidebarOpen && uiStore.settingsOpen" :class="$style.body">
       <label :class="$style.setting">
         <span :class="$style.settingLabel">Hover to pause</span>
         <SwitchRoot
@@ -105,7 +105,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from 'vue'
+import { computed, ref, onUnmounted } from 'vue'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import LanguagePicker from './LanguagePicker.vue'
 import type { VideoPlayerAdapter } from '../lib/adapters/video-player-adapter'
@@ -119,20 +119,6 @@ const props = defineProps<{ adapter: VideoPlayerAdapter }>()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
-
-// Ephemeral panel-view state — which body view (list vs settings) is showing.
-// Not persisted: no AC requires remembering it across reloads, so it stays out of
-// local:ui.
-const showSettings = ref(false)
-
-// Collapsing the panel hides the settings gear, so reset back to the list view —
-// otherwise re-expanding would reopen settings with no visible way to leave it.
-watch(
-  () => uiStore.sidebarOpen,
-  (open) => {
-    if (!open) showSettings.value = false
-  },
-)
 
 // Read once at setup. The Vue app re-mounts per /watch SPA navigation (Story
 // 1.1), so this re-reads the new video on each navigation — which is what makes

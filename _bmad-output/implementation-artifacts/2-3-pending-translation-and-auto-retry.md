@@ -4,7 +4,7 @@ baseline_commit: b8fc27d
 
 # Story 2.3: Pending Translation & Auto-Retry
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

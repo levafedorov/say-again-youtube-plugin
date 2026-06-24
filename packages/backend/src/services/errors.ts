@@ -22,6 +22,13 @@ export function validationFailed(message: string, cause?: unknown): DomainError 
   return new DomainError('validation_failed', message, cause)
 }
 
+export function unauthenticated(
+  message = 'Authentication required.',
+  cause?: unknown,
+): DomainError {
+  return new DomainError('unauthenticated', message, cause)
+}
+
 export function translationUnavailable(cause?: unknown): DomainError {
   return new DomainError(
     'translation_unavailable',

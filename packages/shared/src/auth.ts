@@ -1,0 +1,34 @@
+// Auth request/response contract shared between backend and extension (DD §5.3, DD-12).
+// Zod 4 Mini schemas for runtime validation; static types inferred from the same source.
+import * as z from 'zod/mini'
+
+export const SignUpRequestSchema = z.object({
+  email: z.string().check(z.email()),
+  password: z.string().check(z.minLength(8)),
+})
+
+export const SignInRequestSchema = z.object({
+  email: z.string().check(z.email()),
+  password: z.string().check(z.minLength(8)),
+})
+
+export const ConfirmEmailRequestSchema = z.object({
+  email: z.string().check(z.email()),
+  code: z.string().check(z.regex(/^\d{6}$/, { error: 'code must be a 6-digit number' })),
+})
+
+export type SignUpRequest = z.infer<typeof SignUpRequestSchema>
+export type SignInRequest = z.infer<typeof SignInRequestSchema>
+export type ConfirmEmailRequest = z.infer<typeof ConfirmEmailRequestSchema>
+
+// Normalized session returned by confirm-email and signin, forwarded to the background worker.
+// refreshToken included now; Story 3.6 consumes it for token refresh — not built here.
+export interface AuthSession {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+  user: {
+    id: string
+    email: string
+  }
+}

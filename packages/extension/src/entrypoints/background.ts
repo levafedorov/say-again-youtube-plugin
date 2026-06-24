@@ -2,7 +2,9 @@ import { requestTranslation } from '../lib/translation/request-translation'
 import { runRetryPass } from '../lib/translation/retry-pending'
 import { BACKEND_URL } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
+import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
+import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode } from '@say-again/shared'
 
@@ -58,14 +60,57 @@ export default defineBackground(() => {
   // is neutralized on the caller side: useTranslation guards an undefined
   // response (`result?.ok`) instead of throwing. No non-translate senders exist
   // today regardless.
+  // Single onMessage listener: handles both translate and auth messages (AC12).
+  // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage
+    const msg = message as TranslateMessage | AuthMessage
+
     if (msg?.type === 'translate') {
       requestTranslation(
         { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
         { text: msg.text, targetLang: msg.targetLang },
       ).then(sendResponse)
+    } else if (msg?.type === 'auth/session-established') {
+      // Worker is the sole owner of the session token (NFR13, DD §4.1, §8).
+      authSessionRepo
+        .setSession(msg.session)
+        .then(() => sendResponse({ ok: true } satisfies AuthMessageResponse))
+        .catch((err) => {
+          console.error('[SayAgain] failed to store session', err)
+          sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
+        })
+    } else if (msg?.type === 'auth/signout') {
+      // Best-effort server-side revoke; local clear always happens.
+      // Card-cache clear is Story 3.6 (scope fence).
+      authSessionRepo
+        .getSession()
+        .then(async (session) => {
+          if (session) {
+            try {
+              await fetch(`${BACKEND_URL}/auth/signout`, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${session.accessToken}`,
+                  'Content-Type': 'application/json',
+                },
+                body: '{}',
+              })
+            } catch (err) {
+              console.error('[SayAgain] sign-out network call failed (clearing locally anyway)', err)
+            }
+          }
+          await authSessionRepo.clearSession()
+          sendResponse({ ok: true } satisfies AuthMessageResponse)
+        })
+        .catch((err) => {
+          console.error('[SayAgain] sign-out failed', err)
+          sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
+        })
+    } else {
+      // Unknown message type — respond immediately so the caller doesn't hang waiting for the port.
+      sendResponse(undefined)
     }
+
     return true
   })
 

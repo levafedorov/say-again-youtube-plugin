@@ -6,11 +6,16 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { errorHandler } from './http/error-handler.js'
 import { createTranslateRoute } from './http/routes/translate.js'
+import { createAuthRoute } from './http/routes/auth.js'
 import { validationFailed } from './services/errors.js'
 import type { TranslationService } from './services/translation-service.js'
+import type { IdentityProvider } from './providers/identity-provider.js'
+import type { MiddlewareHandler } from 'hono'
 
 export interface AppDeps {
   translationService: TranslationService
+  identityProvider: IdentityProvider
+  requireAuth: MiddlewareHandler
 }
 
 // Hard cap on the request body, enforced BEFORE JSON.parse runs. The 1000-char
@@ -35,6 +40,7 @@ export function createApp(deps: AppDeps): Hono {
     }),
   )
   app.route('/translate', createTranslateRoute(deps.translationService))
+  app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth))
 
   return app
 }

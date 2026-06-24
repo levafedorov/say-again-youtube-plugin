@@ -1,0 +1,35 @@
+// Pure auth-page state/validation logic (DD-11 ~70% target for pure logic).
+// No DOM, no Vue reactivity, no browser APIs — unit-testable in isolation.
+import type { ApiError } from '@say-again/shared'
+
+export type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in'
+
+export function canSubmitSignIn(email: string, password: string): boolean {
+  return isValidEmail(email) && password.length >= 8
+}
+
+export function canSubmitSignUp(email: string, password: string): boolean {
+  return isValidEmail(email) && password.length >= 8
+}
+
+export function canSubmitCode(code: string): boolean {
+  return /^\d{6}$/.test(code)
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+}
+
+// Map a backend { error: { code, message } } response to a user-visible string.
+export function mapApiError(body: ApiError): string {
+  switch (body.error.code) {
+    case 'unauthenticated':
+      return 'Неверный код, email или пароль.'
+    case 'validation_failed':
+      return 'Проверьте введённые данные.'
+    case 'service_unavailable':
+      return 'Сервис временно недоступен. Попробуйте позже.'
+    default:
+      return body.error.message || 'Что-то пошло не так. Попробуйте ещё раз.'
+  }
+}

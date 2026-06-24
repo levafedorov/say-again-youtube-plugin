@@ -10,6 +10,9 @@ import * as repo from '../lib/storage/ui-state-repository'
 export const useUiStore = defineStore('ui', () => {
   const sidebarOpen = ref(false)
   const currentVideoOnly = ref(false)
+  // Ephemeral settings-view flag: panel-chrome state lifted from Sidebar.vue
+  // (like sidebarOpen). Not persisted — no AC requires it.
+  const settingsOpen = ref(false)
 
   // Restore persisted state on mount (AC 1). Re-runs per /watch SPA navigation
   // because the Vue app re-mounts per video.
@@ -17,6 +20,7 @@ export const useUiStore = defineStore('ui', () => {
     const state = await repo.getState()
     sidebarOpen.value = state.sidebar_open
     currentVideoOnly.value = state.current_video_only
+    settingsOpen.value = false
   }
 
   // Persist the full record (last-write-wins of one small record). Fire-and-forget
@@ -33,7 +37,12 @@ export const useUiStore = defineStore('ui', () => {
 
   function toggleSidebar() {
     sidebarOpen.value = !sidebarOpen.value
+    if (!sidebarOpen.value) settingsOpen.value = false
     persist()
+  }
+
+  function toggleSettings() {
+    settingsOpen.value = !settingsOpen.value
   }
 
   function setCurrentVideoOnly(value: boolean) {
@@ -41,5 +50,5 @@ export const useUiStore = defineStore('ui', () => {
     persist()
   }
 
-  return { sidebarOpen, currentVideoOnly, hydrate, toggleSidebar, setCurrentVideoOnly }
+  return { sidebarOpen, currentVideoOnly, settingsOpen, hydrate, toggleSidebar, setCurrentVideoOnly, toggleSettings }
 })

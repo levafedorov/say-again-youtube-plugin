@@ -9,6 +9,8 @@ import { createSupabaseClient } from './providers/supabase.js'
 import { createSupabaseTranslationsCache } from './providers/translations-cache.js'
 import { createGoogleTranslationProvider } from './providers/translation-provider.js'
 import { createTranslationService } from './services/translation-service.js'
+import { createSupabaseIdentityProvider } from './providers/identity-provider.js'
+import { createRequireAuth } from './http/middleware/require-auth.js'
 
 function main(): void {
   let config
@@ -38,7 +40,9 @@ function main(): void {
       projectId: config.gcpProjectId,
     })
     const translationService = createTranslationService({ provider, cache })
-    app = createApp({ translationService })
+    const identityProvider = createSupabaseIdentityProvider(supabase)
+    const requireAuth = createRequireAuth(config.supabaseJwksUrl)
+    app = createApp({ translationService, identityProvider, requireAuth })
   } catch (err) {
     console.error('[startup] failed to initialize backend dependencies', err)
     process.exit(1)

@@ -2,12 +2,15 @@
 // `loadEnv` is a PURE function over an injectable `source` so AC2 can be
 // unit-tested without spawning a process: it THROWS a typed error naming the
 // missing variable(s); `index.ts` is the only place that turns that throw into
-// `process.exit(1)`. Only the four vars this story actually needs are required
-// — auth/Stripe/JWT vars (DD §5.5) arrive with Epics 3–4, not here (scope).
+// `process.exit(1)`.
+// Story 3.1: SUPABASE_JWKS_URL added for local JWT verification (AC5). This project
+// uses asymmetric signing keys (JWKS), not the legacy HS256 shared secret — see
+// Dev Agent Record Task 0 finding. Stripe vars arrive with Epic 4 (scope fence).
 
 export interface BackendConfig {
   supabaseUrl: string
   supabaseSecretKey: string
+  supabaseJwksUrl: string
   googleApplicationCredentials: string
   gcpProjectId: string
   port: number
@@ -16,6 +19,7 @@ export interface BackendConfig {
 const REQUIRED_VARS = [
   'SUPABASE_URL',
   'SUPABASE_SECRET_KEY',
+  'SUPABASE_JWKS_URL',
   'GOOGLE_APPLICATION_CREDENTIALS',
   'GCP_PROJECT_ID',
 ] as const
@@ -57,6 +61,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
   return {
     supabaseUrl: source.SUPABASE_URL!,
     supabaseSecretKey: source.SUPABASE_SECRET_KEY!,
+    supabaseJwksUrl: source.SUPABASE_JWKS_URL!,
     googleApplicationCredentials: source.GOOGLE_APPLICATION_CREDENTIALS!,
     gcpProjectId: source.GCP_PROJECT_ID!,
     port: resolvePort(source.PORT),

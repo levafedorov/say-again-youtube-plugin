@@ -4,6 +4,7 @@ import { loadEnv, EnvValidationError } from './env.js'
 const FULL_ENV = {
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SECRET_KEY: 'secret-key',
+  SUPABASE_JWKS_URL: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
   GOOGLE_APPLICATION_CREDENTIALS: '/secrets/gcp.json',
   GCP_PROJECT_ID: 'my-gcp-project',
 } satisfies NodeJS.ProcessEnv
@@ -14,6 +15,7 @@ describe('loadEnv', () => {
     expect(config).toEqual({
       supabaseUrl: 'https://example.supabase.co',
       supabaseSecretKey: 'secret-key',
+      supabaseJwksUrl: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
       googleApplicationCredentials: '/secrets/gcp.json',
       gcpProjectId: 'my-gcp-project',
       port: 3000,
@@ -35,6 +37,17 @@ describe('loadEnv', () => {
       expect(err).toBeInstanceOf(EnvValidationError)
       expect((err as EnvValidationError).missing).toEqual(['SUPABASE_SECRET_KEY'])
       expect((err as Error).message).toContain('SUPABASE_SECRET_KEY')
+    }
+  })
+
+  it('throws when SUPABASE_JWKS_URL is missing', () => {
+    const { SUPABASE_JWKS_URL, ...partial } = FULL_ENV
+    try {
+      loadEnv(partial)
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError)
+      expect((err as EnvValidationError).missing).toContain('SUPABASE_JWKS_URL')
     }
   })
 

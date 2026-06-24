@@ -1,0 +1,227 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createApp } from '../../app.js'
+import type { IdentityProvider } from '../../providers/identity-provider.js'
+import type { TranslationService } from '../../services/translation-service.js'
+import type { AuthSession } from '@say-again/shared'
+import { unauthenticated, serviceUnavailable } from '../../services/errors.js'
+import type { MiddlewareHandler } from 'hono'
+
+const MOCK_SESSION: AuthSession = {
+  accessToken: 'access-token-xyz',
+  refreshToken: 'refresh-token-xyz',
+  expiresAt: Math.floor(Date.now() / 1000) + 3600,
+  user: { id: 'user-uuid-123', email: 'test@example.com' },
+}
+
+function makeProvider(overrides: Partial<IdentityProvider> = {}): IdentityProvider {
+  return {
+    signUp: vi.fn(async () => {}),
+    confirmEmail: vi.fn(async () => MOCK_SESSION),
+    signIn: vi.fn(async () => MOCK_SESSION),
+    signOut: vi.fn(async () => {}),
+    ...overrides,
+  }
+}
+
+const mockTranslationService = {
+  translate: vi.fn(),
+} as unknown as TranslationService
+
+// Middleware that passes through as authenticated (sets userId on context).
+const authorizedMiddleware: MiddlewareHandler = async (c, next) => {
+  c.set('userId', 'user-uuid-123')
+  await next()
+}
+
+// Middleware that rejects with unauthenticated.
+const unauthorizedMiddleware: MiddlewareHandler = async () => {
+  throw unauthenticated()
+}
+
+function buildApp(provider: IdentityProvider, requireAuth: MiddlewareHandler = authorizedMiddleware) {
+  return createApp({
+    translationService: mockTranslationService,
+    identityProvider: provider,
+    requireAuth,
+  })
+}
+
+function postJson(app: ReturnType<typeof buildApp>, path: string, body: unknown, headers?: Record<string, string>) {
+  return app.request(`/auth${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+}
+
+describe('POST /auth/signup (AC1)', () => {
+  it('calls provider.signUp and returns { ok: true }', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/signup', {
+      email: 'user@example.com',
+      password: 'password123',
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(provider.signUp).toHaveBeenCalledWith('user@example.com', 'password123')
+  })
+
+  it('returns 400 validation_failed for invalid email', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/signup', {
+      email: 'not-an-email',
+      password: 'password123',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(provider.signUp).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 validation_failed for short password (AC9)', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/signup', {
+      email: 'user@example.com',
+      password: 'short',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 for malformed JSON body (AC9)', async () => {
+    const app = buildApp(makeProvider())
+    const res = await app.request('/auth/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'not json',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+})
+
+describe('POST /auth/confirm-email (AC2)', () => {
+  it('returns AuthSession on valid code', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/confirm-email', {
+      email: 'user@example.com',
+      code: '123456',
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.accessToken).toBe('access-token-xyz')
+    expect(body.user.id).toBe('user-uuid-123')
+    expect(provider.confirmEmail).toHaveBeenCalledWith('user@example.com', '123456')
+  })
+
+  it('returns 400 for non-6-digit code', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/confirm-email', {
+      email: 'user@example.com',
+      code: '12345',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 for letter code', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/confirm-email', {
+      email: 'user@example.com',
+      code: 'abcdef',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+})
+
+describe('POST /auth/signin', () => {
+  it('AC4: returns AuthSession on successful sign-in', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/signin', {
+      email: 'user@example.com',
+      password: 'password123',
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.accessToken).toBe('access-token-xyz')
+    expect(provider.signIn).toHaveBeenCalledWith('user@example.com', 'password123')
+  })
+
+  it('AC3: unconfirmed account → provider throws unauthenticated → 401', async () => {
+    const provider = makeProvider({
+      signIn: vi.fn(async () => {
+        throw unauthenticated('Invalid credentials or unconfirmed email.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/signin', {
+      email: 'unconfirmed@example.com',
+      password: 'password123',
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+  })
+
+  it('AC7: response never leaks internal details', async () => {
+    const provider = makeProvider({
+      signIn: vi.fn(async () => {
+        throw unauthenticated('Invalid credentials or unconfirmed email.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/signin', {
+      email: 'user@example.com',
+      password: 'password123',
+    })
+    const body = await res.json()
+    expect(Object.keys(body)).toEqual(['error'])
+    expect(Object.keys(body.error).sort()).toEqual(['code', 'message'])
+  })
+
+  it('provider outage → 503 service_unavailable', async () => {
+    const provider = makeProvider({
+      signIn: vi.fn(async () => {
+        throw serviceUnavailable('Sign-in is temporarily unavailable.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/signin', {
+      email: 'user@example.com',
+      password: 'password123',
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+describe('POST /auth/signout (AC7, AC10)', () => {
+  it('without Bearer token → 401 unauthenticated', async () => {
+    const provider = makeProvider()
+    const app = buildApp(provider, unauthorizedMiddleware)
+    const res = await app.request('/auth/signout', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(provider.signOut).not.toHaveBeenCalled()
+  })
+
+  it('with valid Bearer token → calls provider.signOut and returns { ok: true }', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider, authorizedMiddleware), '/signout', {}, {
+      Authorization: 'Bearer access-token-xyz',
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(provider.signOut).toHaveBeenCalledWith('access-token-xyz')
+  })
+})
+
+describe('Error shape contract (AC9)', () => {
+  it('all error responses use { error: { code, message } } shape', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/signin', {
+      email: 'bad',
+      password: 'short',
+    })
+    const body = await res.json()
+    expect(Object.keys(body)).toEqual(['error'])
+    expect(Object.keys(body.error).sort()).toEqual(['code', 'message'])
+  })
+})

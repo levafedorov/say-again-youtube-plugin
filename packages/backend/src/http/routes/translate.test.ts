@@ -2,9 +2,11 @@ import { describe, it, expect, vi } from 'vitest'
 import { MAX_TRANSLATE_TEXT_LENGTH } from '@say-again/shared'
 import { createApp } from '../../app.js'
 import { createTranslationService } from '../../services/translation-service.js'
-import { translationUnavailable } from '../../services/errors.js'
+import { translationUnavailable, unauthenticated } from '../../services/errors.js'
 import type { TranslationProvider } from '../../providers/translation-provider.js'
 import type { TranslationsCache } from '../../providers/translations-cache.js'
+import type { IdentityProvider } from '../../providers/identity-provider.js'
+import type { MiddlewareHandler } from 'hono'
 
 const silentLogger = { error: vi.fn() }
 
@@ -15,11 +17,23 @@ function makeProvider(overrides: Partial<TranslationProvider> = {}): Translation
   return { translate: vi.fn(async () => 'translated'), ...overrides }
 }
 
+// Stub IdentityProvider and requireAuth for translate tests (not under test here).
+const stubIdentityProvider: IdentityProvider = {
+  signUp: vi.fn(),
+  confirmEmail: vi.fn(),
+  signIn: vi.fn(),
+  signOut: vi.fn(),
+}
+const stubRequireAuth: MiddlewareHandler = async (_c, next) => {
+  throw unauthenticated()
+  await next()
+}
+
 // App wired through the REAL service with MOCKED provider + cache (DD-11) — no
 // network, no server bind; driven via Hono's app.request test client.
 function buildApp(provider: TranslationProvider, cache: TranslationsCache) {
   const translationService = createTranslationService({ provider, cache, logger: silentLogger })
-  return createApp({ translationService })
+  return createApp({ translationService, identityProvider: stubIdentityProvider, requireAuth: stubRequireAuth })
 }
 
 function postJson(app: ReturnType<typeof buildApp>, body: unknown) {

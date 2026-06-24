@@ -5,3 +5,4 @@
 export * from './errors.js'
 export * from './languages.js'
 export * from './translate.js'
+export * from './auth.js'

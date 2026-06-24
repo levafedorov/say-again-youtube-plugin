@@ -21,7 +21,7 @@
         <label>Email<input v-model="email" type="email" autocomplete="email" /></label>
         <label>Пароль (минимум 8 символов)<input v-model="password" type="password" autocomplete="new-password" /></label>
         <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canSign || submitting">
+        <button type="submit" :disabled="!canSignUp || submitting">
           {{ submitting ? 'Создаём…' : 'Создать' }}
         </button>
         <!-- Google OAuth stub: Story 3.2 -->
@@ -75,6 +75,7 @@ const submitting = ref(false)
 const pendingEmail = ref('')
 
 const canSign = computed(() => canSubmitSignIn(email.value, password.value))
+const canSignUp = computed(() => canSubmitSignUp(email.value, password.value))
 const canCode = computed(() => canSubmitCode(code.value))
 
 async function callBackend<T>(path: string, body: unknown): Promise<T> {
@@ -83,7 +84,12 @@ async function callBackend<T>(path: string, body: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const data = await res.json()
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    throw { error: { code: 'service_unavailable', message: 'Unexpected response from server.' } } as ApiError
+  }
   if (!res.ok) throw data as ApiError
   return data as T
 }
@@ -105,6 +111,7 @@ async function handleSignIn() {
     await forwardSession(session)
     view.value = 'signed-in'
   } catch (e) {
+    if (!(e as ApiError).error) console.error('[SayAgain] handleSignIn unexpected error', e)
     error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
   } finally {
     submitting.value = false
@@ -122,6 +129,7 @@ async function handleSignUp() {
     pendingEmail.value = email.value
     view.value = 'confirm-email'
   } catch (e) {
+    if (!(e as ApiError).error) console.error('[SayAgain] handleSignUp unexpected error', e)
     error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
   } finally {
     submitting.value = false
@@ -139,6 +147,7 @@ async function handleConfirmEmail() {
     await forwardSession(session)
     view.value = 'signed-in'
   } catch (e) {
+    if (!(e as ApiError).error) console.error('[SayAgain] handleConfirmEmail unexpected error', e)
     error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
   } finally {
     submitting.value = false
@@ -147,7 +156,8 @@ async function handleConfirmEmail() {
 
 async function handleSignOut() {
   const msg: AuthMessage = { type: 'auth/signout' }
-  await browser.runtime.sendMessage(msg)
+  const resp = await browser.runtime.sendMessage(msg) as AuthMessageResponse
+  if (!resp?.ok) console.error('[SayAgain] sign-out worker error', (resp as { ok: false; error: string } | undefined)?.error)
   view.value = 'signin'
   email.value = ''
   password.value = ''

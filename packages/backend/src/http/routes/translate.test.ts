@@ -24,9 +24,8 @@ const stubIdentityProvider: IdentityProvider = {
   signIn: vi.fn(),
   signOut: vi.fn(),
 }
-const stubRequireAuth: MiddlewareHandler = async (_c, next) => {
+const stubRequireAuth: MiddlewareHandler = async (_c, _next) => {
   throw unauthenticated()
-  await next()
 }
 
 // App wired through the REAL service with MOCKED provider + cache (DD-11) — no

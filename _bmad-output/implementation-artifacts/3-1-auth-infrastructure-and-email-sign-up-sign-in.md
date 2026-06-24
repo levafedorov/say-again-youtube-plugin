@@ -4,7 +4,7 @@ baseline_commit: ad2a1653d14dcdb281815deb8b2a5bec287ed04c
 
 # Story 3.1: Auth Infrastructure & Email Sign-Up / Sign-In
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -99,6 +99,21 @@ so that my phrase collection can be stored in the cloud and survive browser chan
 - [x] **Task 11 — Document trade-offs & update tracking** [docs/mvp/considerations.md; memory: document MVP trade-offs]
   - [x] Added T-37 (profiles trigger), T-38 (JWKS asymmetric keys), T-39 (sign-out semantics), T-40 (verifyOtp type `'email'`). Plain-language Russian, consistent with surrounding rows.
   - [x] Email template OTP config: cannot verify via MCP; flagged as manual prerequisite in Task 10. Not added as a blocker since it's a dashboard configuration step, not a code defect.
+
+### Review Findings
+
+- [x] [Review][Patch] `canSubmitSignUp` imported but never called — `canSign` backed by `canSubmitSignIn` for both sign-in and sign-up views [packages/extension/src/entrypoints/auth/App.vue]
+- [x] [Review][Patch] `handleSignOut` ignores worker `AuthMessageResponse` — silently succeeds even if session clear fails [packages/extension/src/entrypoints/auth/App.vue]
+- [x] [Review][Patch] `isValidEmail` accepts `a@.` — submit guard too permissive (`email.includes('@') && email.includes('.')`) [packages/extension/src/entrypoints/auth/auth-flow.ts]
+- [x] [Review][Patch] `signOut` handler uses `!` non-null assertion on Authorization header — fragile if middleware ever changes [packages/backend/src/http/routes/auth.ts]
+- [x] [Review][Patch] Unreachable `await next()` after unconditional `throw` in `stubRequireAuth` test stub [packages/backend/src/http/routes/translate.test.ts]
+- [x] [Review][Patch] `onMessage` listener returns `true` for unhandled message types — caller hangs until Chrome port timeout [packages/extension/src/entrypoints/background.ts]
+- [x] [Review][Patch] Background worker sign-out fetch missing `Content-Type: application/json` [packages/extension/src/entrypoints/background.ts]
+- [x] [Review][Patch] `forwardSession` failure maps to `{ code: 'internal', message: '' }` — worker storage error completely opaque in UI [packages/extension/src/entrypoints/auth/App.vue]
+- [x] [Review][Patch] `callBackend` calls `res.json()` unconditionally — SyntaxError on non-JSON responses (e.g. 502 HTML) swallowed as generic error [packages/extension/src/entrypoints/auth/App.vue]
+- [x] [Review][Defer] `clearSession()` failure after server revoke leaves inconsistent state (revoked server-side, token still in local storage) [packages/extension/src/entrypoints/background.ts] — deferred, Story 3.6 handles recovery
+- [x] [Review][Defer] `toAuthSession` fallback `expiresAt` computed server-side — clock skew risk for Story 3.6 proactive refresh [packages/backend/src/providers/identity-provider.ts] — deferred, Story 3.6 concern; `expires_at` normally set by Supabase
+- [x] [Review][Defer] `canSubmitSignIn` enforces `password.length >= 8` on sign-in form [packages/extension/src/entrypoints/auth/auth-flow.ts] — deferred, by design (matches `SignInRequestSchema` minLength; no existing users)
 
 ## Dev Notes
 

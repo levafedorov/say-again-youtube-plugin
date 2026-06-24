@@ -8,7 +8,7 @@ import {
   ConfirmEmailRequestSchema,
   type AuthSession,
 } from '@say-again/shared'
-import { validationFailed } from '../../services/errors.js'
+import { validationFailed, unauthenticated } from '../../services/errors.js'
 import type { IdentityProvider } from '../../providers/identity-provider.js'
 import type { MiddlewareHandler } from 'hono'
 
@@ -77,7 +77,8 @@ export function createAuthRoute(
   })
 
   route.post('/signout', requireAuth, async (c) => {
-    const authHeader = c.req.header('Authorization')!
+    const authHeader = c.req.header('Authorization')
+    if (!authHeader?.startsWith('Bearer ')) throw unauthenticated()
     const accessToken = authHeader.slice(7)
     await provider.signOut(accessToken)
     return c.json({ ok: true })

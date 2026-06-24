@@ -89,7 +89,11 @@ export default defineBackground(() => {
             try {
               await fetch(`${BACKEND_URL}/auth/signout`, {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${session.accessToken}` },
+                headers: {
+                  Authorization: `Bearer ${session.accessToken}`,
+                  'Content-Type': 'application/json',
+                },
+                body: '{}',
               })
             } catch (err) {
               console.error('[SayAgain] sign-out network call failed (clearing locally anyway)', err)
@@ -102,6 +106,9 @@ export default defineBackground(() => {
           console.error('[SayAgain] sign-out failed', err)
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
         })
+    } else {
+      // Unknown message type — respond immediately so the caller doesn't hang waiting for the port.
+      sendResponse(undefined)
     }
 
     return true

@@ -17,7 +17,7 @@ export function canSubmitCode(code: string): boolean {
 }
 
 export function isValidEmail(email: string): boolean {
-  return email.includes('@') && email.includes('.')
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
 // Map a backend { error: { code, message } } response to a user-visible string.

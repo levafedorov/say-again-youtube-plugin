@@ -763,25 +763,34 @@ So that I don't lose the phrases I saved before creating an account.
 
 ---
 
-### Story 3.6: Popup & Session Management
+### Story 3.6: Sidebar Auth Entry Point & Session Management
 
 As a language learner,
-I want to see my account status in the extension popup and stay signed in seamlessly across token expiry,
+I want to see my account status in the sidebar and stay signed in seamlessly across token expiry,
 So that I don't have to re-enter my credentials while my session is valid.
+
+**Design notes:**
+- The extension popup entrypoint is removed entirely. The sidebar header becomes the sole auth entry point.
+- Sidebar header has three states based on session + subscription:
+  1. **Not signed in** — text link "Sign in / Sign up" opens `auth.html` in a new tab.
+  2. **Signed in, free** — profile icon; dropdown: "Sign out", "Go Pro" (stub, Epic 4).
+  3. **Subscribed (pro)** — distinct icon; dropdown: "Sign out".
+- Sidebar reads session via `auth/get-session` message to the background worker (pull model: on open, after sign-out, after `session-established`). The sidebar never reads `chrome.storage.local` directly (NFR13).
 
 **Acceptance Criteria:**
 
-**Given** I click the toolbar extension icon while signed in,
-**When** the popup opens,
-**Then** it shows my signed-in email address and current subscription status.
+**Given** I open the sidebar while not signed in,
+**Then** the header shows a "Sign in / Sign up" text link; clicking it opens `auth.html` in a new tab.
 
-**Given** I click the toolbar extension icon while signed out,
-**When** the popup opens,
-**Then** it shows a link to open the auth page.
+**Given** I open the sidebar while signed in on a free account,
+**Then** the header shows a profile icon; clicking it opens a dropdown with "Sign out" and a disabled "Go Pro" button (Epic 4).
 
-**Given** I click Sign out in the popup,
+**Given** I open the sidebar while signed in on a pro account,
+**Then** the header shows a distinct pro icon; clicking it opens a dropdown with "Sign out" only.
+
+**Given** I click "Sign out" in the dropdown,
 **When** sign-out completes,
-**Then** `POST /auth/signout` is called, the local card cache is cleared from `chrome.storage.local`, the sidebar empties, and the extension operates in anonymous mode.
+**Then** `POST /auth/signout` is called, the local card cache is cleared from `chrome.storage.local`, the sidebar empties, and the header reverts to "Sign in / Sign up".
 
 **Given** a signed-in session and an API call returns `401`,
 **When** the background worker handles it,

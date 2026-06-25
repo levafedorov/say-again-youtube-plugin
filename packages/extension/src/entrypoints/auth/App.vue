@@ -10,6 +10,7 @@
         <button type="submit" :disabled="!canSign || submitting">
           {{ submitting ? 'Входим…' : 'Войти' }}
         </button>
+        <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
         <button type="button" class="link" @click="view = 'signup'">Создать аккаунт</button>
       </form>
     </div>
@@ -24,8 +25,7 @@
         <button type="submit" :disabled="!canSignUp || submitting">
           {{ submitting ? 'Создаём…' : 'Создать' }}
         </button>
-        <!-- Google OAuth stub: Story 3.2 -->
-        <button type="button" class="link" disabled title="Скоро: войти через Google">Войти через Google</button>
+        <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
         <button type="button" class="link" @click="view = 'signin'">Уже есть аккаунт? Войти</button>
       </form>
     </div>
@@ -63,6 +63,7 @@ import {
   canSubmitCode,
   mapApiError,
 } from './auth-flow'
+import { parseOAuthCallback, OAuthError } from './oauth-flow'
 
 type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in'
 
@@ -149,6 +150,33 @@ async function handleConfirmEmail() {
   } catch (e) {
     if (!(e as ApiError).error) console.error('[SayAgain] handleConfirmEmail unexpected error', e)
     error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handleGoogle() {
+  error.value = null
+  submitting.value = true
+  try {
+    const redirectTo = browser.identity.getRedirectURL()
+    const { url } = await callBackend<{ url: string }>('/auth/oauth/google', { redirectTo })
+    const redirect = await browser.identity.launchWebAuthFlow({ url, interactive: true })
+    if (!redirect) throw new OAuthError('access_denied', 'Вы отменили вход через Google.')
+    const session = parseOAuthCallback(redirect)
+    await forwardSession(session)
+    view.value = 'signed-in'
+  } catch (e) {
+    console.error('[SayAgain] handleGoogle failed:', e)
+    if (e instanceof OAuthError) {
+      error.value = e.code === 'access_denied'
+        ? 'Вы отменили вход через Google.'
+        : `Ошибка входа через Google: ${e.message}`
+    } else if ((e as ApiError).error) {
+      error.value = mapApiError(e as ApiError)
+    } else {
+      error.value = 'Что-то пошло не так. Попробуйте ещё раз.'
+    }
   } finally {
     submitting.value = false
   }

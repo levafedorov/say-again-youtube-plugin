@@ -23,6 +23,7 @@ const stubIdentityProvider: IdentityProvider = {
   confirmEmail: vi.fn(),
   signIn: vi.fn(),
   signOut: vi.fn(),
+  getGoogleAuthorizeUrl: vi.fn(),
 }
 const stubRequireAuth: MiddlewareHandler = async (_c, _next) => {
   throw unauthenticated()

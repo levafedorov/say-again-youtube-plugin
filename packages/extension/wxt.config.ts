@@ -6,7 +6,7 @@ export default defineConfig({
   manifest: {
     name: 'SayAgain',
     description: 'Capture and replay phrases from YouTube subtitles',
-    permissions: ['storage', 'alarms'],
+    permissions: ['storage', 'alarms', 'identity'],
     // Backend origin added in Story 2.2 (T-31): host_permissions grant lets the
     // background service-worker fetch POST /translate without a CORS preflight.
     // Scoped to backend origin only (NFR16); never <all_urls>.

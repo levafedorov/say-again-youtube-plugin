@@ -6,6 +6,7 @@ import {
   SignUpRequestSchema,
   SignInRequestSchema,
   ConfirmEmailRequestSchema,
+  OAuthRequestSchema,
   type AuthSession,
 } from '@say-again/shared'
 import { validationFailed, unauthenticated } from '../../services/errors.js'
@@ -74,6 +75,16 @@ export function createAuthRoute(
       parsed.data.password,
     )
     return c.json(session)
+  })
+
+  route.post('/oauth/google', async (c) => {
+    const raw = await parseJson(c)
+    const parsed = OAuthRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    const url = await provider.getGoogleAuthorizeUrl(parsed.data.redirectTo)
+    return c.json({ url })
   })
 
   route.post('/signout', requireAuth, async (c) => {

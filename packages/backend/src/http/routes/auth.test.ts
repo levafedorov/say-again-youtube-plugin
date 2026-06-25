@@ -13,12 +13,15 @@ const MOCK_SESSION: AuthSession = {
   user: { id: 'user-uuid-123', email: 'test@example.com' },
 }
 
+const MOCK_GOOGLE_URL = 'https://accounts.google.com/o/oauth2/auth?mock=1'
+
 function makeProvider(overrides: Partial<IdentityProvider> = {}): IdentityProvider {
   return {
     signUp: vi.fn(async () => {}),
     confirmEmail: vi.fn(async () => MOCK_SESSION),
     signIn: vi.fn(async () => MOCK_SESSION),
     signOut: vi.fn(async () => {}),
+    getGoogleAuthorizeUrl: vi.fn(async () => MOCK_GOOGLE_URL),
     ...overrides,
   }
 }
@@ -211,6 +214,65 @@ describe('POST /auth/signout (AC7, AC10)', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
     expect(provider.signOut).toHaveBeenCalledWith('access-token-xyz')
+  })
+})
+
+describe('POST /auth/oauth/google (AC1, AC11)', () => {
+  it('returns { url } for a valid redirectTo', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/oauth/google', {
+      redirectTo: 'https://abcdefg.chromiumapp.org/',
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.url).toBe(MOCK_GOOGLE_URL)
+    expect(provider.getGoogleAuthorizeUrl).toHaveBeenCalledWith('https://abcdefg.chromiumapp.org/')
+  })
+
+  it('is publicly accessible — no auth header required', async () => {
+    const provider = makeProvider()
+    const app = buildApp(provider, unauthorizedMiddleware)
+    const res = await app.request('/auth/oauth/google', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirectTo: 'https://abcdefg.chromiumapp.org/' }),
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('returns 400 validation_failed for missing redirectTo', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/oauth/google', {})
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for non-URL redirectTo', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/oauth/google', {
+      redirectTo: 'not-a-url',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for a valid URL with a non-extension origin', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/oauth/google', {
+      redirectTo: 'https://evil.example.com/callback',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 503 service_unavailable when provider throws', async () => {
+    const provider = makeProvider({
+      getGoogleAuthorizeUrl: vi.fn(async () => {
+        throw serviceUnavailable('Google sign-in is temporarily unavailable.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/oauth/google', {
+      redirectTo: 'https://abcdefg.chromiumapp.org/',
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
   })
 })
 

@@ -10,6 +10,7 @@ export interface IdentityProvider {
   confirmEmail(email: string, code: string): Promise<AuthSession>
   signIn(email: string, password: string): Promise<AuthSession>
   signOut(accessToken: string): Promise<void>
+  getGoogleAuthorizeUrl(redirectTo: string): Promise<string>
 }
 
 // Supabase error messages that map to unauthenticated (AC3, AC4).
@@ -87,6 +88,17 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
         // Best-effort: log but don't surface outage — the caller clears locally anyway.
         throw serviceUnavailable('Sign-out is temporarily unavailable.', error)
       }
+    },
+
+    async getGoogleAuthorizeUrl(redirectTo) {
+      const { data, error } = await client.auth.signInWithOAuth({
+        provider: 'google',
+        options: { skipBrowserRedirect: true, redirectTo },
+      })
+      if (error || !data.url) {
+        throw serviceUnavailable('Google sign-in is temporarily unavailable.', error ?? undefined)
+      }
+      return data.url
     },
   }
 }

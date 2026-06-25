@@ -17,9 +17,22 @@ export const ConfirmEmailRequestSchema = z.object({
   code: z.string().check(z.regex(/^\d{6}$/, { error: 'code must be a 6-digit number' })),
 })
 
+// Allowlist: only browser extension redirect origins (*.chromiumapp.org, *.extensions.allizom.org).
+// Supabase's redirect allowlist is the primary enforcement; this is defence-in-depth.
+export const OAuthRequestSchema = z.object({
+  redirectTo: z.string().check(
+    z.url(),
+    z.regex(
+      /^https:\/\/[a-z0-9-]+\.(chromiumapp\.org|extensions\.allizom\.org)\//i,
+      { error: 'redirectTo must be a browser extension redirect URL' },
+    ),
+  ),
+})
+
 export type SignUpRequest = z.infer<typeof SignUpRequestSchema>
 export type SignInRequest = z.infer<typeof SignInRequestSchema>
 export type ConfirmEmailRequest = z.infer<typeof ConfirmEmailRequestSchema>
+export type OAuthRequest = z.infer<typeof OAuthRequestSchema>
 
 // Normalized session returned by confirm-email and signin, forwarded to the background worker.
 // refreshToken included now; Story 3.6 consumes it for token refresh — not built here.

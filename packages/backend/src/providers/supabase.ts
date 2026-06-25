@@ -9,6 +9,6 @@ export function createSupabaseClient(
 ): SupabaseClient {
   return createClient(url, serviceRoleKey, {
     // A stateless backend has no user session to persist or refresh.
-    auth: { persistSession: false, autoRefreshToken: false },
+    auth: { persistSession: false, autoRefreshToken: false, flowType: 'implicit' },
   })
 }

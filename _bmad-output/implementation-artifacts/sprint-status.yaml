@@ -40,9 +40,10 @@ project: Say Again Youtube Plugin
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
-last_updated: 2026-06-24
+last_updated: 2026-06-25
 # Epic 2 done; Stories 2.1-2.6 done; retro done — 2026-06-24
 # Epic 3 started; Story 3.1 done (code review complete) — 2026-06-24
+# Story 3.2 code review complete, all patches applied — 2026-06-25
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -69,7 +70,7 @@ development_status:
   # Epic 3: Account Creation & Cloud Sync
   epic-3: in-progress
   3-1-auth-infrastructure-and-email-sign-up-sign-in: done
-  3-2-google-oauth-sign-in: backlog
+  3-2-google-oauth-sign-in: done
   3-3-password-reset: backlog
   3-4-cloud-card-storage-and-cards-api: backlog
   3-5-first-sign-in-local-cloud-upload: backlog

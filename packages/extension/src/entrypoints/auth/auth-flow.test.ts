@@ -3,6 +3,8 @@ import {
   canSubmitSignIn,
   canSubmitSignUp,
   canSubmitCode,
+  canSubmitResetEmail,
+  canSubmitPasswordUpdate,
   isValidEmail,
   mapApiError,
 } from './auth-flow'
@@ -62,6 +64,45 @@ describe('isValidEmail', () => {
   })
   it('rejects string without dot', () => {
     expect(isValidEmail('user@example')).toBe(false)
+  })
+})
+
+describe('canSubmitResetEmail', () => {
+  it('returns true for a valid email', () => {
+    expect(canSubmitResetEmail('user@example.com')).toBe(true)
+  })
+  it('returns false for an invalid email', () => {
+    expect(canSubmitResetEmail('notanemail')).toBe(false)
+  })
+  it('returns false for an empty string', () => {
+    expect(canSubmitResetEmail('')).toBe(false)
+  })
+  it('returns false for email without dot in domain', () => {
+    expect(canSubmitResetEmail('user@example')).toBe(false)
+  })
+})
+
+describe('canSubmitPasswordUpdate', () => {
+  it('returns true for a valid 6-digit code and password ≥ 8 chars', () => {
+    expect(canSubmitPasswordUpdate('123456', 'newpass1')).toBe(true)
+  })
+  it('returns false for a 5-digit code', () => {
+    expect(canSubmitPasswordUpdate('12345', 'newpass1')).toBe(false)
+  })
+  it('returns false for a 7-digit code', () => {
+    expect(canSubmitPasswordUpdate('1234567', 'newpass1')).toBe(false)
+  })
+  it('returns false for a letter code', () => {
+    expect(canSubmitPasswordUpdate('abcdef', 'newpass1')).toBe(false)
+  })
+  it('returns false for a password shorter than 8 chars', () => {
+    expect(canSubmitPasswordUpdate('123456', 'short')).toBe(false)
+  })
+  it('returns true for password exactly 8 chars', () => {
+    expect(canSubmitPasswordUpdate('123456', '12345678')).toBe(true)
+  })
+  it('returns false for empty code and password', () => {
+    expect(canSubmitPasswordUpdate('', '')).toBe(false)
   })
 })
 

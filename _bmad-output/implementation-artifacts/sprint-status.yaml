@@ -41,9 +41,11 @@ project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 last_updated: 2026-06-25
+# Story 3.3 implementation complete, moved to review — 2026-06-25
 # Epic 2 done; Stories 2.1-2.6 done; retro done — 2026-06-24
 # Epic 3 started; Story 3.1 done (code review complete) — 2026-06-24
 # Story 3.2 code review complete, all patches applied — 2026-06-25
+# Story 3.3 story created (ready-for-dev) — 2026-06-25
 
 development_status:
   # Epic 1: Core Capture, Replay & Phrase Management
@@ -71,7 +73,7 @@ development_status:
   epic-3: in-progress
   3-1-auth-infrastructure-and-email-sign-up-sign-in: done
   3-2-google-oauth-sign-in: done
-  3-3-password-reset: backlog
+  3-3-password-reset: review
   3-4-cloud-card-storage-and-cards-api: backlog
   3-5-first-sign-in-local-cloud-upload: backlog
   3-6-popup-and-session-management: backlog

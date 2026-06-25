@@ -3,7 +3,7 @@
 // implementation is swapped out for a mock in tests (DD-11, inject-collaborators).
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AuthSession } from '@say-again/shared'
-import { unauthenticated, serviceUnavailable } from '../services/errors.js'
+import { unauthenticated, serviceUnavailable, validationFailed } from '../services/errors.js'
 
 export interface IdentityProvider {
   signUp(email: string, password: string): Promise<void>
@@ -11,6 +11,8 @@ export interface IdentityProvider {
   signIn(email: string, password: string): Promise<AuthSession>
   signOut(accessToken: string): Promise<void>
   getGoogleAuthorizeUrl(redirectTo: string): Promise<string>
+  requestPasswordReset(email: string): Promise<void>
+  updatePassword(email: string, code: string, newPassword: string): Promise<void>
 }
 
 // Supabase error messages that map to unauthenticated (AC3, AC4).
@@ -99,6 +101,37 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
         throw serviceUnavailable('Google sign-in is temporarily unavailable.', error ?? undefined)
       }
       return data.url
+    },
+
+    async requestPasswordReset(email) {
+      const { error } = await client.auth.resetPasswordForEmail(email)
+      if (error) {
+        throw serviceUnavailable('Password reset is temporarily unavailable.', error)
+      }
+    },
+
+    async updatePassword(email, code, newPassword) {
+      // verifyOtp stores the recovery session in-memory on this client instance (persistSession:false
+      // means it won't be written to storage, but the in-memory state is updated). The immediately
+      // following updateUser call on the same instance reads that in-memory session.
+      const { data, error: verifyError } = await client.auth.verifyOtp({
+        email,
+        token: code,
+        type: 'recovery',
+      })
+      if (verifyError || !data.session) {
+        if (verifyError && isUnauthedError(verifyError.message)) {
+          throw unauthenticated('Invalid or expired code.', verifyError)
+        }
+        throw unauthenticated('Invalid or expired code.', verifyError ?? undefined)
+      }
+      const { error: updateError } = await client.auth.updateUser({ password: newPassword })
+      if (updateError) {
+        if (updateError.code === 'same_password') {
+          throw validationFailed('New password must differ from the current password.', updateError)
+        }
+        throw serviceUnavailable('Password update is temporarily unavailable.', updateError)
+      }
     },
   }
 }

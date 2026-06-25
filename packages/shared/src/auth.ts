@@ -29,10 +29,22 @@ export const OAuthRequestSchema = z.object({
   ),
 })
 
+export const PasswordResetRequestSchema = z.object({
+  email: z.string().check(z.email()),
+})
+
+export const PasswordUpdateRequestSchema = z.object({
+  email: z.string().check(z.email()),
+  code: z.string().check(z.regex(/^\d{6}$/, { error: 'code must be a 6-digit number' })),
+  newPassword: z.string().check(z.minLength(8)),
+})
+
 export type SignUpRequest = z.infer<typeof SignUpRequestSchema>
 export type SignInRequest = z.infer<typeof SignInRequestSchema>
 export type ConfirmEmailRequest = z.infer<typeof ConfirmEmailRequestSchema>
 export type OAuthRequest = z.infer<typeof OAuthRequestSchema>
+export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>
+export type PasswordUpdateRequest = z.infer<typeof PasswordUpdateRequestSchema>
 
 // Normalized session returned by confirm-email and signin, forwarded to the background worker.
 // refreshToken included now; Story 3.6 consumes it for token refresh — not built here.

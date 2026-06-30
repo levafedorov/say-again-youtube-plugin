@@ -1,15 +1,18 @@
 import { requestTranslation } from '../lib/translation/request-translation'
 import { runRetryPass } from '../lib/translation/retry-pending'
+import { runSyncPass } from '../lib/sync/sync-engine'
+import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
 import { BACKEND_URL } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
+import * as outboxRepo from '../lib/storage/outbox-repository'
 import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode } from '@say-again/shared'
 
-// Alarm name constant — consistent across `create`, `onAlarm`, and tests.
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
+const SYNC_ALARM = 'cards-sync'
 
 // Create a 1-min repeating alarm when there is pending work; clear it when done.
 // `create()` with the same name replaces any existing alarm (no duplicates).
@@ -18,12 +21,56 @@ const TRANSLATION_RETRY_ALARM = 'translation-retry'
 async function ensureAlarm() {
   const alarms = await browser.alarms.getAll()
   if (!alarms.some((a) => a.name === TRANSLATION_RETRY_ALARM)) {
-    browser.alarms.create(TRANSLATION_RETRY_ALARM, { periodInMinutes: 1 })
+    await browser.alarms.create(TRANSLATION_RETRY_ALARM, { periodInMinutes: 1 })
   }
 }
 
 async function clearAlarm() {
   await browser.alarms.clear(TRANSLATION_RETRY_ALARM)
+}
+
+// Sync alarm: drive periodic card sync independently of translation-retry.
+async function ensureSyncAlarm() {
+  const alarms = await browser.alarms.getAll()
+  if (!alarms.some((a) => a.name === SYNC_ALARM)) {
+    await browser.alarms.create(SYNC_ALARM, { periodInMinutes: 1 })
+  }
+}
+
+async function clearSyncAlarm() {
+  await browser.alarms.clear(SYNC_ALARM)
+}
+
+const apiDeps = { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL }
+
+// Guard against concurrent runSync calls: outboxRepo.watch fires on every
+// dequeueOp write, so an N-op flush would otherwise spawn N-1 duplicate passes.
+let syncInFlight = false
+
+async function runSync() {
+  if (syncInFlight) return
+  syncInFlight = true
+  try {
+    const result = await runSyncPass({
+      getSession: () => authSessionRepo.getSession(),
+      getOutbox: () => outboxRepo.getAll(),
+      dequeueOp: (op) => outboxRepo.dequeue(op),
+      postCard: (token, card) => postCard(apiDeps, token, card),
+      deleteCard: (token, id) => deleteCard(apiDeps, token, id),
+      listCards: (token) => listCards(apiDeps, token),
+      applyHydration: (cards) => cardsRepo.setAll(cards),
+    })
+
+    if (result.status === 'inactive') {
+      await clearSyncAlarm()
+    } else {
+      await ensureSyncAlarm()
+    }
+  } catch (err) {
+    console.error('[SayAgain] sync pass failed', err)
+  } finally {
+    syncInFlight = false
+  }
 }
 
 async function runPass() {
@@ -37,7 +84,21 @@ async function runPass() {
         { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
         { text: req.text, targetLang: req.targetLang as SupportedLanguageCode },
       ),
-    updateCard: cardsRepo.update,
+    updateCard: async (id, patch) => {
+      await cardsRepo.update(id, patch)
+      // When a translation completes, re-enqueue the updated card so the cloud
+      // record gets the translation too (the initial POST sent translation:null).
+      // coalesce() replaces any still-pending create(null) with create(translated).
+      if (patch.translation_status === 'done') {
+        const cards = await cardsRepo.getAll()
+        const card = cards.find((c) => c.id === id)
+        if (card) {
+          outboxRepo.enqueue({ kind: 'create', card }).catch((err) => {
+              console.warn('[SayAgain] re-enqueue after translation failed', err)
+            })
+        }
+      }
+    },
     getRetryState,
     setRetryState,
     now: () => Date.now(),
@@ -74,7 +135,11 @@ export default defineBackground(() => {
       // Worker is the sole owner of the session token (NFR13, DD §4.1, §8).
       authSessionRepo
         .setSession(msg.session)
-        .then(() => sendResponse({ ok: true } satisfies AuthMessageResponse))
+        .then(() => {
+          sendResponse({ ok: true } satisfies AuthMessageResponse)
+          // Flush any outbox ops that accumulated while the user was anonymous.
+          runSync()
+        })
         .catch((err) => {
           console.error('[SayAgain] failed to store session', err)
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
@@ -120,6 +185,9 @@ export default defineBackground(() => {
     if (alarm.name === TRANSLATION_RETRY_ALARM) {
       runPass().catch((err) => console.error('[SayAgain] retry pass failed', err))
     }
+    if (alarm.name === SYNC_ALARM) {
+      runSync()
+    }
   })
 
   // Opportunistic immediate retry: when the card list changes and any pending card
@@ -137,6 +205,14 @@ export default defineBackground(() => {
     }
   })
 
+  // Outbox watch: run a sync pass immediately when a new op is enqueued (AC6).
+  // Registered synchronously so a revived worker re-binds it (MV3 lifecycle).
+  outboxRepo.watch((ops) => {
+    if (ops.length > 0) {
+      runSync()
+    }
+  })
+
   // On startup (worker revival, AC 5 — rebuild from storage): if pending work
   // exists, run a pass IMMEDIATELY rather than only arming the alarm. `alarms.create`
   // does not fire right away, so arming alone makes the user wait up to a full
@@ -150,4 +226,7 @@ export default defineBackground(() => {
       }
     })
     .catch((err) => console.error('[SayAgain] startup retry check failed', err))
+
+  // On startup: run a sync pass to flush any pending outbox ops and hydrate (AC6/AC7).
+  runSync()
 })

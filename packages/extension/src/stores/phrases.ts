@@ -4,6 +4,7 @@ import type { SelectedPhrase } from '../lib/capture/use-subtitle-capture'
 import type { VideoInfo } from '../lib/adapters/video-player-adapter'
 import { buildCard, type StoredCard, type TranslationSnapshot } from '../lib/storage/card'
 import * as repo from '../lib/storage/cards-repository'
+import * as outbox from '../lib/storage/outbox-repository'
 
 export const FREE_CARD_LIMIT = 100
 
@@ -40,6 +41,9 @@ export const usePhrasesStore = defineStore('phrases', () => {
     if (cards.value.length >= FREE_CARD_LIMIT) throw new CardLimitReachedError()
     const card = buildCard(phrase, info, new Date(), snapshot)
     await repo.add(card)
+    // Fire-and-forget outbox enqueue (T-26: local write first, cloud sync after).
+    // coalescing happens inside outbox.enqueue — no need to check here.
+    outbox.enqueue({ kind: 'create', card }).catch(() => {})
     // storage.watch in App.vue may have already prepended the card; only update
     // if it hasn't (prevents the duplicate that arises when the watch fires
     // before this line in the same tick).
@@ -50,6 +54,8 @@ export const usePhrasesStore = defineStore('phrases', () => {
 
   async function remove(id: string) {
     await repo.remove(id)
+    // Fire-and-forget outbox enqueue for the delete op.
+    outbox.enqueue({ kind: 'delete', id }).catch(() => {})
     cards.value = cards.value.filter((c) => c.id !== id)
   }
 

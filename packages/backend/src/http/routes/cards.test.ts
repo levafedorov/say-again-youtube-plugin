@@ -1,0 +1,221 @@
+import { describe, it, expect, vi } from 'vitest'
+import { createApp } from '../../app.js'
+import type { TranslationService } from '../../services/translation-service.js'
+import type { IdentityProvider } from '../../providers/identity-provider.js'
+import type { CardsService } from '../../services/cards-service.js'
+import type { Card } from '@say-again/shared'
+import { unauthenticated, serviceUnavailable } from '../../services/errors.js'
+import type { MiddlewareHandler } from 'hono'
+
+const MOCK_CARD: Card = {
+  id: 'a1b2c3d4-0000-4000-8000-000000000001',
+  platform: 'youtube',
+  video_id: 'dQw4w9WgXcQ',
+  video_title: 'Never Gonna Give You Up',
+  video_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  phrase_text: 'never gonna give you up',
+  timestamp_seconds: 42,
+  created_at: '2026-01-01T00:00:00.000Z',
+  translation: null,
+  translation_status: 'pending',
+  translation_lang: null,
+}
+
+const mockTranslationService = {
+  translate: vi.fn(),
+} as unknown as TranslationService
+
+const stubIdentityProvider: IdentityProvider = {
+  signUp: vi.fn(),
+  confirmEmail: vi.fn(),
+  signIn: vi.fn(),
+  signOut: vi.fn(),
+  getGoogleAuthorizeUrl: vi.fn(),
+  requestPasswordReset: vi.fn(),
+  updatePassword: vi.fn(),
+}
+
+const authorizedMiddleware: MiddlewareHandler = async (c, next) => {
+  c.set('userId', 'user-uuid-123')
+  await next()
+}
+const unauthorizedMiddleware: MiddlewareHandler = async () => {
+  throw unauthenticated()
+}
+
+function makeCardsService(overrides: Partial<CardsService> = {}): CardsService {
+  return {
+    list: vi.fn(async () => [MOCK_CARD]),
+    create: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
+    ...overrides,
+  }
+}
+
+function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = authorizedMiddleware) {
+  return createApp({
+    translationService: mockTranslationService,
+    identityProvider: stubIdentityProvider,
+    cardsService,
+    requireAuth,
+  })
+}
+
+// ──── GET /cards ──────────────────────────────────────────────────────────────
+
+describe('GET /cards (AC7/AC8)', () => {
+  it('returns the service list called with authed userId', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards', { method: 'GET' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual([MOCK_CARD])
+    expect(service.list).toHaveBeenCalledWith('user-uuid-123')
+  })
+
+  it('returns 401 without auth (AC9)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/cards', { method: 'GET' })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.list).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when service throws serviceUnavailable (AC10)', async () => {
+    const service = makeCardsService({
+      list: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/cards', { method: 'GET' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+// ──── POST /cards ─────────────────────────────────────────────────────────────
+
+describe('POST /cards (AC2/AC8/AC9/AC10)', () => {
+  it('creates card, returns { ok: true }, passes userId from auth (AC2/AC8)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(MOCK_CARD),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(service.create).toHaveBeenCalledWith('user-uuid-123', MOCK_CARD)
+  })
+
+  it('returns 400 validation_failed for missing required field', async () => {
+    const service = makeCardsService()
+    const { id: _removed, ...incomplete } = MOCK_CARD
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(incomplete),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(service.create).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for invalid platform value', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...MOCK_CARD, platform: 'netflix' }),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 for invalid UUID id', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...MOCK_CARD, id: 'not-a-uuid' }),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 for malformed JSON body', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'not json',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 401 without auth (AC9)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(MOCK_CARD),
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.create).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when service throws serviceUnavailable (AC10)', async () => {
+    const service = makeCardsService({
+      create: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/cards', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(MOCK_CARD),
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+// ──── DELETE /cards/:id ────────────────────────────────────────────────────────
+
+describe('DELETE /cards/:id (AC3/AC8/AC9)', () => {
+  it('deletes card, returns { ok: true }, passes userId and id (AC3/AC8)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards/some-card-id', { method: 'DELETE' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(service.delete).toHaveBeenCalledWith('user-uuid-123', 'some-card-id')
+  })
+
+  it('returns 401 without auth (AC9)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/cards/some-id', { method: 'DELETE' })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.delete).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when service throws serviceUnavailable (AC10)', async () => {
+    const service = makeCardsService({
+      delete: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/cards/some-id', { method: 'DELETE' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+// ──── Error shape contract ─────────────────────────────────────────────────────
+
+describe('Error shape contract (AC9)', () => {
+  it('all error responses use { error: { code, message } } shape', async () => {
+    const service = makeCardsService({
+      list: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/cards', { method: 'GET' })
+    const body = await res.json()
+    expect(Object.keys(body)).toEqual(['error'])
+    expect(Object.keys(body.error).sort()).toEqual(['code', 'message'])
+  })
+})

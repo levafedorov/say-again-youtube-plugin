@@ -10,6 +10,8 @@ import { createSupabaseTranslationsCache } from './providers/translations-cache.
 import { createGoogleTranslationProvider } from './providers/translation-provider.js'
 import { createTranslationService } from './services/translation-service.js'
 import { createSupabaseIdentityProvider } from './providers/identity-provider.js'
+import { createSupabaseCardsRepository } from './providers/cards-repository.js'
+import { createCardsService } from './services/cards-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
 
 function main(): void {
@@ -41,8 +43,10 @@ function main(): void {
     })
     const translationService = createTranslationService({ provider, cache })
     const identityProvider = createSupabaseIdentityProvider(supabase)
+    const cardsRepository = createSupabaseCardsRepository(supabase)
+    const cardsService = createCardsService({ repository: cardsRepository })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
-    app = createApp({ translationService, identityProvider, requireAuth })
+    app = createApp({ translationService, identityProvider, cardsService, requireAuth })
   } catch (err) {
     console.error('[startup] failed to initialize backend dependencies', err)
     process.exit(1)

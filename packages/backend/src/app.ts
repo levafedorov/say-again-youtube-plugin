@@ -7,14 +7,17 @@ import { bodyLimit } from 'hono/body-limit'
 import { errorHandler } from './http/error-handler.js'
 import { createTranslateRoute } from './http/routes/translate.js'
 import { createAuthRoute } from './http/routes/auth.js'
+import { createCardsRoute } from './http/routes/cards.js'
 import { validationFailed } from './services/errors.js'
 import type { TranslationService } from './services/translation-service.js'
 import type { IdentityProvider } from './providers/identity-provider.js'
+import type { CardsService } from './services/cards-service.js'
 import type { MiddlewareHandler } from 'hono'
 
 export interface AppDeps {
   translationService: TranslationService
   identityProvider: IdentityProvider
+  cardsService: CardsService
   requireAuth: MiddlewareHandler
 }
 
@@ -41,6 +44,7 @@ export function createApp(deps: AppDeps): Hono {
   )
   app.route('/translate', createTranslateRoute(deps.translationService))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth))
+  app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))
 
   return app
 }

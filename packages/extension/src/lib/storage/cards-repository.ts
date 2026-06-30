@@ -71,6 +71,12 @@ export function update(id: string, patch: Partial<StoredCard>): Promise<void> {
   })
 }
 
+// Replaces the entire card list (used by SyncEngine hydration in the worker,
+// AC7). The existing cards-repository.watch in App.vue picks up the change.
+export function setAll(cards: StoredCard[]): Promise<void> {
+  return enqueue(() => cardsItem.setValue(cards))
+}
+
 // Wraps the defined item's .watch so callers never import wxt/storage directly
 // (DD §4.5). Returns an unwatch function — call it on teardown (AC 3, AC 6).
 export function watch(cb: (cards: StoredCard[]) => void): () => void {

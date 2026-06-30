@@ -1,23 +1,12 @@
 import type { SelectedPhrase } from '../capture/use-subtitle-capture'
 import type { VideoInfo } from '../adapters/video-player-adapter'
+import type { Card } from '@say-again/shared'
 
 export type TranslationStatus = 'pending' | 'done'
 
-// Snake_case shape mirrors the DD §6 `cards` table so the Epic 3 cloud upload
-// (POST /cards) maps field-for-field with no rename/transform.
-export interface StoredCard {
-  id: string                       // crypto.randomUUID()
-  phrase_text: string              // plain text, exact selection
-  platform: 'youtube'             // VideoInfo.platform for MVP
-  video_id: string
-  video_title: string
-  video_url: string
-  timestamp_seconds: number        // SelectedPhrase.timestamp (already in seconds)
-  created_at: string               // ISO 8601 UTC, e.g. new Date().toISOString()
-  translation: string | null       // translation text, or null if pending/unavailable
-  translation_status: TranslationStatus
-  translation_lang: string | null  // language code at save time (Story 2.2+)
-}
+// StoredCard is structurally identical to the shared Card contract (AC11 — they
+// must never drift). Re-exported as an alias so all existing imports keep working.
+export type StoredCard = Card
 
 // Snapshot of translation state at save time (Story 2.2). Passed into buildCard
 // so it stays pure and testable. AC 3: done → text+lang set; AC 4: in-flight →

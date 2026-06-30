@@ -11,6 +11,11 @@ vi.mock('../lib/storage/cards-repository', () => ({
   remove: vi.fn(),
 }))
 
+// Mock outbox-repository — not under test in phrases.test.ts (AC14).
+vi.mock('../lib/storage/outbox-repository', () => ({
+  enqueue: vi.fn(async () => {}),
+}))
+
 import * as repo from '../lib/storage/cards-repository'
 import { usePhrasesStore, FREE_CARD_LIMIT, CardLimitReachedError } from './phrases'
 

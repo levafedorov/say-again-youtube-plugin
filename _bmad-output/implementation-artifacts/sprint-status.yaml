@@ -41,6 +41,10 @@ project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 last_updated: 2026-06-30
+# Story 3.4 code review complete, all patches applied, done — 2026-06-30
+# Story 3.4 implementation complete, moved to review — 2026-06-30
+# Story 3.4 story created (ready-for-dev) — 2026-06-30
+# Story 3.3 merged to mvp-code-qa; done — 2026-06-30
 # Story 3.3 code review complete, all patches applied — 2026-06-30
 # Story 3.3 implementation complete, moved to review — 2026-06-25
 # Epic 2 done; Stories 2.1-2.6 done; retro done — 2026-06-24
@@ -75,7 +79,7 @@ development_status:
   3-1-auth-infrastructure-and-email-sign-up-sign-in: done
   3-2-google-oauth-sign-in: done
   3-3-password-reset: done
-  3-4-cloud-card-storage-and-cards-api: backlog
+  3-4-cloud-card-storage-and-cards-api: done
   3-5-first-sign-in-local-cloud-upload: backlog
   3-6-popup-and-session-management: backlog
   3-7-cloud-settings-sync: backlog

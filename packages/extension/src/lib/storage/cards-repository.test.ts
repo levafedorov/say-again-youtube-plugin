@@ -32,7 +32,7 @@ vi.mock('wxt/storage', () => ({
   },
 }))
 
-import { getAll, add, remove, update, watch } from './cards-repository'
+import { getAll, add, remove, update, setAll, watch } from './cards-repository'
 
 function makeCard(id: string): StoredCard {
   return {
@@ -120,6 +120,32 @@ describe('update()', () => {
     expect(ids).toEqual(['a', 'b'])
     const a = (await getAll()).find((c) => c.id === 'a')
     expect(a?.translation).toBe('патч')
+  })
+})
+
+describe('setAll()', () => {
+  beforeEach(() => {
+    store = []
+    watchCallbacks.clear()
+  })
+
+  it('replaces the entire card list (hydration path)', async () => {
+    await add(makeCard('a'))
+    await setAll([makeCard('x'), makeCard('y')])
+    expect((await getAll()).map((c) => c.id)).toEqual(['x', 'y'])
+  })
+
+  it('setAll to empty list clears all cards', async () => {
+    await add(makeCard('a'))
+    await setAll([])
+    expect(await getAll()).toEqual([])
+  })
+
+  it('serialized through write-chain — setAll that follows a pending add wins', async () => {
+    const pending = add(makeCard('a'))
+    await setAll([makeCard('x')])
+    await pending
+    expect((await getAll()).map((c) => c.id)).toEqual(['x'])
   })
 })
 

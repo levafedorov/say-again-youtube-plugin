@@ -32,6 +32,13 @@ const mockTranslationService = {
   translate: vi.fn(),
 } as unknown as TranslationService
 
+// Stub CardsService — not under test in this file (AC14).
+const mockCardsService = {
+  list: vi.fn(async () => []),
+  create: vi.fn(async () => {}),
+  delete: vi.fn(async () => {}),
+}
+
 // Middleware that passes through as authenticated (sets userId on context).
 const authorizedMiddleware: MiddlewareHandler = async (c, next) => {
   c.set('userId', 'user-uuid-123')
@@ -47,6 +54,7 @@ function buildApp(provider: IdentityProvider, requireAuth: MiddlewareHandler = a
   return createApp({
     translationService: mockTranslationService,
     identityProvider: provider,
+    cardsService: mockCardsService,
     requireAuth,
   })
 }

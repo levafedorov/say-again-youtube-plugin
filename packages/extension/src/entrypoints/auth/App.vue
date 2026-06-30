@@ -12,7 +12,7 @@
         </button>
         <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
         <button type="button" class="link" @click="view = 'signup'">Создать аккаунт</button>
-        <button type="button" class="link" @click="view = 'forgot-password'">Забыли пароль?</button>
+        <button type="button" class="link" @click="error = null; view = 'forgot-password'">Забыли пароль?</button>
       </form>
     </div>
 
@@ -53,14 +53,14 @@
         <button type="submit" :disabled="!canResetEmail || submitting">
           {{ submitting ? 'Отправляем…' : 'Получить код' }}
         </button>
-        <button type="button" class="link" @click="view = 'signin'">Вернуться ко входу</button>
+        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
       </form>
     </div>
 
     <!-- Recovery view -->
     <div v-else-if="view === 'recovery'" class="auth-card">
       <h1>Новый пароль</h1>
-      <p>Введите код, отправленный на {{ pendingEmail }}, и задайте новый пароль.</p>
+      <p>Если аккаунт существует, мы отправили код на {{ pendingEmail }}. Введите его и задайте новый пароль.</p>
       <form @submit.prevent="handlePasswordUpdate">
         <label>Код<input v-model="recoveryCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
         <label>Новый пароль (минимум 8 символов)<input v-model="newPassword" type="password" autocomplete="new-password" /></label>
@@ -68,7 +68,7 @@
         <button type="submit" :disabled="!canUpdatePassword || submitting">
           {{ submitting ? 'Сохраняем…' : 'Сохранить пароль' }}
         </button>
-        <button type="button" class="link" @click="view = 'signin'">Вернуться ко входу</button>
+        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
       </form>
     </div>
 

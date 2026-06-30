@@ -123,7 +123,10 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
         if (verifyError && isUnauthedError(verifyError.message)) {
           throw unauthenticated('Invalid or expired code.', verifyError)
         }
-        throw unauthenticated('Invalid or expired code.', verifyError ?? undefined)
+        if (verifyError) {
+          throw serviceUnavailable('Password update is temporarily unavailable.', verifyError)
+        }
+        throw serviceUnavailable('Password update is temporarily unavailable.')
       }
       const { error: updateError } = await client.auth.updateUser({ password: newPassword })
       if (updateError) {

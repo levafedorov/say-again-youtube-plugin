@@ -4,7 +4,7 @@ baseline_commit: a64152939249422d9472da5c399d341b43de0e63
 
 # Story 3.3: Password Reset
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -88,6 +88,17 @@ so that I can regain access to my account and phrase collection without losing t
 
 - [x] **Task 9 — Document trade-offs & update tracking** [docs/mvp/considerations.md; memory: document MVP trade-offs]
   - [x] Add **T-42** (next free id after T-41), plain-language Russian, no anglicisms, consistent with surrounding T-rows: password reset returns the user to sign-in rather than auto-signing-in (AC6 rationale — keeps token ownership in the worker, single boundary); the recovery email template requires `{{ .Token }}` (manual gate, links to T-22/T-40); anti-enumeration `{ ok: true }` for unknown emails (AC10). Reference the Task-0 `verifyOtp(recovery)`→`updateUser` mechanism decision.
+
+### Review Findings
+
+- [x] [Review][Patch] verifyOtp non-auth/outage error silently maps to 401 instead of 503 [packages/backend/src/providers/identity-provider.ts:122-126]
+- [x] [Review][Patch] Recovery view message asserts code was sent — violates anti-enumeration (AC10) [packages/extension/src/entrypoints/auth/App.vue:63]
+- [x] [Review][Patch] Back buttons in forgot-password/recovery views allow navigation while request is in-flight (submitting bleeds to signin) [packages/extension/src/entrypoints/auth/App.vue:56,71]
+- [x] [Review][Patch] Error not cleared on view transitions — stale errors bleed across views [packages/extension/src/entrypoints/auth/App.vue:15,56,71]
+- [x] [Review][Defer] No rate limiting on POST /auth/password-reset and /auth/password-update [packages/backend/src/http/routes/auth.ts] — deferred, pre-existing pattern across all auth routes
+- [x] [Review][Defer] No path back to forgot-password from recovery view — deferred, UX enhancement not required by spec
+- [x] [Review][Defer] Duplicated ad-hoc error normalization in handleRequestReset/handlePasswordUpdate — deferred, refactoring out of scope
+- [x] [Review][Defer] newPassword has no maxLength constraint — deferred, consistent with existing SignUpRequestSchema
 
 ## Dev Notes
 

@@ -7,6 +7,8 @@ import {
   SignInRequestSchema,
   ConfirmEmailRequestSchema,
   OAuthRequestSchema,
+  PasswordResetRequestSchema,
+  PasswordUpdateRequestSchema,
   type AuthSession,
 } from '@say-again/shared'
 import { validationFailed, unauthenticated } from '../../services/errors.js'
@@ -85,6 +87,26 @@ export function createAuthRoute(
     }
     const url = await provider.getGoogleAuthorizeUrl(parsed.data.redirectTo)
     return c.json({ url })
+  })
+
+  route.post('/password-reset', async (c) => {
+    const raw = await parseJson(c)
+    const parsed = PasswordResetRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    await provider.requestPasswordReset(parsed.data.email)
+    return c.json({ ok: true })
+  })
+
+  route.post('/password-update', async (c) => {
+    const raw = await parseJson(c)
+    const parsed = PasswordUpdateRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    await provider.updatePassword(parsed.data.email, parsed.data.code, parsed.data.newPassword)
+    return c.json({ ok: true })
   })
 
   route.post('/signout', requireAuth, async (c) => {

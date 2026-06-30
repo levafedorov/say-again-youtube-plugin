@@ -2,7 +2,7 @@
 // No DOM, no Vue reactivity, no browser APIs — unit-testable in isolation.
 import type { ApiError } from '@say-again/shared'
 
-export type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in'
+export type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in' | 'forgot-password' | 'recovery'
 
 export function canSubmitSignIn(email: string, password: string): boolean {
   return isValidEmail(email) && password.length >= 8
@@ -18,6 +18,14 @@ export function canSubmitCode(code: string): boolean {
 
 export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+}
+
+export function canSubmitResetEmail(email: string): boolean {
+  return isValidEmail(email)
+}
+
+export function canSubmitPasswordUpdate(code: string, newPassword: string): boolean {
+  return /^\d{6}$/.test(code) && newPassword.length >= 8
 }
 
 // Map a backend { error: { code, message } } response to a user-visible string.

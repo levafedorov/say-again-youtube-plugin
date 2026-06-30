@@ -12,6 +12,7 @@
         </button>
         <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
         <button type="button" class="link" @click="view = 'signup'">Создать аккаунт</button>
+        <button type="button" class="link" @click="error = null; view = 'forgot-password'">Забыли пароль?</button>
       </form>
     </div>
 
@@ -43,6 +44,34 @@
       </form>
     </div>
 
+    <!-- Forgot password view -->
+    <div v-else-if="view === 'forgot-password'" class="auth-card">
+      <h1>Сброс пароля</h1>
+      <form @submit.prevent="handleRequestReset">
+        <label>Email<input v-model="email" type="email" autocomplete="email" /></label>
+        <p v-if="error" class="error">{{ error }}</p>
+        <button type="submit" :disabled="!canResetEmail || submitting">
+          {{ submitting ? 'Отправляем…' : 'Получить код' }}
+        </button>
+        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
+      </form>
+    </div>
+
+    <!-- Recovery view -->
+    <div v-else-if="view === 'recovery'" class="auth-card">
+      <h1>Новый пароль</h1>
+      <p>Если аккаунт существует, мы отправили код на {{ pendingEmail }}. Введите его и задайте новый пароль.</p>
+      <form @submit.prevent="handlePasswordUpdate">
+        <label>Код<input v-model="recoveryCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+        <label>Новый пароль (минимум 8 символов)<input v-model="newPassword" type="password" autocomplete="new-password" /></label>
+        <p v-if="error" class="error">{{ error }}</p>
+        <button type="submit" :disabled="!canUpdatePassword || submitting">
+          {{ submitting ? 'Сохраняем…' : 'Сохранить пароль' }}
+        </button>
+        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
+      </form>
+    </div>
+
     <!-- Signed in view -->
     <div v-else-if="view === 'signed-in'" class="auth-card">
       <h1>Вы вошли</h1>
@@ -61,11 +90,13 @@ import {
   canSubmitSignIn,
   canSubmitSignUp,
   canSubmitCode,
+  canSubmitResetEmail,
+  canSubmitPasswordUpdate,
   mapApiError,
 } from './auth-flow'
 import { parseOAuthCallback, OAuthError } from './oauth-flow'
 
-type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in'
+type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in' | 'forgot-password' | 'recovery'
 
 const view = ref<AuthView>('signin')
 const email = ref('')
@@ -74,10 +105,14 @@ const code = ref('')
 const error = ref<string | null>(null)
 const submitting = ref(false)
 const pendingEmail = ref('')
+const recoveryCode = ref('')
+const newPassword = ref('')
 
 const canSign = computed(() => canSubmitSignIn(email.value, password.value))
 const canSignUp = computed(() => canSubmitSignUp(email.value, password.value))
 const canCode = computed(() => canSubmitCode(code.value))
+const canResetEmail = computed(() => canSubmitResetEmail(email.value))
+const canUpdatePassword = computed(() => canSubmitPasswordUpdate(recoveryCode.value, newPassword.value))
 
 async function callBackend<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BACKEND_URL}${path}`, {
@@ -182,6 +217,51 @@ async function handleGoogle() {
   }
 }
 
+async function handleRequestReset() {
+  error.value = null
+  submitting.value = true
+  try {
+    await callBackend('/auth/password-reset', { email: email.value })
+    pendingEmail.value = email.value
+    recoveryCode.value = ''
+    newPassword.value = ''
+    view.value = 'recovery'
+    error.value = null
+  } catch (e) {
+    if (!(e as ApiError).error) console.error('[SayAgain] handleRequestReset unexpected error', e)
+    error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function handlePasswordUpdate() {
+  error.value = null
+  submitting.value = true
+  try {
+    await callBackend('/auth/password-update', {
+      email: pendingEmail.value,
+      code: recoveryCode.value,
+      newPassword: newPassword.value,
+    })
+    recoveryCode.value = ''
+    newPassword.value = ''
+    error.value = null
+    email.value = pendingEmail.value
+    view.value = 'signin'
+  } catch (e) {
+    if (!(e as ApiError).error) console.error('[SayAgain] handlePasswordUpdate unexpected error', e)
+    const apiError = (e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } }
+    // validation_failed here can only be same_password — Zod guards (canUpdatePassword) already
+    // filter length/format before the backend call reaches the provider.
+    error.value = apiError.error.code === 'validation_failed'
+      ? 'Введите пароль, отличный от текущего.'
+      : mapApiError(apiError)
+  } finally {
+    submitting.value = false
+  }
+}
+
 async function handleSignOut() {
   const msg: AuthMessage = { type: 'auth/signout' }
   const resp = await browser.runtime.sendMessage(msg) as AuthMessageResponse
@@ -190,6 +270,8 @@ async function handleSignOut() {
   email.value = ''
   password.value = ''
   code.value = ''
+  recoveryCode.value = ''
+  newPassword.value = ''
   error.value = null
 }
 </script>

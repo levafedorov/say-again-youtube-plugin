@@ -3,7 +3,7 @@ import { createApp } from '../../app.js'
 import type { IdentityProvider } from '../../providers/identity-provider.js'
 import type { TranslationService } from '../../services/translation-service.js'
 import type { AuthSession } from '@say-again/shared'
-import { unauthenticated, serviceUnavailable } from '../../services/errors.js'
+import { unauthenticated, serviceUnavailable, validationFailed } from '../../services/errors.js'
 import type { MiddlewareHandler } from 'hono'
 
 const MOCK_SESSION: AuthSession = {
@@ -22,6 +22,8 @@ function makeProvider(overrides: Partial<IdentityProvider> = {}): IdentityProvid
     signIn: vi.fn(async () => MOCK_SESSION),
     signOut: vi.fn(async () => {}),
     getGoogleAuthorizeUrl: vi.fn(async () => MOCK_GOOGLE_URL),
+    requestPasswordReset: vi.fn(async () => {}),
+    updatePassword: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -285,5 +287,156 @@ describe('Error shape contract (AC9)', () => {
     const body = await res.json()
     expect(Object.keys(body)).toEqual(['error'])
     expect(Object.keys(body.error).sort()).toEqual(['code', 'message'])
+  })
+})
+
+describe('POST /auth/password-reset (AC2, AC8, AC9, AC10)', () => {
+  it('returns { ok: true } for a valid email and calls provider.requestPasswordReset', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/password-reset', { email: 'user@example.com' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(provider.requestPasswordReset).toHaveBeenCalledWith('user@example.com')
+  })
+
+  it('is publicly accessible — no auth header required', async () => {
+    const app = buildApp(makeProvider(), unauthorizedMiddleware)
+    const res = await app.request('/auth/password-reset', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com' }),
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('returns 400 validation_failed for missing email', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-reset', {})
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for invalid email', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-reset', { email: 'not-an-email' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 503 when provider throws serviceUnavailable', async () => {
+    const provider = makeProvider({
+      requestPasswordReset: vi.fn(async () => {
+        throw serviceUnavailable('Password reset is temporarily unavailable.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/password-reset', { email: 'user@example.com' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+describe('POST /auth/password-update (AC3, AC5, AC8, AC9)', () => {
+  it('returns { ok: true } on success and calls provider.updatePassword with correct args', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/password-update', {
+      email: 'user@example.com',
+      code: '123456',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(provider.updatePassword).toHaveBeenCalledWith('user@example.com', '123456', 'newpass1')
+  })
+
+  it('is publicly accessible — no auth header required', async () => {
+    const app = buildApp(makeProvider(), unauthorizedMiddleware)
+    const res = await app.request('/auth/password-update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com', code: '123456', newPassword: 'newpass1' }),
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('returns 400 validation_failed for missing newPassword', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-update', {
+      email: 'user@example.com',
+      code: '123456',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for short newPassword (less than 8 chars)', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-update', {
+      email: 'user@example.com',
+      code: '123456',
+      newPassword: 'short',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for non-6-digit code', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-update', {
+      email: 'user@example.com',
+      code: '12345',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for letter code', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/password-update', {
+      email: 'user@example.com',
+      code: 'abcdef',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('AC5: returns 401 unauthenticated when provider throws unauthenticated (bad/expired code)', async () => {
+    const provider = makeProvider({
+      updatePassword: vi.fn(async () => {
+        throw unauthenticated('Invalid or expired code.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/password-update', {
+      email: 'user@example.com',
+      code: '999999',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+  })
+
+  it('returns 400 validation_failed when provider throws validationFailed (same password)', async () => {
+    const provider = makeProvider({
+      updatePassword: vi.fn(async () => {
+        throw validationFailed('New password must differ from the current password.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/password-update', {
+      email: 'user@example.com',
+      code: '123456',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 503 when provider throws serviceUnavailable', async () => {
+    const provider = makeProvider({
+      updatePassword: vi.fn(async () => {
+        throw serviceUnavailable('Password update is temporarily unavailable.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/password-update', {
+      email: 'user@example.com',
+      code: '123456',
+      newPassword: 'newpass1',
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
   })
 })

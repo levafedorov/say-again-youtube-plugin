@@ -49,9 +49,27 @@ function toAuthSession(session: {
   }
 }
 
-export function createSupabaseIdentityProvider(client: SupabaseClient): IdentityProvider {
+// Takes a FACTORY, not a client instance. Every auth operation runs on a FRESH,
+// short-lived client that is discarded when the call returns. This is a security
+// requirement, not a convenience:
+//   1. supabase-js stores the session returned by verifyOtp/signInWithPassword in
+//      the client's in-memory auth state (persistSession:false only skips disk),
+//      after which it sends the USER's JWT (role: authenticated) as Authorization.
+//      A shared/long-lived client would then leak that identity into every later
+//      request — either onto the service-role data client (RLS 403s, or worse a
+//      privilege downgrade on a write) or across concurrent requests.
+//   2. A per-operation client has no shared mutable session, so simultaneous
+//      sign-ins/recoveries from different users can never interleave. The recovery
+//      flow's verifyOtp→updateUser pair share ONE such client, so updateUser acts
+//      strictly on the session that this request's verifyOtp established.
+// The data client (cards/profiles/translations) is a SEPARATE instance that never
+// touches auth, so it stays pure service-role — the single enforcement boundary.
+export function createSupabaseIdentityProvider(
+  createClient: () => SupabaseClient,
+): IdentityProvider {
   return {
     async signUp(email, password) {
+      const client = createClient()
       const { error } = await client.auth.signUp({ email, password })
       if (error) {
         if (isUnauthedError(error.message)) throw unauthenticated(error.message, error)
@@ -60,6 +78,7 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async confirmEmail(email, code) {
+      const client = createClient()
       // type: 'email' is correct for OTP signup confirmation per Supabase JS SDK docs.
       const { data, error } = await client.auth.verifyOtp({
         email,
@@ -75,6 +94,7 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async signIn(email, password) {
+      const client = createClient()
       const { data, error } = await client.auth.signInWithPassword({ email, password })
       if (error) {
         if (isUnauthedError(error.message)) throw unauthenticated('Invalid credentials or unconfirmed email.', error)
@@ -85,6 +105,7 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async signOut(accessToken) {
+      const client = createClient()
       const { error } = await client.auth.admin.signOut(accessToken)
       if (error) {
         // Best-effort: log but don't surface outage — the caller clears locally anyway.
@@ -93,6 +114,7 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async getGoogleAuthorizeUrl(redirectTo) {
+      const client = createClient()
       const { data, error } = await client.auth.signInWithOAuth({
         provider: 'google',
         options: { skipBrowserRedirect: true, redirectTo },
@@ -104,6 +126,7 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async requestPasswordReset(email) {
+      const client = createClient()
       const { error } = await client.auth.resetPasswordForEmail(email)
       if (error) {
         throw serviceUnavailable('Password reset is temporarily unavailable.', error)
@@ -111,9 +134,12 @@ export function createSupabaseIdentityProvider(client: SupabaseClient): Identity
     },
 
     async updatePassword(email, code, newPassword) {
-      // verifyOtp stores the recovery session in-memory on this client instance (persistSession:false
-      // means it won't be written to storage, but the in-memory state is updated). The immediately
-      // following updateUser call on the same instance reads that in-memory session.
+      // ONE fresh client for the whole recovery operation. verifyOtp stores the
+      // recovery session in-memory on THIS client; the immediately following
+      // updateUser call on the SAME instance reads that session. Because the
+      // client is created per request and never shared, a concurrent sign-in from
+      // another user cannot overwrite the session between these two calls.
+      const client = createClient()
       const { data, error: verifyError } = await client.auth.verifyOtp({
         email,
         token: code,

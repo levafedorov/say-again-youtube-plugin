@@ -22,6 +22,7 @@ function makeRepo(overrides: Partial<CardsRepository> = {}): CardsRepository {
   return {
     listByUser: vi.fn(async () => [MOCK_CARD]),
     create: vi.fn(async () => {}),
+    bulkCreate: vi.fn(async () => {}),
     deleteByUser: vi.fn(async () => {}),
     ...overrides,
   }
@@ -68,6 +69,31 @@ describe('CardsService.create', () => {
     })
     const service = createCardsService({ repository: repo, logger: { error: vi.fn() } })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+})
+
+describe('CardsService.bulkCreate', () => {
+  it('delegates to repository.bulkCreate with userId and cards (AC2/AC7)', async () => {
+    const repo = makeRepo()
+    const service = createCardsService({ repository: repo })
+    await service.bulkCreate('user-123', [MOCK_CARD])
+    expect(repo.bulkCreate).toHaveBeenCalledWith('user-123', [MOCK_CARD])
+  })
+
+  it('empty array does not throw (no-op success)', async () => {
+    const repo = makeRepo({ bulkCreate: vi.fn(async () => {}) })
+    const service = createCardsService({ repository: repo })
+    await expect(service.bulkCreate('user-123', [])).resolves.toBeUndefined()
+  })
+
+  it('maps repo error to serviceUnavailable (AC8)', async () => {
+    const repo = makeRepo({
+      bulkCreate: vi.fn(async () => { throw new Error('db down') }),
+    })
+    const service = createCardsService({ repository: repo, logger: { error: vi.fn() } })
+    await expect(service.bulkCreate('user-123', [MOCK_CARD])).rejects.toMatchObject({
       code: 'service_unavailable',
     })
   })

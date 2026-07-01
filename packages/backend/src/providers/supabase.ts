@@ -9,6 +9,16 @@ export function createSupabaseClient(
 ): SupabaseClient {
   return createClient(url, serviceRoleKey, {
     // A stateless backend has no user session to persist or refresh.
+    // ⚠️ SECURITY/RESOURCE INVARIANT — do NOT flip these to true:
+    //   `identity-provider.ts` creates a FRESH client per auth operation and
+    //   discards it on return (isolates each sign-in/recovery — no session leak,
+    //   no cross-request race). That discard is only safe because these flags are
+    //   false: `autoRefreshToken:true` would start a setInterval refresh timer
+    //   that keeps every ephemeral client alive forever (timer + memory leak),
+    //   and `persistSession:true` would let concurrent auth ops clobber a shared
+    //   stored session. Realtime is likewise never subscribed, so no socket is
+    //   opened. If you ever need token refresh, do it explicitly per request —
+    //   never via a background timer on these clients.
     auth: { persistSession: false, autoRefreshToken: false, flowType: 'implicit' },
   })
 }

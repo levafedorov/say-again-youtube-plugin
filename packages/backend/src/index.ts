@@ -12,6 +12,8 @@ import { createTranslationService } from './services/translation-service.js'
 import { createSupabaseIdentityProvider } from './providers/identity-provider.js'
 import { createSupabaseCardsRepository } from './providers/cards-repository.js'
 import { createCardsService } from './services/cards-service.js'
+import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
+import { createProfilesService } from './services/profiles-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
 
 function main(): void {
@@ -33,20 +35,42 @@ function main(): void {
   // clean exit(1), same as the env guard above, rather than an uncaught stack.
   let app
   try {
+    // Data client: pure service-role, used by every RLS-bypassing DB write
+    // (translations, cards, profiles). It must NEVER carry a user session, so it
+    // is kept strictly separate from all auth operations.
     const supabase = createSupabaseClient(
       config.supabaseUrl,
       config.supabaseSecretKey,
     )
+    // Auth uses a per-operation FACTORY, not a shared instance: each auth call
+    // gets a fresh, short-lived client. supabase-js keeps the user session that
+    // verifyOtp/signInWithPassword returns in the client's in-memory auth state
+    // (persistSession:false only skips disk) and then sends the user's JWT as
+    // Authorization. A shared client would leak that identity into later requests
+    // (RLS 403 / privilege downgrade on the data path) and let concurrent
+    // sign-ins race on one mutable session. A fresh client per operation makes
+    // each auth request fully isolated. `createClient` is lazy (no network until
+    // a call), so this is cheap. See providers/identity-provider.ts.
     const cache = createSupabaseTranslationsCache(supabase)
     const provider = createGoogleTranslationProvider({
       projectId: config.gcpProjectId,
     })
     const translationService = createTranslationService({ provider, cache })
-    const identityProvider = createSupabaseIdentityProvider(supabase)
+    const identityProvider = createSupabaseIdentityProvider(() =>
+      createSupabaseClient(config.supabaseUrl, config.supabaseSecretKey),
+    )
     const cardsRepository = createSupabaseCardsRepository(supabase)
     const cardsService = createCardsService({ repository: cardsRepository })
+    const profilesRepository = createSupabaseProfilesRepository(supabase)
+    const profilesService = createProfilesService({ repository: profilesRepository })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
-    app = createApp({ translationService, identityProvider, cardsService, requireAuth })
+    app = createApp({
+      translationService,
+      identityProvider,
+      cardsService,
+      profilesService,
+      requireAuth,
+    })
   } catch (err) {
     console.error('[startup] failed to initialize backend dependencies', err)
     process.exit(1)

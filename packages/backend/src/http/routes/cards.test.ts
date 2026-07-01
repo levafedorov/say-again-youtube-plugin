@@ -47,9 +47,15 @@ function makeCardsService(overrides: Partial<CardsService> = {}): CardsService {
   return {
     list: vi.fn(async () => [MOCK_CARD]),
     create: vi.fn(async () => {}),
+    bulkCreate: vi.fn(async () => {}),
     delete: vi.fn(async () => {}),
     ...overrides,
   }
+}
+
+// Stub ProfilesService — not under test in this file (AC14, grown AppDeps).
+const stubProfilesService = {
+  mergeSettings: vi.fn(async () => {}),
 }
 
 function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = authorizedMiddleware) {
@@ -57,6 +63,7 @@ function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = a
     translationService: mockTranslationService,
     identityProvider: stubIdentityProvider,
     cardsService,
+    profilesService: stubProfilesService,
     requireAuth,
   })
 }
@@ -171,6 +178,108 @@ describe('POST /cards (AC2/AC8/AC9/AC10)', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(MOCK_CARD),
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+// ──── POST /cards/bulk (Story 3.5) ─────────────────────────────────────────────
+
+describe('POST /cards/bulk (AC2/AC3/AC7/AC8/AC9)', () => {
+  const MOCK_CARD_2: Card = {
+    ...MOCK_CARD,
+    id: 'a1b2c3d4-0000-4000-8000-000000000002',
+    video_id: 'abc12345678',
+    phrase_text: 'another phrase',
+    timestamp_seconds: 7,
+  }
+
+  it('bulk-creates cards, returns { ok: true }, passes userId from auth (AC2/AC7)', async () => {
+    const service = makeCardsService()
+    const body = [MOCK_CARD, MOCK_CARD_2]
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(service.bulkCreate).toHaveBeenCalledWith('user-uuid-123', body)
+  })
+
+  it('accepts an empty array (no-op success)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([]),
+    })
+    expect(res.status).toBe(200)
+    expect(service.bulkCreate).toHaveBeenCalledWith('user-uuid-123', [])
+  })
+
+  it('returns 400 validation_failed for a non-array body', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(MOCK_CARD),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(service.bulkCreate).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for an array containing a malformed card', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([MOCK_CARD, { ...MOCK_CARD_2, platform: 'netflix' }]),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(service.bulkCreate).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for an over-cap body (>100 cards)', async () => {
+    const service = makeCardsService()
+    const tooMany = Array.from({ length: 101 }, (_, i) => ({
+      ...MOCK_CARD,
+      id: `a1b2c3d4-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      timestamp_seconds: i,
+    }))
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(tooMany),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(service.bulkCreate).not.toHaveBeenCalled()
+  })
+
+  it('returns 401 without auth (AC9)', async () => {
+    const service = makeCardsService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([MOCK_CARD]),
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.bulkCreate).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when service throws serviceUnavailable (AC8)', async () => {
+    const service = makeCardsService({
+      bulkCreate: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/cards/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([MOCK_CARD]),
     })
     expect(res.status).toBe(503)
     expect((await res.json()).error.code).toBe('service_unavailable')

@@ -18,3 +18,10 @@ export const CardSchema = z.object({
 })
 
 export type Card = z.infer<typeof CardSchema>
+
+// Bulk upload payload for POST /cards/bulk (Story 3.5, first-sign-in merge).
+// An array of Cards capped at the 100-card free limit — an over-cap or abusive
+// payload is rejected as validation_failed before the service ever runs (AC9).
+export const BulkCardsRequestSchema = z.array(CardSchema).check(z.maxLength(100))
+
+export type BulkCardsRequest = z.infer<typeof BulkCardsRequestSchema>

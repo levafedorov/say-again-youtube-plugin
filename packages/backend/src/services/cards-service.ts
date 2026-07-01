@@ -8,6 +8,7 @@ import { serviceUnavailable } from './errors.js'
 export interface CardsService {
   list(userId: string): Promise<Card[]>
   create(userId: string, card: Card): Promise<void>
+  bulkCreate(userId: string, cards: Card[]): Promise<void>
   delete(userId: string, id: string): Promise<void>
 }
 
@@ -34,6 +35,15 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
         await deps.repository.create(userId, card)
       } catch (err) {
         logger.error('[cards] create failed', err)
+        throw serviceUnavailable('Card storage is temporarily unavailable.', err)
+      }
+    },
+
+    async bulkCreate(userId, cards) {
+      try {
+        await deps.repository.bulkCreate(userId, cards)
+      } catch (err) {
+        logger.error('[cards] bulkCreate failed', err)
         throw serviceUnavailable('Card storage is temporarily unavailable.', err)
       }
     },

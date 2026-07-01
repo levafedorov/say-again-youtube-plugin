@@ -2,12 +2,16 @@ import { requestTranslation } from '../lib/translation/request-translation'
 import { runRetryPass } from '../lib/translation/retry-pending'
 import { runSyncPass } from '../lib/sync/sync-engine'
 import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
+import { runMerge } from '../lib/sync/merge-service'
+import { bulkUploadCards, mergeProfileSettings } from '../lib/sync/merge-api'
 import { BACKEND_URL } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
 import * as outboxRepo from '../lib/storage/outbox-repository'
 import * as authSessionRepo from '../lib/storage/auth-session-repository'
+import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
+import * as settingsRepo from '../lib/storage/settings-repository'
 import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode } from '@say-again/shared'
 
@@ -73,6 +77,33 @@ async function runSync() {
   }
 }
 
+// First-sign-in merge (Story 3.5): bulk-upload the anonymous local cards and
+// non-destructively fill the cloud profile settings, exactly once per account.
+// Runs on session-established BEFORE steady-state runSync so the once-guard is
+// set and the bulk lands before hydrate. Errors never break sign-in — a failed
+// merge stays un-marked (retries next time) and the SyncEngine outbox flush
+// still uploads the cards idempotently (AC13). Reads local cards/settings
+// directly (not secret, T-26); the token stays inside the worker (NFR13).
+async function runMergeOnce() {
+  try {
+    const result = await runMerge({
+      getSession: () => authSessionRepo.getSession(),
+      hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
+      markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
+      getLocalCards: () => cardsRepo.getAll(),
+      getLocalSettings: () => settingsRepo.getSettings(),
+      bulkUploadCards: (token, cards) => bulkUploadCards(apiDeps, token, cards),
+      mergeProfileSettings: (token, settings) =>
+        mergeProfileSettings(apiDeps, token, settings),
+    })
+    if (result.status === 'failed') {
+      console.warn('[SayAgain] first-sign-in merge failed; will retry on next sign-in')
+    }
+  } catch (err) {
+    console.error('[SayAgain] first-sign-in merge threw', err)
+  }
+}
+
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
     getPendingCards: async () => {
@@ -135,8 +166,12 @@ export default defineBackground(() => {
       // Worker is the sole owner of the session token (NFR13, DD §4.1, §8).
       authSessionRepo
         .setSession(msg.session)
-        .then(() => {
+        .then(async () => {
+          // Respond immediately — the auth page must not block on the merge.
           sendResponse({ ok: true } satisfies AuthMessageResponse)
+          // First-sign-in merge runs once per account BEFORE steady-state sync
+          // so the once-guard is set and the bulk upload lands before hydrate.
+          await runMergeOnce()
           // Flush any outbox ops that accumulated while the user was anonymous.
           runSync()
         })
@@ -227,6 +262,13 @@ export default defineBackground(() => {
     })
     .catch((err) => console.error('[SayAgain] startup retry check failed', err))
 
-  // On startup: run a sync pass to flush any pending outbox ops and hydrate (AC6/AC7).
-  runSync()
+  // On startup (worker revival): re-attempt the first-sign-in merge if it never
+  // completed, then flush the outbox and hydrate (AC6/AC7). runMergeOnce is
+  // internally guarded by session presence + the per-account hasMerged flag, so
+  // this is a cheap no-op once merged or when signed out. It covers a merge that
+  // failed at sign-in, or was cut off when MV3 terminated the worker right after
+  // the session-established response — which would otherwise not retry until the
+  // next explicit sign-in (AC12: "retries on a later sign-in/wake-up"). Runs
+  // before the sync flush so a recovered settings merge lands before hydrate.
+  runMergeOnce().then(() => runSync())
 })

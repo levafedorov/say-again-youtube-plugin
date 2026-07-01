@@ -19,7 +19,8 @@ export type CardApiErrorCode =
 
 export type CardApiResult = { ok: true } | { ok: false; code: CardApiErrorCode }
 
-function parseErrorCode(json: unknown): CardApiErrorCode {
+// Exported so merge-api.ts (Story 3.5) reuses the same error mapping.
+export function parseErrorCode(json: unknown): CardApiErrorCode {
   const code = (json as { error?: { code?: string } })?.error?.code
   if (
     code === 'unauthenticated' ||

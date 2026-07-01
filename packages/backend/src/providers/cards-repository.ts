@@ -7,8 +7,13 @@ import type { Card } from '@say-again/shared'
 export interface CardsRepository {
   listByUser(userId: string): Promise<Card[]>
   create(userId: string, card: Card): Promise<void>
+  bulkCreate(userId: string, cards: Card[]): Promise<void>
   deleteByUser(userId: string, id: string): Promise<void>
 }
+
+// Natural-key unique constraint on `cards` (DD §6) — bulk dedup targets it (AC2).
+const CARDS_NATURAL_KEY =
+  'user_id,platform,video_id,timestamp_seconds,phrase_text'
 
 const CARDS_TABLE = 'cards'
 const VIDEOS_TABLE = 'videos'
@@ -95,6 +100,62 @@ export function createSupabaseCardsRepository(
           .eq('user_id', userId)
         if (updateError) throw updateError
       }
+    },
+
+    async bulkCreate(userId, cards) {
+      // First-sign-in bulk upload (AC2/AC3). An empty set is a no-op success —
+      // never issue a zero-row upsert.
+      if (cards.length === 0) return
+
+      // Step 1: upsert all DISTINCT video rows in one call (refresh title/url on
+      // conflict — no ignoreDuplicates, same as single create). Dedup by the
+      // (platform, video_id) key locally so we don't send the same video twice.
+      const videosByKey = new Map<string, { platform: string; video_id: string; url: string; title: string }>()
+      for (const card of cards) {
+        videosByKey.set(`${card.platform}:${card.video_id}`, {
+          platform: card.platform,
+          video_id: card.video_id,
+          url: card.video_url,
+          title: card.video_title,
+        })
+      }
+      const { error: videoError } = await client
+        .from(VIDEOS_TABLE)
+        .upsert([...videosByKey.values()], { onConflict: 'platform,video_id' })
+      if (videoError) throw videoError
+
+      // Step 2: bulk-insert the cards, skipping any already present by the
+      // natural key (AC2). ignoreDuplicates → INSERT … ON CONFLICT DO NOTHING,
+      // so rows are stored verbatim with the client id/created_at (AC3) or
+      // skipped silently against pre-existing rows (a re-run / second device is a
+      // clean no-op). Local ids are random (crypto.randomUUID per save), so a
+      // re-saved phrase shares the natural key but NOT the id — dedup keys on the
+      // natural key, never the id. Collapse any intra-payload natural-key
+      // duplicates locally first so the single INSERT never carries two rows that
+      // differ only by id (also avoids a PK collision the natural-key arbiter
+      // would not catch). user_id is ALWAYS the authed caller (AC7/AC8) — never
+      // taken from the card body.
+      const cardsByKey = new Map<string, Card>()
+      for (const card of cards) {
+        const key = `${card.platform}:${card.video_id}:${card.timestamp_seconds}:${card.phrase_text}`
+        if (!cardsByKey.has(key)) cardsByKey.set(key, card)
+      }
+      const { error: cardsError } = await client.from(CARDS_TABLE).upsert(
+        [...cardsByKey.values()].map((card) => ({
+          id: card.id,
+          user_id: userId,
+          platform: card.platform,
+          video_id: card.video_id,
+          phrase_text: card.phrase_text,
+          translation: card.translation,
+          translation_status: card.translation_status,
+          translation_lang: card.translation_lang,
+          timestamp_seconds: card.timestamp_seconds,
+          created_at: card.created_at,
+        })),
+        { onConflict: CARDS_NATURAL_KEY, ignoreDuplicates: true },
+      )
+      if (cardsError) throw cardsError
     },
 
     async deleteByUser(userId, id) {

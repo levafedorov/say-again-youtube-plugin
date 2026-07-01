@@ -1,0 +1,101 @@
+import { describe, it, expect, vi } from 'vitest'
+import { runMerge } from './merge-service'
+import type { MergeDeps } from './merge-service'
+import type { AuthSession, Card } from '@say-again/shared'
+import type { Settings } from '../storage/settings'
+
+const SESSION: AuthSession = {
+  accessToken: 'access-tok',
+  refreshToken: 'refresh-tok',
+  expiresAt: 9999999999,
+  user: { id: 'user-123', email: 'u@example.com' },
+}
+
+const SETTINGS: Settings = { hover_to_pause: true, native_language: 'ru' }
+
+function makeCard(i: number): Card {
+  return {
+    id: `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    platform: 'youtube',
+    video_id: 'v1',
+    video_title: 'V',
+    video_url: 'https://youtube.com/v1',
+    phrase_text: `phrase ${i}`,
+    timestamp_seconds: i,
+    created_at: '2026-01-01T00:00:00.000Z',
+    translation: null,
+    translation_status: 'pending',
+    translation_lang: null,
+  }
+}
+
+function makeDeps(overrides: Partial<MergeDeps> = {}): MergeDeps {
+  return {
+    getSession: vi.fn(async () => SESSION),
+    hasMerged: vi.fn(async () => false),
+    markMerged: vi.fn(async () => {}),
+    getLocalCards: vi.fn(async () => [makeCard(1), makeCard(2)]),
+    getLocalSettings: vi.fn(async () => SETTINGS),
+    bulkUploadCards: vi.fn(async () => ({ ok: true }) as const),
+    mergeProfileSettings: vi.fn(async () => ({ ok: true }) as const),
+    ...overrides,
+  }
+}
+
+describe('runMerge', () => {
+  it('inactive when there is no session (defensive)', async () => {
+    const deps = makeDeps({ getSession: vi.fn(async () => null) })
+    expect(await runMerge(deps)).toEqual({ status: 'inactive' })
+    expect(deps.bulkUploadCards).not.toHaveBeenCalled()
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+
+  it('short-circuits when the account already merged (AC6)', async () => {
+    const deps = makeDeps({ hasMerged: vi.fn(async () => true) })
+    expect(await runMerge(deps)).toEqual({ status: 'already-merged' })
+    expect(deps.bulkUploadCards).not.toHaveBeenCalled()
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+
+  it('happy path: bulk-uploads, merges settings, then marks merged (AC1/AC5/AC6)', async () => {
+    const deps = makeDeps()
+    const result = await runMerge(deps)
+    expect(result).toEqual({ status: 'merged' })
+    // Order: bulk first, then settings merge, then mark.
+    expect(deps.bulkUploadCards).toHaveBeenCalledWith('access-tok', [makeCard(1), makeCard(2)])
+    expect(deps.mergeProfileSettings).toHaveBeenCalledWith('access-tok', SETTINGS)
+    expect(deps.markMerged).toHaveBeenCalledWith('user-123')
+  })
+
+  it('forwards local settings verbatim to the merge (AC5)', async () => {
+    const settings: Settings = { hover_to_pause: false, native_language: null }
+    const deps = makeDeps({ getLocalSettings: vi.fn(async () => settings) })
+    await runMerge(deps)
+    expect(deps.mergeProfileSettings).toHaveBeenCalledWith('access-tok', settings)
+  })
+
+  it('caps the payload at 100 cards — never sends an over-cap set (AC1)', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => makeCard(i))
+    const deps = makeDeps({ getLocalCards: vi.fn(async () => many) })
+    await runMerge(deps)
+    const sent = (deps.bulkUploadCards as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    expect(sent).toHaveLength(100)
+  })
+
+  it('bulk failure → failed WITHOUT marking merged (AC12)', async () => {
+    const deps = makeDeps({
+      bulkUploadCards: vi.fn(async () => ({ ok: false, code: 'service_unavailable' }) as const),
+    })
+    expect(await runMerge(deps)).toEqual({ status: 'failed' })
+    expect(deps.mergeProfileSettings).not.toHaveBeenCalled()
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+
+  it('settings-merge failure → failed WITHOUT marking merged (AC12)', async () => {
+    const deps = makeDeps({
+      mergeProfileSettings: vi.fn(async () => ({ ok: false, code: 'network_error' }) as const),
+    })
+    expect(await runMerge(deps)).toEqual({ status: 'failed' })
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+})

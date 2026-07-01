@@ -34,14 +34,20 @@ const stubRequireAuth: MiddlewareHandler = async (_c, _next) => {
 const stubCardsService = {
   list: vi.fn(async () => []),
   create: vi.fn(async () => {}),
+  bulkCreate: vi.fn(async () => {}),
   delete: vi.fn(async () => {}),
+}
+
+// Stub ProfilesService — not under test in this file (AC14, grown AppDeps).
+const stubProfilesService = {
+  mergeSettings: vi.fn(async () => {}),
 }
 
 // App wired through the REAL service with MOCKED provider + cache (DD-11) — no
 // network, no server bind; driven via Hono's app.request test client.
 function buildApp(provider: TranslationProvider, cache: TranslationsCache) {
   const translationService = createTranslationService({ provider, cache, logger: silentLogger })
-  return createApp({ translationService, identityProvider: stubIdentityProvider, cardsService: stubCardsService, requireAuth: stubRequireAuth })
+  return createApp({ translationService, identityProvider: stubIdentityProvider, cardsService: stubCardsService, profilesService: stubProfilesService, requireAuth: stubRequireAuth })
 }
 
 function postJson(app: ReturnType<typeof buildApp>, body: unknown) {

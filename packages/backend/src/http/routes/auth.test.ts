@@ -36,7 +36,13 @@ const mockTranslationService = {
 const mockCardsService = {
   list: vi.fn(async () => []),
   create: vi.fn(async () => {}),
+  bulkCreate: vi.fn(async () => {}),
   delete: vi.fn(async () => {}),
+}
+
+// Stub ProfilesService — not under test in this file (AC14, grown AppDeps).
+const mockProfilesService = {
+  mergeSettings: vi.fn(async () => {}),
 }
 
 // Middleware that passes through as authenticated (sets userId on context).
@@ -55,6 +61,7 @@ function buildApp(provider: IdentityProvider, requireAuth: MiddlewareHandler = a
     translationService: mockTranslationService,
     identityProvider: provider,
     cardsService: mockCardsService,
+    profilesService: mockProfilesService,
     requireAuth,
   })
 }

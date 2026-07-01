@@ -2,7 +2,7 @@
 // All routes requireAuth-gated — userId from c.get('userId'), never from body (AC9).
 // Mirrors auth.ts structure: parseJson, safeParse, validationFailed.
 import { Hono } from 'hono'
-import { CardSchema } from '@say-again/shared'
+import { CardSchema, BulkCardsRequestSchema } from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
 import type { CardsService } from '../../services/cards-service.js'
 import type { MiddlewareHandler } from 'hono'
@@ -54,6 +54,20 @@ export function createCardsRoute(
       throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
     }
     await service.create(userId, parsed.data)
+    return c.json({ ok: true })
+  })
+
+  // POST /cards/bulk — first-sign-in bulk upload (Story 3.5, AC 2/3/7/8/9).
+  // Distinct POST path from `/` (single create); `/:id` is DELETE-only, so no
+  // route collision. userId comes from auth, never the body (AC9).
+  route.post('/bulk', async (c) => {
+    const userId = c.get('userId') as string
+    const raw = await parseJson(c)
+    const parsed = BulkCardsRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    await service.bulkCreate(userId, parsed.data)
     return c.json({ ok: true })
   })
 

@@ -96,6 +96,18 @@ watch(selectedPhrase, (newPhrase) => {
   }
 })
 
+// Re-hydrate settings whenever the settings panel is opened (Story 3.7 AC4
+// recovery): a registered user who went read-only while offline gets a fresh
+// GET /profile on reopen — when the backend is reachable again the controls
+// unlock, without a page reload. By design there is no profile poll/timer and no
+// navigator.onLine (unreliable); the panel-open gesture is the retry trigger.
+watch(
+  () => uiStore.settingsOpen,
+  (open) => {
+    if (open) settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate on open failed', err))
+  },
+)
+
 onMounted(() => {
   if (!adapter.getPlayerRoot()) {
     degraded.value = true
@@ -118,6 +130,10 @@ onMounted(() => {
     const msg = message as AuthMessage
     if (msg?.type === 'auth/session-changed') {
       authStore.refresh().catch((err) => console.error('[SayAgain] auth re-pull failed', err))
+      // Re-hydrate settings from the new session (Story 3.7 AC1): on sign-in an
+      // open sidebar picks up the cloud settings + subscription without a reload;
+      // on an involuntary/expired sign-out it falls back to local (editable again).
+      settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate failed', err))
       if (msg.reason === 'expired') authStore.showSignInPrompt()
     }
     // Fire-and-forget push — no meaningful reply, but respond IMMEDIATELY so the

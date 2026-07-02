@@ -154,7 +154,13 @@ export function createSupabaseIdentityProvider(
       const client = createClient()
       const { data, error } = await client.auth.signInWithOAuth({
         provider: 'google',
-        options: { skipBrowserRedirect: true, redirectTo },
+        // prompt=select_account forces Google to show the account chooser every
+        // time instead of silently reusing an already-authorized account.
+        options: {
+          skipBrowserRedirect: true,
+          redirectTo,
+          queryParams: { prompt: 'select_account' },
+        },
       })
       if (error || !data.url) {
         throw serviceUnavailable('Google sign-in is temporarily unavailable.', error ?? undefined)

@@ -11,6 +11,9 @@ export interface SignOutDeps {
   clearSession(): Promise<void>
   // Clear the LOCAL CARD CACHE — AC4/7/9 "the sidebar empties". cardsRepo.setAll([]).
   clearCardCache(): Promise<void>
+  // Clear the PROFILE CACHE (Story 3.7 AC8) — a signed-out user has no cloud
+  // profile; a stale subscription/settings view must not leak across accounts.
+  clearProfileCache(): Promise<void>
   // Best-effort server-side revoke (POST /auth/signout). Explicit case only.
   signOutRemote(accessToken: string): Promise<void>
   // Broadcast auth/session-changed so every open sidebar re-pulls (AC15).
@@ -38,7 +41,14 @@ export async function performSignOut(
   } catch (err) {
     console.error('[SayAgain] failed to clear the local card cache on sign-out', err)
   }
+  // Profile-cache clear, guarded the same way (AC8): a storage-write failure must
+  // NOT skip the broadcast below.
+  try {
+    await deps.clearProfileCache()
+  } catch (err) {
+    console.error('[SayAgain] failed to clear the profile cache on sign-out', err)
+  }
   // NEVER clear merged-user-ids (Story 3.5 AC6) or the outbox (DD-09) — those are
-  // simply not touched here (this routine only clears session + card cache).
+  // simply not touched here (this routine only clears session + card + profile cache).
   await deps.broadcastSessionChanged(involuntary ? 'expired' : undefined)
 }

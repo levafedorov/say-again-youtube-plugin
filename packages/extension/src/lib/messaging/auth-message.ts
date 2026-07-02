@@ -26,10 +26,16 @@ export type SessionView = { signedIn: boolean; email: string | null; isPro: bool
 
 // Maps the worker-owned session to the sanitized view (AC10). Pure so the worker
 // glue stays trivial and this is unit-testable (asserting NO token fields leak).
-export function toSessionView(session: AuthSession | null): SessionView {
+// Story 3.7 (AC9): isPro is now data-driven — derived from the cached profile's
+// subscription_status (`active` → pro). The worker passes the cached value in;
+// a signed-out caller, or a signed-in one with no cached profile yet, is free.
+export function toSessionView(
+  session: AuthSession | null,
+  subscriptionStatus?: string,
+): SessionView {
   return {
     signedIn: !!session,
     email: session?.user.email ?? null,
-    isPro: false, // Story 3.7: source from GET /profile subscription_status
+    isPro: !!session && subscriptionStatus === 'active',
   }
 }

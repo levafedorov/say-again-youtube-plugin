@@ -42,6 +42,13 @@ const stubCardsService = {
 // Stub ProfilesService — not under test in this file (AC14, grown AppDeps).
 const stubProfilesService = {
   mergeSettings: vi.fn(async () => {}),
+  getProfile: vi.fn(async () => ({
+    native_language: null,
+    hover_to_pause: false,
+    subscription_status: 'free',
+    card_limit: 100,
+  })),
+  updateProfile: vi.fn(async () => {}),
 }
 
 // App wired through the REAL service with MOCKED provider + cache (DD-11) — no

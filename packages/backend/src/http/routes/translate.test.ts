@@ -22,6 +22,7 @@ const stubIdentityProvider: IdentityProvider = {
   signUp: vi.fn(),
   confirmEmail: vi.fn(),
   signIn: vi.fn(),
+  refreshSession: vi.fn(),
   signOut: vi.fn(),
   getGoogleAuthorizeUrl: vi.fn(),
   requestPasswordReset: vi.fn(),

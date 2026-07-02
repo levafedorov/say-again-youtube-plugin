@@ -33,7 +33,7 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     dequeueOp: vi.fn(async () => {}),
     postCard: vi.fn(async () => ({ ok: true as const })),
     deleteCard: vi.fn(async () => ({ ok: true as const })),
-    listCards: vi.fn(async () => [CARD]),
+    listCards: vi.fn(async () => ({ ok: true as const, cards: [CARD] })),
     applyHydration: vi.fn(async () => {}),
     ...overrides,
   }

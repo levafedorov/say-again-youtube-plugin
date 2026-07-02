@@ -39,12 +39,20 @@ export const PasswordUpdateRequestSchema = z.object({
   newPassword: z.string().check(z.minLength(8)),
 })
 
+// Body for POST /auth/refresh (Story 3.6, AC11). The worker sends the stored
+// refresh token; the backend exchanges it for a fresh AuthSession through Node
+// (the client never calls Supabase to refresh — DD §5.2).
+export const RefreshRequestSchema = z.object({
+  refreshToken: z.string().check(z.minLength(1)),
+})
+
 export type SignUpRequest = z.infer<typeof SignUpRequestSchema>
 export type SignInRequest = z.infer<typeof SignInRequestSchema>
 export type ConfirmEmailRequest = z.infer<typeof ConfirmEmailRequestSchema>
 export type OAuthRequest = z.infer<typeof OAuthRequestSchema>
 export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>
 export type PasswordUpdateRequest = z.infer<typeof PasswordUpdateRequestSchema>
+export type RefreshRequest = z.infer<typeof RefreshRequestSchema>
 
 // Normalized session returned by confirm-email and signin, forwarded to the background worker.
 // refreshToken included now; Story 3.6 consumes it for token refresh — not built here.

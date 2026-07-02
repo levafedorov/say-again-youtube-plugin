@@ -1,5 +1,5 @@
 // POST /auth/* routes (DD §5.3, AC 1–5, 7, 9, 10).
-// Public: /signup, /confirm-email, /signin. Protected: /signout (requireAuth).
+// Public: /signup, /confirm-email, /signin, /refresh. Protected: /signout (requireAuth).
 // No business logic here — parse, validate, delegate to IdentityProvider, shape response.
 import { Hono } from 'hono'
 import {
@@ -9,6 +9,7 @@ import {
   OAuthRequestSchema,
   PasswordResetRequestSchema,
   PasswordUpdateRequestSchema,
+  RefreshRequestSchema,
   type AuthSession,
 } from '@say-again/shared'
 import { validationFailed, unauthenticated } from '../../services/errors.js'
@@ -76,6 +77,22 @@ export function createAuthRoute(
       parsed.data.email,
       parsed.data.password,
     )
+    return c.json(session)
+  })
+
+  // PUBLIC (NOT requireAuth-gated): the access token is expired at refresh time,
+  // so the access-token JWT check must not gate this route (AC11). The worker
+  // sends the stored refresh token; we exchange it for a fresh AuthSession and
+  // return the same shape as /signin. A rejected refresh token surfaces as 401
+  // (worker signs out, AC9); an Auth outage as 503 (worker keeps running, AC8) —
+  // that mapping lives in IdentityProvider.refreshSession.
+  route.post('/refresh', async (c) => {
+    const raw = await parseJson(c)
+    const parsed = RefreshRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    const session: AuthSession = await provider.refreshSession(parsed.data.refreshToken)
     return c.json(session)
   })
 

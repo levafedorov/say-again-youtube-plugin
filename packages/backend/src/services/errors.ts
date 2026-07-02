@@ -29,6 +29,10 @@ export function unauthenticated(
   return new DomainError('unauthenticated', message, cause)
 }
 
+export function notFound(message = 'Resource not found.', cause?: unknown): DomainError {
+  return new DomainError('not_found', message, cause)
+}
+
 export function translationUnavailable(cause?: unknown): DomainError {
   return new DomainError(
     'translation_unavailable',

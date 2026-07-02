@@ -17,6 +17,13 @@ const unauthorizedMiddleware: MiddlewareHandler = async () => {
 function makeProfilesService(overrides: Partial<ProfilesService> = {}): ProfilesService {
   return {
     mergeSettings: vi.fn(async () => {}),
+    getProfile: vi.fn(async () => ({
+      native_language: 'ru',
+      hover_to_pause: true,
+      subscription_status: 'free',
+      card_limit: 100,
+    })),
+    updateProfile: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -110,6 +117,110 @@ describe('POST /profile/merge (AC5/AC8/AC9/AC10)', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ native_language: 'ru' }),
+    })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+describe('GET /profile (AC1/AC6/AC8/AC10)', () => {
+  it('returns 200 + the GetProfileResponse for the authed caller (AC1/AC10)', async () => {
+    const service = makeProfilesService({
+      getProfile: vi.fn(async () => ({
+        native_language: 'ru',
+        hover_to_pause: true,
+        subscription_status: 'active',
+        card_limit: null,
+      })),
+    })
+    const res = await buildApp(service).request('/profile', { method: 'GET' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      native_language: 'ru',
+      hover_to_pause: true,
+      subscription_status: 'active',
+      card_limit: null,
+    })
+    expect(service.getProfile).toHaveBeenCalledWith('user-uuid-123')
+  })
+
+  it('returns 401 without auth (AC6)', async () => {
+    const service = makeProfilesService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/profile', {
+      method: 'GET',
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.getProfile).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when the service throws serviceUnavailable (AC8-class)', async () => {
+    const service = makeProfilesService({
+      getProfile: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/profile', { method: 'GET' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
+  })
+})
+
+describe('PATCH /profile (AC3/AC5/AC6/AC11)', () => {
+  it('returns 200 { ok: true } and passes userId from auth + the parsed body (AC3/AC6)', async () => {
+    const service = makeProfilesService()
+    const body = { native_language: 'en', hover_to_pause: false }
+    const res = await buildApp(service).request('/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(service.updateProfile).toHaveBeenCalledWith('user-uuid-123', body)
+  })
+
+  it('drops a client-supplied subscription_status — schema strips it (AC5/AC11)', async () => {
+    const service = makeProfilesService()
+    const res = await buildApp(service).request('/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subscription_status: 'active', hover_to_pause: true }),
+    })
+    expect(res.status).toBe(200)
+    expect(service.updateProfile).toHaveBeenCalledWith('user-uuid-123', { hover_to_pause: true })
+  })
+
+  it('returns 400 validation_failed for a bad field type', async () => {
+    const service = makeProfilesService()
+    const res = await buildApp(service).request('/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ hover_to_pause: 'yes' }),
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(service.updateProfile).not.toHaveBeenCalled()
+  })
+
+  it('returns 401 without auth (AC6)', async () => {
+    const service = makeProfilesService()
+    const res = await buildApp(service, unauthorizedMiddleware).request('/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ hover_to_pause: true }),
+    })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+    expect(service.updateProfile).not.toHaveBeenCalled()
+  })
+
+  it('returns 503 when the service throws serviceUnavailable (AC8-class)', async () => {
+    const service = makeProfilesService({
+      updateProfile: vi.fn(async () => { throw serviceUnavailable() }),
+    })
+    const res = await buildApp(service).request('/profile', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ hover_to_pause: true }),
     })
     expect(res.status).toBe(503)
     expect((await res.json()).error.code).toBe('service_unavailable')

@@ -5,6 +5,7 @@
   <ComboboxRoot
     :model-value="selectedLang"
     :ignore-filter="true"
+    :disabled="disabled"
     :class="$style.root"
     @update:model-value="onSelect"
     @update:open="onOpenChange"
@@ -38,7 +39,9 @@ import { SUPPORTED_LANGUAGES } from '@say-again/shared'
 import type { SupportedLanguage, SupportedLanguageCode } from '@say-again/shared'
 import { filterLanguages } from '../lib/languages/filter-languages'
 
-const props = defineProps<{ modelValue: string | null }>()
+// `disabled` (Story 3.7 AC4): read-only when a registered user is offline. Reka's
+// ComboboxRoot blocks selection when disabled; the input is also visually dimmed.
+const props = defineProps<{ modelValue: string | null; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [code: SupportedLanguageCode] }>()
 
 const searchTerm = ref('')
@@ -91,6 +94,13 @@ function onOpenChange(open: boolean) {
 .input:focus {
   outline: none;
   border-color: #3b82f6;
+}
+
+/* Read-only when offline (AC4): dimmed + not-allowed cursor. Reka sets
+   data-disabled on the input when ComboboxRoot is disabled. */
+.input[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Renders inline within shadow root, no portal; max-height keeps it

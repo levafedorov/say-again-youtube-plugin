@@ -28,11 +28,22 @@
 
     <!-- Settings view: an in-place swap of the body (no teleport — DD-03). -->
     <div v-if="uiStore.sidebarOpen && uiStore.settingsOpen" :class="$style.body">
+      <!-- Read-only when a registered user is offline (Story 3.7 AC4). The worker
+           reports editable=false when the profile fetch/patch fails (network/503);
+           anonymous users are always editable. Non-blocking inline notice, never
+           a modal (DD §4.9 / DD-03). -->
+      <p
+        v-if="settingsStore.signedIn && !settingsStore.editable"
+        :class="$style.notice"
+      >
+        Settings are read-only while offline.
+      </p>
       <label :class="$style.setting">
         <span :class="$style.settingLabel">Hover to pause</span>
         <SwitchRoot
           :model-value="settingsStore.hoverToPause"
           @update:model-value="settingsStore.setHoverToPause"
+          :disabled="!settingsStore.editable"
           :class="$style.switchRoot"
         >
           <SwitchThumb :class="$style.switchThumb" />
@@ -43,6 +54,7 @@
         <span :class="$style.settingLabel">Native language</span>
         <LanguagePicker
           :model-value="settingsStore.nativeLanguage"
+          :disabled="!settingsStore.editable"
           @update:model-value="settingsStore.setNativeLanguage"
         />
       </div>

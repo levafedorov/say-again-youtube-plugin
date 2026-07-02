@@ -1,10 +1,12 @@
-// POST /profile/merge route (Story 3.5, AC 5, 8, 9, 10).
-// The dedicated non-destructive fill-null settings merge for first sign-in —
-// NOT the conventional overwrite PATCH /profile (that + GET /profile are Story
-// 3.7's clean slate; one route = one meaning). requireAuth-gated — userId from
-// c.get('userId'), never from the body (AC9). Mirrors cards.ts structure.
+// /profile routes.
+// POST /merge (Story 3.5) — the non-destructive fill-null settings merge for
+// first sign-in. GET / and PATCH / (Story 3.7) — the conventional down/up-sync:
+// GET reads the profile (settings + subscription + derived card_limit), PATCH
+// overwrites ONLY the mutable settings (one route = one meaning; PATCH is not
+// the merge). All requireAuth-gated — userId from c.get('userId'), never the
+// body (AC6/AC9). Mirrors cards.ts structure.
 import { Hono } from 'hono'
-import { ProfileMergeRequestSchema } from '@say-again/shared'
+import { ProfileMergeRequestSchema, ProfileUpdateRequestSchema } from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
 import type { ProfilesService } from '../../services/profiles-service.js'
 import type { MiddlewareHandler } from 'hono'
@@ -50,6 +52,28 @@ export function createProfileRoute(
       throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
     }
     await service.mergeSettings(userId, parsed.data)
+    return c.json({ ok: true })
+  })
+
+  // GET /profile — down-sync (AC1/AC6): settings + subscription + derived
+  // card_limit, scoped to the authed caller.
+  route.get('/', async (c) => {
+    const userId = c.get('userId') as string
+    const profile = await service.getProfile(userId)
+    return c.json(profile)
+  })
+
+  // PATCH /profile — up-sync (AC3/AC5/AC6/AC11): overwrite ONLY the mutable
+  // settings. The schema has no subscription_status field, so a body carrying
+  // it is silently stripped by safeParse — the client can never write it.
+  route.patch('/', async (c) => {
+    const userId = c.get('userId') as string
+    const raw = await parseJson(c)
+    const parsed = ProfileUpdateRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    await service.updateProfile(userId, parsed.data)
     return c.json({ ok: true })
   })
 

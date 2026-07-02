@@ -57,6 +57,13 @@ function makeCardsService(overrides: Partial<CardsService> = {}): CardsService {
 // Stub ProfilesService — not under test in this file (AC14, grown AppDeps).
 const stubProfilesService = {
   mergeSettings: vi.fn(async () => {}),
+  getProfile: vi.fn(async () => ({
+    native_language: null,
+    hover_to_pause: false,
+    subscription_status: 'free',
+    card_limit: 100,
+  })),
+  updateProfile: vi.fn(async () => {}),
 }
 
 function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = authorizedMiddleware) {

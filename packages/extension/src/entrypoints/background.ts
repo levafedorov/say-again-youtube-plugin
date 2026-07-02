@@ -4,6 +4,7 @@ import { runSyncPass } from '../lib/sync/sync-engine'
 import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
 import { runMerge } from '../lib/sync/merge-service'
 import { bulkUploadCards, mergeProfileSettings } from '../lib/sync/merge-api'
+import { getProfile, updateProfile } from '../lib/sync/profile-api'
 import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
@@ -11,13 +12,16 @@ import { BACKEND_URL } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
+import { toProfileView } from '../lib/messaging/profile-message'
+import type { ProfileMessage, ProfilePatchResponse } from '../lib/messaging/profile-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
 import * as outboxRepo from '../lib/storage/outbox-repository'
 import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
+import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
 import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
-import type { SupportedLanguageCode } from '@say-again/shared'
+import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
@@ -140,6 +144,23 @@ async function runMergeOnce() {
   }
 }
 
+// Down-sync (Story 3.7 AC1): fetch GET /profile through the ONE refresh-aware
+// path (AC7) and write the profile cache. Returns the fresh profile, or null on
+// any failure (non-fatal — the cache stays as-is / absent; the next profile/get
+// retries). Safe when signed out: runAuthorized short-circuits to a non-fatal
+// `unauthenticated` result without triggering sign-out.
+async function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
+  const result = await runAuthorized(authedRequestDeps, (token) => getProfile(apiDeps, token))
+  if (!result.ok) return null
+  await profileCacheRepo.setCachedProfile({
+    native_language: result.profile.native_language,
+    hover_to_pause: result.profile.hover_to_pause,
+    subscription_status: result.profile.subscription_status,
+    card_limit: result.profile.card_limit,
+  })
+  return result.profile
+}
+
 // Worker-side sign-out deps for the shared, pure performSignOut routine (AC4/7/9,
 // AC14). The worker owns the tokens (NFR13); the card cache is cleared via
 // cardsRepo.setAll([]); merged-user-ids and the outbox are deliberately untouched.
@@ -147,6 +168,7 @@ const signOutDeps: SignOutDeps = {
   getSession: () => authSessionRepo.getSession(),
   clearSession: () => authSessionRepo.clearSession(),
   clearCardCache: () => cardsRepo.setAll([]),
+  clearProfileCache: () => profileCacheRepo.clearCachedProfile(),
   signOutRemote: async (accessToken) => {
     await fetch(`${BACKEND_URL}/auth/signout`, {
       method: 'POST',
@@ -238,7 +260,7 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage
+    const msg = message as TranslateMessage | AuthMessage | ProfileMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
@@ -262,6 +284,9 @@ export default defineBackground(() => {
           // First-sign-in merge runs once per account BEFORE steady-state sync
           // so the once-guard is set and the bulk upload lands before hydrate.
           await runMergeOnce()
+          // Down-sync the profile AFTER the merge fills the cloud from local, so
+          // the cache holds the merged settings + real subscription (AC1/AC9).
+          await fetchAndCacheProfile()
           // Flush any outbox ops that accumulated while the user was anonymous.
           runSync()
         })
@@ -292,15 +317,71 @@ export default defineBackground(() => {
         })
     } else if (msg?.type === 'auth/get-session') {
       // Sanitized pull (AC10, NFR13): toSessionView returns ONLY signedIn/email/
-      // isPro — the tokens NEVER leave the worker.
-      authSessionRepo
-        .getSession()
-        .then((session) => {
-          sendResponse(toSessionView(session))
+      // isPro — the tokens NEVER leave the worker. isPro is now data-driven (AC9):
+      // sourced from the cached profile's subscription_status.
+      Promise.all([authSessionRepo.getSession(), profileCacheRepo.getCachedProfile()])
+        .then(([session, cached]) => {
+          sendResponse(toSessionView(session, cached?.subscription_status))
         })
         .catch((err) => {
           console.error('[SayAgain] get-session failed', err)
           sendResponse(toSessionView(null))
+        })
+    } else if (msg?.type === 'profile/get') {
+      // Profile down-sync pull (AC1/AC2/AC4). For a signed-in caller, trigger a
+      // fresh GET /profile through runAuthorized (AC7): on success return the fresh
+      // view (editable, cache refreshed); on network/503 failure return the cached
+      // view read-only (AC2/AC4). Anonymous → the always-editable local view.
+      authSessionRepo
+        .getSession()
+        .then(async (session) => {
+          if (!session) {
+            sendResponse(toProfileView(null, null, null))
+            return
+          }
+          try {
+            const fresh = await fetchAndCacheProfile()
+            const cached = fresh ? null : await profileCacheRepo.getCachedProfile()
+            sendResponse(toProfileView(session, cached, fresh))
+          } catch (err) {
+            // We KNOW the caller is signed in — a storage hiccup must not collapse
+            // them to the anonymous editable view (which would re-enable edits and
+            // read LOCAL settings). Return the signed-in read-only view instead.
+            console.error('[SayAgain] profile/get read failed', err)
+            sendResponse(toProfileView(session, null, null))
+          }
+        })
+        .catch((err) => {
+          console.error('[SayAgain] profile/get failed', err)
+          sendResponse(toProfileView(null, null, null))
+        })
+    } else if (msg?.type === 'profile/patch') {
+      // Profile up-sync (AC3): PATCH /profile through runAuthorized (AC7). On
+      // success, merge the new settings into the cached view (keeping the
+      // webhook-owned subscription/card_limit). On failure, report the code so the
+      // store reverts + goes read-only (AC4). subscription_status is never sent.
+      const settings = { native_language: msg.native_language, hover_to_pause: msg.hover_to_pause }
+      runAuthorized(authedRequestDeps, (token) => updateProfile(apiDeps, token, settings))
+        .then(async (result) => {
+          if (result.ok) {
+            const cached = await profileCacheRepo.getCachedProfile()
+            if (cached) {
+              await profileCacheRepo.setCachedProfile({
+                ...cached,
+                native_language:
+                  msg.native_language !== undefined ? msg.native_language : cached.native_language,
+                hover_to_pause:
+                  msg.hover_to_pause !== undefined ? msg.hover_to_pause : cached.hover_to_pause,
+              })
+            }
+            sendResponse({ ok: true } satisfies ProfilePatchResponse)
+          } else {
+            sendResponse({ ok: false, code: result.code } satisfies ProfilePatchResponse)
+          }
+        })
+        .catch((err) => {
+          console.error('[SayAgain] profile/patch failed', err)
+          sendResponse({ ok: false, code: 'internal' } satisfies ProfilePatchResponse)
         })
     } else {
       // Unknown message type — respond immediately so the caller doesn't hang waiting for the port.
@@ -366,5 +447,10 @@ export default defineBackground(() => {
   // the session-established response — which would otherwise not retry until the
   // next explicit sign-in (AC12: "retries on a later sign-in/wake-up"). Runs
   // before the sync flush so a recovered settings merge lands before hydrate.
-  runMergeOnce().then(() => runSync())
+  // Down-sync the profile (AC1) between the merge and the sync flush so a revived
+  // worker re-primes the profile cache (isPro + settings) from the cloud; it is a
+  // cheap no-op when signed out (runAuthorized short-circuits).
+  runMergeOnce()
+    .then(() => fetchAndCacheProfile())
+    .then(() => runSync())
 })

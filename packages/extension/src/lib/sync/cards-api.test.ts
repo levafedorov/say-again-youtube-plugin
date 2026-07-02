@@ -104,33 +104,33 @@ describe('deleteCard', () => {
 // ──── listCards ───────────────────────────────────────────────────────────────
 
 describe('listCards', () => {
-  it('returns Card[] on success (AC7)', async () => {
+  it('returns { ok: true, cards } on success (AC7)', async () => {
     const result = await listCards(makeDeps(mockFetch(200, [CARD])), 'tok')
-    expect(result).toEqual([CARD])
+    expect(result).toEqual({ ok: true, cards: [CARD] })
   })
 
-  it('returns null on 401', async () => {
+  it('exposes `unauthenticated` on 401 so the refresh wrapper can trigger (AC13)', async () => {
     const result = await listCards(
       makeDeps(mockFetch(401, { error: { code: 'unauthenticated' } })),
       'tok',
     )
-    expect(result).toBeNull()
+    expect(result).toEqual({ ok: false, code: 'unauthenticated' })
   })
 
-  it('returns null on network error', async () => {
+  it('returns a network_error failure on network error', async () => {
     const fetch = vi.fn(async () => { throw new Error('offline') }) as unknown as typeof globalThis.fetch
     const result = await listCards(makeDeps(fetch), 'tok')
-    expect(result).toBeNull()
+    expect(result).toEqual({ ok: false, code: 'network_error' })
   })
 
-  it('returns null when any item fails schema (safe hydration skip)', async () => {
+  it('returns a NON-401 failure when any item fails schema (safe hydration skip, not a session loss)', async () => {
     const invalid = { id: 'not-a-uuid', platform: 'youtube' } // missing required fields
     const result = await listCards(makeDeps(mockFetch(200, [CARD, invalid])), 'tok')
-    expect(result).toBeNull()
+    expect(result).toEqual({ ok: false, code: 'internal' })
   })
 
-  it('returns empty array when server returns []', async () => {
+  it('returns { ok: true, cards: [] } when server returns []', async () => {
     const result = await listCards(makeDeps(mockFetch(200, [])), 'tok')
-    expect(result).toEqual([])
+    expect(result).toEqual({ ok: true, cards: [] })
   })
 })

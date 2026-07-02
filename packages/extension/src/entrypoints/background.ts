@@ -4,8 +4,12 @@ import { runSyncPass } from '../lib/sync/sync-engine'
 import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
 import { runMerge } from '../lib/sync/merge-service'
 import { bulkUploadCards, mergeProfileSettings } from '../lib/sync/merge-api'
+import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
+import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
+import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
 import { BACKEND_URL } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
+import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
 import * as outboxRepo from '../lib/storage/outbox-repository'
@@ -47,6 +51,32 @@ async function clearSyncAlarm() {
 
 const apiDeps = { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL }
 
+// Single-flight refresh state (AC6): one in-flight POST /auth/refresh shared
+// across concurrent authenticated calls. Owned here, in the worker module, and
+// handed to runAuthorized via the get/set accessors below.
+let inFlightRefresh: Promise<RefreshResult> | null = null
+
+// Sign-out epoch: bumped at the start of every sign-out so an in-flight refresh
+// cannot resurrect the just-cleared session by writing the refreshed tokens back
+// (a refresh racing an explicit Sign out — the tokens must be gone afterwards,
+// NFR13). runAuthorized captures it when a refresh starts and re-checks before
+// persisting.
+let signOutEpoch = 0
+
+// The ONE refresh-aware request path deps (AC12). Every authenticated worker→Node
+// call runs through runAuthorized(authedRequestDeps, ...). The worker owns the
+// tokens (NFR13): getSession/setSession are the session repo; refresh calls the
+// public POST /auth/refresh; onSessionLost is the involuntary sign-out routine.
+const authedRequestDeps: AuthedRequestDeps = {
+  getSession: () => authSessionRepo.getSession(),
+  setSession: (session) => authSessionRepo.setSession(session),
+  refresh: (refreshToken) => refreshSession(apiDeps, refreshToken),
+  onSessionLost: () => performSignOut({ involuntary: true }),
+  getInFlightRefresh: () => inFlightRefresh,
+  setInFlightRefresh: (p) => { inFlightRefresh = p },
+  getSignOutEpoch: () => signOutEpoch,
+}
+
 // Guard against concurrent runSync calls: outboxRepo.watch fires on every
 // dequeueOp write, so an N-op flush would otherwise spawn N-1 duplicate passes.
 let syncInFlight = false
@@ -59,9 +89,12 @@ async function runSync() {
       getSession: () => authSessionRepo.getSession(),
       getOutbox: () => outboxRepo.getAll(),
       dequeueOp: (op) => outboxRepo.dequeue(op),
-      postCard: (token, card) => postCard(apiDeps, token, card),
-      deleteCard: (token, id) => deleteCard(apiDeps, token, id),
-      listCards: (token) => listCards(apiDeps, token),
+      // All authenticated calls flow through runAuthorized (AC12): it re-reads the
+      // session and owns the 401 refresh/retry, so the token passed in by the
+      // SyncEngine is unused — the wrapper always uses the freshest access token.
+      postCard: (_token, card) => runAuthorized(authedRequestDeps, (token) => postCard(apiDeps, token, card)),
+      deleteCard: (_token, id) => runAuthorized(authedRequestDeps, (token) => deleteCard(apiDeps, token, id)),
+      listCards: (_token) => runAuthorized(authedRequestDeps, (token) => listCards(apiDeps, token)),
       applyHydration: (cards) => cardsRepo.setAll(cards),
     })
 
@@ -92,15 +125,65 @@ async function runMergeOnce() {
       markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
       getLocalCards: () => cardsRepo.getAll(),
       getLocalSettings: () => settingsRepo.getSettings(),
-      bulkUploadCards: (token, cards) => bulkUploadCards(apiDeps, token, cards),
-      mergeProfileSettings: (token, settings) =>
-        mergeProfileSettings(apiDeps, token, settings),
+      // Route the merge's authenticated calls through the same refresh wrapper
+      // (AC12) — the "NO token refresh — Story 3.6" note in merge-api is now here.
+      bulkUploadCards: (_token, cards) =>
+        runAuthorized(authedRequestDeps, (token) => bulkUploadCards(apiDeps, token, cards)),
+      mergeProfileSettings: (_token, settings) =>
+        runAuthorized(authedRequestDeps, (token) => mergeProfileSettings(apiDeps, token, settings)),
     })
     if (result.status === 'failed') {
       console.warn('[SayAgain] first-sign-in merge failed; will retry on next sign-in')
     }
   } catch (err) {
     console.error('[SayAgain] first-sign-in merge threw', err)
+  }
+}
+
+// Worker-side sign-out deps for the shared, pure performSignOut routine (AC4/7/9,
+// AC14). The worker owns the tokens (NFR13); the card cache is cleared via
+// cardsRepo.setAll([]); merged-user-ids and the outbox are deliberately untouched.
+const signOutDeps: SignOutDeps = {
+  getSession: () => authSessionRepo.getSession(),
+  clearSession: () => authSessionRepo.clearSession(),
+  clearCardCache: () => cardsRepo.setAll([]),
+  signOutRemote: async (accessToken) => {
+    await fetch(`${BACKEND_URL}/auth/signout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    })
+  },
+  broadcastSessionChanged: (reason) => broadcastSessionChanged(reason),
+}
+
+function performSignOut(opts: { involuntary: boolean }): Promise<void> {
+  // Bump BEFORE clearing so an in-flight refresh's pre-persist check sees it and
+  // won't write the refreshed session back over this sign-out (E1).
+  signOutEpoch += 1
+  return runSignOut(signOutDeps, opts)
+}
+
+// The ONLY worker→content push (AC15). Notify every open YouTube tab so its
+// sidebar re-pulls auth/get-session. `tabs.query({ url })` works under the
+// existing youtube.com host permission (no `tabs` permission needed — Task 0).
+// A tab with no content-script listener is fine — swallow the per-tab error.
+async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
+  const message: AuthMessage = { type: 'auth/session-changed', reason }
+  try {
+    const tabs = await browser.tabs.query({ url: '*://*.youtube.com/*' })
+    await Promise.all(
+      tabs.map((tab) =>
+        tab.id === undefined
+          ? Promise.resolve()
+          : browser.tabs.sendMessage(tab.id, message).catch(() => {}),
+      ),
+    )
+  } catch (err) {
+    console.error('[SayAgain] failed to broadcast session change', err)
   }
 }
 
@@ -169,6 +252,13 @@ export default defineBackground(() => {
         .then(async () => {
           // Respond immediately — the auth page must not block on the merge.
           sendResponse({ ok: true } satisfies AuthMessageResponse)
+          // Tell every open YouTube tab to re-pull so the sidebar shows the
+          // signed-in header immediately (no reason → no prompt). Sign-in happens
+          // on a separate tab, so without this the sidebar would only update on the
+          // next re-mount/reload.
+          broadcastSessionChanged().catch((err) =>
+            console.error('[SayAgain] failed to broadcast sign-in', err),
+          )
           // First-sign-in merge runs once per account BEFORE steady-state sync
           // so the once-guard is set and the bulk upload lands before hydrate.
           await runMergeOnce()
@@ -180,31 +270,37 @@ export default defineBackground(() => {
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
         })
     } else if (msg?.type === 'auth/signout') {
-      // Best-effort server-side revoke; local clear always happens.
-      // Card-cache clear is Story 3.6 (scope fence).
-      authSessionRepo
-        .getSession()
-        .then(async (session) => {
-          if (session) {
-            try {
-              await fetch(`${BACKEND_URL}/auth/signout`, {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${session.accessToken}`,
-                  'Content-Type': 'application/json',
-                },
-                body: '{}',
-              })
-            } catch (err) {
-              console.error('[SayAgain] sign-out network call failed (clearing locally anyway)', err)
-            }
-          }
-          await authSessionRepo.clearSession()
+      // Explicit sign-out (AC4): revoke server-side + clear session + clear the
+      // card cache + broadcast — the shared performSignOut routine.
+      performSignOut({ involuntary: false })
+        .then(() => {
           sendResponse({ ok: true } satisfies AuthMessageResponse)
         })
         .catch((err) => {
           console.error('[SayAgain] sign-out failed', err)
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
+        })
+    } else if (msg?.type === 'auth/open-auth-page') {
+      // The sidebar (content script) has no browser.tabs — the worker opens the
+      // auth page on its behalf (AC1/AC16, replacing the deleted popup's role).
+      browser.tabs
+        .create({ url: browser.runtime.getURL('/auth.html') })
+        .then(() => sendResponse({ ok: true } satisfies AuthMessageResponse))
+        .catch((err) => {
+          console.error('[SayAgain] failed to open auth page', err)
+          sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
+        })
+    } else if (msg?.type === 'auth/get-session') {
+      // Sanitized pull (AC10, NFR13): toSessionView returns ONLY signedIn/email/
+      // isPro — the tokens NEVER leave the worker.
+      authSessionRepo
+        .getSession()
+        .then((session) => {
+          sendResponse(toSessionView(session))
+        })
+        .catch((err) => {
+          console.error('[SayAgain] get-session failed', err)
+          sendResponse(toSessionView(null))
         })
     } else {
       // Unknown message type — respond immediately so the caller doesn't hang waiting for the port.

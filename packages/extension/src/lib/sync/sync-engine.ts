@@ -4,7 +4,7 @@
 import type { Card } from '@say-again/shared'
 import type { AuthSession } from '@say-again/shared'
 import type { OutboxOp } from '../storage/outbox-repository'
-import type { CardApiResult } from './cards-api'
+import type { CardApiResult, CardListResult } from './cards-api'
 
 export interface SyncPassDeps {
   getSession(): Promise<AuthSession | null>
@@ -12,7 +12,7 @@ export interface SyncPassDeps {
   dequeueOp(op: OutboxOp): Promise<void>
   postCard(token: string, card: Card): Promise<CardApiResult>
   deleteCard(token: string, id: string): Promise<CardApiResult>
-  listCards(token: string): Promise<Card[] | null>
+  listCards(token: string): Promise<CardListResult>
   applyHydration(cards: Card[]): Promise<void>
 }
 
@@ -67,9 +67,12 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
   // must not be overwritten by a hydration that includes the deleted card).
   let hydrated = false
   if (failedCount === 0) {
-    const cards = await deps.listCards(token)
-    if (cards !== null) {
-      await deps.applyHydration(cards)
+    // listCards now flows through the refresh wrapper (AC13): a 401 triggers a
+    // refresh + retry inside the injected listCards; a malformed body surfaces as
+    // a non-401 failure and simply skips hydration (no session loss).
+    const listResult = await deps.listCards(token)
+    if (listResult.ok) {
+      await deps.applyHydration(listResult.cards)
       hydrated = true
     }
   }

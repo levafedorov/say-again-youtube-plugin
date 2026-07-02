@@ -48,8 +48,10 @@ import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
+import { useAuthStore } from '../../stores/auth'
 import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
+import type { AuthMessage } from '../../lib/messaging/auth-message'
 
 const degraded = ref(false)
 const showFirstRun = ref(false)
@@ -64,7 +66,10 @@ const adapter = new YouTubePlayerAdapter()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
+const authStore = useAuthStore()
 const { translationState, translate, resetTranslation } = useTranslation()
+// Worker→content push listener (AC15): the only push in the otherwise-pull model.
+let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
 const timingSource = createMainWorldBodyTimingSource()
 
@@ -102,6 +107,33 @@ onMounted(() => {
   unwatchCards = cardsRepo.watch((cards) => phrasesStore.setCards(cards))
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
+  // Pull the auth session on open (DD-09 "pull on open"). Re-pulls after sign-out
+  // (authStore.signOut) and after a session-changed push (below); a fresh sign-in
+  // on the auth page is picked up when the user returns and the sidebar re-mounts.
+  authStore.refresh().catch((err) => console.error('[SayAgain] failed to pull auth session', err))
+  // Listen for the worker's involuntary sign-out push (AC15): re-pull, and on an
+  // expired session raise the non-blocking sign-in prompt. Scoped to auth messages
+  // only; ignores everything else. Torn down in onUnmounted.
+  authMessageListener = (message: unknown, _sender, sendResponse) => {
+    const msg = message as AuthMessage
+    if (msg?.type === 'auth/session-changed') {
+      authStore.refresh().catch((err) => console.error('[SayAgain] auth re-pull failed', err))
+      if (msg.reason === 'expired') authStore.showSignInPrompt()
+    }
+    // Fire-and-forget push — no meaningful reply, but respond IMMEDIATELY so the
+    // worker's broadcast (tabs.sendMessage → awaited Promise.all in
+    // broadcastSessionChanged) settles at once. Returning `true` WITHOUT calling
+    // sendResponse keeps the message channel open, which can leave that Promise.all
+    // pending and — because broadcastSessionChanged is awaited inside performSignOut
+    // → runAuthorized → runSync — wedge `syncInFlight=true` permanently on an
+    // involuntary sign-out. WXT's listener type still wants `true`.
+    sendResponse(undefined)
+    return true
+  }
+  browser.runtime.onMessage.addListener(authMessageListener)
+  // Phrase-card dismissal (Story 1.2): Escape clears the selection; a mousedown
+  // outside our shadow-root UI dismisses the card (this also stops repeated Saves
+  // from piling up duplicate cards). Both are torn down in onUnmounted.
   document.addEventListener('keydown', onEscape)
   document.addEventListener('mousedown', onOutsideClick)
 })
@@ -109,6 +141,10 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onEscape)
   document.removeEventListener('mousedown', onOutsideClick)
+  if (authMessageListener) {
+    browser.runtime.onMessage.removeListener(authMessageListener)
+    authMessageListener = null
+  }
   unwatchCards?.()
   unwatchCards = null
   timingSource.disconnect()

@@ -20,6 +20,7 @@ function makeProvider(overrides: Partial<IdentityProvider> = {}): IdentityProvid
     signUp: vi.fn(async () => {}),
     confirmEmail: vi.fn(async () => MOCK_SESSION),
     signIn: vi.fn(async () => MOCK_SESSION),
+    refreshSession: vi.fn(async () => MOCK_SESSION),
     signOut: vi.fn(async () => {}),
     getGoogleAuthorizeUrl: vi.fn(async () => MOCK_GOOGLE_URL),
     requestPasswordReset: vi.fn(async () => {}),
@@ -231,6 +232,64 @@ describe('POST /auth/signout (AC7, AC10)', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
     expect(provider.signOut).toHaveBeenCalledWith('access-token-xyz')
+  })
+})
+
+describe('POST /auth/refresh (Story 3.6 AC5, AC8, AC9, AC11)', () => {
+  it('AC5: returns a fresh AuthSession when provider.refreshSession resolves', async () => {
+    const provider = makeProvider()
+    const res = await postJson(buildApp(provider), '/refresh', { refreshToken: 'refresh-token-xyz' })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.accessToken).toBe('access-token-xyz')
+    expect(body.refreshToken).toBe('refresh-token-xyz')
+    expect(provider.refreshSession).toHaveBeenCalledWith('refresh-token-xyz')
+  })
+
+  it('AC11: is publicly accessible — no auth header required', async () => {
+    // Even under a middleware that would reject any Authorization, /refresh works:
+    // the access token is expired at refresh time, so it must not be gated.
+    const app = buildApp(makeProvider(), unauthorizedMiddleware)
+    const res = await app.request('/auth/refresh', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: 'refresh-token-xyz' }),
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('returns 400 validation_failed for a missing refreshToken', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/refresh', {})
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('returns 400 validation_failed for an empty refreshToken', async () => {
+    const res = await postJson(buildApp(makeProvider()), '/refresh', { refreshToken: '' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+  })
+
+  it('AC9: rejected refresh token → provider throws unauthenticated → 401', async () => {
+    const provider = makeProvider({
+      refreshSession: vi.fn(async () => {
+        throw unauthenticated('Session expired. Please sign in again.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/refresh', { refreshToken: 'revoked' })
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('unauthenticated')
+  })
+
+  it('AC8: Auth outage → provider throws serviceUnavailable → 503', async () => {
+    const provider = makeProvider({
+      refreshSession: vi.fn(async () => {
+        throw serviceUnavailable('Session refresh is temporarily unavailable.')
+      }),
+    })
+    const res = await postJson(buildApp(provider), '/refresh', { refreshToken: 'refresh-token-xyz' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).error.code).toBe('service_unavailable')
   })
 })
 

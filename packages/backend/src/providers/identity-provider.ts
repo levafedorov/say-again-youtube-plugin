@@ -1,7 +1,7 @@
 // IdentityProvider boundary over Supabase Auth (DD §5.2, AC 1–4, 7).
 // The HTTP layer depends only on the IdentityProvider interface — the Supabase
 // implementation is swapped out for a mock in tests (DD-11, inject-collaborators).
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import type { AuthSession } from '@say-again/shared'
 import { unauthenticated, serviceUnavailable, validationFailed } from '../services/errors.js'
 
@@ -9,6 +9,7 @@ export interface IdentityProvider {
   signUp(email: string, password: string): Promise<void>
   confirmEmail(email: string, code: string): Promise<AuthSession>
   signIn(email: string, password: string): Promise<AuthSession>
+  refreshSession(refreshToken: string): Promise<AuthSession>
   signOut(accessToken: string): Promise<void>
   getGoogleAuthorizeUrl(redirectTo: string): Promise<string>
   requestPasswordReset(email: string): Promise<void>
@@ -28,6 +29,25 @@ function isUnauthedError(msg: string): boolean {
     INVALID_CREDENTIAL_PATTERNS.some((p) => lower.includes(p)) ||
     INVALID_OTP_PATTERNS.some((p) => lower.includes(p))
   )
+}
+
+// The entire AC8-vs-AC9 decision (Task 0). A refresh failure is a TRANSIENT outage
+// (AC8 → 503, keep running on cache, NO sign-out) ONLY when it is a network/
+// retryable error, a 5xx from the Auth server, or a 429 rate-limit. EVERYTHING
+// ELSE — any other 4xx auth error: the refresh token is invalid, revoked, or
+// expired — is a DEFINITIVE reject (AC9 → 401, sign out). We classify by error
+// TYPE/STATUS, not by message text: supabase-js flags network+5xx as
+// AuthRetryableFetchError and carries the HTTP status on AuthApiError. A 429
+// (`over_request_rate_limit`) is NOT retryable per supabase-js but is transient —
+// treating it as a reject would sign a valid user out during a refresh burst
+// (exactly when a 429 is most likely). Defaulting any OTHER unclassified auth
+// error to REJECT (not outage) is deliberate — a mis-classified outage would loop
+// forever refreshing a dead session, while a real transient error is caught here.
+function isTransientRefreshError(error: unknown): boolean {
+  if (isAuthRetryableFetchError(error)) return true
+  const status = (error as { status?: number }).status
+  if (typeof status === 'number' && (status >= 500 || status === 429)) return true
+  return (error as { code?: string }).code === 'over_request_rate_limit'
 }
 
 function toAuthSession(session: {
@@ -101,6 +121,23 @@ export function createSupabaseIdentityProvider(
         throw serviceUnavailable('Sign-in is temporarily unavailable.', error)
       }
       if (!data.session) throw unauthenticated('No session returned after sign-in.')
+      return toAuthSession(data.session)
+    },
+
+    async refreshSession(refreshToken) {
+      // Fresh per-operation client (Story 3.5 factory) — a refresh must not
+      // pollute the service-role data client. Supabase rotates the refresh token
+      // by default, so the response carries a NEW refresh token; toAuthSession
+      // maps the whole new session and the worker persists it (AC5/AC11).
+      const client = createClient()
+      const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken })
+      if (error) {
+        if (isTransientRefreshError(error)) {
+          throw serviceUnavailable('Session refresh is temporarily unavailable.', error)
+        }
+        throw unauthenticated('Session expired. Please sign in again.', error)
+      }
+      if (!data.session) throw unauthenticated('No session returned after refresh.')
       return toAuthSession(data.session)
     },
 

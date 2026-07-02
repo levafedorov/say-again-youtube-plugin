@@ -5,6 +5,9 @@
     <div :class="$style.header">
       <span v-if="uiStore.sidebarOpen" :class="$style.brand">SayAgain</span>
       <div :class="$style.headerActions">
+        <!-- Account control: the sole auth surface (DD-09). Visible expanded or
+             collapsed; reads only from authStore (NFR13). -->
+        <SidebarAccount />
         <button
           v-if="uiStore.sidebarOpen"
           :class="$style.toggle"
@@ -65,6 +68,15 @@
       </p>
       <p v-else :class="$style.counter">{{ phrasesStore.remaining }} of {{ FREE_CARD_LIMIT }} cards remaining</p>
 
+      <!-- Non-blocking sign-in prompt after an involuntary sign-out (AC15, DD §4.9).
+           Never a modal — a dismissible inline notice. -->
+      <p v-if="authStore.sessionLostPrompt" :class="$style.notice">
+        Your session ended.
+        <button :class="$style.noticeLink" @click="openAuthPage">Sign in</button>
+        ·
+        <button :class="$style.noticeLink" @click="authStore.dismissPrompt()">Dismiss</button>
+      </p>
+
       <!-- Non-blocking messages for sidebar-originated actions (DD §4.9). -->
       <p v-if="navigatingAway" :class="$style.notice">Loading the saved video…</p>
       <p v-else-if="actionError" :class="$style.notice">{{ actionError }}</p>
@@ -108,17 +120,26 @@
 import { computed, ref, onUnmounted } from 'vue'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import LanguagePicker from './LanguagePicker.vue'
+import SidebarAccount from './SidebarAccount.vue'
 import type { VideoPlayerAdapter } from '../lib/adapters/video-player-adapter'
 import type { StoredCard } from '../lib/storage/card'
 import { usePhrasesStore, FREE_CARD_LIMIT } from '../stores/phrases'
 import { useUiStore } from '../stores/ui'
 import { useSettingsStore } from '../stores/settings'
+import { useAuthStore } from '../stores/auth'
+import { openAuthPage as requestOpenAuthPage } from '../lib/messaging/auth-client'
 
 const props = defineProps<{ adapter: VideoPlayerAdapter }>()
 
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
+const authStore = useAuthStore()
+
+// Ask the worker to open the auth page (AC1/AC15) — content script has no browser.tabs.
+function openAuthPage() {
+  requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
+}
 
 // Read once at setup. The Vue app re-mounts per /watch SPA navigation (Story
 // 1.1), so this re-reads the new video on each navigation — which is what makes
@@ -313,6 +334,21 @@ onUnmounted(() => {
   margin: 0 0 8px;
   font-size: 13px;
   color: #ffd27f;
+}
+
+/* Inline actions inside the sign-in prompt notice (AC15) — link-styled buttons. */
+.noticeLink {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: #6ea8fe;
+  font-size: 13px;
+  padding: 0 2px;
+}
+
+.noticeLink:hover {
+  color: #9ec5ff;
+  text-decoration: underline;
 }
 
 /* Remaining-count status (DD-07): muted/secondary, like .filter/.empty. */

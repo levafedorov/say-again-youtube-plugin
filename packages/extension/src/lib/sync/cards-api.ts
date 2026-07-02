@@ -17,7 +17,12 @@ export type CardApiErrorCode =
   | 'not_found'
   | 'internal'
 
-export type CardApiResult = { ok: true } | { ok: false; code: CardApiErrorCode }
+export type CardApiFailure = { ok: false; code: CardApiErrorCode }
+export type CardApiResult = { ok: true } | CardApiFailure
+// listCards carries a payload on success but must expose the SAME failure shape
+// (incl. `unauthenticated`) so the refresh wrapper can trigger on an expired token
+// during hydration (AC13). A malformed/non-array body is a NON-401 non-fatal skip.
+export type CardListResult = { ok: true; cards: Card[] } | CardApiFailure
 
 // Exported so merge-api.ts (Story 3.5) reuses the same error mapping.
 export function parseErrorCode(json: unknown): CardApiErrorCode {
@@ -74,24 +79,27 @@ export async function deleteCard(
 export async function listCards(
   deps: CardApiDeps,
   token: string,
-): Promise<Card[] | null> {
+): Promise<CardListResult> {
   try {
     const res = await deps.fetch(`${deps.baseUrl}/cards`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
     })
-    if (!res.ok) return null
+    // Surface the real error code (incl. `unauthenticated`) so the refresh wrapper
+    // can refresh + retry hydration on an expired token (AC13).
+    if (!res.ok) return { ok: false, code: parseErrorCode(await res.json().catch(() => ({}))) }
     const json: unknown = await res.json()
-    // Validate the response array against the shared schema; drop malformed items.
-    if (!Array.isArray(json)) return null
+    // A malformed/non-array body or schema-invalid items drop hydration but are
+    // NOT a session loss — map to a non-401 code so the wrapper leaves it alone.
+    if (!Array.isArray(json)) return { ok: false, code: 'internal' }
     const results = json.map((item) => CardSchema.safeParse(item))
     const invalidCount = results.filter((r) => !r.success).length
     if (invalidCount > 0) {
       console.warn(`[SayAgain] listCards: ${invalidCount} item(s) failed schema — skipping hydration`)
-      return null
+      return { ok: false, code: 'internal' }
     }
-    return results.map((r) => (r as { success: true; data: Card }).data)
+    return { ok: true, cards: results.map((r) => (r as { success: true; data: Card }).data) }
   } catch {
-    return null
+    return { ok: false, code: 'network_error' }
   }
 }

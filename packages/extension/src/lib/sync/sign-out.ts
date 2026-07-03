@@ -14,6 +14,15 @@ export interface SignOutDeps {
   // Clear the PROFILE CACHE (Story 3.7 AC8) — a signed-out user has no cloud
   // profile; a stale subscription/settings view must not leak across accounts.
   clearProfileCache(): Promise<void>
+  // Clear the OUTBOX (cross-account leak fix, Epic 3 retro 2026-07-02). Pending
+  // card ops belong to the account that enqueued them; if left in place they would
+  // flush under the NEXT account to sign in on this device (account A's phrase
+  // uploaded to account B). The card cache is already cleared above, so a never-
+  // synced op has no local card to recover anyway — dropping it is strictly safer
+  // than leaking it. Anonymous saves after sign-out repopulate a fresh outbox and
+  // reach the next account via the first-sign-in MergeService, so this does not
+  // touch the anonymous overlap. (Only merged-user-ids survives — see below.)
+  clearOutbox(): Promise<void>
   // Best-effort server-side revoke (POST /auth/signout). Explicit case only.
   signOutRemote(accessToken: string): Promise<void>
   // Broadcast auth/session-changed so every open sidebar re-pulls (AC15).
@@ -48,7 +57,14 @@ export async function performSignOut(
   } catch (err) {
     console.error('[SayAgain] failed to clear the profile cache on sign-out', err)
   }
-  // NEVER clear merged-user-ids (Story 3.5 AC6) or the outbox (DD-09) — those are
-  // simply not touched here (this routine only clears session + card + profile cache).
+  // Outbox clear, guarded the same way: a storage-write failure must NOT skip the
+  // broadcast below (cross-account leak fix — see clearOutbox in SignOutDeps).
+  try {
+    await deps.clearOutbox()
+  } catch (err) {
+    console.error('[SayAgain] failed to clear the outbox on sign-out', err)
+  }
+  // NEVER clear merged-user-ids (Story 3.5 AC6) — it must survive sign-out so a
+  // re-sign-in to the SAME account does not re-run the first-sign-in merge.
   await deps.broadcastSessionChanged(involuntary ? 'expired' : undefined)
 }

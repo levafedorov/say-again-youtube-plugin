@@ -41,6 +41,7 @@ project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 last_updated: 2026-07-02
+# Epic 3 retrospective done (7/7 stories); retro saved epic-3-retro-2026-07-02.md; significant discovery: Story 4.3 in epics.md references the deleted popup — rewrite for the sidebar before create-story 4.1 (Lev's decision) — 2026-07-02
 # Story 3.7 manual E2E gate PASSED (Lev): live cross-device settings sync + offline read-only verified on real devices — AC1–AC4 acceptance gate cleared — 2026-07-02
 # Story 3.7 code review complete (6 patches applied, 0 AC violations, 3 dismissed; data-loss PATCH guard, revert-on-any-failure, worker-unreachable revert, hydrate-vs-PATCH race, signed-in fallback view, missing-row not_found), merged to mvp-code-qa, status → done — 2026-07-02 (backend 128 + extension 276 tests green, both typechecks + WXT build clean)
 # Story 3.7 implementation complete, moved to review — 2026-07-02 (GET/PATCH /profile + worker down/up-sync + offline read-only + data-driven isPro; backend 124 + extension 272 tests green, WXT build clean; live cross-device + offline E2E is Lev's manual gate; T-46 added; on branch story/3-7-cloud-settings-sync)
@@ -96,7 +97,7 @@ development_status:
   3-5-first-sign-in-local-cloud-upload: done
   3-6-popup-and-session-management: done
   3-7-cloud-settings-sync: done
-  epic-3-retrospective: optional
+  epic-3-retrospective: done
 
   # Epic 4: Subscription & Card Limit Upgrade
   epic-4: backlog

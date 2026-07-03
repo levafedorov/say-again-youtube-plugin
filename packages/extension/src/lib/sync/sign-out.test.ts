@@ -15,6 +15,7 @@ function makeDeps(overrides: Partial<SignOutDeps> = {}): SignOutDeps {
     clearSession: vi.fn(async () => {}),
     clearCardCache: vi.fn(async () => {}),
     clearProfileCache: vi.fn(async () => {}),
+    clearOutbox: vi.fn(async () => {}),
     signOutRemote: vi.fn(async () => {}),
     broadcastSessionChanged: vi.fn(async () => {}),
     ...overrides,
@@ -29,12 +30,23 @@ describe('performSignOut — explicit (AC4)', () => {
     expect(deps.clearSession).toHaveBeenCalledOnce()
     expect(deps.clearCardCache).toHaveBeenCalledOnce()
     expect(deps.clearProfileCache).toHaveBeenCalledOnce()
+    expect(deps.clearOutbox).toHaveBeenCalledOnce()
     expect(deps.broadcastSessionChanged).toHaveBeenCalledWith(undefined)
   })
 
   it('a failed profile-cache clear still broadcasts (guarded like the card cache, AC8)', async () => {
     const deps = makeDeps({
       clearProfileCache: vi.fn(async () => { throw new Error('storage down') }),
+    })
+    await performSignOut(deps, { involuntary: false })
+    expect(deps.clearSession).toHaveBeenCalledOnce()
+    expect(deps.clearOutbox).toHaveBeenCalledOnce()
+    expect(deps.broadcastSessionChanged).toHaveBeenCalledWith(undefined)
+  })
+
+  it('a failed outbox clear still broadcasts (guarded — must not strand open sidebars)', async () => {
+    const deps = makeDeps({
+      clearOutbox: vi.fn(async () => { throw new Error('storage down') }),
     })
     await performSignOut(deps, { involuntary: false })
     expect(deps.clearSession).toHaveBeenCalledOnce()
@@ -56,6 +68,7 @@ describe('performSignOut — involuntary (AC7/AC9)', () => {
     expect(deps.signOutRemote).not.toHaveBeenCalled()
     expect(deps.clearSession).toHaveBeenCalledOnce()
     expect(deps.clearCardCache).toHaveBeenCalledOnce()
+    expect(deps.clearOutbox).toHaveBeenCalledOnce()
     expect(deps.broadcastSessionChanged).toHaveBeenCalledWith('expired')
   })
 })

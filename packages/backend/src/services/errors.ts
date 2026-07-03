@@ -47,3 +47,10 @@ export function serviceUnavailable(
 ): DomainError {
   return new DomainError('service_unavailable', message, cause)
 }
+
+export function rateLimited(
+  message = 'Too many attempts. Please wait a bit and try again.',
+  cause?: unknown,
+): DomainError {
+  return new DomainError('rate_limited', message, cause)
+}

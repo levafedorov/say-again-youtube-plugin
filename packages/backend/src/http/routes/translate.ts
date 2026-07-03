@@ -6,6 +6,12 @@ import { Hono } from 'hono'
 import { TranslateRequestSchema, type TranslateResponse } from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
 import type { TranslationService } from '../../services/translation-service.js'
+import type { RateLimiter, RateLimitPolicy } from '../middleware/rate-limit.js'
+import type { MiddlewareHandler } from 'hono'
+
+// /translate is public and triggers a PAID vendor call — throttle per IP to blunt
+// cost-amplification abuse (Epic 3 retro audit). Generous for real subtitle use.
+export const TRANSLATE_RATE_LIMIT: RateLimitPolicy = { limit: 30, windowMs: 60_000 }
 
 interface ZodIssue {
   path: PropertyKey[]
@@ -22,10 +28,18 @@ function formatIssues(issues: ZodIssue[]): string {
     .join('; ')
 }
 
-export function createTranslateRoute(service: TranslationService): Hono {
+export function createTranslateRoute(
+  service: TranslationService,
+  rateLimit?: RateLimiter,
+): Hono {
   const route = new Hono()
 
-  route.post('/', async (c) => {
+  const passthrough: MiddlewareHandler = async (_c, next) => { await next() }
+  const rl: MiddlewareHandler = rateLimit
+    ? rateLimit.middleware('translate', TRANSLATE_RATE_LIMIT)
+    : passthrough
+
+  route.post('/', rl, async (c) => {
     let raw: unknown
     try {
       raw = await c.req.json()

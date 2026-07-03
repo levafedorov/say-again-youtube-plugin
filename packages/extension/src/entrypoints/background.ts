@@ -163,12 +163,15 @@ async function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
 
 // Worker-side sign-out deps for the shared, pure performSignOut routine (AC4/7/9,
 // AC14). The worker owns the tokens (NFR13); the card cache is cleared via
-// cardsRepo.setAll([]); merged-user-ids and the outbox are deliberately untouched.
+// cardsRepo.setAll([]); the outbox is cleared so pending ops can't flush under the
+// next account (cross-account leak fix, Epic 3 retro 2026-07-02); only
+// merged-user-ids is deliberately untouched (Story 3.5 AC6).
 const signOutDeps: SignOutDeps = {
   getSession: () => authSessionRepo.getSession(),
   clearSession: () => authSessionRepo.clearSession(),
   clearCardCache: () => cardsRepo.setAll([]),
   clearProfileCache: () => profileCacheRepo.clearCachedProfile(),
+  clearOutbox: () => outboxRepo.clear(),
   signOutRemote: async (accessToken) => {
     await fetch(`${BACKEND_URL}/auth/signout`, {
       method: 'POST',

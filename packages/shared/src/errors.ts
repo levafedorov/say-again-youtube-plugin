@@ -8,6 +8,7 @@ export type ErrorCode =
   | 'validation_failed'
   | 'limit_reached'
   | 'not_found'
+  | 'rate_limited'
   | 'translation_unavailable'
   | 'service_unavailable'
   | 'internal'

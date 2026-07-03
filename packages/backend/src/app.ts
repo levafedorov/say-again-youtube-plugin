@@ -15,6 +15,7 @@ import type { IdentityProvider } from './providers/identity-provider.js'
 import type { CardsService } from './services/cards-service.js'
 import type { ProfilesService } from './services/profiles-service.js'
 import type { MiddlewareHandler } from 'hono'
+import type { RateLimiter } from './http/middleware/rate-limit.js'
 
 export interface AppDeps {
   translationService: TranslationService
@@ -22,6 +23,10 @@ export interface AppDeps {
   cardsService: CardsService
   profilesService: ProfilesService
   requireAuth: MiddlewareHandler
+  // Optional per-IP rate limiter for the public routes (auth + translate). When
+  // omitted (unit tests), those routes run unthrottled exactly as before; index.ts
+  // injects a real limiter in production (Epic 3 retro audit).
+  rateLimit?: RateLimiter
 }
 
 // Hard cap on the request body, enforced BEFORE JSON.parse runs. The 1000-char
@@ -45,8 +50,8 @@ export function createApp(deps: AppDeps): Hono {
       },
     }),
   )
-  app.route('/translate', createTranslateRoute(deps.translationService))
-  app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth))
+  app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
+  app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))
   app.route('/profile', createProfileRoute(deps.profilesService, deps.requireAuth))
 

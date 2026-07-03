@@ -15,6 +15,25 @@ import {
 import { validationFailed, unauthenticated } from '../../services/errors.js'
 import type { IdentityProvider } from '../../providers/identity-provider.js'
 import type { MiddlewareHandler } from 'hono'
+import type { RateLimiter, RateLimitPolicy } from '../middleware/rate-limit.js'
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+
+// Per-IP rate-limit policies for the public auth routes (Epic 3 retro audit).
+// Tuned to be generous for legitimate use but to blunt brute force / spam:
+// the OTP routes (confirm-email, password-update) and signin are the sharpest
+// targets. /refresh is generous (the worker single-flights it) and a 429 there is
+// treated by the extension as a transient outage — never a sign-out (refresh-api).
+export const AUTH_RATE_LIMITS: Record<string, RateLimitPolicy> = {
+  signup: { limit: 5, windowMs: HOUR },
+  signin: { limit: 10, windowMs: 15 * MIN },
+  confirmEmail: { limit: 10, windowMs: 15 * MIN },
+  refresh: { limit: 60, windowMs: 5 * MIN },
+  oauthGoogle: { limit: 30, windowMs: 15 * MIN },
+  passwordReset: { limit: 5, windowMs: HOUR },
+  passwordUpdate: { limit: 10, windowMs: 15 * MIN },
+}
 
 interface ZodIssue {
   path: PropertyKey[]
@@ -41,10 +60,19 @@ async function parseJson(c: { req: { json(): Promise<unknown> } }): Promise<unkn
 export function createAuthRoute(
   provider: IdentityProvider,
   requireAuth: MiddlewareHandler,
+  rateLimit?: RateLimiter,
 ): Hono {
   const route = new Hono()
 
-  route.post('/signup', async (c) => {
+  // Rate-limit middleware for a route, or a passthrough when no limiter is
+  // injected (unit tests build the app without one, keeping behavior unchanged).
+  // Returns a single MiddlewareHandler so Hono's fixed-arity .post overloads
+  // resolve (a spread array does not).
+  const passthrough: MiddlewareHandler = async (_c, next) => { await next() }
+  const rl = (bucket: string, policy: RateLimitPolicy): MiddlewareHandler =>
+    rateLimit ? rateLimit.middleware(bucket, policy) : passthrough
+
+  route.post('/signup', rl('auth:signup', AUTH_RATE_LIMITS.signup), async (c) => {
     const raw = await parseJson(c)
     const parsed = SignUpRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -54,7 +82,7 @@ export function createAuthRoute(
     return c.json({ ok: true })
   })
 
-  route.post('/confirm-email', async (c) => {
+  route.post('/confirm-email', rl('auth:confirm-email', AUTH_RATE_LIMITS.confirmEmail), async (c) => {
     const raw = await parseJson(c)
     const parsed = ConfirmEmailRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -67,7 +95,7 @@ export function createAuthRoute(
     return c.json(session)
   })
 
-  route.post('/signin', async (c) => {
+  route.post('/signin', rl('auth:signin', AUTH_RATE_LIMITS.signin), async (c) => {
     const raw = await parseJson(c)
     const parsed = SignInRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -86,7 +114,7 @@ export function createAuthRoute(
   // return the same shape as /signin. A rejected refresh token surfaces as 401
   // (worker signs out, AC9); an Auth outage as 503 (worker keeps running, AC8) —
   // that mapping lives in IdentityProvider.refreshSession.
-  route.post('/refresh', async (c) => {
+  route.post('/refresh', rl('auth:refresh', AUTH_RATE_LIMITS.refresh), async (c) => {
     const raw = await parseJson(c)
     const parsed = RefreshRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -96,7 +124,7 @@ export function createAuthRoute(
     return c.json(session)
   })
 
-  route.post('/oauth/google', async (c) => {
+  route.post('/oauth/google', rl('auth:oauth-google', AUTH_RATE_LIMITS.oauthGoogle), async (c) => {
     const raw = await parseJson(c)
     const parsed = OAuthRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -106,7 +134,7 @@ export function createAuthRoute(
     return c.json({ url })
   })
 
-  route.post('/password-reset', async (c) => {
+  route.post('/password-reset', rl('auth:password-reset', AUTH_RATE_LIMITS.passwordReset), async (c) => {
     const raw = await parseJson(c)
     const parsed = PasswordResetRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -116,7 +144,7 @@ export function createAuthRoute(
     return c.json({ ok: true })
   })
 
-  route.post('/password-update', async (c) => {
+  route.post('/password-update', rl('auth:password-update', AUTH_RATE_LIMITS.passwordUpdate), async (c) => {
     const raw = await parseJson(c)
     const parsed = PasswordUpdateRequestSchema.safeParse(raw)
     if (!parsed.success) {

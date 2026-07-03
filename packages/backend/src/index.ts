@@ -15,6 +15,7 @@ import { createCardsService } from './services/cards-service.js'
 import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
 import { createProfilesService } from './services/profiles-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
+import { createRateLimiter } from './http/middleware/rate-limit.js'
 
 function main(): void {
   let config
@@ -64,12 +65,16 @@ function main(): void {
     const profilesRepository = createSupabaseProfilesRepository(supabase)
     const profilesService = createProfilesService({ repository: profilesRepository })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
+    // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
+    // instance for the process lifetime; unit tests omit it (routes run unthrottled).
+    const rateLimit = createRateLimiter()
     app = createApp({
       translationService,
       identityProvider,
       cardsService,
       profilesService,
       requireAuth,
+      rateLimit,
     })
   } catch (err) {
     console.error('[startup] failed to initialize backend dependencies', err)

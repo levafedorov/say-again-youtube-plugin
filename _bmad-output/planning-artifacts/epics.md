@@ -927,8 +927,8 @@ So that I am fully in control of my billing.
 
 **Acceptance Criteria:**
 
-**Given** the popup is open and the user has `subscription_status = "active"`,
-**Then** a "Manage subscription" button is shown in the popup instead of Upgrade.
+**Given** the sidebar account dropdown is open and the user has `subscription_status = "active"`,
+**Then** a "Manage subscription" item is shown in the dropdown (replacing the disabled "Go Pro" stub from Story 3.6); no popup exists — the sidebar is the sole account surface.
 
 **Given** I click "Manage subscription",
 **When** `POST /billing/portal` is called,
@@ -943,7 +943,7 @@ So that I am fully in control of my billing.
 
 **Given** `subscription_status` reverts to `"canceled"` and the extension next calls `GET /profile`,
 **When** the Auth store is refreshed,
-**Then** the free tier is reflected, the 100-card limit is re-applied, and the "Manage subscription" button is replaced by Upgrade in the popup.
+**Then** the free tier is reflected, the 100-card limit is re-applied, and the "Manage subscription" item is replaced by Upgrade in the sidebar account dropdown.
 
 **Given** an account that had more than 100 cards while subscribed is downgraded to the free tier,
 **Then** all existing cards remain fully viewable and replayable; new save attempts are blocked with the limit-reached notice once the card count exceeds 100.

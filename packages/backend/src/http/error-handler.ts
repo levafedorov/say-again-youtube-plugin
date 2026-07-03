@@ -12,6 +12,7 @@ const STATUS_BY_CODE: Record<ErrorCode, ContentfulStatusCode> = {
   validation_failed: 400,
   limit_reached: 403,
   not_found: 404,
+  rate_limited: 429,
   translation_unavailable: 503,
   service_unavailable: 503,
   internal: 500,

@@ -3,6 +3,7 @@
 // ONLY place that turns loadEnv's throw into process.exit(1) (AC2) and the only
 // place that calls serve().
 import { serve } from '@hono/node-server'
+import Stripe from 'stripe'
 import { loadEnv, EnvValidationError } from './config/env.js'
 import { createApp } from './app.js'
 import { createSupabaseClient } from './providers/supabase.js'
@@ -14,6 +15,8 @@ import { createSupabaseCardsRepository } from './providers/cards-repository.js'
 import { createCardsService } from './services/cards-service.js'
 import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
 import { createProfilesService } from './services/profiles-service.js'
+import { createStripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
+import { createSubscriptionService } from './services/subscription-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
 import { createRateLimiter } from './http/middleware/rate-limit.js'
 
@@ -64,6 +67,16 @@ function main(): void {
     const cardsService = createCardsService({ repository: cardsRepository })
     const profilesRepository = createSupabaseProfilesRepository(supabase)
     const profilesService = createProfilesService({ repository: profilesRepository })
+    // Stripe webhook (Story 4.1): the SDK instance lives here; the verifier is
+    // its only consumer. `new Stripe(secret)` lets the SDK pin its default
+    // apiVersion — verification is a pure local HMAC and apiVersion-independent.
+    // The subscription service reuses the SAME profilesRepository (one write path).
+    const stripe = new Stripe(config.stripeSecretKey)
+    const stripeWebhookVerifier = createStripeWebhookVerifier(
+      stripe,
+      config.stripeWebhookSecret,
+    )
+    const subscriptionService = createSubscriptionService({ repository: profilesRepository })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
@@ -73,6 +86,8 @@ function main(): void {
       identityProvider,
       cardsService,
       profilesService,
+      stripeWebhookVerifier,
+      subscriptionService,
       requireAuth,
       rateLimit,
     })

@@ -5,7 +5,11 @@
 // `process.exit(1)`.
 // Story 3.1: SUPABASE_JWKS_URL added for local JWT verification (AC5). This project
 // uses asymmetric signing keys (JWKS), not the legacy HS256 shared secret — see
-// Dev Agent Record Task 0 finding. Stripe vars arrive with Epic 4 (scope fence).
+// Dev Agent Record Task 0 finding.
+// Story 4.1: STRIPE_SECRET_KEY (instantiates the SDK) + STRIPE_WEBHOOK_SECRET
+// (signature verification) landed for the webhook. STRIPE_PORTAL_RETURN_URL is
+// deliberately NOT here yet — it belongs to Story 4.3's Customer Portal; adding it
+// now would fail every current deploy for an unused required var (scope fence).
 
 export interface BackendConfig {
   supabaseUrl: string
@@ -13,6 +17,8 @@ export interface BackendConfig {
   supabaseJwksUrl: string
   googleApplicationCredentials: string
   gcpProjectId: string
+  stripeSecretKey: string
+  stripeWebhookSecret: string
   port: number
 }
 
@@ -22,6 +28,8 @@ const REQUIRED_VARS = [
   'SUPABASE_JWKS_URL',
   'GOOGLE_APPLICATION_CREDENTIALS',
   'GCP_PROJECT_ID',
+  'STRIPE_SECRET_KEY',
+  'STRIPE_WEBHOOK_SECRET',
 ] as const
 
 const DEFAULT_PORT = 3000
@@ -64,6 +72,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     supabaseJwksUrl: source.SUPABASE_JWKS_URL!,
     googleApplicationCredentials: source.GOOGLE_APPLICATION_CREDENTIALS!,
     gcpProjectId: source.GCP_PROJECT_ID!,
+    stripeSecretKey: source.STRIPE_SECRET_KEY!,
+    stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET!,
     port: resolvePort(source.PORT),
   }
 }

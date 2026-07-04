@@ -7,6 +7,8 @@ const FULL_ENV = {
   SUPABASE_JWKS_URL: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
   GOOGLE_APPLICATION_CREDENTIALS: '/secrets/gcp.json',
   GCP_PROJECT_ID: 'my-gcp-project',
+  STRIPE_SECRET_KEY: 'sk_test_123',
+  STRIPE_WEBHOOK_SECRET: 'whsec_test_123',
 } satisfies NodeJS.ProcessEnv
 
 describe('loadEnv', () => {
@@ -18,6 +20,8 @@ describe('loadEnv', () => {
       supabaseJwksUrl: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
       googleApplicationCredentials: '/secrets/gcp.json',
       gcpProjectId: 'my-gcp-project',
+      stripeSecretKey: 'sk_test_123',
+      stripeWebhookSecret: 'whsec_test_123',
       port: 3000,
     })
   })
@@ -48,6 +52,28 @@ describe('loadEnv', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(EnvValidationError)
       expect((err as EnvValidationError).missing).toContain('SUPABASE_JWKS_URL')
+    }
+  })
+
+  it('AC11: throws when STRIPE_SECRET_KEY is missing', () => {
+    const { STRIPE_SECRET_KEY, ...partial } = FULL_ENV
+    try {
+      loadEnv(partial)
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError)
+      expect((err as EnvValidationError).missing).toContain('STRIPE_SECRET_KEY')
+    }
+  })
+
+  it('AC11: throws when STRIPE_WEBHOOK_SECRET is missing', () => {
+    const { STRIPE_WEBHOOK_SECRET, ...partial } = FULL_ENV
+    try {
+      loadEnv(partial)
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError)
+      expect((err as EnvValidationError).missing).toContain('STRIPE_WEBHOOK_SECRET')
     }
   })
 

@@ -17,6 +17,29 @@ export interface ProfilesRepository {
   mergeSettings(userId: string, settings: ProfileMergeRequest): Promise<void>
   getProfile(userId: string): Promise<ProfileRow>
   updateProfile(userId: string, settings: ProfileUpdateRequest): Promise<void>
+  // Story 4.1 — the webhook-owned subscription write path. These are the ONLY
+  // writers of subscription_status / stripe_customer_id and are reachable solely
+  // from the SubscriptionService (signature-verified webhook). No client route
+  // (PATCH /profile, merge) touches them, so 3.7's AC5 holds: the client still
+  // cannot write subscription_status.
+
+  // checkout.session.completed (AC2): first checkout resolves the user by
+  // client_reference_id and sets BOTH columns — status active + the Stripe
+  // customer id that keys every later subscription.* event.
+  setSubscriptionByUserId(
+    userId: string,
+    status: string,
+    stripeCustomerId: string,
+  ): Promise<void>
+
+  // customer.subscription.updated / .deleted (AC3): resolve the user by the
+  // stored stripe_customer_id and set ONLY subscription_status (never the
+  // customer id or settings). Returns whether a profile matched so the service
+  // can log an unknown customer and return 200 rather than crash (AC12).
+  setSubscriptionByStripeCustomerId(
+    stripeCustomerId: string,
+    status: string,
+  ): Promise<{ matched: boolean }>
 }
 
 const PROFILES_TABLE = 'profiles'
@@ -76,6 +99,37 @@ export function createSupabaseProfilesRepository(
         .update(patch)
         .eq('user_id', userId)
       if (error) throw error
+    },
+
+    async setSubscriptionByUserId(userId, status, stripeCustomerId) {
+      // First-checkout write (AC2): both columns, scoped to the user the
+      // checkout session referenced (client_reference_id). The row always exists
+      // (T-37 trigger), so this is a deterministic UPDATE — re-processing the same
+      // event overwrites to the identical state (idempotent, AC4). Only the two
+      // webhook-owned columns are named; native_language / hover_to_pause are
+      // never touched (AC10). Raw PostgREST error propagates; the service maps it.
+      const { error } = await client
+        .from(PROFILES_TABLE)
+        .update({ subscription_status: status, stripe_customer_id: stripeCustomerId })
+        .eq('user_id', userId)
+      if (error) throw error
+    },
+
+    async setSubscriptionByStripeCustomerId(stripeCustomerId, status) {
+      // Later-event write (AC3): resolve the user by the stored customer id and
+      // set ONLY subscription_status (never the customer id / settings, AC10).
+      // `.select('user_id')` returns the rows the UPDATE actually touched, so an
+      // empty result means no profile carries this customer id — a data drift the
+      // service logs and acknowledges with 200 (AC12), not a crash. The unique
+      // partial index on stripe_customer_id (migration 005) keeps this 0-or-1;
+      // even without it, treating "any matched row" as success is correct.
+      const { data, error } = await client
+        .from(PROFILES_TABLE)
+        .update({ subscription_status: status })
+        .eq('stripe_customer_id', stripeCustomerId)
+        .select('user_id')
+      if (error) throw error
+      return { matched: (data?.length ?? 0) > 0 }
     },
   }
 }

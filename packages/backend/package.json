@@ -15,7 +15,8 @@
     "@say-again/shared": "workspace:*",
     "@supabase/supabase-js": "^2.45.0",
     "hono": "^4.6.0",
-    "jose": "^5.10.0"
+    "jose": "^5.10.0",
+    "stripe": "^22.3.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",

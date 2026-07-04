@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — страница апгрейда до Pro (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:24px 16px; display:flex; flex-direction:column; align-items:center;}
+  .ctl{display:flex; gap:6px; margin-bottom:14px; align-items:center;}
+  .ctl .lbl{font-size:12px; color:#888;}
+  .cbtn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .cbtn:hover{background:#272727;}
+  .cbtn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .page{width:100%; max-width:680px; background:#0f0f0f; border-radius:14px; overflow:hidden; border:0.5px solid #262626;}
+  .top{display:flex; align-items:center; gap:8px; padding:14px 20px; border-bottom:0.5px solid #1f1f1f;}
+  .back{cursor:pointer; color:#888; display:flex; align-items:center; gap:6px; font-size:13px; background:none; border:none;}
+  .mark{display:flex; align-items:center; gap:4px; color:#666; font-size:12px;}
+  .spacer{flex:1;}
+
+  .hero{padding:44px 28px 40px; text-align:center; border-bottom:0.5px solid #1f1f1f;}
+  .badge{width:56px; height:56px; border-radius:16px; background:rgba(62,166,255,0.12); border:1px solid #2f5a80; display:flex; align-items:center; justify-content:center; margin:0 auto 16px;}
+  .hero h1{margin:0 0 8px; font-size:28px; font-weight:500; color:#fff;}
+  .hero .tag{margin:0 auto 22px; font-size:15px; color:#aaa; max-width:380px; line-height:1.5;}
+  .price{display:flex; align-items:baseline; gap:7px; justify-content:center; margin-bottom:22px;}
+  .price .amt{font-size:40px; font-weight:500; color:#fff;}
+  .price .per{font-size:15px; color:#888;}
+  .ctaBox{max-width:320px; margin:0 auto;}
+  .fine{margin:12px 0 0; font-size:12px; color:#777;}
+
+  .section{padding:36px 28px; border-bottom:0.5px solid #1f1f1f;}
+  .section h2{margin:0 0 20px; font-size:17px; font-weight:500; color:#fff; text-align:center;}
+
+  .plans{display:flex; gap:14px; max-width:460px; margin:0 auto;}
+  .plan{flex:1; border-radius:12px; padding:18px; text-align:center;}
+  .plan.free{background:#161616; border:0.5px solid #2b2b2b;}
+  .plan.pro{background:rgba(62,166,255,0.08); border:1.5px solid #3ea6ff; position:relative;}
+  .plan .pl{margin:0 0 10px; font-size:13px;}
+  .plan .big{margin:0; font-size:30px; font-weight:500;}
+  .plan .cap{margin:4px 0 0; font-size:12px;}
+  .pro-badge{position:absolute; top:-9px; left:50%; transform:translateX(-50%); background:#3ea6ff; color:#fff; font-size:10px; padding:2px 9px; border-radius:999px;}
+
+  .benefits{max-width:440px; margin:0 auto; display:flex; flex-direction:column; gap:16px;}
+  .benefit{display:flex; gap:12px; align-items:flex-start;}
+  .benefit i{font-size:20px; color:#3ea6ff; margin-top:1px;}
+  .benefit .t{margin:0; font-size:14px; color:#eee;}
+  .benefit .d{margin:3px 0 0; font-size:12px; color:#888; line-height:1.5;}
+
+  .faq{max-width:460px; margin:0 auto; display:flex; flex-direction:column; gap:14px;}
+  .faq .q{margin:0 0 4px; font-size:13px; color:#ddd;}
+  .faq .a{margin:0; font-size:12px; color:#888; line-height:1.5;}
+
+  .trust{padding:18px 28px; display:flex; align-items:center; justify-content:center; gap:6px; color:#777; font-size:12px;}
+  .note{font-size:13px; color:#aaa; margin:14px 0 0; max-width:680px; text-align:center;}
+</style>
+</head>
+<body>
+  <div class="ctl">
+    <span class="lbl">пользователь:</span>
+    <button class="cbtn" id="u-guest" onclick="setUser('guest')">гость</button>
+    <button class="cbtn" id="u-free" onclick="setUser('free')">залогинен · free</button>
+    <button class="cbtn" id="u-pro" onclick="setUser('pro')">Pro</button>
+  </div>
+
+  <div class="page">
+    <div class="top">
+      <button class="back"><i class="ti ti-arrow-left" style="font-size:18px;"></i>Назад</button>
+      <span class="spacer"></span>
+      <span class="mark"><i class="ti ti-cards" style="font-size:15px;"></i>SayAgain</span>
+    </div>
+
+    <div class="hero">
+      <div class="badge"><i class="ti ti-rocket" style="font-size:28px; color:#3ea6ff;"></i></div>
+      <h1>SayAgain Pro</h1>
+      <p class="tag">Учите без потолка. Сохраняйте столько фраз, сколько нужно — лимит в 100 карточек снимается.</p>
+      <div class="price"><span class="amt">$3</span><span class="per">/ месяц</span></div>
+      <div class="ctaBox" id="ctaBox"></div>
+      <p class="fine">Отмена в любой момент · без скрытых платежей</p>
+    </div>
+
+    <div class="section">
+      <div class="plans">
+        <div class="plan free">
+          <p class="pl" style="color:#888;">Бесплатно</p>
+          <p class="big" style="color:#cfcfcf;">100</p>
+          <p class="cap" style="color:#777;">карточек</p>
+        </div>
+        <div class="plan pro">
+          <span class="pro-badge">Pro</span>
+          <p class="pl" style="color:#8cc8ff;">С подпиской</p>
+          <p class="big" style="color:#fff;">∞</p>
+          <p class="cap" style="color:#9cc7ee;">без ограничений</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Что даёт Pro</h2>
+      <div class="benefits">
+        <div class="benefit"><i class="ti ti-infinity"></i><div><p class="t">Безлимитная колода</p><p class="d">Никакого потолка в 100 карточек — сохраняйте фразы дальше, сколько бы их ни было.</p></div></div>
+        <div class="benefit"><i class="ti ti-devices"></i><div><p class="t">Вся коллекция в облаке</p><p class="d">Карточки хранятся в аккаунте и доступны на всех ваших устройствах.</p></div></div>
+        <div class="benefit"><i class="ti ti-heart-handshake"></i><div><p class="t">Поддержка проекта</p><p class="d">Подписка помогает развивать SayAgain и добавлять новое.</p></div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Частые вопросы</h2>
+      <div class="faq">
+        <div><p class="q">Что будет с карточками, если отменю?</p><p class="a">Все сохранённые карточки остаются с вами и их можно просматривать. Новые сохранения снова ограничатся, пока их больше 100.</p></div>
+        <div><p class="q">Как проходит оплата?</p><p class="a">Через Stripe — защищённо. Данные карты обрабатывает Stripe и к нам они не попадают.</p></div>
+        <div><p class="q">Можно отменить в любой момент?</p><p class="a">Да, через личный кабинет Stripe прямо из расширения. После отмены аккаунт вернётся на бесплатный тариф.</p></div>
+      </div>
+    </div>
+
+    <div class="trust"><i class="ti ti-lock" style="font-size:14px;"></i> Оплата через Stripe. Данные карты к нам не попадают.</div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  function primary(label){ return '<div style="cursor:pointer; width:100%; text-align:center; background:#3ea6ff; color:#fff; font-size:15px; font-weight:500; padding:14px; border-radius:11px; display:flex; align-items:center; justify-content:center; gap:8px;"><i class="ti ti-rocket" style="font-size:17px;"></i>'+label+'</div>'; }
+  function ghost(label,icon){ return '<div style="cursor:pointer; width:100%; text-align:center; background:transparent; color:#ddd; border:0.5px solid #3a3a3a; font-size:14px; padding:13px; border-radius:11px; display:flex; align-items:center; justify-content:center; gap:8px;"><i class="ti ti-'+icon+'" style="font-size:16px;"></i>'+label+'</div>'; }
+  function setUser(u){
+    var box=document.getElementById('ctaBox');
+    if(u==='guest'){
+      box.innerHTML='<p style="margin:0 0 10px; font-size:12px; color:#e0c48a; display:flex; align-items:center; justify-content:center; gap:6px;"><i class="ti ti-info-circle" style="font-size:14px;"></i>Чтобы оформить, нужно войти в аккаунт</p>'+primary('Войти и оформить Pro');
+      document.getElementById('desc').textContent='Гость: подписка привязывается к аккаунту, поэтому сначала вход/регистрация, затем откроется оплата Stripe.';
+    } else if(u==='free'){
+      box.innerHTML=primary('Оформить Pro · откроется Stripe');
+      document.getElementById('desc').textContent='Залогинен (free): кнопка ведёт на hosted-страницу оплаты Stripe. После оплаты вебхук снимает лимит.';
+    } else {
+      box.innerHTML='<div style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(62,166,255,0.08); border:0.5px solid #2f5a80; border-radius:11px; padding:13px; margin-bottom:10px;"><i class="ti ti-circle-check" style="font-size:17px; color:#3ea6ff;"></i><span style="font-size:14px; color:#cfe4f7;">Pro активен — лимит снят</span></div>'+ghost('Управление подпиской','external-link');
+      document.getElementById('desc').textContent='Pro активен: вместо оформления — вход в Stripe Customer Portal для управления и отмены.';
+    }
+    ['u-guest','u-free','u-pro'].forEach(function(id){document.getElementById(id).classList.remove('active');});
+    document.getElementById('u-'+u).classList.add('active');
+  }
+  setUser('guest');
+</script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — содержимое настроек: язык + hover-to-pause (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:360px; text-align:center;}
+  .seg{display:flex; gap:6px; align-items:center; margin-bottom:14px;}
+  .seg .lbl{font-size:12px; color:#888;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333;
+    border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .backdrop{width:100%; max-width:520px; min-height:420px; background:rgba(0,0,0,0.45); border-radius:12px;
+    display:flex; align-items:center; justify-content:center; padding:20px;}
+  .sheet{width:320px; max-width:100%; background:#202020; border:0.5px solid #333; border-radius:14px; padding:16px; box-shadow:0 12px 34px rgba(0,0,0,0.55);}
+
+  .shead{display:flex; align-items:center; gap:8px; margin-bottom:12px;}
+  .shead .t{font-size:15px; color:#fff; font-weight:500;}
+  .spacer{flex:1;}
+  .hbtn{background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center;}
+
+  .srow{display:flex; align-items:center; gap:8px; padding:12px 8px; border-radius:8px; color:#eee; font-size:13px;}
+  .srow.click{cursor:pointer;}
+  .srow.click:hover{background:#2a2a2a;}
+  .lab{flex:1;}
+  .val{color:#888; font-size:12px; display:flex; align-items:center; gap:3px;}
+  .val.unset > span{color:#777;}
+  .tg{width:36px; height:20px; border-radius:999px; position:relative; cursor:pointer; background:#3ea6ff;}
+  .tg>span{position:absolute; top:2px; left:18px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s;}
+
+  .searchbox{display:flex; align-items:center; gap:7px; background:#161616; border:0.5px solid #3a3a3a; border-radius:9px; padding:8px 10px; margin-bottom:8px;}
+  .searchbox input{all:unset; flex:1; color:#fff; font-size:13px;}
+  .list{max-height:210px; overflow:auto; display:flex; flex-direction:column; gap:1px;}
+  .lrow{all:unset; cursor:pointer; display:flex; align-items:center; gap:8px; padding:9px 8px; border-radius:7px; color:#eee; font-size:13px;}
+  .lrow:hover{background:#2a2a2a;}
+  .lrow .nat{color:#fff;}
+  .lrow .lat{color:#777; font-size:11px;}
+  .empty{padding:14px 8px; color:#888; font-size:12px;}
+  .note{font-size:12px; color:#888; margin:16px 0 0; max-width:360px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Настройки — язык + пауза при наведении</h1>
+  <p class="sub">Автокомплит выбора родного языка (фильтрация по вводу) и свитчер hover-to-pause. Переключи состояние — язык задан или ещё нет (первый запуск).</p>
+
+  <div class="seg">
+    <span class="lbl">состояние:</span>
+    <button class="btn" id="p-set" onclick="preset('set')">язык задан</button>
+    <button class="btn" id="p-unset" onclick="preset('unset')">не задан</button>
+  </div>
+
+  <div class="backdrop">
+    <div class="sheet">
+      <div id="viewMain">
+        <div class="shead">
+          <i class="ti ti-settings" style="font-size:18px; color:#fff;"></i>
+          <span class="t">Настройки</span>
+          <span class="spacer"></span>
+          <button class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:18px;"></i></button>
+        </div>
+
+        <div class="srow click" onclick="openLang()">
+          <span class="lab">Родной язык</span>
+          <span class="val" id="langWrap"><span id="langVal">Русский</span> <i class="ti ti-chevron-right" style="font-size:14px;"></i></span>
+        </div>
+
+        <div class="srow">
+          <span class="lab">Пауза при наведении</span>
+          <span class="tg" id="tg" onclick="toggleHover()"><span id="knob"></span></span>
+        </div>
+      </div>
+
+      <div id="viewLang" style="display:none;">
+        <div class="shead">
+          <button class="hbtn" onclick="closeLang()" title="Назад" style="color:#fff;"><i class="ti ti-arrow-left" style="font-size:18px;"></i></button>
+          <span class="t">Родной язык</span>
+        </div>
+        <div class="searchbox">
+          <i class="ti ti-search" style="font-size:15px; color:#888;"></i>
+          <input id="langInput" oninput="filterLang()" placeholder="Начните вводить язык…">
+        </div>
+        <div class="list" id="langList"></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Названия языков на родном (белым) + латиницей (тускло) — новичок опознает, даже не выбрав язык интерфейса. Текущий отмечен галочкой. В состоянии «не задан» галочки нет, значение — приглушённое «Не выбран». Из этого же экрана вырастает авто-модалка первого выделения (SRS AC-48).</p>
+
+<script>
+  var langs=[
+    ["Русский","Russian"],["English","English"],["Español","Spanish"],["Français","French"],
+    ["Deutsch","German"],["Italiano","Italian"],["Português","Portuguese"],["Nederlands","Dutch"],
+    ["Polski","Polish"],["Українська","Ukrainian"],["Türkçe","Turkish"],["日本語","Japanese"],
+    ["中文","Chinese"],["한국어","Korean"],["العربية","Arabic"],["हिन्दी","Hindi"],
+    ["Čeština","Czech"],["Svenska","Swedish"],["Suomi","Finnish"],["Ελληνικά","Greek"],
+    ["עברית","Hebrew"],["Tiếng Việt","Vietnamese"],["ไทย","Thai"],["Bahasa Indonesia","Indonesian"]
+  ];
+  var selected="Русский", hover=true;
+
+  function renderVal(){
+    var v=document.getElementById('langVal'), w=document.getElementById('langWrap');
+    if(selected){ v.textContent=selected; w.classList.remove('unset'); }
+    else { v.textContent='Не выбран'; w.classList.add('unset'); }
+  }
+  function renderList(q){
+    q=(q||'').toLowerCase().trim();
+    var list=document.getElementById('langList'); list.innerHTML='';
+    var shown=langs.filter(function(l){ return !q || l[0].toLowerCase().indexOf(q)>-1 || l[1].toLowerCase().indexOf(q)>-1; });
+    if(!shown.length){ list.innerHTML='<div class="empty">Ничего не найдено</div>'; return; }
+    shown.forEach(function(l){
+      var row=document.createElement('button'); row.className='lrow';
+      var isSel=(l[0]===selected);
+      row.innerHTML='<span class="nat">'+l[0]+'</span><span class="lat">'+l[1]+'</span><span class="spacer"></span>'+(isSel?'<i class="ti ti-check" style="font-size:15px; color:#3ea6ff;"></i>':'');
+      row.onclick=function(){ selected=l[0]; renderVal(); closeLang(); };
+      list.appendChild(row);
+    });
+  }
+  function openLang(){ document.getElementById('viewMain').style.display='none'; document.getElementById('viewLang').style.display='block'; document.getElementById('langInput').value=''; renderList(''); setTimeout(function(){document.getElementById('langInput').focus();},50); }
+  function closeLang(){ document.getElementById('viewLang').style.display='none'; document.getElementById('viewMain').style.display='block'; }
+  function filterLang(){ renderList(document.getElementById('langInput').value); }
+  function toggleHover(){ hover=!hover; document.getElementById('tg').style.background=hover?'#3ea6ff':'#444'; document.getElementById('knob').style.left=hover?'18px':'2px'; }
+  function preset(k){
+    selected = (k==='set') ? 'Русский' : null;
+    document.getElementById('p-set').classList.toggle('active', k==='set');
+    document.getElementById('p-unset').classList.toggle('active', k==='unset');
+    renderVal(); closeLang();
+  }
+  preset('set');
+</script>
+</body>
+</html>

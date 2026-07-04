@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — колода: аккаунт и настройки (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:28px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 18px; max-width:340px; text-align:center;}
+  .seg{display:flex; gap:8px; margin-bottom:14px;}
+  .btn{font:inherit; font-size:13px; background:#1f1f1f; color:#fff; border:0.5px solid #333;
+    border-radius:8px; padding:7px 12px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .deck{position:relative; width:300px; background:#181818; border-radius:12px; padding:14px;}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:14px; color:#fff; font-weight:500;}
+  .dhead .c{font-size:11px; color:#888;}
+  .spacer{flex:1;}
+  .hbtn{background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center; padding:0;}
+  .acct-guest{display:flex; align-items:center; gap:4px; color:#3ea6ff; font-size:12px; background:none; border:none; cursor:pointer;}
+  .avatar{width:24px; height:24px; border-radius:50%; background:#3ea6ff; display:flex; align-items:center; justify-content:center; color:#fff; font-size:11px;}
+
+  .menu{display:none; position:absolute; top:44px; right:10px; background:#222; border:0.5px solid #333;
+    border-radius:10px; padding:5px; min-width:180px; z-index:5; box-shadow:0 6px 18px rgba(0,0,0,0.4);}
+  .mi{width:100%; text-align:left; background:none; border:none; cursor:pointer; display:flex; align-items:center; gap:9px;
+    padding:8px 10px; border-radius:7px; color:#eee; font-size:13px;}
+  .mi:hover{background:#2d2d2d;}
+  .mi.accent{color:#8cc8ff;}
+  .mi-email{padding:8px 10px 6px; font-size:11px; color:#888;}
+  .msep{height:0.5px; background:#3a3a3a; margin:4px 6px;}
+
+  .items{display:flex; flex-direction:column; gap:2px;}
+  .card{display:flex; align-items:center; gap:8px; padding:8px 7px; border-radius:8px; cursor:pointer;}
+  .card:hover{background:#242424;}
+  .card i{font-size:14px; color:#888;}
+  .p1{margin:0; font-size:12px; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .p2{margin:1px 0 0; font-size:10px; color:#888; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .note{font-size:12px; color:#888; margin:16px 0 0; max-width:340px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Колода — аккаунт и настройки</h1>
+  <p class="sub">Настройки живут внутри меню аккаунта, а не отдельной шестерёнкой. Шапка держит только частое: счётчик, фильтр «только это видео», аккаунт, крестик.</p>
+
+  <div class="seg">
+    <button class="btn" id="bOut" onclick="setAuth(false)">не залогинен</button>
+    <button class="btn" id="bIn" onclick="setAuth(true)">залогинен</button>
+  </div>
+
+  <div class="deck" id="deck">
+    <div class="dhead">
+      <i class="ti ti-cards" style="font-size:17px;"></i>
+      <span class="t">Колода</span>
+      <span class="spacer"></span>
+      <span class="c">14/100</span>
+      <button class="hbtn" id="filt" title="Только это видео" onclick="filt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
+      <button class="hbtn" id="acct" title="Аккаунт" onclick="toggleMenu(event)"></button>
+      <button class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:17px;"></i></button>
+    </div>
+
+    <div class="menu" id="menu"></div>
+
+    <div class="items">
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">беру день отдыха · CDT Day 51</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">звук восьмидесятых · Flash FM</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">стоять в стороне · Warn You</p></div></div>
+    </div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  var loggedIn=false, menuOpen=false;
+  function setAuth(v){
+    loggedIn=v; menuOpen=false; document.getElementById('menu').style.display='none';
+    var a=document.getElementById('acct');
+    if(v){ a.innerHTML='<span class="avatar">L</span>'; }
+    else { a.innerHTML='<span class="acct-guest"><i class="ti ti-user-circle" style="font-size:16px;"></i>Войти</span>'; }
+    document.getElementById('bOut').classList.toggle('active', !v);
+    document.getElementById('bIn').classList.toggle('active', v);
+    document.getElementById('desc').textContent = v
+      ? "Залогинен: аватар → dropdown с Go Pro (если нет подписки), Настройками и Выйти. Отдельной шестерёнки в шапке нет."
+      : "Не залогинен: «Войти» в шапке. Клик открывает вход, регистрацию и Настройки — гостю язык и hover-to-pause тоже нужны.";
+  }
+  function mi(icon,label,accent){
+    return '<button class="mi'+(accent?' accent':'')+'" onclick="event.stopPropagation()"><i class="ti ti-'+icon+'" style="font-size:16px;"></i>'+label+'</button>';
+  }
+  function toggleMenu(e){
+    if(e) e.stopPropagation();
+    menuOpen=!menuOpen;
+    var m=document.getElementById('menu');
+    if(!menuOpen){ m.style.display='none'; return; }
+    var h='';
+    if(loggedIn){
+      h+='<div class="mi-email">flsfedorovlev@gmail.com</div>';
+      h+='<div class="msep"></div>';
+      h+=mi('rocket','Go Pro',true);
+      h+=mi('settings','Настройки',false);
+      h+='<div class="msep"></div>';
+      h+=mi('logout','Выйти',false);
+    } else {
+      h+=mi('login-2','Войти',true);
+      h+=mi('user-plus','Регистрация',false);
+      h+='<div class="msep"></div>';
+      h+=mi('settings','Настройки',false);
+    }
+    m.innerHTML=h; m.style.display='block';
+  }
+  document.addEventListener('click', function(){ if(menuOpen){ menuOpen=false; document.getElementById('menu').style.display='none'; } });
+  function filt(){ var b=document.getElementById('filt'); var on=b.dataset.on==='1'; b.dataset.on=on?'0':'1'; b.style.color=on?'#888':'#3ea6ff'; }
+  setAuth(false);
+</script>
+</body>
+</html>

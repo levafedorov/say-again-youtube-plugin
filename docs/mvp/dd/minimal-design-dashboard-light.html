@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — вкладка колоды на дашборде YouTube, светлая тема (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#f9f9f9; color:#0f0f0f; padding:22px; display:flex; justify-content:center;}
+  .wrap{width:100%; max-width:1000px;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px; color:#0f0f0f;}
+  .sub{font-size:13px; color:#606060; margin:0 0 16px;}
+  .ctl{display:flex; align-items:center; gap:12px; margin-bottom:12px;}
+  .ctl label{font-size:13px; color:#606060;}
+  input[type=range]{flex:1; accent-color:#3ea6ff;}
+  .rawn{font-size:14px; font-weight:500; min-width:70px; text-align:right; color:#0f0f0f;}
+  .btn{font:inherit; font-size:13px; background:#fff; color:#0f0f0f; border:0.5px solid #e5e5e5;
+    border-radius:8px; padding:7px 12px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+  .btn:hover{background:#f2f2f2;}
+
+  .page{position:relative; background:#fff; border-radius:12px; overflow:hidden; border:0.5px solid #e5e5e5;}
+  .top{display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:0.5px solid #e5e5e5;}
+  .top i{color:#0f0f0f;}
+  .brand{display:flex; align-items:center; gap:3px;}
+  .brand i{font-size:26px; color:#f00;}
+  .brand span{font-size:15px; font-weight:500;}
+  .search{display:flex; align-items:center; background:#fff; border:0.5px solid #ccc; border-radius:999px; padding:7px 16px; width:240px; color:#606060; font-size:13px;}
+  .avatar{width:28px; height:28px; border-radius:50%; background:#3ea6ff; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:12px;}
+  .spacer{flex:1;}
+
+  .layout{display:flex;}
+  .side{width:70px; flex-shrink:0; padding:14px 0; display:flex; flex-direction:column; gap:18px; align-items:center; border-right:0.5px solid #eee;}
+  .nav{display:flex; flex-direction:column; align-items:center; gap:4px; color:#606060;}
+  .nav.on{color:#0f0f0f;}
+  .nav span{font-size:10px;}
+  .grid{flex:1; padding:16px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px;}
+  .thumb{aspect-ratio:16/9; border-radius:10px;}
+  .vt{margin:8px 0 0; color:#0f0f0f; font-size:12px; line-height:1.3;}
+  .vc{margin:2px 0 0; color:#606060; font-size:11px;}
+
+  .tab{cursor:pointer; position:absolute; top:50%; right:0; transform:translateY(-50%); z-index:8;
+    background:#3ea6ff; color:#fff; padding:13px 8px; border-radius:12px 0 0 12px; border:none;
+    display:flex; flex-direction:column; align-items:center; gap:6px; box-shadow:-2px 0 12px rgba(0,0,0,0.18);}
+  .tab .n{font-size:11px; font-weight:500;}
+
+  .deck{position:absolute; top:0; right:0; bottom:0; width:270px; background:#fff; border-left:0.5px solid #e5e5e5;
+    transform:translateX(100%); transition:transform .28s ease; padding:16px; display:flex; flex-direction:column; z-index:10;
+    box-shadow:-4px 0 18px rgba(0,0,0,0.08);}
+  .deck.on{transform:translateX(0);}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:6px;}
+  .dhead i{color:#0f0f0f;}
+  .dhead .t{font-size:15px; font-weight:500; color:#0f0f0f;}
+  .hbtn{background:none; border:none; cursor:pointer; color:#606060; display:flex;}
+  .dcount{margin:0 0 14px; font-size:11px; color:#606060;}
+  .items{display:flex; flex-direction:column; gap:2px; overflow:auto;}
+  .card{display:flex; align-items:center; gap:8px; padding:8px 7px; border-radius:8px; cursor:pointer;}
+  .card:hover{background:#f2f2f2;}
+  .card i{color:#606060;}
+  .card .p1{margin:0; font-size:12px; color:#0f0f0f; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .card .p2{margin:1px 0 0; font-size:10px; color:#606060;}
+  .note{font-size:13px; color:#606060; margin:14px 0 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SayAgain — вкладка колоды на дашборде (светлая тема)</h1>
+  <p class="sub">Светлая тема YouTube. Колода выезжает поверх белой ленты, поэтому она тоже светлая (белый фон, тёмный текст). Вкладка у края остаётся акцентно-синей.</p>
+
+  <div class="ctl">
+    <label>карточек:</label>
+    <input type="range" id="rng" min="0" max="20000" value="128" step="1">
+    <span class="rawn" id="rawn">128</span>
+    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> колода</button>
+  </div>
+
+  <div class="page">
+    <div class="top">
+      <i class="ti ti-menu-2" style="font-size:20px;"></i>
+      <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
+      <span class="spacer"></span>
+      <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Hledat</div>
+      <span class="spacer"></span>
+      <i class="ti ti-plus" style="font-size:20px;"></i>
+      <i class="ti ti-bell" style="font-size:20px;"></i>
+      <span class="avatar">L</span>
+    </div>
+
+    <div class="layout">
+      <div class="side">
+        <div class="nav on"><i class="ti ti-home" style="font-size:20px;"></i><span>Domů</span></div>
+        <div class="nav"><i class="ti ti-brand-youtube" style="font-size:20px;"></i><span>Shorts</span></div>
+        <div class="nav"><i class="ti ti-subscript" style="font-size:20px;"></i><span>Odběry</span></div>
+        <div class="nav"><i class="ti ti-user" style="font-size:20px;"></i><span>Vy</span></div>
+      </div>
+
+      <div class="grid">
+        <div><div class="thumb" style="background:#c9bede;"></div><p class="vt">GTA Vice City Flash FM</p><p class="vc">VasilyX</p></div>
+        <div><div class="thumb" style="background:#e0cdb2;"></div><p class="vt">CDT Day 51, Zero Day</p><p class="vc">Hiking the Bush</p></div>
+        <div><div class="thumb" style="background:#b9ccd9;"></div><p class="vt">Nightfall Jazz Piano</p><p class="vc">orine</p></div>
+        <div><div class="thumb" style="background:#e2b9c1;"></div><p class="vt">Fever 105 Remastered</p><p class="vc">Шайвu</p></div>
+        <div><div class="thumb" style="background:#c3ddc0;"></div><p class="vt">Emotion 98.3 Radio</p><p class="vc">Tores New</p></div>
+        <div><div class="thumb" style="background:#d6d6d6;"></div><p class="vt">Why Cinema Got Worse</p><p class="vc">ANOIR</p></div>
+      </div>
+    </div>
+
+    <button class="tab" title="Открыть колоду" onclick="toggleDeck()">
+      <i class="ti ti-cards" style="font-size:20px;"></i>
+      <span class="n" id="tabn">128</span>
+    </button>
+
+    <div class="deck" id="deck">
+      <div class="dhead">
+        <i class="ti ti-cards" style="font-size:18px;"></i>
+        <span class="t">Колода</span>
+        <span class="spacer"></span>
+        <button class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+        <button class="hbtn" title="Закрыть" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      </div>
+      <p class="dcount" id="dcount">128 карточек</p>
+      <div class="items">
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">говорить · Tried To Warn You</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">звук восьмидесятых · Flash FM</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">взять день отдыха · CDT Day 51</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">escalating tensions</p><p class="p2">нарастающая напряжённость · Warn You</p></div></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Счётчик на вкладке компактный (1,2k / 15k / 1,2m), поэтому вкладка не растягивается при любом количестве. Точное число — в шапке колоды. До 100 показывается «N из 100» (лимит свободного тарифа), выше — просто число.</p>
+</div>
+
+<script>
+  function compact(n){
+    if(n<1000) return ''+n;
+    if(n<10000) return (n/1000).toFixed(1).replace('.0','').replace('.',',')+'k';
+    if(n<1000000) return Math.round(n/1000)+'k';
+    return (n/1000000).toFixed(1).replace('.0','').replace('.',',')+'m';
+  }
+  var rng=document.getElementById('rng');
+  function upd(){
+    var n=+rng.value;
+    document.getElementById('rawn').textContent=n.toLocaleString('ru-RU');
+    document.getElementById('tabn').textContent=compact(n);
+    document.getElementById('dcount').textContent=(n<=100)?(n+' из 100'):(n.toLocaleString('ru-RU')+' карточек');
+  }
+  rng.addEventListener('input',upd);
+  var open=false;
+  function toggleDeck(){open=!open;document.getElementById('deck').classList.toggle('on',open);}
+  upd();
+</script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — капчур: все состояния (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:560px; text-align:center;}
+  .stage-wrap{width:100%; max-width:640px;}
+  .rowctl{display:flex; gap:6px; align-items:center; margin-bottom:8px; flex-wrap:wrap;}
+  .lbl{font-size:12px; color:#888; margin-right:2px;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+  .ctlwrap{margin-bottom:10px;}
+  .spacer{flex:1;}
+
+  .player{position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9;}
+  .stage{position:absolute; inset:0; background:#2b2f38;}
+
+  .popup{position:absolute; left:50%; transform:translateX(-50%); bottom:100px; background:rgba(12,12,14,0.95);
+    border-radius:10px; padding:10px 11px; max-width:330px; z-index:5;}
+  .phrase{margin:0; font-size:14px; color:#fff; line-height:1.4;}
+  .ptr{margin:6px 0 0; font-size:12px; color:#9aa; line-height:1.4;}
+  .ptr.pending{display:flex; align-items:flex-start; gap:6px;}
+  .spin{display:inline-block; animation:sp .9s linear infinite; color:#9aa; margin-top:2px;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  .clamp3{display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
+  .actions{display:flex; align-items:center; gap:8px; margin-top:9px; padding-top:9px; border-top:0.5px solid rgba(255,255,255,0.12);}
+  .pill{display:inline-flex; align-items:center; gap:2px; border:1.5px solid rgba(255,255,255,0.45); border-radius:999px; padding:2px 4px;}
+  .ib{cursor:pointer; color:#fff; display:flex; align-items:center; padding:4px 7px; border-radius:999px;}
+  .ib.mut{color:#7a7f86; padding:4px;}
+  .limitRow{display:none; align-items:center; gap:7px; margin-top:9px; padding-top:9px; border-top:0.5px solid rgba(255,255,255,0.1);}
+
+  .subline-wrap{position:absolute; left:16px; right:16px; bottom:56px; display:flex; justify-content:center;}
+  .subline{background:rgba(8,8,8,0.82); color:#fff; font-size:15px; line-height:1.5; padding:6px 10px; border-radius:6px;
+    box-decoration-break:clone; -webkit-box-decoration-break:clone; max-width:88%; text-align:center;}
+  .hl{background:#3ea6ff; border-radius:3px; padding:0 2px;}
+
+  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px;}
+  .track{height:3px; background:rgba(255,255,255,0.28); border-radius:2px; margin-bottom:7px;}
+  .track>i{display:block; width:20%; height:100%; background:#f00; border-radius:2px;}
+  .crow{display:flex; align-items:center; gap:12px; color:#fff;}
+  .native{font-size:19px;}
+  .note{font-size:13px; color:#aaa; margin:12px 0 0; max-width:640px;}
+</style>
+</head>
+<body>
+  <h1>Капчур — все состояния</h1>
+  <p class="sub">Попап выделения: объём текста, загрузка перевода и лимит карточек. Раньше это были два файла.</p>
+
+  <div class="stage-wrap">
+    <div class="ctlwrap">
+      <div class="rowctl">
+        <span class="lbl">объём:</span>
+        <button class="btn" id="m-short" onclick="setMode('short')">мало текста</button>
+        <button class="btn" id="m-long" onclick="setMode('long')">много текста</button>
+        <span class="spacer"></span>
+        <button class="btn" onclick="reset()"><i class="ti ti-rotate"></i> заново</button>
+      </div>
+      <div class="rowctl">
+        <span class="lbl">состояние:</span>
+        <button class="btn" id="st-normal" onclick="setState('normal')">обычное</button>
+        <button class="btn" id="st-limit" onclick="setState('limit')">лимит достигнут</button>
+      </div>
+    </div>
+
+    <div class="player">
+      <div class="stage"></div>
+
+      <div class="popup">
+        <p class="phrase clamp3" id="phrase"></p>
+        <p class="ptr pending" id="ptr"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>перевод…</span></p>
+        <div class="actions">
+          <span class="pill">
+            <span class="ib" title="Повтор фрагмента" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></span>
+            <span class="ib" title="Зациклить фрагмент" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></span>
+            <span class="ib" id="saveBtn" title="Сохранить" onclick="if(state!=='limit')pulse(this)"><i class="ti ti-bookmark" style="font-size:16px;"></i></span>
+          </span>
+          <span class="spacer"></span>
+          <span class="ib mut" title="Закрыть (Esc)"><i class="ti ti-x" style="font-size:15px;"></i></span>
+        </div>
+        <div class="limitRow" id="limitRow">
+          <i class="ti ti-bookmark-off" style="font-size:14px; color:#e0a030;"></i>
+          <span style="font-size:11px; color:#e0c48a;">Лимит 100 достигнут</span>
+          <span class="spacer"></span>
+          <span onclick="pulse(this)" style="cursor:pointer; font-size:11px; color:#8cc8ff; display:flex; align-items:center; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</span>
+        </div>
+      </div>
+
+      <div class="subline-wrap"><span class="subline" id="subline"></span></div>
+
+      <div class="controls">
+        <div class="track"><i></i></div>
+        <div class="crow">
+          <i class="ti ti-player-pause native"></i>
+          <i class="ti ti-volume native"></i>
+          <span style="font-size:11px; color:#ddd;">10:48 / 20:27</span>
+          <span class="spacer"></span>
+          <i class="ti ti-badge-cc native"></i>
+          <i class="ti ti-settings native"></i>
+          <i class="ti ti-arrows-maximize native"></i>
+        </div>
+      </div>
+    </div>
+
+    <p class="note" id="desc"></p>
+  </div>
+
+<script>
+  var data={
+    short:{ phrase:"taking a zero", sub:'My 51st day and I\'m <span class="hl">taking a zero</span> in Leadville', tr:"беру день отдыха" },
+    long:{ phrase:"whether Jew or Gentile, need to demonstrate that they understand how much is at stake",
+      sub:'People in the entertainment community, <span class="hl">whether Jew or Gentile, need to demonstrate that they understand how much is at stake</span> in this',
+      tr:"люди в индустрии развлечений, евреи или неевреи, должны показать, что понимают, насколько высоки ставки в этом вопросе" }
+  };
+  var mode='short', state='normal', timer=null;
+
+  function setMode(m){
+    mode=m;
+    document.getElementById('phrase').textContent=data[m].phrase;
+    document.getElementById('subline').innerHTML=data[m].sub;
+    document.getElementById('m-short').classList.toggle('active', m==='short');
+    document.getElementById('m-long').classList.toggle('active', m==='long');
+    reset();
+  }
+  function reset(){
+    var el=document.getElementById('ptr');
+    el.className='ptr pending'; el.style.opacity=1;
+    el.innerHTML='<i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>перевод…</span>';
+    clearTimeout(timer); timer=setTimeout(fill,1800);
+    desc();
+  }
+  function fill(){
+    var el=document.getElementById('ptr');
+    el.style.transition='opacity .3s'; el.style.opacity=0;
+    setTimeout(function(){ el.className='ptr clamp3'; el.style.opacity=0; el.textContent=data[mode].tr; requestAnimationFrame(function(){ el.style.opacity=1; }); },250);
+  }
+  function setState(s){
+    state=s;
+    var save=document.getElementById('saveBtn'), row=document.getElementById('limitRow');
+    if(s==='limit'){ save.style.color='#4f4f4f'; save.style.cursor='default'; save.title='Лимит достигнут'; row.style.display='flex'; }
+    else { save.style.color='#fff'; save.style.cursor='pointer'; save.title='Сохранить'; row.style.display='none'; }
+    document.getElementById('st-normal').classList.toggle('active', s==='normal');
+    document.getElementById('st-limit').classList.toggle('active', s==='limit');
+    desc();
+  }
+  function desc(){
+    var vol = mode==='short'?'мало текста (одна строка)':'много текста (перенос до 3 строк)';
+    var st = state==='limit'?'лимит: Save приглушён + тихая строка Go Pro (повтор/зацикл работают)':'обычное: все действия активны';
+    document.getElementById('desc').textContent=vol+' · '+st+'. Перевод подгружается спинером → текст.';
+  }
+  function pulse(b){ b.style.background='rgba(62,166,255,0.25)'; setTimeout(function(){b.style.background='transparent';},450); }
+
+  setMode('short'); setState('normal');
+</script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — настройки: все состояния (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:24px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:420px; text-align:center;}
+  .rowctl{display:flex; gap:6px; align-items:center; margin-bottom:8px;}
+  .lbl{font-size:12px; color:#888;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+  .ctlwrap{margin-bottom:14px; display:flex; flex-direction:column; align-items:center;}
+
+  .page{position:relative; width:100%; max-width:640px; background:#0f0f0f; border-radius:12px; overflow:hidden; border:0.5px solid #262626;}
+  .top{display:flex; align-items:center; gap:10px; padding:9px 14px; border-bottom:0.5px solid #272727;}
+  .brand{display:flex; align-items:center; gap:3px;} .brand i{font-size:22px; color:#f00;} .brand span{font-size:13px; font-weight:500;}
+  .search{display:flex; align-items:center; background:#121212; border:0.5px solid #303030; border-radius:999px; padding:5px 12px; width:170px; color:#888; font-size:12px;}
+  .avatar{width:24px; height:24px; border-radius:50%; background:#3ea6ff; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:11px;}
+  .spacer{flex:1;}
+  .grid{padding:12px; display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
+  .thumb{aspect-ratio:16/9; border-radius:8px;}
+
+  .modal{position:absolute; inset:0; background:rgba(0,0,0,0.45); z-index:20; display:flex; align-items:center; justify-content:center;}
+  .sheet{width:320px; max-width:86%; background:#202020; border:0.5px solid #333; border-radius:14px; padding:16px; box-shadow:0 12px 34px rgba(0,0,0,0.55);}
+  .shead{display:flex; align-items:center; gap:8px; margin-bottom:10px;}
+  .shead .t{font-size:15px; color:#fff; font-weight:500;}
+  .hbtn{background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center;}
+
+  .rows{transition:opacity .2s;}
+  .srow{display:flex; align-items:center; gap:8px; padding:12px 8px; border-radius:8px; color:#eee; font-size:13px;}
+  .srow.click{cursor:pointer;}
+  .srow.click:hover{background:#2a2a2a;}
+  .lab{flex:1;}
+  .val{color:#888; font-size:12px; display:flex; align-items:center; gap:3px;}
+  .val.unset > span{color:#777;}
+  .tg{width:36px; height:20px; border-radius:999px; position:relative; cursor:pointer; background:#3ea6ff;}
+  .tg>span{position:absolute; top:2px; left:18px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s;}
+
+  .searchbox{display:flex; align-items:center; gap:7px; background:#161616; border:0.5px solid #3a3a3a; border-radius:9px; padding:8px 10px; margin:12px 0 8px;}
+  .searchbox input{all:unset; flex:1; color:#fff; font-size:13px;}
+  .list{max-height:190px; overflow:auto; display:flex; flex-direction:column;}
+  .lrow{cursor:pointer; display:flex; align-items:center; gap:8px; padding:10px 8px; border-radius:7px; color:#eee; font-size:13px;}
+  .lrow:hover{background:#2a2a2a;}
+  .lrow .nat{color:#fff;} .lrow .lat{color:#777; font-size:11px;} .lrow .sp{flex:1;}
+  .empty{padding:12px 8px; color:#888; font-size:12px;}
+
+  .foot{display:none; margin-top:8px; padding-top:10px; border-top:0.5px solid #2c2c2c; gap:8px; align-items:flex-start;}
+  .foot i{font-size:15px; color:#9a9a9a; margin-top:1px;}
+  .foot .l1{margin:0; font-size:12px; color:#cfcfcf;}
+  .foot .l2{margin:2px 0 0; font-size:11px; color:#888;}
+  .note{font-size:12px; color:#888; margin:14px 0 0; max-width:420px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Настройки — все состояния</h1>
+  <p class="sub">Окно по центру дашборда с затемнением. Внутри — автокомплит языка (задан/не задан) и тумблер паузы при наведении. В оффлайне контролы гаснут и появляется уведомление.</p>
+
+  <div class="ctlwrap">
+    <div class="rowctl">
+      <span class="lbl">язык:</span>
+      <button class="btn" id="p-set" onclick="preset('set')">задан</button>
+      <button class="btn" id="p-unset" onclick="preset('unset')">не задан</button>
+    </div>
+    <div class="rowctl">
+      <span class="lbl">сеть:</span>
+      <button class="btn" id="n-on" onclick="setNet(true)">онлайн</button>
+      <button class="btn" id="n-off" onclick="setNet(false)">оффлайн</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="top">
+      <i class="ti ti-menu-2" style="font-size:19px;"></i>
+      <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
+      <span class="spacer"></span>
+      <div class="search"><i class="ti ti-search" style="font-size:14px; margin-right:6px;"></i>Hledat</div>
+      <span class="spacer"></span>
+      <i class="ti ti-bell" style="font-size:19px;"></i>
+      <span class="avatar">L</span>
+    </div>
+    <div class="grid">
+      <div><div class="thumb" style="background:#3a2d4a;"></div></div>
+      <div><div class="thumb" style="background:#4a3320;"></div></div>
+      <div><div class="thumb" style="background:#2a3a4a;"></div></div>
+      <div><div class="thumb" style="background:#402028;"></div></div>
+      <div><div class="thumb" style="background:#26402a;"></div></div>
+      <div><div class="thumb" style="background:#333;"></div></div>
+    </div>
+
+    <div class="modal" id="modal">
+      <div class="sheet">
+        <div id="viewMain">
+          <div class="shead">
+            <i class="ti ti-settings" style="font-size:18px; color:#fff;"></i>
+            <span class="t">Настройки</span>
+            <span class="spacer"></span>
+            <button class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:18px;"></i></button>
+          </div>
+          <div class="rows" id="rows">
+            <div class="srow click" onclick="if(online)openLang()">
+              <span class="lab">Родной язык</span>
+              <span class="val" id="langWrap"><span id="langVal">Русский</span> <i class="ti ti-chevron-right" style="font-size:14px;"></i></span>
+            </div>
+            <div class="srow">
+              <span class="lab">Пауза при наведении</span>
+              <span class="tg" id="tg" onclick="if(online)toggleHover()"><span id="knob"></span></span>
+            </div>
+          </div>
+          <div class="foot" id="foot">
+            <i class="ti ti-cloud-off"></i>
+            <div><p class="l1">Не синхронизировано</p><p class="l2">Настройки будут доступны в онлайн-режиме</p></div>
+          </div>
+        </div>
+
+        <div id="viewLang" style="display:none;">
+          <div class="shead">
+            <button class="hbtn" onclick="closeLang()" title="Назад" style="color:#fff;"><i class="ti ti-arrow-left" style="font-size:18px;"></i></button>
+            <span class="t">Родной язык</span>
+          </div>
+          <div class="searchbox">
+            <i class="ti ti-search" style="font-size:15px; color:#888;"></i>
+            <input id="langInput" oninput="filterLang()" placeholder="Начните вводить язык…">
+          </div>
+          <div class="list" id="langList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  var langs=[
+    ["Русский","Russian"],["English","English"],["Español","Spanish"],["Français","French"],["Deutsch","German"],
+    ["Italiano","Italian"],["Português","Portuguese"],["Nederlands","Dutch"],["Polski","Polish"],["Українська","Ukrainian"],
+    ["Türkçe","Turkish"],["日本語","Japanese"],["中文","Chinese"],["한국어","Korean"],["العربية","Arabic"],["हिन्दी","Hindi"],
+    ["Čeština","Czech"],["Svenska","Swedish"],["Suomi","Finnish"],["Ελληνικά","Greek"],["עברית","Hebrew"],["Tiếng Việt","Vietnamese"]
+  ];
+  var selected="Русский", hover=true, online=true;
+
+  function renderVal(){
+    var v=document.getElementById('langVal'), w=document.getElementById('langWrap');
+    if(selected){ v.textContent=selected; w.classList.remove('unset'); }
+    else { v.textContent='Не выбран'; w.classList.add('unset'); }
+  }
+  function renderList(q){
+    q=(q||'').toLowerCase().trim();
+    var list=document.getElementById('langList'); list.innerHTML='';
+    var shown=langs.filter(function(l){ return !q || l[0].toLowerCase().indexOf(q)>-1 || l[1].toLowerCase().indexOf(q)>-1; });
+    if(!shown.length){ list.innerHTML='<div class="empty">Ничего не найдено</div>'; return; }
+    shown.forEach(function(l){
+      var r=document.createElement('div'); r.className='lrow';
+      var isSel=(l[0]===selected);
+      r.innerHTML='<span class="nat">'+l[0]+'</span><span class="lat">'+l[1]+'</span><span class="sp"></span>'+(isSel?'<i class="ti ti-check" style="font-size:15px; color:#3ea6ff;"></i>':'');
+      r.onclick=function(){ selected=l[0]; renderVal(); closeLang(); };
+      list.appendChild(r);
+    });
+  }
+  function openLang(){ document.getElementById('viewMain').style.display='none'; document.getElementById('viewLang').style.display='block'; document.getElementById('langInput').value=''; renderList(''); setTimeout(function(){document.getElementById('langInput').focus();},50); }
+  function closeLang(){ document.getElementById('viewLang').style.display='none'; document.getElementById('viewMain').style.display='block'; }
+  function filterLang(){ renderList(document.getElementById('langInput').value); }
+  function toggleHover(){ hover=!hover; document.getElementById('tg').style.background=hover?'#3ea6ff':'#444'; document.getElementById('knob').style.left=hover?'18px':'2px'; }
+
+  function preset(k){
+    selected = (k==='set') ? 'Русский' : null;
+    document.getElementById('p-set').classList.toggle('active', k==='set');
+    document.getElementById('p-unset').classList.toggle('active', k==='unset');
+    renderVal(); closeLang(); desc();
+  }
+  function setNet(v){
+    online=v;
+    document.getElementById('n-on').classList.toggle('active', v);
+    document.getElementById('n-off').classList.toggle('active', !v);
+    document.getElementById('foot').style.display=v?'none':'flex';
+    var rows=document.getElementById('rows'); rows.style.opacity=v?'1':'0.45'; rows.style.pointerEvents=v?'auto':'none';
+    if(!v) closeLang();
+    desc();
+  }
+  function desc(){
+    document.getElementById('desc').textContent = (online?'Онлайн: настройки доступны, футера нет. ':'Оффлайн: контролы приглушены + уведомление внизу. ')
+      +(selected?'Язык задан ('+selected+', с галочкой).':'Язык не задан («Не выбран», без галочки) — исходная точка для авто-модалки первого выделения.');
+  }
+  preset('set'); setNet(true);
+</script>
+</body>
+</html>

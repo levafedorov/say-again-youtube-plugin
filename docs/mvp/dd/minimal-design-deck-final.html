@@ -62,6 +62,7 @@
     <span class="lbl">статус:</span>
     <button class="btn" id="s-none" onclick="setS('none')">нет</button>
     <button class="btn" id="s-limit" onclick="setS('limit')">лимит</button>
+    <button class="btn" id="s-subs" onclick="setS('subs')">субтитры</button>
     <button class="btn" id="s-offline" onclick="setS('offline')">оффлайн</button>
   </div>
 
@@ -125,15 +126,16 @@
       f.innerHTML='<i class="ti ti-alert-circle" style="font-size:15px; color:#e0a030;"></i><span style="font-size:11px; color:#e0c48a;">Лимит 100 достигнут</span><span style="flex:1;"></span><button style="all:unset; cursor:pointer; font-size:11px; color:#8cc8ff; display:flex; align-items:center; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
     } else {
       var right='';
-      if(status==='offline') right='<span style="flex:1;"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-cloud-off" style="font-size:13px;"></i>не синхронизировано</span>';
+      if(status==='subs') right='<span style="flex:1;"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-message-off" style="font-size:13px;"></i>Субтитры не найдены</span>';
+      else if(status==='offline') right='<span style="flex:1;"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-cloud-off" style="font-size:13px;"></i>не синхронизировано</span>';
       f.innerHTML=countHtml()+right;
     }
     var who=loggedIn?'Залогинен (аватар → Go Pro / Выйти)':'Гость («Войти»)';
-    var st= status==='limit'?'лимит + Go Pro':(status==='offline'?'оффлайн':(filtered?'фильтр: это видео':'счётчик'));
-    document.getElementById('desc').textContent=who+' · футер: '+st+'. Настройки и фильтр — стабильно в шапке. Приоритет статусов: лимит → оффлайн.';
+    var st= status==='limit'?'лимит + Go Pro':(status==='subs'?'субтитры не найдены':(status==='offline'?'оффлайн':(filtered?'фильтр: это видео':'счётчик')));
+    document.getElementById('desc').textContent=who+' · футер: '+st+'. Настройки и фильтр — стабильно в шапке. Приоритет статусов: лимит → субтитры → оффлайн.';
   }
   function toggleFilt(){ filtered=!filtered; document.getElementById('filt').style.color=filtered?'#3ea6ff':'#888'; render(); }
-  function setS(k){ status=k; ['s-none','s-limit','s-offline'].forEach(function(id){document.getElementById(id).classList.toggle('active', id==='s-'+k);}); render(); }
+  function setS(k){ status=k; ['s-none','s-limit','s-subs','s-offline'].forEach(function(id){document.getElementById(id).classList.toggle('active', id==='s-'+k);}); render(); }
   setS('none'); setAuth(false);
 </script>
 </body>

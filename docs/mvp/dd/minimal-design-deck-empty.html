@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — пустая колода (макет)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:28px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:340px; text-align:center;}
+  .seg{display:flex; gap:6px; margin-bottom:14px;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .deck{width:300px; background:#181818; border-radius:12px; padding:14px; display:flex; flex-direction:column; min-height:230px;}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:14px; color:#fff; font-weight:500;}
+  .spacer{flex:1;}
+  .hbtn{cursor:pointer; color:#888; display:flex;}
+  .guest{cursor:pointer; color:#3ea6ff; font-size:12px;}
+
+  .empty{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px 8px;}
+  .empty .ico{font-size:30px; color:#5a5a5a; margin-bottom:12px;}
+  .empty .l1{margin:0; font-size:13px; color:#cfcfcf;}
+  .empty .l2{margin:6px 0 0; font-size:11px; color:#888; line-height:1.5; max-width:210px;}
+
+  .foot{padding-top:9px; border-top:0.5px solid #2c2c2c;}
+  .foot span{font-size:11px; color:#888;}
+  .note{font-size:12px; color:#888; margin:16px 0 0; max-width:340px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Пустая колода</h1>
+  <p class="sub">Текст-заглушка, который подсказывает действие. Два случая: карточек нет вообще и нет в текущем видео (фильтр включён).</p>
+
+  <div class="seg">
+    <button class="btn" id="e-all" onclick="setE('all')">нет карточек вообще</button>
+    <button class="btn" id="e-video" onclick="setE('video')">нет в этом видео</button>
+  </div>
+
+  <div class="deck">
+    <div class="dhead">
+      <i class="ti ti-cards" style="font-size:17px;"></i>
+      <span class="t">Колода</span>
+      <span class="spacer"></span>
+      <span class="hbtn" id="filt" title="Только это видео"><i class="ti ti-focus-2" style="font-size:16px;"></i></span>
+      <span class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></span>
+      <span class="guest">Войти</span>
+      <span class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:17px;"></i></span>
+    </div>
+
+    <div class="empty" id="empty"></div>
+
+    <div class="foot" id="foot"><span>0/100 карточек</span></div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  function setE(k){
+    var e=document.getElementById('empty'), filt=document.getElementById('filt'), foot=document.getElementById('foot');
+    if(k==='all'){
+      e.innerHTML='<i class="ti ti-bookmark ico"></i><p class="l1">Здесь появятся ваши карточки</p><p class="l2">Выделите фразу в субтитрах и нажмите закладку, чтобы сохранить её сюда.</p>';
+      filt.style.color='#888';
+      foot.innerHTML='<span>0/100 карточек</span>';
+      document.getElementById('desc').textContent='Нет карточек вообще: иконка + строка + подсказка-действие. Работает как онбординг для новичка.';
+    } else {
+      e.innerHTML='<i class="ti ti-video-off ico"></i><p class="l1">В этом видео пока нет карточек</p><p class="l2">Выключите фильтр в шапке, чтобы увидеть все сохранённые.</p>';
+      filt.style.color='#3ea6ff';
+      foot.innerHTML='<span>0 в этом видео · 14 всего</span>';
+      document.getElementById('desc').textContent='Фильтр «только это видео» включён, но здесь ничего не сохранено — другое сообщение + подсказка выключить фильтр. Счётчик показывает, что карточки всё же есть.';
+    }
+    document.getElementById('e-all').classList.toggle('active', k==='all');
+    document.getElementById('e-video').classList.toggle('active', k==='video');
+  }
+  setE('all');
+</script>
+</body>
+</html>

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — вкладка колоды на дашборде YouTube (макет)</title>
+<title>SayAgain — cards tab on the YouTube dashboard (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   :root{ --page:#0f0f0f; --surf:#0f0f0f; --border:#272727; --border2:#1c1c1c; --t1:#fff; --t2:#888;
@@ -66,15 +66,15 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>SayAgain — вкладка колоды на дашборде</h1>
-  <p class="subt">Вкладка у правого края открывает колоду поверх ленты. Счётчик на вкладке компактный (1,2k / 15k), точное число в шапке колоды.</p>
+  <h1>SayAgain — cards tab on the dashboard</h1>
+  <p class="subt">A tab on the right edge opens your cards over the feed. The number on the tab is short (1.2k / 15k); the full number is in the header.</p>
 
   <div class="ctl">
-    <label>карточек:</label>
+    <label>cards:</label>
     <input type="range" id="rng" min="0" max="20000" value="128" step="1">
     <span class="rawn" id="rawn">128</span>
-    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> колода</button>
-    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> тема</button>
+    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> cards</button>
+    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button>
   </div>
 
   <div class="page">
@@ -82,7 +82,7 @@
       <i class="ti ti-menu-2" style="font-size:20px;"></i>
       <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
       <span class="spacer"></span>
-      <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Hledat</div>
+      <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Search</div>
       <span class="spacer"></span>
       <i class="ti ti-plus" style="font-size:20px;"></i>
       <i class="ti ti-bell" style="font-size:20px;"></i>
@@ -91,59 +91,59 @@
 
     <div class="layout">
       <div class="side">
-        <div class="nav on"><i class="ti ti-home" style="font-size:20px;"></i><span>Domů</span></div>
+        <div class="nav on"><i class="ti ti-home" style="font-size:20px;"></i><span>Home</span></div>
         <div class="nav"><i class="ti ti-brand-youtube" style="font-size:20px;"></i><span>Shorts</span></div>
-        <div class="nav"><i class="ti ti-subscript" style="font-size:20px;"></i><span>Odběry</span></div>
-        <div class="nav"><i class="ti ti-user" style="font-size:20px;"></i><span>Vy</span></div>
+        <div class="nav"><i class="ti ti-subscript" style="font-size:20px;"></i><span>Subs</span></div>
+        <div class="nav"><i class="ti ti-user" style="font-size:20px;"></i><span>You</span></div>
       </div>
 
       <div class="grid">
         <div><div class="thumb" style="background:#3a2d4a;"></div><p class="vt">GTA Vice City Flash FM</p><p class="vc">VasilyX</p></div>
         <div><div class="thumb" style="background:#4a3320;"></div><p class="vt">CDT Day 51, Zero Day</p><p class="vc">Hiking the Bush</p></div>
         <div><div class="thumb" style="background:#2a3a4a;"></div><p class="vt">Nightfall Jazz Piano</p><p class="vc">orine</p></div>
-        <div><div class="thumb" style="background:#402028;"></div><p class="vt">Fever 105 Remastered</p><p class="vc">Шайвu</p></div>
+        <div><div class="thumb" style="background:#402028;"></div><p class="vt">Fever 105 Remastered</p><p class="vc">Shaivu</p></div>
         <div><div class="thumb" style="background:#26402a;"></div><p class="vt">Emotion 98.3 Radio</p><p class="vc">Tores New</p></div>
         <div><div class="thumb" style="background:#333;"></div><p class="vt">Why Cinema Got Worse</p><p class="vc">ANOIR</p></div>
       </div>
     </div>
 
-    <button class="tab" id="edgeTab" title="Открыть колоду" onclick="toggleDeck()">
+    <button class="tab" id="edgeTab" title="Open cards" onclick="toggleDeck()">
       <i class="ti ti-cards" style="font-size:20px;"></i><span class="n" id="tabn">128</span>
     </button>
 
     <div class="deck" id="deck">
       <div class="dhead">
         <i class="ti ti-cards" style="font-size:18px;"></i>
-        <span class="t">Колода</span>
+        <span class="t">Cards</span>
         <span class="spacer"></span>
-        <button class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></button>
-        <button class="hbtn" title="Закрыть" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+        <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+        <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
       </div>
-      <p class="dcount" id="dcount">128 карточек</p>
+      <p class="dcount" id="dcount">128 cards</p>
       <div class="items">
-        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">говорить · Tried To Warn You</p></div></div>
-        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">звук восьмидесятых · Flash FM</p></div></div>
-        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">взять день отдыха · CDT Day 51</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">decir lo que ya crees · Tried To Warn You</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">el sonido de los ochenta · Flash FM</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">un día de descanso · CDT Day 51</p></div></div>
       </div>
     </div>
   </div>
 
-  <p class="note">Счётчик на вкладке компактный при любом количестве. Тёмная/светлая тема — кнопкой «тема»: колода и страница переключаются вместе, вкладка остаётся акцентно-синей.</p>
+  <p class="note">The tab number stays short at any count. Switch light/dark with the "theme" button: the page and the cards panel change together, and the tab stays blue.</p>
 </div>
 
 <script>
   function compact(n){
     if(n<1000) return ''+n;
-    if(n<10000) return (n/1000).toFixed(1).replace('.0','').replace('.',',')+'k';
+    if(n<10000) return (n/1000).toFixed(1).replace('.0','')+'k';
     if(n<1000000) return Math.round(n/1000)+'k';
-    return (n/1000000).toFixed(1).replace('.0','').replace('.',',')+'m';
+    return (n/1000000).toFixed(1).replace('.0','')+'m';
   }
   var rng=document.getElementById('rng');
   function upd(){
     var n=+rng.value;
-    document.getElementById('rawn').textContent=n.toLocaleString('ru-RU');
+    document.getElementById('rawn').textContent=n.toLocaleString('en-US');
     document.getElementById('tabn').textContent=compact(n);
-    document.getElementById('dcount').textContent=(n<=100)?(n+' из 100'):(n.toLocaleString('ru-RU')+' карточек');
+    document.getElementById('dcount').textContent=(n<=100)?(n+' of 100'):(n.toLocaleString('en-US')+' cards');
   }
   rng.addEventListener('input',upd);
   var open=false;

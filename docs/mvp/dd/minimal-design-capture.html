@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — капчур: все состояния (макет)</title>
+<title>SayAgain — capture: all states (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -51,22 +51,22 @@
 </style>
 </head>
 <body>
-  <h1>Капчур — все состояния</h1>
-  <p class="sub">Попап выделения: объём текста, загрузка перевода и лимит карточек. Раньше это были два файла.</p>
+  <h1>Capture — all states</h1>
+  <p class="sub">The phrase popup: text length, translation loading, and the card limit. This used to be two files.</p>
 
   <div class="stage-wrap">
     <div class="ctlwrap">
       <div class="rowctl">
-        <span class="lbl">объём:</span>
-        <button class="btn" id="m-short" onclick="setMode('short')">мало текста</button>
-        <button class="btn" id="m-long" onclick="setMode('long')">много текста</button>
+        <span class="lbl">length:</span>
+        <button class="btn" id="m-short" onclick="setMode('short')">short text</button>
+        <button class="btn" id="m-long" onclick="setMode('long')">long text</button>
         <span class="spacer"></span>
-        <button class="btn" onclick="reset()"><i class="ti ti-rotate"></i> заново</button>
+        <button class="btn" onclick="reset()"><i class="ti ti-rotate"></i> replay</button>
       </div>
       <div class="rowctl">
-        <span class="lbl">состояние:</span>
-        <button class="btn" id="st-normal" onclick="setState('normal')">обычное</button>
-        <button class="btn" id="st-limit" onclick="setState('limit')">лимит достигнут</button>
+        <span class="lbl">state:</span>
+        <button class="btn" id="st-normal" onclick="setState('normal')">normal</button>
+        <button class="btn" id="st-limit" onclick="setState('limit')">limit reached</button>
       </div>
     </div>
 
@@ -75,19 +75,19 @@
 
       <div class="popup">
         <p class="phrase clamp3" id="phrase"></p>
-        <p class="ptr pending" id="ptr"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>перевод…</span></p>
+        <p class="ptr pending" id="ptr"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>Translating…</span></p>
         <div class="actions">
           <span class="pill">
-            <span class="ib" title="Повтор фрагмента" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></span>
-            <span class="ib" title="Зациклить фрагмент" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></span>
-            <span class="ib" id="saveBtn" title="Сохранить" onclick="if(state!=='limit')pulse(this)"><i class="ti ti-bookmark" style="font-size:16px;"></i></span>
+            <span class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></span>
+            <span class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></span>
+            <span class="ib" id="saveBtn" title="Save" onclick="if(state!=='limit')pulse(this)"><i class="ti ti-bookmark" style="font-size:16px;"></i></span>
           </span>
           <span class="spacer"></span>
-          <span class="ib mut" title="Закрыть (Esc)"><i class="ti ti-x" style="font-size:15px;"></i></span>
+          <span class="ib mut" title="Close (Esc)"><i class="ti ti-x" style="font-size:15px;"></i></span>
         </div>
         <div class="limitRow" id="limitRow">
           <i class="ti ti-bookmark-off" style="font-size:14px; color:#e0a030;"></i>
-          <span style="font-size:11px; color:#e0c48a;">Лимит 100 достигнут</span>
+          <span style="font-size:11px; color:#e0c48a;">You've saved 100 cards</span>
           <span class="spacer"></span>
           <span onclick="pulse(this)" style="cursor:pointer; font-size:11px; color:#8cc8ff; display:flex; align-items:center; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</span>
         </div>
@@ -114,10 +114,10 @@
 
 <script>
   var data={
-    short:{ phrase:"taking a zero", sub:'My 51st day and I\'m <span class="hl">taking a zero</span> in Leadville', tr:"беру день отдыха" },
+    short:{ phrase:"taking a zero", sub:'My 51st day and I\'m <span class="hl">taking a zero</span> in Leadville', tr:"un día de descanso" },
     long:{ phrase:"whether Jew or Gentile, need to demonstrate that they understand how much is at stake",
       sub:'People in the entertainment community, <span class="hl">whether Jew or Gentile, need to demonstrate that they understand how much is at stake</span> in this',
-      tr:"люди в индустрии развлечений, евреи или неевреи, должны показать, что понимают, насколько высоки ставки в этом вопросе" }
+      tr:"gente del mundo del espectáculo, judíos o gentiles, deben demostrar que entienden lo que está en juego" }
   };
   var mode='short', state='normal', timer=null;
 
@@ -132,7 +132,7 @@
   function reset(){
     var el=document.getElementById('ptr');
     el.className='ptr pending'; el.style.opacity=1;
-    el.innerHTML='<i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>перевод…</span>';
+    el.innerHTML='<i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>Translating…</span>';
     clearTimeout(timer); timer=setTimeout(fill,1800);
     desc();
   }
@@ -144,16 +144,16 @@
   function setState(s){
     state=s;
     var save=document.getElementById('saveBtn'), row=document.getElementById('limitRow');
-    if(s==='limit'){ save.style.color='#4f4f4f'; save.style.cursor='default'; save.title='Лимит достигнут'; row.style.display='flex'; }
-    else { save.style.color='#fff'; save.style.cursor='pointer'; save.title='Сохранить'; row.style.display='none'; }
+    if(s==='limit'){ save.style.color='#4f4f4f'; save.style.cursor='default'; save.title='Limit reached'; row.style.display='flex'; }
+    else { save.style.color='#fff'; save.style.cursor='pointer'; save.title='Save'; row.style.display='none'; }
     document.getElementById('st-normal').classList.toggle('active', s==='normal');
     document.getElementById('st-limit').classList.toggle('active', s==='limit');
     desc();
   }
   function desc(){
-    var vol = mode==='short'?'мало текста (одна строка)':'много текста (перенос до 3 строк)';
-    var st = state==='limit'?'лимит: Save приглушён + тихая строка Go Pro (повтор/зацикл работают)':'обычное: все действия активны';
-    document.getElementById('desc').textContent=vol+' · '+st+'. Перевод подгружается спинером → текст.';
+    var vol = mode==='short'?'short text (one line)':'long text (wraps up to 3 lines)';
+    var st = state==='limit'?'limit: Save is dimmed + a quiet Go Pro line (play and loop still work)':'normal: all actions active';
+    document.getElementById('desc').textContent=vol+' · '+st+'. Translation loads with a spinner → text.';
   }
   function pulse(b){ b.style.background='rgba(62,166,255,0.25)'; setTimeout(function(){b.style.background='transparent';},450); }
 

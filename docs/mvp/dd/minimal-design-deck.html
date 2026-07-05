@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — колода: все состояния (макет)</title>
+<title>SayAgain — cards: all states (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -58,41 +58,41 @@
 </style>
 </head>
 <body>
-  <h1>Колода — все состояния</h1>
-  <p class="sub">Хром (шапка + аккаунт + футер-статусы) и тело карточек (обычные / загрузка / длинные / пусто) в одном месте. Раньше это были четыре файла.</p>
+  <h1>Cards — all states</h1>
+  <p class="sub">Header + account + footer status and the card bodies (normal / loading / long / empty) all in one place. This used to be four files.</p>
 
   <div class="ctlwrap">
     <div class="rowctl">
-      <span class="lbl">аккаунт:</span>
-      <button class="btn" id="a-guest" onclick="setAuth(false)">гость</button>
-      <button class="btn" id="a-in" onclick="setAuth(true)">залогинен</button>
+      <span class="lbl">account:</span>
+      <button class="btn" id="a-guest" onclick="setAuth(false)">guest</button>
+      <button class="btn" id="a-in" onclick="setAuth(true)">signed in</button>
     </div>
     <div class="rowctl">
-      <span class="lbl">карточки:</span>
-      <button class="btn" id="c-filled" onclick="setCards('filled')">заполнена</button>
-      <button class="btn" id="c-loading" onclick="setCards('loading')">загрузка</button>
-      <button class="btn" id="c-long" onclick="setCards('long')">длинные</button>
-      <button class="btn" id="c-empty" onclick="setCards('empty')">пусто</button>
-      <button class="btn" id="c-emptyv" onclick="setCards('emptyv')">пусто в видео</button>
+      <span class="lbl">cards:</span>
+      <button class="btn" id="c-filled" onclick="setCards('filled')">filled</button>
+      <button class="btn" id="c-loading" onclick="setCards('loading')">loading</button>
+      <button class="btn" id="c-long" onclick="setCards('long')">long</button>
+      <button class="btn" id="c-empty" onclick="setCards('empty')">empty</button>
+      <button class="btn" id="c-emptyv" onclick="setCards('emptyv')">empty in video</button>
     </div>
     <div class="rowctl">
-      <span class="lbl">футер:</span>
-      <button class="btn" id="s-auto" onclick="setS('auto')">авто</button>
-      <button class="btn" id="s-limit" onclick="setS('limit')">лимит</button>
-      <button class="btn" id="s-subs" onclick="setS('subs')">субтитры</button>
-      <button class="btn" id="s-offline" onclick="setS('offline')">оффлайн</button>
+      <span class="lbl">footer:</span>
+      <button class="btn" id="s-auto" onclick="setS('auto')">auto</button>
+      <button class="btn" id="s-limit" onclick="setS('limit')">limit</button>
+      <button class="btn" id="s-subs" onclick="setS('subs')">subtitles</button>
+      <button class="btn" id="s-offline" onclick="setS('offline')">offline</button>
     </div>
   </div>
 
   <div class="deck" id="deck">
     <div class="dhead">
       <i class="ti ti-cards" style="font-size:17px;"></i>
-      <span class="t">Колода</span>
+      <span class="t">Cards</span>
       <span class="spacer"></span>
-      <button class="hbtn" id="filt" title="Только это видео" onclick="toggleFilt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
-      <button class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></button>
-      <button class="hbtn" id="acct" title="Аккаунт" onclick="toggleMenu(event)"></button>
-      <button class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      <button class="hbtn" id="filt" title="This video only" onclick="toggleFilt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
+      <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+      <button class="hbtn" id="acct" title="Account" onclick="toggleMenu(event)"></button>
+      <button class="hbtn" title="Close"><i class="ti ti-x" style="font-size:17px;"></i></button>
     </div>
 
     <div class="menu" id="menu"></div>
@@ -111,7 +111,7 @@
   function setAuth(v){
     loggedIn=v; menuOpen=false; document.getElementById('menu').style.display='none';
     var a=document.getElementById('acct');
-    a.innerHTML = v ? '<span class="avatar">L</span>' : '<span class="guest">Войти</span>';
+    a.innerHTML = v ? '<span class="avatar">L</span>' : '<span class="guest">Sign in</span>';
     document.getElementById('a-guest').classList.toggle('active', !v);
     document.getElementById('a-in').classList.toggle('active', v);
     render();
@@ -123,7 +123,7 @@
     menuOpen=!menuOpen;
     var m=document.getElementById('menu');
     if(!menuOpen){ m.style.display='none'; return; }
-    m.innerHTML='<div class="mi-email">flsfedorovlev@gmail.com</div><div class="msep"></div>'+mi('rocket','Go Pro',true)+'<div class="msep"></div>'+mi('logout','Выйти',false);
+    m.innerHTML='<div class="mi-email">flsfedorovlev@gmail.com</div><div class="msep"></div>'+mi('rocket','Go Pro',true)+'<div class="msep"></div>'+mi('logout','Sign out',false);
     m.style.display='block';
   }
   document.addEventListener('click', function(){ if(menuOpen){ menuOpen=false; document.getElementById('menu').style.display='none'; } });
@@ -132,33 +132,33 @@
   /* ---------- body (cards) ---------- */
   function normalCards(){
     return '<div class="items">'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 nowrap">беру день отдыха · CDT Day 51</p></div></div>'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">звук восьмидесятых · Flash FM</p></div></div>'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">idly stand by</p><p class="p2 nowrap">стоять в стороне · Warn You</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 nowrap">un día de descanso · CDT Day 51</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">el sonido de los ochenta · Flash FM</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">idly stand by</p><p class="p2 nowrap">quedarse sin hacer nada · Warn You</p></div></div>'
       +'</div>';
   }
   function loadingCards(){
     return '<div class="items">'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">My 51st day on the CDT</p><p class="p2 pending" id="tr1"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>перевод…</span></p></div></div>'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 pending" id="tr2"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>перевод…</span></p></div></div>'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">звук восьмидесятых · Flash FM</p></div></div>'
-      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> бэк ответил</button></div>';
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">My 51st day on the CDT</p><p class="p2 pending" id="tr1"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 pending" id="tr2"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">el sonido de los ochenta · Flash FM</p></div></div>'
+      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> server replied</button></div>';
   }
   function longCards(){
     return '<div class="items">'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">whether Jew or Gentile, need to demonstrate that they understand how much is at stake</p><p class="p2 clamp2">евреи или неевреи, должны показать, что понимают, насколько высоки ставки</p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> Tried To Warn You — commentary breakdown</p></div></div>'
-      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">My 51st day on the CDT and I\'m taking a zero in Leadville today</p><p class="p2 pending" id="tr3"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>перевод…</span></p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> CDT Day 51, Zero Day &amp; Gear Talk</p></div></div>'
-      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> бэк ответил</button></div>';
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">whether Jew or Gentile, need to demonstrate that they understand how much is at stake</p><p class="p2 clamp2">judío o gentil, deben demostrar que entienden lo que está en juego</p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> Tried To Warn You — commentary breakdown</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">My 51st day on the CDT and I\'m taking a zero in Leadville today</p><p class="p2 pending" id="tr3"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> CDT Day 51, Zero Day &amp; Gear Talk</p></div></div>'
+      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> server replied</button></div>';
   }
   function emptyAll(){
-    return '<div class="empty"><i class="ti ti-bookmark ico"></i><p class="l1">Здесь появятся ваши карточки</p><p class="l2">Выделите фразу в субтитрах и нажмите закладку, чтобы сохранить её сюда.</p></div>';
+    return '<div class="empty"><i class="ti ti-bookmark ico"></i><p class="l1">Your saved cards will be here</p><p class="l2">Choose a phrase in the subtitles, then tap Save to keep it here.</p></div>';
   }
   function emptyVideo(){
-    return '<div class="empty"><i class="ti ti-video-off ico"></i><p class="l1">В этом видео пока нет карточек</p><p class="l2">Выключите фильтр в шапке, чтобы увидеть все сохранённые.</p></div>';
+    return '<div class="empty"><i class="ti ti-video-off ico"></i><p class="l1">No cards from this video yet</p><p class="l2">Turn off the filter to see all your cards.</p></div>';
   }
 
   function fillTr(){
-    var m={tr1:'мой 51-й день на CDT', tr2:'беру день отдыха', tr3:'мой 51-й день на CDT, сегодня беру день отдыха в Лидвилле'};
+    var m={tr1:'mi día 51 en el CDT', tr2:'un día de descanso', tr3:'mi día 51 en el CDT, hoy tomo un día de descanso en Leadville'};
     Object.keys(m).forEach(function(id){
       var el=document.getElementById(id); if(!el) return;
       el.style.transition='opacity .3s'; el.style.opacity=0;
@@ -168,17 +168,17 @@
 
   /* ---------- footer ---------- */
   function countText(){
-    if(cards==='empty') return '0/100 карточек';
-    if(cards==='emptyv') return '0 в этом видео · 14 всего';
-    return filtered ? '8 в этом видео · 14 всего' : '14/100 карточек';
+    if(cards==='empty') return '0/100 cards';
+    if(cards==='emptyv') return '0 in this video · 14 total';
+    return filtered ? '8 in this video · 14 total' : '14/100 cards';
   }
   function footerHtml(){
     if(status==='limit'){
-      return '<i class="ti ti-alert-circle" style="font-size:15px; color:#e0a030;"></i><span style="font-size:11px; color:#e0c48a;">Лимит 100 достигнут</span><span class="spacer"></span><button class="hbtn" style="font-size:11px; color:#8cc8ff; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
+      return '<i class="ti ti-alert-circle" style="font-size:15px; color:#e0a030;"></i><span style="font-size:11px; color:#e0c48a;">You\'ve saved 100 cards</span><span class="spacer"></span><button class="hbtn" style="font-size:11px; color:#8cc8ff; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
     }
     var right='';
-    if(status==='subs') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-message-off" style="font-size:13px;"></i>Субтитры не найдены</span>';
-    else if(status==='offline') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-cloud-off" style="font-size:13px;"></i>не синхронизировано</span>';
+    if(status==='subs') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-message-off" style="font-size:13px;"></i>No subtitles here</span>';
+    else if(status==='offline') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-cloud-off" style="font-size:13px;"></i>Not synced</span>';
     else if(cards!=='empty' && cards!=='emptyv') right='<span class="spacer"></span><button class="hbtn" style="font-size:11px; color:#8cc8ff; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
     return '<span style="font-size:11px; color:#888;">'+countText()+'</span>'+right;
   }
@@ -195,10 +195,10 @@
     document.getElementById('desc').textContent=descText();
   }
   function descText(){
-    var who=loggedIn?'залогинен (аватар → Go Pro/Выйти)':'гость («Войти»)';
-    var cardTxt={filled:'обычные карточки',loading:'перевод грузится (спинер → текст)',long:'длинный контент в 2 строки',empty:'пусто — онбординг-подсказка',emptyv:'пусто в этом видео (фильтр включён)'}[cards];
-    var st={auto:'счётчик',limit:'лимит + Go Pro',subs:'субтитры не найдены',offline:'оффлайн'}[status];
-    return 'Аккаунт: '+who+' · карточки: '+cardTxt+' · футер: '+st+'. Приоритет статусов: лимит → субтитры → оффлайн.';
+    var who=loggedIn?'signed in (avatar → Go Pro/Sign out)':'guest ("Sign in")';
+    var cardTxt={filled:'normal cards',loading:'translation loading (spinner → text)',long:'long text over 2 lines',empty:'empty — onboarding hint',emptyv:'empty in this video (filter on)'}[cards];
+    var st={auto:'count + Go Pro',limit:'you\'ve saved 100 + Go Pro',subs:'no subtitles here',offline:'offline'}[status];
+    return 'Account: '+who+' · cards: '+cardTxt+' · footer: '+st+'. Status priority: limit → subtitles → offline.';
   }
 
   function setCards(k){

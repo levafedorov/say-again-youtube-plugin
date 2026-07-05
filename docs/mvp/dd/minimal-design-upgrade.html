@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — страница апгрейда до Pro (макет)</title>
+<title>SayAgain — upgrade to Pro (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -59,15 +59,15 @@
 </head>
 <body>
   <div class="ctl">
-    <span class="lbl">пользователь:</span>
-    <button class="cbtn" id="u-guest" onclick="setUser('guest')">гость</button>
-    <button class="cbtn" id="u-free" onclick="setUser('free')">залогинен · free</button>
+    <span class="lbl">user:</span>
+    <button class="cbtn" id="u-guest" onclick="setUser('guest')">guest</button>
+    <button class="cbtn" id="u-free" onclick="setUser('free')">signed in · free</button>
     <button class="cbtn" id="u-pro" onclick="setUser('pro')">Pro</button>
   </div>
 
   <div class="page">
     <div class="top">
-      <button class="back"><i class="ti ti-arrow-left" style="font-size:18px;"></i>Назад</button>
+      <button class="back"><i class="ti ti-arrow-left" style="font-size:18px;"></i>Back</button>
       <span class="spacer"></span>
       <span class="mark"><i class="ti ti-cards" style="font-size:15px;"></i>SayAgain</span>
     </div>
@@ -75,47 +75,47 @@
     <div class="hero">
       <div class="badge"><i class="ti ti-rocket" style="font-size:28px; color:#3ea6ff;"></i></div>
       <h1>SayAgain Pro</h1>
-      <p class="tag">Учите без потолка. Сохраняйте столько фраз, сколько нужно — лимит в 100 карточек снимается.</p>
-      <div class="price"><span class="amt">$3</span><span class="per">/ месяц</span></div>
+      <p class="tag">Learn with no limits. Save as many phrases as you want — the 100-card limit is gone.</p>
+      <div class="price"><span class="amt">$3</span><span class="per">/ month</span></div>
       <div class="ctaBox" id="ctaBox"></div>
-      <p class="fine">Отмена в любой момент · без скрытых платежей</p>
+      <p class="fine">Cancel anytime · no hidden fees</p>
     </div>
 
     <div class="section">
       <div class="plans">
         <div class="plan free">
-          <p class="pl" style="color:#888;">Бесплатно</p>
+          <p class="pl" style="color:#888;">Free</p>
           <p class="big" style="color:#cfcfcf;">100</p>
-          <p class="cap" style="color:#777;">карточек</p>
+          <p class="cap" style="color:#777;">cards</p>
         </div>
         <div class="plan pro">
           <span class="pro-badge">Pro</span>
-          <p class="pl" style="color:#8cc8ff;">С подпиской</p>
+          <p class="pl" style="color:#8cc8ff;">With Pro</p>
           <p class="big" style="color:#fff;">∞</p>
-          <p class="cap" style="color:#9cc7ee;">без ограничений</p>
+          <p class="cap" style="color:#9cc7ee;">no limit</p>
         </div>
       </div>
     </div>
 
     <div class="section">
-      <h2>Что даёт Pro</h2>
+      <h2>What you get with Pro</h2>
       <div class="benefits">
-        <div class="benefit"><i class="ti ti-infinity"></i><div><p class="t">Безлимитная колода</p><p class="d">Никакого потолка в 100 карточек — сохраняйте фразы дальше, сколько бы их ни было.</p></div></div>
-        <div class="benefit"><i class="ti ti-devices"></i><div><p class="t">Вся коллекция в облаке</p><p class="d">Карточки хранятся в аккаунте и доступны на всех ваших устройствах.</p></div></div>
-        <div class="benefit"><i class="ti ti-heart-handshake"></i><div><p class="t">Поддержка проекта</p><p class="d">Подписка помогает развивать SayAgain и добавлять новое.</p></div></div>
+        <div class="benefit"><i class="ti ti-infinity"></i><div><p class="t">Unlimited cards</p><p class="d">No 100-card limit — keep saving phrases, however many you have.</p></div></div>
+        <div class="benefit"><i class="ti ti-devices"></i><div><p class="t">All your cards in the cloud</p><p class="d">Your cards live in your account and work on all your devices.</p></div></div>
+        <div class="benefit"><i class="ti ti-heart-handshake"></i><div><p class="t">Support the project</p><p class="d">Your subscription helps us grow SayAgain and add new things.</p></div></div>
       </div>
     </div>
 
     <div class="section">
-      <h2>Частые вопросы</h2>
+      <h2>Common questions</h2>
       <div class="faq">
-        <div><p class="q">Что будет с карточками, если отменю?</p><p class="a">Все сохранённые карточки остаются с вами и их можно просматривать. Новые сохранения снова ограничатся, пока их больше 100.</p></div>
-        <div><p class="q">Как проходит оплата?</p><p class="a">Через Stripe — защищённо. Данные карты обрабатывает Stripe и к нам они не попадают.</p></div>
-        <div><p class="q">Можно отменить в любой момент?</p><p class="a">Да, через личный кабинет Stripe прямо из расширения. После отмены аккаунт вернётся на бесплатный тариф.</p></div>
+        <div><p class="q">What happens to my cards if I cancel?</p><p class="a">All your saved cards stay with you and you can still see them. New saves are limited again once you have more than 100.</p></div>
+        <div><p class="q">How does payment work?</p><p class="a">Through Stripe — safe and secure. Stripe handles your card, and we never see it.</p></div>
+        <div><p class="q">Can I cancel anytime?</p><p class="a">Yes, in your Stripe account, right from the plugin. After you cancel, your account goes back to the free plan.</p></div>
       </div>
     </div>
 
-    <div class="trust"><i class="ti ti-lock" style="font-size:14px;"></i> Оплата через Stripe. Данные карты к нам не попадают.</div>
+    <div class="trust"><i class="ti ti-lock" style="font-size:14px;"></i> You pay with Stripe. We never see your card.</div>
   </div>
 
   <p class="note" id="desc"></p>
@@ -126,14 +126,14 @@
   function setUser(u){
     var box=document.getElementById('ctaBox');
     if(u==='guest'){
-      box.innerHTML='<p style="margin:0 0 10px; font-size:12px; color:#e0c48a; display:flex; align-items:center; justify-content:center; gap:6px;"><i class="ti ti-info-circle" style="font-size:14px;"></i>Чтобы оформить, нужно войти в аккаунт</p>'+primary('Войти и оформить Pro');
-      document.getElementById('desc').textContent='Гость: подписка привязывается к аккаунту, поэтому сначала вход/регистрация, затем откроется оплата Stripe.';
+      box.innerHTML='<p style="margin:0 0 10px; font-size:12px; color:#e0c48a; display:flex; align-items:center; justify-content:center; gap:6px;"><i class="ti ti-info-circle" style="font-size:14px;"></i>You need to sign in to get Pro</p>'+primary('Sign in and get Pro');
+      document.getElementById('desc').textContent='Guest: Pro is tied to your account, so you sign in / sign up first, then Stripe payment opens.';
     } else if(u==='free'){
-      box.innerHTML=primary('Оформить Pro · откроется Stripe');
-      document.getElementById('desc').textContent='Залогинен (free): кнопка ведёт на hosted-страницу оплаты Stripe. После оплаты вебхук снимает лимит.';
+      box.innerHTML=primary('Get Pro · opens Stripe');
+      document.getElementById('desc').textContent='Signed in (free): the button opens the Stripe payment page. After you pay, a webhook removes the limit.';
     } else {
-      box.innerHTML='<div style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(62,166,255,0.08); border:0.5px solid #2f5a80; border-radius:11px; padding:13px; margin-bottom:10px;"><i class="ti ti-circle-check" style="font-size:17px; color:#3ea6ff;"></i><span style="font-size:14px; color:#cfe4f7;">Pro активен — лимит снят</span></div>'+ghost('Управление подпиской','external-link');
-      document.getElementById('desc').textContent='Pro активен: вместо оформления — вход в Stripe Customer Portal для управления и отмены.';
+      box.innerHTML='<div style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(62,166,255,0.08); border:0.5px solid #2f5a80; border-radius:11px; padding:13px; margin-bottom:10px;"><i class="ti ti-circle-check" style="font-size:17px; color:#3ea6ff;"></i><span style="font-size:14px; color:#cfe4f7;">Pro is active — no limit</span></div>'+ghost('Manage subscription','external-link');
+      document.getElementById('desc').textContent='Pro is active: instead of buying, you open the Stripe Customer Portal to manage or cancel.';
     }
     ['u-guest','u-free','u-pro'].forEach(function(id){document.getElementById(id).classList.remove('active');});
     document.getElementById('u-'+u).classList.add('active');

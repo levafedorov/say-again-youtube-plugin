@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — настройки: все состояния (макет)</title>
+<title>SayAgain — settings: all states (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -59,19 +59,19 @@
 </style>
 </head>
 <body>
-  <h1>Настройки — все состояния</h1>
-  <p class="sub">Окно по центру дашборда с затемнением. Внутри — автокомплит языка (задан/не задан) и тумблер паузы при наведении. В оффлайне контролы гаснут и появляется уведомление.</p>
+  <h1>Settings — all states</h1>
+  <p class="sub">A window in the middle of the page with a dim background. Inside: a language picker (set / not set) and a pause-on-hover toggle. When offline, the controls fade and a note shows up.</p>
 
   <div class="ctlwrap">
     <div class="rowctl">
-      <span class="lbl">язык:</span>
-      <button class="btn" id="p-set" onclick="preset('set')">задан</button>
-      <button class="btn" id="p-unset" onclick="preset('unset')">не задан</button>
+      <span class="lbl">language:</span>
+      <button class="btn" id="p-set" onclick="preset('set')">set</button>
+      <button class="btn" id="p-unset" onclick="preset('unset')">not set</button>
     </div>
     <div class="rowctl">
-      <span class="lbl">сеть:</span>
-      <button class="btn" id="n-on" onclick="setNet(true)">онлайн</button>
-      <button class="btn" id="n-off" onclick="setNet(false)">оффлайн</button>
+      <span class="lbl">network:</span>
+      <button class="btn" id="n-on" onclick="setNet(true)">online</button>
+      <button class="btn" id="n-off" onclick="setNet(false)">offline</button>
     </div>
   </div>
 
@@ -80,7 +80,7 @@
       <i class="ti ti-menu-2" style="font-size:19px;"></i>
       <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
       <span class="spacer"></span>
-      <div class="search"><i class="ti ti-search" style="font-size:14px; margin-right:6px;"></i>Hledat</div>
+      <div class="search"><i class="ti ti-search" style="font-size:14px; margin-right:6px;"></i>Search</div>
       <span class="spacer"></span>
       <i class="ti ti-bell" style="font-size:19px;"></i>
       <span class="avatar">L</span>
@@ -99,34 +99,34 @@
         <div id="viewMain">
           <div class="shead">
             <i class="ti ti-settings" style="font-size:18px; color:#fff;"></i>
-            <span class="t">Настройки</span>
+            <span class="t">Settings</span>
             <span class="spacer"></span>
-            <button class="hbtn" title="Закрыть"><i class="ti ti-x" style="font-size:18px;"></i></button>
+            <button class="hbtn" title="Close"><i class="ti ti-x" style="font-size:18px;"></i></button>
           </div>
           <div class="rows" id="rows">
             <div class="srow click" onclick="if(online)openLang()">
-              <span class="lab">Родной язык</span>
-              <span class="val" id="langWrap"><span id="langVal">Русский</span> <i class="ti ti-chevron-right" style="font-size:14px;"></i></span>
+              <span class="lab">Your language</span>
+              <span class="val" id="langWrap"><span id="langVal">English</span> <i class="ti ti-chevron-right" style="font-size:14px;"></i></span>
             </div>
             <div class="srow">
-              <span class="lab">Пауза при наведении</span>
+              <span class="lab">Pause on hover</span>
               <span class="tg" id="tg" onclick="if(online)toggleHover()"><span id="knob"></span></span>
             </div>
           </div>
           <div class="foot" id="foot">
             <i class="ti ti-cloud-off"></i>
-            <div><p class="l1">Не синхронизировано</p><p class="l2">Настройки будут доступны в онлайн-режиме</p></div>
+            <div><p class="l1">Not synced</p><p class="l2">Settings work when you're online</p></div>
           </div>
         </div>
 
         <div id="viewLang" style="display:none;">
           <div class="shead">
-            <button class="hbtn" onclick="closeLang()" title="Назад" style="color:#fff;"><i class="ti ti-arrow-left" style="font-size:18px;"></i></button>
-            <span class="t">Родной язык</span>
+            <button class="hbtn" onclick="closeLang()" title="Back" style="color:#fff;"><i class="ti ti-arrow-left" style="font-size:18px;"></i></button>
+            <span class="t">Your language</span>
           </div>
           <div class="searchbox">
             <i class="ti ti-search" style="font-size:15px; color:#888;"></i>
-            <input id="langInput" oninput="filterLang()" placeholder="Начните вводить язык…">
+            <input id="langInput" oninput="filterLang()" placeholder="Start typing a language…">
           </div>
           <div class="list" id="langList"></div>
         </div>
@@ -138,23 +138,23 @@
 
 <script>
   var langs=[
-    ["Русский","Russian"],["English","English"],["Español","Spanish"],["Français","French"],["Deutsch","German"],
-    ["Italiano","Italian"],["Português","Portuguese"],["Nederlands","Dutch"],["Polski","Polish"],["Українська","Ukrainian"],
+    ["English","English"],["Español","Spanish"],["Français","French"],["Deutsch","German"],["Italiano","Italian"],
+    ["Русский","Russian"],["Português","Portuguese"],["Nederlands","Dutch"],["Polski","Polish"],["Українська","Ukrainian"],
     ["Türkçe","Turkish"],["日本語","Japanese"],["中文","Chinese"],["한국어","Korean"],["العربية","Arabic"],["हिन्दी","Hindi"],
     ["Čeština","Czech"],["Svenska","Swedish"],["Suomi","Finnish"],["Ελληνικά","Greek"],["עברית","Hebrew"],["Tiếng Việt","Vietnamese"]
   ];
-  var selected="Русский", hover=true, online=true;
+  var selected="English", hover=true, online=true;
 
   function renderVal(){
     var v=document.getElementById('langVal'), w=document.getElementById('langWrap');
     if(selected){ v.textContent=selected; w.classList.remove('unset'); }
-    else { v.textContent='Не выбран'; w.classList.add('unset'); }
+    else { v.textContent='Not set'; w.classList.add('unset'); }
   }
   function renderList(q){
     q=(q||'').toLowerCase().trim();
     var list=document.getElementById('langList'); list.innerHTML='';
     var shown=langs.filter(function(l){ return !q || l[0].toLowerCase().indexOf(q)>-1 || l[1].toLowerCase().indexOf(q)>-1; });
-    if(!shown.length){ list.innerHTML='<div class="empty">Ничего не найдено</div>'; return; }
+    if(!shown.length){ list.innerHTML='<div class="empty">Nothing found</div>'; return; }
     shown.forEach(function(l){
       var r=document.createElement('div'); r.className='lrow';
       var isSel=(l[0]===selected);
@@ -169,7 +169,7 @@
   function toggleHover(){ hover=!hover; document.getElementById('tg').style.background=hover?'#3ea6ff':'#444'; document.getElementById('knob').style.left=hover?'18px':'2px'; }
 
   function preset(k){
-    selected = (k==='set') ? 'Русский' : null;
+    selected = (k==='set') ? 'English' : null;
     document.getElementById('p-set').classList.toggle('active', k==='set');
     document.getElementById('p-unset').classList.toggle('active', k==='unset');
     renderVal(); closeLang(); desc();
@@ -184,8 +184,8 @@
     desc();
   }
   function desc(){
-    document.getElementById('desc').textContent = (online?'Онлайн: настройки доступны, футера нет. ':'Оффлайн: контролы приглушены + уведомление внизу. ')
-      +(selected?'Язык задан ('+selected+', с галочкой).':'Язык не задан («Не выбран», без галочки) — исходная точка для авто-модалки первого выделения.');
+    document.getElementById('desc').textContent = (online?'Online: settings work, no footer. ':'Offline: controls are dimmed + a note at the bottom. ')
+      +(selected?'Language is set ('+selected+', with a check).':'Language is not set ("Not set", no check) — the starting point for the first-run picker.');
   }
   preset('set'); setNet(true);
 </script>

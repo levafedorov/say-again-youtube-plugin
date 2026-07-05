@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — плашка на плеере: состояния (макет)</title>
+<title>SayAgain — player banner: states (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -40,17 +40,17 @@
 </style>
 </head>
 <body>
-  <h1>Плашка на плеере — состояния</h1>
-  <p class="sub">Тихое уведомление поверх видео (вверху по центру, как родные нотисы YouTube). Цвета: янтарь = внимание/блокировка, серый = пассивная инфа, зелёный = успех, синий = действие.</p>
+  <h1>Player banner — states</h1>
+  <p class="sub">A quiet notice over the video (top center, like YouTube's own notices). Colors: amber = attention/blocked, gray = passive info, green = success, blue = action.</p>
 
   <div class="stage-wrap">
     <div class="seg">
-      <span class="lbl">плашка:</span>
-      <button class="btn" id="b-subs" onclick="setB('subs')">субтитры</button>
-      <button class="btn" id="b-limit" onclick="setB('limit')">лимит</button>
-      <button class="btn" id="b-offline" onclick="setB('offline')">оффлайн</button>
-      <button class="btn" id="b-saved" onclick="setB('saved')">сохранено</button>
-      <button class="btn" id="b-none" onclick="setB('none')">скрыть</button>
+      <span class="lbl">banner:</span>
+      <button class="btn" id="b-subs" onclick="setB('subs')">subtitles</button>
+      <button class="btn" id="b-limit" onclick="setB('limit')">limit</button>
+      <button class="btn" id="b-offline" onclick="setB('offline')">offline</button>
+      <button class="btn" id="b-saved" onclick="setB('saved')">saved</button>
+      <button class="btn" id="b-none" onclick="setB('none')">hide</button>
     </div>
 
     <div class="player">
@@ -81,19 +81,19 @@
   var banner=document.getElementById('banner'), autohide=null;
   function shell(inner){ return '<div class="shell">'+inner+'</div>'; }
   var states={
-    subs:{ html:shell('<i class="ti ti-message-off" style="font-size:16px; color:#e0a030;"></i><span class="txt">Субтитры не найдены — включите CC, чтобы сохранять фразы</span><span class="x"><i class="ti ti-x" style="font-size:15px;"></i></span>'),
-      desc:"Субтитры не найдены (янтарь = внимание). Главная блокирующая ситуация — без CC захват не работает. Подсказка «включите CC» + крестик. Держится, пока не включат субтитры." },
-    limit:{ html:shell('<i class="ti ti-alert-circle" style="font-size:16px; color:#e0a030;"></i><span class="txt">Лимит 100 достигнут</span><span class="act"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</span>'),
-      desc:"Лимит (янтарь + синее действие Go Pro). То же сообщение, что в футере и на капчуре — единый язык." },
-    offline:{ html:shell('<i class="ti ti-cloud-off" style="font-size:16px; color:#9a9a9a;"></i><span class="txt">Оффлайн — сохраняется локально</span>'),
-      desc:"Оффлайн (серый = пассивная инфа). Ничего не сломано, синхронизация догонит. Может сам исчезнуть при возврате сети." },
-    saved:{ html:shell('<i class="ti ti-circle-check" style="font-size:16px; color:#4caf7d;"></i><span class="txt">Сохранено в колоду</span>'),
-      desc:"Сохранено (зелёный = успех). Кратковременная плашка — сама исчезает через ~2с (авто-скрытие). Дублирует влёт карточки в колоду — по желанию можно оставить только одно." }
+    subs:{ html:shell('<i class="ti ti-message-off" style="font-size:16px; color:#e0a030;"></i><span class="txt">No subtitles here — turn on subtitles to save phrases</span><span class="x"><i class="ti ti-x" style="font-size:15px;"></i></span>'),
+      desc:"No subtitles (amber = attention). This is the main blocker — without subtitles you can't capture. A hint to turn them on + a close button. It stays until you turn on subtitles." },
+    limit:{ html:shell('<i class="ti ti-alert-circle" style="font-size:16px; color:#e0a030;"></i><span class="txt">You\'ve saved 100 cards</span><span class="act"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</span>'),
+      desc:"Limit (amber + a blue Go Pro action). The same message as in the footer and the popup — one language." },
+    offline:{ html:shell('<i class="ti ti-cloud-off" style="font-size:16px; color:#9a9a9a;"></i><span class="txt">Offline — saved on your device</span>'),
+      desc:"Offline (gray = passive info). Nothing is broken, syncing catches up. It can disappear on its own when you're back online." },
+    saved:{ html:shell('<i class="ti ti-circle-check" style="font-size:16px; color:#4caf7d;"></i><span class="txt">Saved!</span>'),
+      desc:"Saved (green = success). A short banner — it goes away on its own after ~2s. It repeats the card flying into the panel, so you may keep just one of them." }
   };
   function setB(k){
     clearTimeout(autohide);
     ['b-subs','b-limit','b-offline','b-saved','b-none'].forEach(function(id){document.getElementById(id).classList.toggle('active', id==='b-'+k);});
-    if(k==='none'){ banner.style.opacity=0; document.getElementById('desc').textContent='Плашка скрыта — в покое её нет.'; return; }
+    if(k==='none'){ banner.style.opacity=0; document.getElementById('desc').textContent='Banner hidden — nothing is shown when at rest.'; return; }
     banner.innerHTML=states[k].html; banner.style.opacity=1;
     document.getElementById('desc').textContent=states[k].desc;
     if(k==='saved'){ autohide=setTimeout(function(){ banner.style.opacity=0; }, 2000); }

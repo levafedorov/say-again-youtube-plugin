@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — плагин среди нативных контролов + респонсив (макет)</title>
+<title>SayAgain — plugin among native controls + responsive (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   :root{ --bg:#181818; --surface:#2b2b2b; --panel:#232323; --border:#3a3a3a;
@@ -87,16 +87,16 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>SayAgain — среди нативных контролов + респонсив</h1>
-  <p class="sub">Сузь окно браузера (или жми «узкое») — пилюля шэдоуинга и колода переезжают в левый верхний угол плеера, чтобы не пересекаться с субтитрами.</p>
+  <h1>SayAgain — among native controls + responsive</h1>
+  <p class="sub">Make the window narrower (or tap "narrow") — the shadowing pill and cards move to the top-left corner of the player, so they don't cover the subtitles.</p>
 
   <div class="bar">
-    <button class="btn active" id="bw" onclick="force('wide')"><i class="ti ti-layout-sidebar-right-expand"></i> широкое</button>
-    <button class="btn" id="bn" onclick="force('narrow')"><i class="ti ti-device-mobile"></i> узкое</button>
-    <button class="btn" id="ba" onclick="force('auto')"><i class="ti ti-arrows-horizontal"></i> авто (по ширине)</button>
-    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> тема</button>
+    <button class="btn active" id="bw" onclick="force('wide')"><i class="ti ti-layout-sidebar-right-expand"></i> wide</button>
+    <button class="btn" id="bn" onclick="force('narrow')"><i class="ti ti-device-mobile"></i> narrow</button>
+    <button class="btn" id="ba" onclick="force('auto')"><i class="ti ti-arrows-horizontal"></i> auto (by width)</button>
+    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button>
     <span class="spacer"></span>
-    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> колода</button>
+    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> cards</button>
   </div>
 
   <div id="frame">
@@ -105,12 +105,12 @@
 
     <div class="pluginFloat">
       <span class="grp">
-        <button class="ib" title="К текущей фразе" onclick="pulse(this)"><i class="ti ti-target" style="font-size:16px;"></i></button>
-        <button class="ib" title="Повтор" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
-        <button class="ib" title="Зациклить" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
-        <button class="ib" title="Голос" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
+        <button class="ib" title="Back to now" onclick="pulse(this)"><i class="ti ti-target" style="font-size:16px;"></i></button>
+        <button class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+        <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+        <button class="ib" title="Voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
         <span class="sep"></span>
-        <button class="ib" title="Колода" onclick="toggleDeck()" style="gap:3px;"><i class="ti ti-cards" style="font-size:16px;"></i><span style="font-size:11px;">12</span></button>
+        <button class="ib" title="Cards" onclick="toggleDeck()" style="gap:3px;"><i class="ti ti-cards" style="font-size:16px;"></i><span style="font-size:11px;">12</span></button>
       </span>
     </div>
 
@@ -123,17 +123,17 @@
         <i class="ti ti-player-play native"></i>
         <i class="ti ti-volume native"></i>
         <span style="font-size:11px; color:#fff;">10:48 / 20:27</span>
-        <span class="chapter">· V tomto videu <i class="ti ti-chevron-right" style="font-size:13px;"></i></span>
+        <span class="chapter">· In this video <i class="ti ti-chevron-right" style="font-size:13px;"></i></span>
 
         <span class="spacer"></span>
 
         <span class="pill pluginInline">
-          <button class="ib" title="К текущей фразе" onclick="pulse(this)"><i class="ti ti-target" style="font-size:16px;"></i></button>
-          <button class="ib" title="Повтор" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
-          <button class="ib" title="Зациклить" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
-          <button class="ib" title="Голос" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
+          <button class="ib" title="Back to now" onclick="pulse(this)"><i class="ti ti-target" style="font-size:16px;"></i></button>
+          <button class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+          <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+          <button class="ib" title="Voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
         </span>
-        <button class="deckbtn deckInline" title="Колода" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:17px;"></i><span style="font-size:11px;">12</span></button>
+        <button class="deckbtn deckInline" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:17px;"></i><span style="font-size:11px;">12</span></button>
 
         <span class="autoplay"><span><i class="ti ti-player-pause" style="font-size:9px; color:#111;"></i></span></span>
         <i class="ti ti-badge-cc native"></i>
@@ -145,19 +145,19 @@
 
     <div class="deck" id="deck">
       <div class="dhead">
-        <span class="t">Колода</span><span class="c">12 из 100</span>
+        <span class="t">Cards</span><span class="c">12 of 100</span>
         <span class="spacer"></span>
-        <button class="hbtn" title="Закрыть" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+        <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
       </div>
       <div class="items">
-        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">говорить · 10:48</p></div></div>
-        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">стоять в стороне · 8:20</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">decir lo que ya crees · 10:48</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">quedarse sin hacer nada · 8:20</p></div></div>
       </div>
     </div>
   </div>
   </div>
 
-  <p class="note">Порог переключения — по фактической ширине плеера (≈ 520px). В широком окне плагин стоит в правом кластере как родные кнопки YouTube; в узком — уходит в левый верхний угол плеера, не пересекаясь с субтитрами и нижними контролами.</p>
+  <p class="note">The switch happens by the real player width (≈ 520px). In a wide window the plugin sits in the right cluster like YouTube's own buttons; in a narrow one it moves to the top-left corner of the player, clear of the subtitles and the controls below.</p>
 </div>
 
 <script>

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — минималистичный дизайн (макет)</title>
+<title>SayAgain — minimalist design (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   :root{ --bg:#181818; --surface:#2b2b2b; --panel:#232323; --border:#3a3a3a;
@@ -81,14 +81,14 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>SayAgain — минималистичный дизайн</h1>
-  <p class="sub">Катящиеся субтитры с возвратом к любой фразе, две пилюли шэдоуинга, попап выделения с переводом, выезжающая колода — без постоянной панели.</p>
+  <h1>SayAgain — minimalist design</h1>
+  <p class="sub">Rolling subtitles you can scroll back to any line, two shadowing pills, a phrase popup with translation, and a cards panel that slides in — no fixed panel.</p>
 
   <div class="bar">
-    <button class="btn" onclick="doSelect()"><i class="ti ti-pointer"></i> выделить фрагмент</button>
-    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> тема</button>
+    <button class="btn" onclick="doSelect()"><i class="ti ti-pointer"></i> select a phrase</button>
+    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button>
     <span class="spacer"></span>
-    <span class="hint"><i class="ti ti-mouse"></i> крути колесо над субтитрами, потом жми «к текущей»</span>
+    <span class="hint"><i class="ti ti-mouse"></i> scroll over the subtitles, then tap "back to now"</span>
   </div>
 
   <div class="player">
@@ -100,15 +100,15 @@
 
     <div class="popup" id="popup">
       <p style="font-size:14px;">say things</p>
-      <p class="tr" id="ptr" style="margin-top:4px; font-size:12px; color:#9aa;"><i class="ti ti-loader-2 loader"></i> перевод…</p>
+      <p class="tr" id="ptr" style="margin-top:4px; font-size:12px; color:#9aa;"><i class="ti ti-loader-2 loader"></i> Translating…</p>
       <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
         <span class="pill tiny">
-          <button class="ib" title="Повтор фрагмента" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
-          <button class="ib" title="Зациклить фрагмент" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
-          <button class="ib" title="Сохранить в колоду" onclick="save()"><i class="ti ti-bookmark" style="font-size:16px;"></i></button>
+          <button class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+          <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+          <button class="ib" title="Save" onclick="save()"><i class="ti ti-bookmark" style="font-size:16px;"></i></button>
         </span>
         <span class="spacer"></span>
-        <button class="ib mut" title="Закрыть (Esc)" onclick="hidePopup()"><i class="ti ti-x" style="font-size:15px;"></i></button>
+        <button class="ib mut" title="Close (Esc)" onclick="hidePopup()"><i class="ti ti-x" style="font-size:15px;"></i></button>
       </div>
     </div>
 
@@ -120,12 +120,12 @@
         <span style="font-size:11px; color:#ddd;">10:48 / 20:27</span>
         <span class="spacer"></span>
         <span class="pill">
-          <button class="ib" id="homebtn" title="К текущей фразе" onclick="home()"><i class="ti ti-target" style="font-size:17px;"></i></button>
-          <button class="ib" title="Повтор фразы" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:17px;"></i></button>
-          <button class="ib" title="Зациклить фразу" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:17px;"></i></button>
-          <button class="ib" title="Записать свой голос" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:17px;"></i></button>
+          <button class="ib" id="homebtn" title="Back to now" onclick="home()"><i class="ti ti-target" style="font-size:17px;"></i></button>
+          <button class="ib" title="Play phrase again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:17px;"></i></button>
+          <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:17px;"></i></button>
+          <button class="ib" title="Record your voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:17px;"></i></button>
         </span>
-        <button class="deckbtn" title="Колода" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:18px;"></i><span id="badge" style="font-size:12px;">12</span></button>
+        <button class="deckbtn" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:18px;"></i><span id="badge" style="font-size:12px;">12</span></button>
         <i class="ti ti-settings native"></i>
         <i class="ti ti-arrows-maximize native"></i>
       </div>
@@ -133,21 +133,21 @@
 
     <div class="deck" id="deck">
       <div class="deckhead">
-        <span class="t">Колода</span><span class="c" id="cnt">12 из 100</span>
+        <span class="t">Cards</span><span class="c" id="cnt">12 of 100</span>
         <span class="spacer"></span>
-        <button class="hbtn" id="filt" title="Только это видео" onclick="filt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
-        <button class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></button>
-        <button class="hbtn" title="Закрыть" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+        <button class="hbtn" id="filt" title="This video only" onclick="filt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
+        <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+        <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
       </div>
       <div class="items" id="items"></div>
     </div>
   </div>
 
-  <p class="note">Играющая строка — чёткая на чёрном. Соседние затемняются прозрачностью, но остаются читаемыми и мягко тускнеют к краям. Клик по строке или колесо — навигация по истории; «к текущей» возвращает на живую фразу.</p>
+  <p class="note">The playing line is sharp on black. The other lines fade with opacity but stay readable, softly dimming toward the edges. Click a line or scroll to move through history; "back to now" returns you to the live line.</p>
 
   <div class="legend">
-    <p><b><i class="ti ti-pointer"></i> Пилюля в попапе</b> — для выделенного фрагмента: повтор, зацикл, сохранить именно этот кусок.</p>
-    <p><b><i class="ti ti-player-track-next"></i> Пилюля в панели</b> — общий шэдоуинг по целым фразам: к текущей, повтор, зацикл, голос.</p>
+    <p><b><i class="ti ti-pointer"></i> Popup pill</b> — for the phrase you picked: play again, loop, and save just that part.</p>
+    <p><b><i class="ti ti-player-track-next"></i> Control-bar pill</b> — shadowing by whole lines: back to now, play again, loop, voice.</p>
   </div>
 </div>
 
@@ -209,17 +209,17 @@
   function filt(){var b=document.getElementById('filt'); var on=b.dataset.on==='1'; b.dataset.on=on?'0':'1'; b.style.color=on?'#888':'var(--accent)';}
   function doSelect(){
     var p=document.getElementById('popup'); p.classList.add('on');
-    var t=document.getElementById('ptr'); t.innerHTML='<i class="ti ti-loader-2 loader"></i> перевод…';
-    setTimeout(function(){t.innerHTML='говорить';}, 1000);
+    var t=document.getElementById('ptr'); t.innerHTML='<i class="ti ti-loader-2 loader"></i> Translating…';
+    setTimeout(function(){t.innerHTML='decir';}, 1000);
   }
   function hidePopup(){document.getElementById('popup').classList.remove('on');}
   function pulse(b){b.style.background='rgba(62,166,255,0.35)'; setTimeout(function(){b.style.background='transparent';},500);}
   function mic(b){b.style.color='#f55'; setTimeout(function(){b.style.color='#fff';},800);}
   function save(){
-    n++; document.getElementById('badge').textContent=n; document.getElementById('cnt').textContent=n+' из 100';
+    n++; document.getElementById('badge').textContent=n; document.getElementById('cnt').textContent=n+' of 100';
     var d=document.getElementById('items');
     var c=document.createElement('div'); c.className='card'; c.style.background='rgba(62,166,255,0.22)';
-    c.innerHTML='<i class="ti ti-player-play" style="font-size:14px; color:#9cd;"></i><div style="flex:1; min-width:0;"><p class="p1">say things</p><p class="p2" style="color:#9cd;">говорить · 10:48</p></div>';
+    c.innerHTML='<i class="ti ti-player-play" style="font-size:14px; color:#9cd;"></i><div style="flex:1; min-width:0;"><p class="p1">say things</p><p class="p2" style="color:#9cd;">decir · 10:48</p></div>';
     d.insertBefore(c, d.firstChild);
     hidePopup(); if(!open) toggleDeck();
     setTimeout(function(){c.style.background='transparent';}, 1200);

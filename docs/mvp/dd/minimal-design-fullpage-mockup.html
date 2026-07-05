@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — полная страница YouTube (макет)</title>
+<title>SayAgain — full YouTube page (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   :root{ --page:#181818; --surf:#0f0f0f; --border:#272727; --t1:#fff; --t2:#606060; --t3:#888;
@@ -69,7 +69,7 @@
 </style>
 </head>
 <body>
-<div class="themebar"><button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> тема</button></div>
+<div class="themebar"><button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button></div>
 <div style="width:100%; max-width:1000px;">
 <div class="page">
 
@@ -77,7 +77,7 @@
     <i class="ti ti-menu-2" style="font-size:20px;"></i>
     <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
     <span class="spacer"></span>
-    <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Hledat</div>
+    <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Search</div>
     <span class="spacer"></span>
     <i class="ti ti-plus" style="font-size:20px;"></i>
     <i class="ti ti-bell" style="font-size:20px;"></i>
@@ -101,12 +101,12 @@
             <span style="font-size:11px; color:#ddd;">10:48 / 20:27</span>
             <span class="spacer"></span>
             <span class="pill">
-              <button class="ib" title="К текущей фразе"><i class="ti ti-target" style="font-size:16px;"></i></button>
-              <button class="ib" title="Повтор фразы"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
-              <button class="ib" title="Зациклить фразу"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
-              <button class="ib" title="Записать голос"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
+              <button class="ib" title="Back to now"><i class="ti ti-target" style="font-size:16px;"></i></button>
+              <button class="ib" title="Play phrase again"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+              <button class="ib" title="Loop"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+              <button class="ib" title="Record your voice"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
             </span>
-            <button class="deckbtn" title="Колода" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:17px;"></i><span style="font-size:11px;">12</span></button>
+            <button class="deckbtn" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:17px;"></i><span style="font-size:11px;">12</span></button>
             <i class="ti ti-settings" style="font-size:18px;"></i>
             <i class="ti ti-arrows-maximize" style="font-size:18px;"></i>
           </div>
@@ -116,17 +116,17 @@
       <p class="meta-title">Tried To Warn You</p>
       <div class="chan">
         <span class="ci"></span>
-        <div><p style="margin:0; font-size:14px; color:var(--t1);">VasilyX</p><p style="margin:0; color:var(--t2); font-size:12px;">18,3 tis. odběratelů</p></div>
-        <button class="sub-btn">Odebírat</button>
+        <div><p style="margin:0; font-size:14px; color:var(--t1);">VasilyX</p><p style="margin:0; color:var(--t2); font-size:12px;">18.3K subscribers</p></div>
+        <button class="sub-btn">Subscribe</button>
         <span class="spacer"></span>
-        <span class="act"><i class="ti ti-thumb-up" style="font-size:16px;"></i> 48 tis.</span>
-        <span class="act"><i class="ti ti-share-3" style="font-size:16px;"></i> Sdílet</span>
-        <span class="act"><i class="ti ti-bookmark" style="font-size:16px;"></i> Uložit</span>
+        <span class="act"><i class="ti ti-thumb-up" style="font-size:16px;"></i> 48K</span>
+        <span class="act"><i class="ti ti-share-3" style="font-size:16px;"></i> Share</span>
+        <span class="act"><i class="ti ti-bookmark" style="font-size:16px;"></i> Save</span>
       </div>
     </div>
 
     <div class="recs">
-      <div class="rec"><div class="th" style="background:#8a7d9a;"></div><div><p class="t">Když speciál nese ztráty</p><p class="c">POLICEMAN</p></div></div>
+      <div class="rec"><div class="th" style="background:#8a7d9a;"></div><div><p class="t">When the SWAT team takes losses</p><p class="c">POLICEMAN</p></div></div>
       <div class="rec"><div class="th" style="background:#9a8d72;"></div><div><p class="t">What Tech CEOs Are Hiding About AI</p><p class="c">Gd Untold</p></div></div>
       <div class="rec"><div class="th" style="background:#8299a9;"></div><div><p class="t">When Cops Give Wannabe Tough Guys…</p><p class="c">Cuffed &amp; Caught</p></div></div>
       <div class="rec"><div class="th" style="background:#a98991;"></div><div><p class="t">Why We Were Told to Hate Nickelback</p><p class="c">History Hits</p></div></div>
@@ -137,21 +137,21 @@
   <div class="deck" id="deck">
     <div class="dhead">
       <i class="ti ti-cards" style="font-size:18px;"></i>
-      <span class="t">Колода</span>
+      <span class="t">Cards</span>
       <span class="spacer"></span>
-      <span class="c">12 из 100</span>
-      <button class="hbtn" title="Настройки"><i class="ti ti-settings" style="font-size:16px;"></i></button>
-      <button class="hbtn" title="Закрыть" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      <span class="c">12 of 100</span>
+      <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+      <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
     </div>
     <div class="items">
-      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">говорить · 10:48</p></div></div>
-      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">стоять в стороне · 8:20</p></div></div>
-      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">escalating tensions</p><p class="p2">нарастающая напряжённость · 5:12</p></div></div>
+      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">decir lo que ya crees · 10:48</p></div></div>
+      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">quedarse sin hacer nada · 8:20</p></div></div>
+      <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">escalating tensions</p><p class="p2">tensiones crecientes · 5:12</p></div></div>
     </div>
   </div>
 
 </div>
-<p class="cap">Колода выезжает от правого края всей страницы поверх рекомендаций. Тёмная/светлая тема — кнопкой «тема»: страница и колода переключаются вместе, а плеер (видео + панель управления) остаётся тёмным.</p>
+<p class="cap">The cards panel slides in from the right edge of the whole page, over the recommendations. Switch light/dark with the "theme" button: the page and cards panel change together, while the player (video + controls) stays dark.</p>
 </div>
 
 <script>

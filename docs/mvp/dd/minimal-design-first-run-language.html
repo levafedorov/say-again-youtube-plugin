@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SayAgain — первый запуск: авто-выбор языка (макет)</title>
+<title>SayAgain — first run: pick a language (mockup)</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
 <style>
   *{box-sizing:border-box;}
@@ -59,14 +59,14 @@
 </style>
 </head>
 <body>
-  <h1>Первый запуск — авто-выбор языка</h1>
-  <p class="sub">Пока язык не задан, первое выделение фразы открывает не капчур, а окно выбора языка по центру видео (SRS AC-48). После выбора — капчур с переводом уже на этом языке.</p>
+  <h1>First run — pick a language</h1>
+  <p class="sub">Until your language is set, the first phrase you select opens a language window instead of the capture popup (AC-48). After you choose, the popup shows the translation in that language.</p>
 
   <div class="stage-wrap">
     <div class="bar">
-      <button class="btn" onclick="firstSelect()"><i class="ti ti-pointer"></i> выделить фразу (первый раз)</button>
+      <button class="btn" onclick="firstSelect()"><i class="ti ti-pointer"></i> select a phrase (first time)</button>
       <span class="spacer"></span>
-      <button class="btn" onclick="resetAll()"><i class="ti ti-rotate"></i> сбросить</button>
+      <button class="btn" onclick="resetAll()"><i class="ti ti-rotate"></i> reset</button>
     </div>
 
     <div class="player">
@@ -74,7 +74,7 @@
 
       <div class="popup" id="popup">
         <p style="margin:0; font-size:14px; color:#fff;">taking a zero</p>
-        <p id="ptr" style="margin:5px 0 0; font-size:12px; color:#9aa;"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i> перевод…</p>
+        <p id="ptr" style="margin:5px 0 0; font-size:12px; color:#9aa;"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i> Translating…</p>
         <div style="display:flex; align-items:center; gap:8px; margin-top:9px; padding-top:9px; border-top:0.5px solid rgba(255,255,255,0.12);">
           <span class="pill">
             <span class="ib"><i class="ti ti-rotate" style="font-size:16px;"></i></span>
@@ -105,37 +105,37 @@
         <div class="sheet">
           <div class="mhead">
             <div style="flex:1;">
-              <p class="mtitle">Выберите ваш язык</p>
-              <p class="mdesc">На него будем переводить фразы</p>
+              <p class="mtitle">Choose your language</p>
+              <p class="mdesc">We'll translate phrases into this language</p>
             </div>
-            <span class="mx" onclick="closeModal()" title="Закрыть"><i class="ti ti-x" style="font-size:17px;"></i></span>
+            <span class="mx" onclick="closeModal()" title="Close"><i class="ti ti-x" style="font-size:17px;"></i></span>
           </div>
           <div class="searchbox">
             <i class="ti ti-search" style="font-size:15px; color:#888;"></i>
-            <input id="langInput" oninput="filterLang()" placeholder="Начните вводить язык…">
+            <input id="langInput" oninput="filterLang()" placeholder="Start typing a language…">
           </div>
           <div class="list" id="langList"></div>
         </div>
       </div>
     </div>
 
-    <p class="note" id="desc">Язык ещё не задан. При первом выделении фразы вместо капчура сначала всплывает выбор языка.</p>
+    <p class="note" id="desc">Language is not set yet. The first time you select a phrase, the language window opens before the capture popup.</p>
   </div>
 
 <script>
   var langSet=false, chosen=null;
   var langs=[
-    ["Русский","Russian","беру день отдыха"],["English","English","taking a rest day"],["Español","Spanish","tomando un día de descanso"],
-    ["Français","French","je prends un jour de repos"],["Deutsch","German","ich mache einen Ruhetag"],["Italiano","Italian","mi prendo un giorno di riposo"],
-    ["Português","Portuguese","tirando um dia de descanso"],["Polski","Polish","biorę dzień wolny"],["Українська","Ukrainian","беру день відпочинку"],
-    ["Türkçe","Turkish","bir dinlenme günü alıyorum"],["日本語","Japanese","休息日を取る"],["中文","Chinese","休息一天"],["한국어","Korean","쉬는 날을 갖다"],
-    ["العربية","Arabic","آخذ يوم راحة"],["हिन्दी","Hindi","एक दिन का आराम ले रहा हूँ"],["Nederlands","Dutch","een rustdag nemen"]
+    ["English","English","a rest day"],["Español","Spanish","un día de descanso"],["Français","French","un jour de repos"],
+    ["Deutsch","German","ein Ruhetag"],["Italiano","Italian","un giorno di riposo"],["Português","Portuguese","um dia de descanso"],
+    ["Русский","Russian","беру день отдыха"],["Polski","Polish","dzień wolny"],["Українська","Ukrainian","день відпочинку"],
+    ["Türkçe","Turkish","bir dinlenme günü"],["日本語","Japanese","休息日"],["中文","Chinese","休息一天"],["한국어","Korean","쉬는 날"],
+    ["العربية","Arabic","يوم راحة"],["हिन्दी","Hindi","आराम का दिन"],["Nederlands","Dutch","een rustdag"]
   ];
   function renderList(q){
     q=(q||'').toLowerCase().trim();
     var list=document.getElementById('langList'); list.innerHTML='';
     var shown=langs.filter(function(l){ return !q || l[0].toLowerCase().indexOf(q)>-1 || l[1].toLowerCase().indexOf(q)>-1; });
-    if(!shown.length){ list.innerHTML='<div class="empty">Ничего не найдено</div>'; return; }
+    if(!shown.length){ list.innerHTML='<div class="empty">Nothing found</div>'; return; }
     shown.forEach(function(l){
       var r=document.createElement('div'); r.className='lrow';
       var isSel=chosen && l[0]===chosen[0];
@@ -148,17 +148,17 @@
     document.getElementById('hl').style.background='#3ea6ff';
     if(!langSet){ openModal(); } else { showCapture(); }
   }
-  function openModal(){ document.getElementById('modal').style.display='flex'; document.getElementById('langInput').value=''; renderList(''); setTimeout(function(){document.getElementById('langInput').focus();},50); document.getElementById('desc').textContent='Окно выбора языка по центру видео с затемнением. Короткий текст + автокомплит (строки как в настройках).'; }
+  function openModal(){ document.getElementById('modal').style.display='flex'; document.getElementById('langInput').value=''; renderList(''); setTimeout(function(){document.getElementById('langInput').focus();},50); document.getElementById('desc').textContent='The language window opens in the middle of the video with a dim background. Short text + language picker. Choosing a language leads to the translation.'; }
   function closeModal(){ document.getElementById('modal').style.display='none'; }
   function filterLang(){ renderList(document.getElementById('langInput').value); }
   function showCapture(){
     var p=document.getElementById('popup'); p.classList.add('on');
-    var t=document.getElementById('ptr'); t.innerHTML='<i class="ti ti-loader-2 spin" style="font-size:12px;"></i> перевод…';
+    var t=document.getElementById('ptr'); t.innerHTML='<i class="ti ti-loader-2 spin" style="font-size:12px;"></i> Translating…';
     setTimeout(function(){ t.textContent = chosen ? chosen[2] : '…'; }, 1000);
-    document.getElementById('desc').textContent='Язык выбран ('+(chosen?chosen[0]:'')+') — капчур всплыл, перевод подгрузился уже на нём. Повторное выделение теперь сразу открывает капчур.';
+    document.getElementById('desc').textContent='Language set ('+(chosen?chosen[0]:'')+') — the popup appears and the translation loads in that language. Next time, selecting a phrase opens the popup right away.';
   }
   function hidePopup(){ document.getElementById('popup').classList.remove('on'); document.getElementById('hl').style.background='transparent'; }
-  function resetAll(){ langSet=false; chosen=null; closeModal(); hidePopup(); document.getElementById('desc').textContent='Язык ещё не задан. При первом выделении фразы вместо капчура сначала всплывает выбор языка.'; }
+  function resetAll(){ langSet=false; chosen=null; closeModal(); hidePopup(); document.getElementById('desc').textContent='Language is not set yet. The first time you select a phrase, the language window opens before the capture popup.'; }
   document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ closeModal(); hidePopup(); } });
 </script>
 </body>

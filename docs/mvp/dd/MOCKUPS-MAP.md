@@ -1,89 +1,91 @@
-# Карта мокапов — минималистичный дизайн SayAgain
+# Mockups map — SayAgain minimalist design
 
 **Updated:** 2026-07-05
 
-Набор кликабельных HTML-макетов (`minimal-design-*.html`) в этой папке. После консолидации разные состояния одного компонента живут в одном файле с переключателями (кнопки/тумблеры сверху), а не в отдельных файлах. Всего **11 макетов**.
+A set of clickable HTML mockups (`minimal-design-*.html`) in this folder. After consolidation, the different states of one component live in a single file with switchers (buttons/toggles at the top) instead of separate files. **11 mockups** total.
 
-Все макеты — статические демо-прототипы: данные захардкожены, бэкенд и YouTube не подключены. Их задача — зафиксировать визуальные решения и поведение состояний, а не логику.
+All mockups are static demo prototypes: data is hardcoded, and the backend and YouTube are not connected. Their job is to lock in the visual decisions and the behavior of the states, not the logic.
 
----
-
-## Сквозные принципы (общие для всех макетов)
-
-- **Плагин живёт поверх нативного YouTube**, а не отдельным приложением: кнопки встроены в панель плеера, попап наследует стиль субтитров, колода не занимает постоянного места.
-- **Две пилюли шэдоуинга:** в попапе выделения (для конкретного фрагмента) и в панели плеера (для целых фраз).
-- **Катящиеся субтитры** на месте нативных: текущая строка чёткая на чёрном, соседние приглушены; клик/колесо — навигация по истории; кнопка «к текущей фразе» возвращает на живую строку.
-- **Подсветка слова** стилем «пилюля» в цвете «тёплый песок» (`#ecc79c`) — караоке по ходу озвучки.
-- **Тема:** всё поверх тёмного видео (плеер, субтитры, пилюли, попап, in-player колода) тему не меняет; всё поверх страницы YouTube (страничная колода, дашборд, инфо, рекомендации) переключается вместе с темой. Где тема применима — есть кнопка «тема» (светлая/тёмная).
-- **Цветовой язык состояний:** янтарь = внимание/блокировка (лимит, субтитры не найдены), серый = пассивная инфа (оффлайн), зелёный = успех, синий = действие/акцент.
+The UI text is in **friendly, simple English (A2 level)** — the app interface is English. Example phrase translations are shown in Spanish (as a sample "your language"), and YouTube's own chrome is shown in English.
 
 ---
 
-## Плеер и контекст (over-video, страничный)
+## Shared principles (across all mockups)
+
+- **The plugin lives on top of native YouTube**, not as a separate app: buttons sit in the player control bar, the popup inherits the subtitle style, and the cards panel takes no permanent space.
+- **Two shadowing pills:** one on the selection popup (for a specific fragment) and one in the player control bar (for whole lines).
+- **Rolling subtitles** in place of the native line: the current line is sharp on black, neighbors are dimmed; click/scroll to move through history; a "back to now" button returns to the live line.
+- **Word highlight** as a "pill" in the "warm sand" color (`#ecc79c`) — karaoke that follows the voice.
+- **Theme:** anything over the dark video (player, subtitles, pills, popup, in-player cards) does not change theme; anything over the YouTube page (page-level cards panel, dashboard, info, recommendations) switches with the theme. Where a theme applies, there's a "theme" button (light/dark).
+- **State color language:** amber = attention/blocked (limit, no subtitles), gray = passive info (offline), green = success, blue = action/accent.
+
+---
+
+## Player and context (over-video, page-level)
 
 ### `minimal-design-mockup.html`
-Базовый и самый полный по in-player взаимодействию. Отражает: катящиеся субтитры + караоке, обе пилюли, попап выделения с переводом (спинер → текст), выезжающую колоду поверх видео. Есть тумблер темы (окружение страницы; плеер и in-player колода остаются тёмными над видео).
-Не покрывает: страничное окружение YouTube, респонсив, детальные состояния колоды (см. `deck`).
+The base and most complete over-video interaction. Shows: rolling subtitles + karaoke, both pills, the selection popup with translation (spinner → text), and the cards panel sliding in over the video. Has a theme toggle (page around it; the player and in-player cards stay dark over the video).
+Not covered: the YouTube page context, responsive, detailed cards states (see `deck`).
 
 ### `minimal-design-mockup-responsive.html`
-Плагин среди нативных кнопок YouTube (autoplay, CC, шестерёнка HD, театр, полный экран) + респонсив. Широкое окно — пилюля/колода в правом кластере; узкое — уезжают в левый верхний угол плеера, зона субтитров прижимается к таймлайну. Порог по реальной ширине плеера (~520px) + ручные режимы. Тумблер темы.
+The plugin among native YouTube buttons (autoplay, CC, HD settings, theater, fullscreen) + responsive. Wide window — the pill/cards sit in the right cluster; narrow — they move to the top-left corner of the player, and the subtitle zone drops closer to the timeline. The switch is by real player width (~520px) + manual modes. Theme toggle.
 
 ### `minimal-design-fullpage-mockup.html`
-Плагин в контексте полной страницы видео YouTube: шапка, плеер, инфо, рекомендации. Ключевое: **колода выезжает от правого края всей страницы** поверх рекомендаций. Тумблер темы: страница и колода переключаются вместе, плеер остаётся тёмным.
+The plugin in the context of a full YouTube watch page: header, player, info, recommendations. Key point: **the cards panel slides in from the right edge of the whole page**, over the recommendations. Theme toggle: the page and the panel switch together, the player stays dark.
 
 ### `minimal-design-dashboard.html`
-Точка входа в колоду, когда видео не открыто (домашняя лента). Вкладка-язычок у правого края открывает колоду поверх ленты. **Компактный счётчик** для больших чисел (1,2k / 15k / 1,2m). Тумблер темы: страница и колода светлые/тёмные, вкладка остаётся акцентно-синей.
+The way into your cards when no video is open (the home feed). A tab on the right edge opens the cards over the feed. **Short counter** for big numbers (1.2k / 15k / 1.2m). Theme toggle: the page and cards go light/dark, the tab stays blue.
 
 ---
 
-## Компоненты со всеми состояниями (свернуто в один файл каждый)
+## Components with all states (each folded into one file)
 
 ### `minimal-design-deck.html`
-**Вся колода** — хром + тело карточек, три группы переключателей. Аккаунт: гость («Войти») / залогинен (аватар → dropdown Go Pro, Выйти). Карточки: заполнена / загрузка перевода (спинер → текст, «бэк ответил») / длинные (2-строчный перенос + название видео) / пусто (онбординг-подсказка) / пусто в этом видео (фильтр включён). Футер: счётчик (реагирует на фильтр) / лимит (янтарь + Go Pro) / субтитры не найдены (на видео нет CC) / оффлайн. Приоритет статусов: лимит → субтитры → оффлайн. Настройки — шестерёнка в шапке (само содержимое в `settings`). Фильтр «только это видео» стабилен в шапке.
-_(Слил бывшие deck-account, deck-final, deck-states, deck-empty.)_
+**The whole cards panel** — header + card bodies, three groups of switchers. Account: guest ("Sign in") / signed in (avatar → dropdown Go Pro, Sign out). Cards: filled / loading (spinner → text, "server replied") / long (2-line wrap + video title) / empty (onboarding hint) / empty in this video (filter on). Footer: count (reacts to filter) / limit (amber + Go Pro) / no subtitles (this video has no CC) / offline. Status priority: limit → subtitles → offline. In "auto", a quiet Go Pro also sits next to the count (not shown at 0 cards). Settings is the gear in the header (its content lives in `settings`). The "This video only" filter stays fixed in the header.
+_(Merged the former deck-account, deck-final, deck-states, deck-empty.)_
 
 ### `minimal-design-capture.html`
-**Капчур-попап со всеми состояниями.** Объём: мало / много текста (фраза и перевод переносятся до 3 строк, ширина фиксирована ~330px). Перевод: спинер → текст (auto + «заново»). Состояние: обычное / лимит (Save приглушён, тихая строка «Лимит 100 достигнут» + Go Pro; повтор/зацикл активны).
-_(Слил бывшие capture-states, capture-limit.)_
+**The capture popup with all states.** Length: short / long text (phrase and translation wrap up to 3 lines, fixed width ~330px). Translation: spinner → text (auto + "replay"). State: normal / limit (Save is dimmed, a quiet "You've saved 100 cards" line + Go Pro; play and loop stay active).
+_(Merged the former capture-states, capture-limit.)_
 
 ### `minimal-design-settings.html`
-**Настройки со всеми состояниями.** Окно по центру дашборда с затемнением (фон `rgba(0,0,0,0.45)`). Содержимое: автокомплит родного языка (поиск + фильтрация, имя на родном + латиницей, галочка у текущего; строки без бордеров) и тумблер «Пауза при наведении». Переключатели: язык задан / не задан (второе — исходная точка для авто-модалки первого запуска, AC-48); сеть онлайн / оффлайн (в оффлайне контролы гаснут + футер-уведомление «Не синхронизировано · настройки будут доступны в онлайн-режиме»). Выбор языка — под-экран внутри окна со стрелкой «назад». Механика контролов (автокомплит + тумблер) зафиксирована как оптимальная по SRS 4.10.
-_(Слил бывшие settings-modal, settings-content, settings-offline.)_
+**Settings with all states.** A window in the middle of the page with a dim background. Content: a language picker (search + filter, name in the native script + English, a check on the current one; rows without borders) and a "Pause on hover" toggle. Switchers: language set / not set (the second is the starting point for the first-run picker, AC-48); network online / offline (offline dims the controls + a footer note "Not synced · Settings work when you're online"). Choosing a language opens a sub-screen inside the window with a "back" arrow. The control patterns (search + toggle) are the settled choice per SRS 4.10.
+_(Merged the former settings-modal, settings-content, settings-offline.)_
 
 ### `minimal-design-player-banner.html`
-**Плашка-уведомление на плеере** (вверху по центру, как родные нотисы YouTube). Состояния: субтитры не найдены (янтарь + «включите CC» — без CC захват не работает), лимит 100 (янтарь + Go Pro), оффлайн (серый), сохранено (зелёный, авто-скрытие ~2с). Дополняет футер колоды: футер — тихий постоянный индикатор, плашка — заметный нотис поверх видео.
-Открытые вопросы: «Сохранено» дублирует влёт карточки в колоду; для «субтитры не найдены» можно добавить прямую кнопку включения CC.
+**A notice banner on the player** (top center, like YouTube's own notices). States: no subtitles (amber + "turn on subtitles" — without CC you can't capture), limit (amber + Go Pro), offline (gray), saved (green, auto-hides ~2s). It complements the panel footer: the footer is a quiet, always-on indicator; the banner is a visible notice over the video.
+Open questions: "Saved" repeats the card flying into the panel; for "no subtitles" you could add a direct button to turn on CC.
 
 ---
 
-## Отдельные страницы и флоу
+## Standalone pages and flows
 
 ### `minimal-design-first-run-language.html`
-**Авто-модалка выбора языка при первом запуске** (AC-48), поверх видео. Пока язык не задан, первое выделение фразы открывает не капчур, а окно «Выберите ваш язык» + автокомплит (строки как в `settings`). После выбора всплывает капчур с переводом уже на выбранном языке; повторное выделение открывает капчур сразу. Крестик/Esc не запирают пользователя.
+**The first-run language window** (AC-48), over the video. Until the language is set, the first phrase you select opens a "Choose your language" window + picker (rows match `settings`) instead of the capture popup. After choosing, the popup appears with the translation already in that language; the next selection opens the popup right away. Close/Esc don't trap the user.
 
 ### `minimal-design-upgrade.html`
-**Страница апгрейда до Pro** (SRS 4.8), отдельная полноэкранная страница. Герой (иконка, цена, CTA), сравнение планов (100 vs ∞), «Что даёт Pro», FAQ, строка доверия Stripe. Три состояния пользователя меняют только CTA: гость → «Войти и оформить» (сначала логин), free → «Оформить · откроется Stripe» (hosted Payment Link), Pro → «Pro активен» + «Управление подпиской» (Stripe Customer Portal).
-Важно: оплата и биллинг у нас не живут — платёж и управление на внешних hosted-страницах Stripe; статус переключает вебхук. Плейсхолдеры: цена $3/мес условна; пункт «Вся коллекция в облаке» в MVP есть и у бесплатных — при желании убрать/переформулировать.
+**The upgrade-to-Pro page** (SRS 4.8), a standalone full page. Hero (icon, price, CTA), plan comparison (100 vs ∞), "What you get with Pro", FAQ, a Stripe trust line. Three user states change only the CTA: guest → "Sign in and get Pro" (sign in first), free → "Get Pro · opens Stripe" (hosted Payment Link), Pro → "Pro is active" + "Manage subscription" (Stripe Customer Portal).
+Important: payment and billing don't live in our app — payment and management happen on external Stripe hosted pages; a webhook flips the status. Placeholders: the $3/month price is a placeholder; "All your cards in the cloud" is also available to free registered users in the MVP — remove/reword if it shouldn't sound like a Pro-only perk.
 
 ### `minimal-design-auth.html`
-**Полный флоу авторизации** (SRS 4.7), отдельная полноэкранная страница. Состояния: вход (Google + email/пароль, «Забыли пароль?»), регистрация (email + пароль + подтверждение + Google), код подтверждения email (6 ячеек), сброс пароля (2 шага: код по email → код + новый пароль с повтором), успех (аккаунт создан / вы вошли / пароль изменён — зелёный бейдж). Единый стиль с апгрейд-страницей. Сюда ведут гостевой CTA со страницы Pro и «Войти» из колоды.
+**The full auth flow** (SRS 4.7), a standalone full page. States: sign in (Google + email/password, "Forgot password?"), sign up (email + password + confirm + Google), email code (6 boxes), reset password (2 steps: code by email → code + new password with repeat), success (account created / you're in / password changed — green badge). Same style as the upgrade page. The guest CTA from the Pro page and "Sign in" from the cards panel lead here.
 
 ---
 
-## Что смотреть под какую задачу
+## What to look at for which task
 
-- Полный in-player опыт → `minimal-design-mockup.html`
-- Интеграция в нативные кнопки + респонсив → `minimal-design-mockup-responsive.html`
-- Плагин в контексте всей страницы → `minimal-design-fullpage-mockup.html`
-- Вход в колоду без открытого видео → `minimal-design-dashboard.html`
-- Колода целиком (шапка, аккаунт, футер-статусы, карточки, пусто) → `minimal-design-deck.html`
-- Капчур (объём, загрузка, лимит) → `minimal-design-capture.html`
-- Настройки (язык, hover-to-pause, оффлайн) → `minimal-design-settings.html`
-- Плашка-уведомление на плеере → `minimal-design-player-banner.html`
-- Первый запуск (авто-выбор языка) → `minimal-design-first-run-language.html`
-- Страница апгрейда до Pro → `minimal-design-upgrade.html`
-- Авторизация (вход/регистрация/код/сброс/успех) → `minimal-design-auth.html`
-- Светлая тема любого страничного макета → кнопка «тема» внутри файла (отдельных `-light` файлов больше нет)
+- Full over-video experience → `minimal-design-mockup.html`
+- Fitting into native buttons + responsive → `minimal-design-mockup-responsive.html`
+- The plugin in the context of the whole page → `minimal-design-fullpage-mockup.html`
+- Getting into cards with no video open → `minimal-design-dashboard.html`
+- The whole cards panel (header, account, footer statuses, cards, empty) → `minimal-design-deck.html`
+- Capture (length, loading, limit) → `minimal-design-capture.html`
+- Settings (language, pause-on-hover, offline) → `minimal-design-settings.html`
+- The notice banner on the player → `minimal-design-player-banner.html`
+- First run (auto language pick) → `minimal-design-first-run-language.html`
+- The upgrade-to-Pro page → `minimal-design-upgrade.html`
+- Auth (sign in / sign up / code / reset / success) → `minimal-design-auth.html`
+- Light theme of any page-level mockup → the "theme" button inside the file (no more `-light` files)
 
-### История консолидации
-Раньше состояния были разложены по отдельным файлам; сведены в компоненты: колода (4→1), настройки (3→1), капчур (2→1), а светлые темы (4 файла `-light`) заменены тумблером темы внутри `mockup`, `mockup-responsive`, `fullpage-mockup`, `dashboard`. Итог: 21 → 11 файлов без потери состояний.
+### Consolidation history
+The states used to be split across separate files; they're now folded into components: cards panel (4→1), settings (3→1), capture (2→1), and the light themes (4 `-light` files) were replaced by a theme toggle inside `mockup`, `mockup-responsive`, `fullpage-mockup`, `dashboard`. Result: 21 → 11 files with no state lost.

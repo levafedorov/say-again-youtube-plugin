@@ -22,7 +22,9 @@
   .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
   .dhead .t{font-size:14px; color:#fff; font-weight:500;}
   .spacer{flex:1;}
-  .hbtn{background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center; padding:0;}
+  .hbtn{position:relative; background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center; padding:0;}
+  .tip{position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); background:rgba(20,20,22,0.96); color:#fff; font-size:11px; padding:3px 8px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .12s; box-shadow:0 2px 8px rgba(0,0,0,0.4); z-index:9;}
+  .hbtn:hover .tip{opacity:1;}
   .guest{cursor:pointer; color:#3ea6ff; font-size:12px; background:none; border:none;}
   .avatar{width:24px; height:24px; border-radius:50%; background:#3ea6ff; display:flex; align-items:center; justify-content:center; color:#fff; font-size:11px;}
 
@@ -71,6 +73,7 @@
       <span class="lbl">cards:</span>
       <button class="btn" id="c-filled" onclick="setCards('filled')">filled</button>
       <button class="btn" id="c-loading" onclick="setCards('loading')">loading</button>
+      <button class="btn" id="c-nolang" onclick="setCards('nolang')">no language</button>
       <button class="btn" id="c-long" onclick="setCards('long')">long</button>
       <button class="btn" id="c-empty" onclick="setCards('empty')">empty</button>
       <button class="btn" id="c-emptyv" onclick="setCards('emptyv')">empty in video</button>
@@ -89,10 +92,10 @@
       <i class="ti ti-cards" style="font-size:17px;"></i>
       <span class="t">Cards</span>
       <span class="spacer"></span>
-      <button class="hbtn" id="filt" title="This video only" onclick="toggleFilt()"><i class="ti ti-focus-2" style="font-size:16px;"></i></button>
-      <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+      <button class="hbtn" id="filt" onclick="toggleFilt()"><i class="ti ti-focus-2" style="font-size:16px;"></i><span class="tip">This video only</span></button>
+      <button class="hbtn"><i class="ti ti-settings" style="font-size:16px;"></i><span class="tip">Settings</span></button>
       <button class="hbtn" id="acct" title="Account" onclick="toggleMenu(event)"></button>
-      <button class="hbtn" title="Close"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      <button class="hbtn"><i class="ti ti-x" style="font-size:17px;"></i><span class="tip">Close</span></button>
     </div>
 
     <div class="menu" id="menu"></div>
@@ -150,6 +153,14 @@
       +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">My 51st day on the CDT and I\'m taking a zero in Leadville today</p><p class="p2 pending" id="tr3"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> CDT Day 51, Zero Day &amp; Gear Talk</p></div></div>'
       +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> server replied</button></div>';
   }
+  function noLangCards(){
+    var setLine='<p class="p2" style="color:#8cc8ff; display:flex; align-items:center; gap:5px; cursor:pointer;"><i class="ti ti-language" style="font-size:11px;"></i>Set language to translate</p>';
+    return '<div class="items">'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p>'+setLine+'</div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p>'+setLine+'</div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">idly stand by</p>'+setLine+'</div></div>'
+      +'</div>';
+  }
   function emptyAll(){
     return '<div class="empty"><i class="ti ti-bookmark ico"></i><p class="l1">Your saved cards will be here</p><p class="l2">Choose a phrase in the subtitles, then tap Save to keep it here.</p></div>';
   }
@@ -188,6 +199,7 @@
     var b=document.getElementById('body');
     if(cards==='filled') b.innerHTML=normalCards();
     else if(cards==='loading') b.innerHTML=loadingCards();
+    else if(cards==='nolang') b.innerHTML=noLangCards();
     else if(cards==='long') b.innerHTML=longCards();
     else if(cards==='empty') b.innerHTML=emptyAll();
     else b.innerHTML=emptyVideo();
@@ -196,14 +208,14 @@
   }
   function descText(){
     var who=loggedIn?'signed in (avatar → Go Pro/Sign out)':'guest ("Sign in")';
-    var cardTxt={filled:'normal cards',loading:'translation loading (spinner → text)',long:'long text over 2 lines',empty:'empty — onboarding hint',emptyv:'empty in this video (filter on)'}[cards];
+    var cardTxt={filled:'normal cards',loading:'translation loading (spinner → text)',nolang:'no language set (translation deferred, "Set language to translate")',long:'long text over 2 lines',empty:'empty — onboarding hint',emptyv:'empty in this video (filter on)'}[cards];
     var st={auto:'count + Go Pro',limit:'you\'ve saved 100 + Go Pro',subs:'no subtitles here',offline:'offline'}[status];
     return 'Account: '+who+' · cards: '+cardTxt+' · footer: '+st+'. Status priority: limit → subtitles → offline.';
   }
 
   function setCards(k){
     cards=k;
-    ['filled','loading','long','empty','emptyv'].forEach(function(id){document.getElementById('c-'+id).classList.toggle('active', id===k);});
+    ['filled','loading','nolang','long','empty','emptyv'].forEach(function(id){document.getElementById('c-'+id).classList.toggle('active', id===k);});
     document.getElementById('filt').style.color=(k==='emptyv'||filtered)?'#3ea6ff':'#888';
     render();
   }

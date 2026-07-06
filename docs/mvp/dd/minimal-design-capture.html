@@ -32,9 +32,12 @@
   @keyframes sp{to{transform:rotate(360deg);}}
   .clamp3{display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
   .actions{display:flex; align-items:center; gap:8px; margin-top:9px; padding-top:9px; border-top:0.5px solid rgba(255,255,255,0.12);}
-  .pill{display:inline-flex; align-items:center; gap:2px; border:1.5px solid rgba(255,255,255,0.45); border-radius:999px; padding:2px 4px;}
-  .ib{cursor:pointer; color:#fff; display:flex; align-items:center; padding:4px 7px; border-radius:999px;}
+  .pill{display:inline-flex; align-items:center; gap:2px; border:1.5px solid #3ea6ff; background:rgba(62,166,255,0.14); border-radius:999px; padding:2px 4px;}
+  .ib{position:relative; cursor:pointer; color:#fff; display:flex; align-items:center; padding:4px 7px; border-radius:999px; transition:background .12s;}
+  .ib:hover{background:rgba(255,255,255,0.14);}
   .ib.mut{color:#7a7f86; padding:4px;}
+  .tip{position:absolute; top:calc(100% + 7px); left:50%; transform:translateX(-50%); background:rgba(20,20,22,0.96); color:#fff; font-size:11px; padding:3px 8px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .12s; box-shadow:0 2px 8px rgba(0,0,0,0.4); z-index:9;}
+  .ib:hover .tip{opacity:1;}
   .limitRow{display:none; align-items:center; gap:7px; margin-top:9px; padding-top:9px; border-top:0.5px solid rgba(255,255,255,0.1);}
 
   .subline-wrap{position:absolute; left:16px; right:16px; bottom:56px; display:flex; justify-content:center;}
@@ -52,7 +55,7 @@
 </head>
 <body>
   <h1>Capture — all states</h1>
-  <p class="sub">The phrase popup: text length, translation loading, and the card limit. This used to be two files.</p>
+  <p class="sub">The phrase popup: text length, translation loading, and the card limit. The pill is blue to match the highlighted selection — it tells you this pill acts on the piece you picked (vs the white control-bar pill for the whole line). This used to be two files.</p>
 
   <div class="stage-wrap">
     <div class="ctlwrap">
@@ -78,12 +81,12 @@
         <p class="ptr pending" id="ptr"><i class="ti ti-loader-2 spin" style="font-size:12px;"></i><span>Translating…</span></p>
         <div class="actions">
           <span class="pill">
-            <span class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></span>
-            <span class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></span>
-            <span class="ib" id="saveBtn" title="Save" onclick="if(state!=='limit')pulse(this)"><i class="ti ti-bookmark" style="font-size:16px;"></i></span>
+            <span class="ib" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i><span class="tip">Play again</span></span>
+            <span class="ib" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i><span class="tip">Loop</span></span>
+            <span class="ib" id="saveBtn" onclick="if(state!=='limit')pulse(this)"><i class="ti ti-bookmark" style="font-size:16px;"></i><span class="tip">Save</span></span>
           </span>
           <span class="spacer"></span>
-          <span class="ib mut" title="Close (Esc)"><i class="ti ti-x" style="font-size:15px;"></i></span>
+          <span class="ib mut"><i class="ti ti-x" style="font-size:15px;"></i><span class="tip">Close (Esc)</span></span>
         </div>
         <div class="limitRow" id="limitRow">
           <i class="ti ti-bookmark-off" style="font-size:14px; color:#e0a030;"></i>

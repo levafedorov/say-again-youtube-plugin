@@ -23,7 +23,9 @@
   .btn:hover{background:var(--panel);}
   .hint{font-size:12px; color:var(--text3);}
   .spacer{flex:1;}
-  .player{position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9;}
+  .player{position:relative; border-radius:12px; aspect-ratio:16/9; margin-bottom:34px;}
+  .player::before{content:''; position:absolute; inset:0; border:1.5px dashed rgba(255,255,255,0.3); border-radius:12px; pointer-events:none; z-index:2;}
+  .pclip{position:absolute; inset:0; background:#000; border-radius:12px; overflow:hidden; z-index:1;}
   .stage{position:absolute; inset:0; background:#8e2149;}
 
   .subzone{position:absolute; left:0; right:0; bottom:52px; height:124px; overflow:hidden;
@@ -46,11 +48,14 @@
   .pill{display:inline-flex; align-items:center; gap:2px; border:1.5px solid rgba(255,255,255,0.5);
     border-radius:999px; padding:3px 5px;}
   .pill.tiny{border-color:rgba(255,255,255,0.45); padding:2px 4px;}
-  .ib{background:none; border:none; cursor:pointer; color:#fff; display:flex; align-items:center;
-    padding:4px 6px; border-radius:999px;}
+  .ib{position:relative; background:none; border:none; cursor:pointer; color:#fff; display:flex; align-items:center;
+    padding:4px 6px; border-radius:999px; transition:background .12s;}
+  .ib:hover{background:rgba(255,255,255,0.14);}
   .ib.mut{color:#7a7f86;}
+  .tip{position:absolute; top:calc(100% + 7px); left:50%; transform:translateX(-50%); background:rgba(20,20,22,0.96); color:#fff; font-size:11px; padding:3px 8px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .12s; box-shadow:0 2px 8px rgba(0,0,0,0.4); z-index:9;}
+  .ib:hover .tip{opacity:1;}
 
-  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px; z-index:4;}
+  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px; z-index:5;}
   .track{height:3px; background:rgba(255,255,255,0.28); border-radius:2px; margin-bottom:7px;}
   .track>i{display:block; width:53%; height:100%; background:#f00; border-radius:2px;}
   .row{display:flex; align-items:center; gap:12px; color:#fff;}
@@ -92,6 +97,7 @@
   </div>
 
   <div class="player">
+    <div class="pclip">
     <div class="stage"></div>
 
     <div class="subzone" id="subzone">
@@ -112,25 +118,6 @@
       </div>
     </div>
 
-    <div class="controls">
-      <div class="track"><i></i></div>
-      <div class="row">
-        <i class="ti ti-player-pause native"></i>
-        <i class="ti ti-volume native"></i>
-        <span style="font-size:11px; color:#ddd;">10:48 / 20:27</span>
-        <span class="spacer"></span>
-        <span class="pill">
-          <button class="ib" id="homebtn" title="Back to now" onclick="home()"><i class="ti ti-target" style="font-size:17px;"></i></button>
-          <button class="ib" title="Play phrase again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:17px;"></i></button>
-          <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:17px;"></i></button>
-          <button class="ib" title="Record your voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:17px;"></i></button>
-        </span>
-        <button class="deckbtn" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:18px;"></i><span id="badge" style="font-size:12px;">12</span></button>
-        <i class="ti ti-settings native"></i>
-        <i class="ti ti-arrows-maximize native"></i>
-      </div>
-    </div>
-
     <div class="deck" id="deck">
       <div class="deckhead">
         <span class="t">Cards</span><span class="c" id="cnt">12 of 100</span>
@@ -140,6 +127,25 @@
         <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
       </div>
       <div class="items" id="items"></div>
+    </div>
+    </div>
+    <div class="controls">
+      <div class="track"><i></i></div>
+      <div class="row">
+        <i class="ti ti-player-pause native"></i>
+        <i class="ti ti-volume native"></i>
+        <span style="font-size:11px; color:#ddd;">10:48 / 20:27</span>
+        <span class="spacer"></span>
+        <span class="pill">
+          <button class="ib" id="homebtn" onclick="home()"><i class="ti ti-arrow-back-up" style="font-size:17px;"></i><span class="tip">Back to now</span></button>
+          <button class="ib" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:17px;"></i><span class="tip">Play again</span></button>
+          <button class="ib" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:17px;"></i><span class="tip">Loop</span></button>
+          <button class="ib" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:17px;"></i><span class="tip">Voice</span></button>
+        </span>
+        <button class="deckbtn" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:18px;"></i><span id="badge" style="font-size:12px;">12</span></button>
+        <i class="ti ti-settings native"></i>
+        <i class="ti ti-arrows-maximize native"></i>
+      </div>
     </div>
   </div>
 

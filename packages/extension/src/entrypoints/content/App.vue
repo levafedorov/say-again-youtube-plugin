@@ -52,6 +52,10 @@ import { useAuthStore } from '../../stores/auth'
 import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
+import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
+import { startUpgrade } from '../../lib/messaging/auth-client'
+import { consumePendingUpgrade } from '../../lib/upgrade/pending-upgrade'
+import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
 
 const degraded = ref(false)
 const showFirstRun = ref(false)
@@ -80,6 +84,15 @@ const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSou
 // by itself — normal hover-out behavior applies when the cursor leaves the subtitle.
 const interactionOpen = computed(() => showFirstRun.value && !!selectedPhrase.value)
 useHoverToPause(adapter, () => settingsStore.hoverToPause, () => interactionOpen.value)
+
+// Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
+// paying in the Stripe tab, switching back to YouTube reflects pro without a manual
+// reload. The trigger lives entirely in the composable (the single seam) — see its
+// architecture note; this call only says WHAT to do on foreground. refresh()
+// short-circuits for a signed-out user, so this is a cheap no-op when anonymous.
+useForegroundRefresh(() => {
+  authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
+})
 
 watch(selectedPhrase, (newPhrase) => {
   clearReplayError()
@@ -127,14 +140,31 @@ onMounted(() => {
   // expired session raise the non-blocking sign-in prompt. Scoped to auth messages
   // only; ignores everything else. Torn down in onUnmounted.
   authMessageListener = (message: unknown, _sender, sendResponse) => {
-    const msg = message as AuthMessage
+    const msg = message as AuthMessage | UpgradeMessage
     if (msg?.type === 'auth/session-changed') {
-      authStore.refresh().catch((err) => console.error('[SayAgain] auth re-pull failed', err))
+      // Re-pull auth, THEN consume any one-shot pending-upgrade intent (AC4/AC11):
+      // a signed-out Upgrade click opened the auth page; now that the session
+      // changed, re-issue the upgrade EXACTLY ONCE — but only if we actually became
+      // signed in (a sign-out session-changed must not re-open the Payment Link).
+      // consumePendingUpgrade() clears the flag either way (one-shot).
+      authStore
+        .refresh()
+        .then(() => {
+          if (consumePendingUpgrade() && authStore.signedIn) {
+            startUpgrade().catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
+          }
+        })
+        .catch((err) => console.error('[SayAgain] auth re-pull failed', err))
       // Re-hydrate settings from the new session (Story 3.7 AC1): on sign-in an
       // open sidebar picks up the cloud settings + subscription without a reload;
       // on an involuntary/expired sign-out it falls back to local (editable again).
       settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate failed', err))
       if (msg.reason === 'expired') authStore.showSignInPrompt()
+    } else if (msg?.type === 'cards/limit-reached') {
+      // Worker push (AC6/AC14): a cloud POST /cards hit the free/anon server
+      // backstop. Surface the non-blocking "cloud save blocked" notice in the
+      // sidebar; the local card is already kept.
+      phrasesStore.setCloudLimitReached(true)
     }
     // Fire-and-forget push — no meaningful reply, but respond IMMEDIATELY so the
     // worker's broadcast (tabs.sendMessage → awaited Promise.all in

@@ -3,6 +3,7 @@
 // directly and stays unit-testable. The worker owns the tokens (NFR13); these
 // calls only pull the SANITIZED session view or ask the worker to sign out.
 import type { AuthMessage, AuthMessageResponse, SessionView } from './auth-message'
+import type { UpgradeMessage, UpgradeStartResponse } from './upgrade-message'
 
 export async function getSessionView(): Promise<SessionView> {
   const msg: AuthMessage = { type: 'auth/get-session' }
@@ -19,4 +20,13 @@ export async function sendSignOut(): Promise<AuthMessageResponse> {
 export async function openAuthPage(): Promise<AuthMessageResponse> {
   const msg: AuthMessage = { type: 'auth/open-auth-page' }
   return (await browser.runtime.sendMessage(msg)) as AuthMessageResponse
+}
+
+// Ask the worker to start the upgrade flow (Story 4.2, AC3/AC4). The worker owns
+// the user id (NFR13), so it — not the sidebar — assembles the Payment Link with
+// ?client_reference_id=<id> and opens the tab; signed-out routes through the auth
+// page (the caller then holds a one-shot pendingUpgrade intent). Mirrors openAuthPage.
+export async function startUpgrade(): Promise<UpgradeStartResponse> {
+  const msg: UpgradeMessage = { type: 'upgrade/start' }
+  return (await browser.runtime.sendMessage(msg)) as UpgradeStartResponse
 }

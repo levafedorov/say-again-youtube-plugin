@@ -8,10 +8,11 @@ import { getProfile, updateProfile } from '../lib/sync/profile-api'
 import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
-import { BACKEND_URL } from '../lib/config'
+import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
+import type { UpgradeMessage, UpgradeStartResponse } from '../lib/messaging/upgrade-message'
 import { toProfileView } from '../lib/messaging/profile-message'
 import type { ProfileMessage, ProfilePatchResponse } from '../lib/messaging/profile-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
@@ -101,6 +102,16 @@ async function runSync() {
       listCards: (_token) => runAuthorized(authedRequestDeps, (token) => listCards(apiDeps, token)),
       applyHydration: (cards) => cardsRepo.setAll(cards),
     })
+
+    // Story 4.2 (AC6/AC14): a create op hit the server's free/anon 100-card
+    // backstop. Push a non-blocking "cloud save blocked — upgrade" notice to every
+    // open sidebar. The op is already parked inside the pass (stops retrying); the
+    // local card is kept.
+    if (result.limitReached) {
+      broadcastCloudLimitReached().catch((err) =>
+        console.error('[SayAgain] failed to broadcast cloud limit', err),
+      )
+    }
 
     if (result.status === 'inactive') {
       await clearSyncAlarm()
@@ -212,6 +223,26 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
   }
 }
 
+// Worker→content push (Story 4.2, AC6/AC14): a cloud POST /cards was rejected by
+// the free/anon 100-card server backstop. Tell every open YouTube tab's sidebar to
+// show the non-blocking "cloud save blocked — upgrade to sync" notice. Mirrors
+// broadcastSessionChanged (same host-permission tab query, per-tab error swallowed).
+async function broadcastCloudLimitReached(): Promise<void> {
+  const message: UpgradeMessage = { type: 'cards/limit-reached' }
+  try {
+    const tabs = await browser.tabs.query({ url: '*://*.youtube.com/*' })
+    await Promise.all(
+      tabs.map((tab) =>
+        tab.id === undefined
+          ? Promise.resolve()
+          : browser.tabs.sendMessage(tab.id, message).catch(() => {}),
+      ),
+    )
+  } catch (err) {
+    console.error('[SayAgain] failed to broadcast cloud limit reached', err)
+  }
+}
+
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
     getPendingCards: async () => {
@@ -263,7 +294,7 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage | ProfileMessage
+    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
@@ -318,6 +349,39 @@ export default defineBackground(() => {
           console.error('[SayAgain] failed to open auth page', err)
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
         })
+    } else if (msg?.type === 'upgrade/start') {
+      // Assemble the Payment Link in the WORKER only (AC10, NFR13): session.user.id
+      // lives solely in the worker-owned session; the sidebar's SessionView has no
+      // id. Append ?client_reference_id=<id> so 4.1's webhook resolves the payer.
+      if (!STRIPE_PAYMENT_LINK) {
+        // Unset build var (AC12): open NOTHING; surface a non-blocking error. Never
+        // construct/open a malformed URL.
+        console.error('[SayAgain] upgrade/start: STRIPE_PAYMENT_LINK is unset')
+        sendResponse({ ok: false, reason: 'unavailable' } satisfies UpgradeStartResponse)
+      } else {
+        authSessionRepo
+          .getSession()
+          .then(async (session) => {
+            if (session) {
+              // Signed-in (AC3): open the Payment Link tab directly. External https
+              // URL — no getURL; tabs.create to an external URL needs no `tabs`
+              // permission under the current manifest.
+              const url = `${STRIPE_PAYMENT_LINK}?client_reference_id=${encodeURIComponent(session.user.id)}`
+              await browser.tabs.create({ url })
+              sendResponse({ ok: true } satisfies UpgradeStartResponse)
+            } else {
+              // Signed-out (AC4/AC11): open the auth page (reuse the open-auth-page
+              // logic) and tell the sidebar to hold the one-shot pendingUpgrade
+              // intent — it re-issues upgrade/start once on auth/session-changed.
+              await browser.tabs.create({ url: browser.runtime.getURL('/auth.html') })
+              sendResponse({ ok: false, reason: 'signed-out' } satisfies UpgradeStartResponse)
+            }
+          })
+          .catch((err) => {
+            console.error('[SayAgain] upgrade/start failed', err)
+            sendResponse({ ok: false, reason: 'error' } satisfies UpgradeStartResponse)
+          })
+      }
     } else if (msg?.type === 'auth/get-session') {
       // Sanitized pull (AC10, NFR13): toSessionView returns ONLY signedIn/email/
       // isPro — the tokens NEVER leave the worker. isPro is now data-driven (AC9):

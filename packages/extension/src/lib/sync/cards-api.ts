@@ -15,6 +15,7 @@ export type CardApiErrorCode =
   | 'service_unavailable'
   | 'validation_failed'
   | 'not_found'
+  | 'limit_reached'
   | 'internal'
 
 export type CardApiFailure = { ok: false; code: CardApiErrorCode }
@@ -31,7 +32,10 @@ export function parseErrorCode(json: unknown): CardApiErrorCode {
     code === 'unauthenticated' ||
     code === 'service_unavailable' ||
     code === 'validation_failed' ||
-    code === 'not_found'
+    code === 'not_found' ||
+    // Story 4.2 (AC6/AC14): the free/anon 100-card server backstop. Whitelisted so
+    // it is recognized end-to-end instead of collapsing to 'internal'.
+    code === 'limit_reached'
   ) {
     return code
   }

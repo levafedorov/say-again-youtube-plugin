@@ -51,11 +51,15 @@ const stubProfilesService = {
   updateProfile: vi.fn(async () => {}),
 }
 
+// Stub Stripe webhook deps — not under test in this file (Story 4.1, grown AppDeps).
+const stubStripeWebhookVerifier = { constructEvent: vi.fn() }
+const stubSubscriptionService = { handleEvent: vi.fn(async () => {}) }
+
 // App wired through the REAL service with MOCKED provider + cache (DD-11) — no
 // network, no server bind; driven via Hono's app.request test client.
 function buildApp(provider: TranslationProvider, cache: TranslationsCache) {
   const translationService = createTranslationService({ provider, cache, logger: silentLogger })
-  return createApp({ translationService, identityProvider: stubIdentityProvider, cardsService: stubCardsService, profilesService: stubProfilesService, requireAuth: stubRequireAuth })
+  return createApp({ translationService, identityProvider: stubIdentityProvider, cardsService: stubCardsService, profilesService: stubProfilesService, stripeWebhookVerifier: stubStripeWebhookVerifier, subscriptionService: stubSubscriptionService, requireAuth: stubRequireAuth })
 }
 
 function postJson(app: ReturnType<typeof buildApp>, body: unknown) {

@@ -66,12 +66,18 @@ const stubProfilesService = {
   updateProfile: vi.fn(async () => {}),
 }
 
+// Stub Stripe webhook deps — not under test in this file (Story 4.1, grown AppDeps).
+const stubStripeWebhookVerifier = { constructEvent: vi.fn() }
+const stubSubscriptionService = { handleEvent: vi.fn(async () => {}) }
+
 function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = authorizedMiddleware) {
   return createApp({
     translationService: mockTranslationService,
     identityProvider: stubIdentityProvider,
     cardsService,
     profilesService: stubProfilesService,
+    stripeWebhookVerifier: stubStripeWebhookVerifier,
+    subscriptionService: stubSubscriptionService,
     requireAuth,
   })
 }

@@ -9,11 +9,14 @@ import { createTranslateRoute } from './http/routes/translate.js'
 import { createAuthRoute } from './http/routes/auth.js'
 import { createCardsRoute } from './http/routes/cards.js'
 import { createProfileRoute } from './http/routes/profile.js'
+import { createStripeWebhookRoute } from './http/routes/webhooks-stripe.js'
 import { validationFailed } from './services/errors.js'
 import type { TranslationService } from './services/translation-service.js'
 import type { IdentityProvider } from './providers/identity-provider.js'
 import type { CardsService } from './services/cards-service.js'
 import type { ProfilesService } from './services/profiles-service.js'
+import type { SubscriptionService } from './services/subscription-service.js'
+import type { StripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
 import type { MiddlewareHandler } from 'hono'
 import type { RateLimiter } from './http/middleware/rate-limit.js'
 
@@ -22,10 +25,14 @@ export interface AppDeps {
   identityProvider: IdentityProvider
   cardsService: CardsService
   profilesService: ProfilesService
+  // Story 4.1 — the public, signature-verified Stripe webhook: the SDK boundary
+  // that verifies the raw body, and the service that maps event → status write.
+  stripeWebhookVerifier: StripeWebhookVerifier
+  subscriptionService: SubscriptionService
   requireAuth: MiddlewareHandler
-  // Optional per-IP rate limiter for the public routes (auth + translate). When
-  // omitted (unit tests), those routes run unthrottled exactly as before; index.ts
-  // injects a real limiter in production (Epic 3 retro audit).
+  // Optional per-IP rate limiter for the public routes (auth + translate +
+  // webhook). When omitted (unit tests), those routes run unthrottled exactly as
+  // before; index.ts injects a real limiter in production (Epic 3 retro audit).
   rateLimit?: RateLimiter
 }
 
@@ -40,20 +47,32 @@ export function createApp(deps: AppDeps): Hono {
   const app = new Hono()
 
   app.onError(errorHandler)
-  app.use(
-    bodyLimit({
-      maxSize: MAX_BODY_BYTES,
-      // Throw the shared domain error so the single onError seam maps it to the
-      // standard { error: { code, message } } shape (AC7) — no bespoke response.
-      onError: () => {
-        throw validationFailed('Request body is too large.')
-      },
-    }),
-  )
+  const globalBodyLimit = bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    // Throw the shared domain error so the single onError seam maps it to the
+    // standard { error: { code, message } } shape (AC7) — no bespoke response.
+    onError: () => {
+      throw validationFailed('Request body is too large.')
+    },
+  })
+  // The Stripe webhook is EXEMPT from the 16 KB global cap (AC8): real Stripe
+  // events routinely exceed it, and rejecting them pre-handler would make Stripe
+  // redeliver forever. It enforces its OWN, larger 1 MB bound inside its factory.
+  // The exemption is the EXACT path, not the /webhooks/ prefix — a future webhook
+  // route must opt out here deliberately, so it can never run uncapped by accident
+  // (review 2026-07-07).
+  app.use(async (c, next) => {
+    if (c.req.path === '/webhooks/stripe') return next()
+    return globalBodyLimit(c, next)
+  })
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))
   app.route('/profile', createProfileRoute(deps.profilesService, deps.requireAuth))
+  app.route(
+    '/webhooks/stripe',
+    createStripeWebhookRoute(deps.stripeWebhookVerifier, deps.subscriptionService, deps.rateLimit),
+  )
 
   return app
 }

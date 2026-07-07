@@ -25,12 +25,16 @@ export interface ProfilesRepository {
 
   // checkout.session.completed (AC2): first checkout resolves the user by
   // client_reference_id and sets BOTH columns — status active + the Stripe
-  // customer id that keys every later subscription.* event.
+  // customer id that keys every later subscription.* event. Returns whether a
+  // profile matched (an unknown user is AC12 data drift the service logs, not a
+  // crash) and the customer id the write replaced (a repeat checkout stores a
+  // NEW Stripe customer — the service warns so the orphaned still-billing
+  // subscription can be reconciled; review 2026-07-07).
   setSubscriptionByUserId(
     userId: string,
     status: string,
     stripeCustomerId: string,
-  ): Promise<void>
+  ): Promise<{ matched: boolean; previousCustomerId: string | null }>
 
   // customer.subscription.updated / .deleted (AC3): resolve the user by the
   // stored stripe_customer_id and set ONLY subscription_status (never the
@@ -108,11 +112,29 @@ export function createSupabaseProfilesRepository(
       // event overwrites to the identical state (idempotent, AC4). Only the two
       // webhook-owned columns are named; native_language / hover_to_pause are
       // never touched (AC10). Raw PostgREST error propagates; the service maps it.
+      //
+      // The current customer id is read FIRST: an UPDATE cannot report the OLD
+      // value, and the service needs it to log an AC12 unknown-user checkout
+      // (matched:false) and to flag a repeat checkout that replaces a still-live
+      // Stripe customer (review 2026-07-07). No row-existence race: profiles rows
+      // are trigger-created and never deleted.
+      const { data: existing, error: readError } = await client
+        .from(PROFILES_TABLE)
+        .select('stripe_customer_id')
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (readError) throw readError
+      if (!existing) return { matched: false, previousCustomerId: null }
       const { error } = await client
         .from(PROFILES_TABLE)
         .update({ subscription_status: status, stripe_customer_id: stripeCustomerId })
         .eq('user_id', userId)
       if (error) throw error
+      return {
+        matched: true,
+        previousCustomerId:
+          (existing as { stripe_customer_id: string | null }).stripe_customer_id ?? null,
+      }
     },
 
     async setSubscriptionByStripeCustomerId(stripeCustomerId, status) {

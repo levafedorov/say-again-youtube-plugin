@@ -4,7 +4,7 @@ import type Stripe from 'stripe'
 import { createStripeWebhookRoute } from './webhooks-stripe.js'
 import { createApp } from '../../app.js'
 import { errorHandler } from '../error-handler.js'
-import { validationFailed, serviceUnavailable, unauthenticated } from '../../services/errors.js'
+import { validationFailed, serviceUnavailable } from '../../services/errors.js'
 import type { StripeWebhookVerifier } from '../../providers/stripe-webhook-verifier.js'
 import type { SubscriptionService } from '../../services/subscription-service.js'
 import type { MiddlewareHandler } from 'hono'
@@ -97,6 +97,17 @@ describe('POST /webhooks/stripe', () => {
     const res = await post(buildRoute(verifier, service), big, { 'stripe-signature': 'sig' })
     expect(res.status).toBe(200)
     expect(verifier.constructEvent).toHaveBeenCalledWith(big, 'sig')
+  })
+
+  it('AC8: a >1 MB body IS rejected by the route-local cap (400), verifier never runs', async () => {
+    const verifier = makeVerifier()
+    const service = makeSubscriptionService()
+    const huge = 'x'.repeat(1_048_576 + 1) // one byte over the 1 MB bound
+    const res = await post(buildRoute(verifier, service), huge, { 'stripe-signature': 'sig' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('validation_failed')
+    expect(verifier.constructEvent).not.toHaveBeenCalled()
+    expect(service.handleEvent).not.toHaveBeenCalled()
   })
 })
 

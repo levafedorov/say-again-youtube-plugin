@@ -4,7 +4,7 @@ baseline_commit: d6cac059376634a841916ef491b309348fac47ce
 
 # Story 4.1: Stripe Webhook & Subscription Status
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -108,6 +108,43 @@ so that my card limit is lifted without any manual action on my part.
 - [x] **Task 8 — Document trade-offs & update tracking (AC 4)** [docs/mvp/considerations.md; sprint-status.yaml]
   - [x] Add **T-47** (next free id) to `docs/mvp/considerations.md` — plain-language Russian, no anglicisms, consistent with the surrounding rows (see the T-46/T-45/T-44 style). Cover: the webhook as the single `subscription_status` write path (client can never write it — 3.7's AC5 upheld, T-46 #1/#5); user resolution (`client_reference_id` on first checkout, stored `stripe_customer_id` on later events, DD-06/§5.3); the status mapping incl. `past_due`/`unpaid` kept `active` (no access cut during dunning) and `incomplete` ignored; **idempotency = deterministic UPDATE on an always-present row** (no processed-events log for MVP); and the **deferred out-of-order/replay hardening** (Stripe can redeliver or reorder events; a stale older `active` could overwrite a newer `canceled` — for MVP accepted, a future `event.created`/processed-id guard would close it). Note the `stripe_customer_id` unique-partial-index decision. Link T-46 (3.7 — where `subscription_status` became readable + drives `isPro`/`card_limit`), T-5 (subscription has no archival/grace), T-3 (per-user isolation in Node), T-38 (JWKS). Note this webhook is what makes T-46's data-driven `isPro`/`card_limit` finally reachable.
   - [x] Update `sprint-status.yaml`: `4-1-stripe-webhook-and-subscription-status: ready-for-dev` now (this workflow does it) → `in-progress`/`review`/`done` as dev-story/code-review progress; `epic-4: backlog → in-progress` (this workflow does it — first story of Epic 4); add a dated comment.
+
+### Review Findings
+
+Adversarial code review 2026-07-07 (Blind Hunter + Edge Case Hunter + Acceptance Auditor; 11 of 13 ACs PASS, AC12 PARTIAL, scope fence PARTIAL; typecheck + 173 tests re-verified green by the auditor).
+
+**Decisions (resolved with Lev, 2026-07-07):**
+
+- [x] [Review][Decision] `.claudeignore` deleted — undocumented, security-relevant [blind+auditor] — **Lev's call: leave deleted.** The removal (commit `bea7ad5`) is deliberate — recorded here as the explicit sign-off the review demanded. No code change.
+- [x] [Review][Decision] `checkout.session.completed` grants `active` without checking `payment_status`/`mode` [blind+edge] — **Lev's call: full gate.** Became patch #10: require `mode==='subscription' && payment_status==='paid'`, and handle `checkout.session.async_payment_succeeded` so a delayed payment still activates.
+- [x] [Review][Decision] Stripe status `paused` falls into the no-op default — user keeps pro access forever [blind+edge] — **Lev's call: map `paused → canceled`** + `logger.warn` on any other unknown status. Became patch #11.
+- [x] [Review][Decision] First-checkout delivery race: `subscription.deleted` outrunning `checkout.session.completed` is dropped with 200 [edge] — **Lev's call: accept + document.** The AC12-mandated behavior stands; the race is recorded in T-47 as an accepted MVP trade-off. Became doc patch #12.
+- [x] [Review][Decision] Repeat checkout overwrites `stripe_customer_id` — previous customer orphaned, double-billing possible [blind] — **Lev's call: guard in the webhook now.** Became patch #13: on checkout, detect an already-stored different `stripe_customer_id` and log a reconciliation warning (write still proceeds — newest paid checkout wins); full auto-reconciliation stays out of MVP scope.
+
+**Patches:**
+
+- [x] [Review][Patch] Unknown-but-valid `client_reference_id` silently swallowed — 0-row UPDATE, no AC12-mandated log [packages/backend/src/providers/profiles-repository.ts:104, subscription-service.ts:90] [blind+edge+auditor] — mirror the `.select('user_id')` → `{matched}` pattern of the sibling method + `logger.warn` on no match.
+- [x] [Review][Patch] Non-UUID `client_reference_id` → Postgres 22P02 → misclassified 503 → infinite redelivery [packages/backend/src/services/subscription-service.ts:82] [edge] — guard the extracted field's UUID shape; malformed → log + 200 (data problem per AC12).
+- [x] [Review][Patch] Permanent DB errors (e.g. 23505 unique violation on `stripe_customer_id`) wrapped as `serviceUnavailable` → Stripe redelivers a permanently-failing event for days [packages/backend/src/services/subscription-service.ts:91,117] [blind+edge] — discriminate PostgREST error codes: constraint/data errors → log + 200, genuinely transient → 503.
+- [x] [Review][Patch] `customerIdOf` guards `null` but not `undefined` → TypeError → 500 redelivery loop [packages/backend/src/services/subscription-service.ts:67] [edge] — use a `== null` check.
+- [x] [Review][Patch] Warn logs unactionable — no `event.id`/customer/session ids [packages/backend/src/services/subscription-service.ts:83,103,125] [blind] — log the ids (not secrets) so dropped activations can be reconciled against the Stripe dashboard.
+- [x] [Review][Patch] Global bodyLimit exemption is prefix-wide (`/webhooks/`) — any future webhook route silently uncapped [packages/backend/src/app.ts:62] [blind+edge] — narrow to exactly `/webhooks/stripe`.
+- [x] [Review][Patch] No test that the webhook's own 1 MB cap rejects an oversized body [packages/backend/src/http/routes/webhooks-stripe.test.ts] [blind] — add a >1 MB POST asserting the route-local `validationFailed` 400.
+- [x] [Review][Patch] Dead import `unauthenticated` [packages/backend/src/http/routes/webhooks-stripe.test.ts:809(diff)] [blind].
+- [x] [Review][Patch] T-47 contradicts the Dev Record: says Lev applies migration 005 manually, but it was already applied via MCP 2026-07-03 [docs/mvp/considerations.md T-47] [blind+auditor] — fix the stale sentence.
+- [x] [Review][Patch] #10 (from decision) Gate `checkout.session.completed` on `mode==='subscription' && payment_status==='paid'`; handle `checkout.session.async_payment_succeeded` for delayed payments [packages/backend/src/services/subscription-service.ts:75].
+- [x] [Review][Patch] #11 (from decision) Map `paused → canceled`; `logger.warn` on any unknown subscription status in the default branch [packages/backend/src/services/subscription-service.ts:54].
+- [x] [Review][Patch] #12 (from decision) Document the first-checkout delivery race (subscription event outrunning checkout → dropped with 200) as an accepted trade-off in T-47 [docs/mvp/considerations.md].
+- [x] [Review][Patch] #13 (from decision) On checkout, detect an already-stored different `stripe_customer_id` and log a reconciliation warning before overwriting [packages/backend/src/providers/profiles-repository.ts:104, subscription-service.ts:90].
+
+**Deferred (post-review, Stripe-docs audit with Lev 2026-07-07 — details in deferred-work.md):**
+
+- [x] [Review][Defer] Processed-events journal (`event.id` log per Stripe's "handle duplicate events" guidance) — closes both accepted ordering races; deferred with a concrete shape sketch.
+- [x] [Review][Defer] Quick-2xx + async queue processing (Stripe best practice) — deliberate deviation while the handler is a single indexed UPDATE and AC5 relies on synchronous 503.
+- [x] [Review][Defer] Multi-secret webhook verifier for seamless secret rotation — current verifier takes one secret; rotate with immediate expiry until then.
+- [x] [Review][Defer] Production deploy checklist (operational): Dashboard event-type filtering (4 types), HTTPS, optional Stripe IP allowlist, NTP clock.
+
+**Dismissed (7):** stale-event overwrite (documented deferral T-47); legit >1 MB event → 400 (deliberate bound, AC8); rate-limit 100/min/IP vs redelivery burst (self-healing, signature is the gate); 1 MB pre-auth buffering (inherent to Stripe's model, bounded); `incomplete_expired → canceled` on a never-active user (mandated verbatim by AC3); migration 005 without `CONCURRENTLY` (already applied at MVP scale); unrelated note in deferred-work.md (documentation only, no action).
 
 ## Dev Notes
 
@@ -271,3 +308,4 @@ Implemented the backend-only Stripe webhook — the single write path for `subsc
 |------|--------|
 | 2026-07-03 | Story 4.1 implemented: public signature-verified `POST /webhooks/stripe` — the single `subscription_status`/`stripe_customer_id` write path (config, repository writers, SubscriptionService, verifier boundary, route + app/index wiring, 29 new unit tests). Backend 166 tests green, typecheck + shared build + extension build clean. AC11 + bad-signature + 16 KB exemption proven live (dummy secrets). Status → review. Migration 005 (unique idx on stripe_customer_id) applied to live DB + verified. Real-Stripe-account CLI E2E remains Lev's manual gate. |
 | 2026-07-03 | Live E2E passed against real Stripe test-mode + CLI + live DB (free→active on checkout, active→canceled on subscription cancel, 400 on bad/missing signature, 200+log on missing-linkage / unknown-customer); test data cleaned up. Added `webhooks-stripe.integration.test.ts` (7 tests) — REAL Stripe-SDK signature verification via `generateTestHeaderString`, automating what the mocked-verifier unit tests couldn't. Backend now **173 tests green**, typecheck clean. Manual Stripe-CLI run demoted from gate to optional pre-deploy smoke test. |
+| 2026-07-07 | Adversarial code review (Blind Hunter + Edge Case Hunter + Acceptance Auditor): 5 decisions resolved with Lev, 13 patches applied, 8 findings dismissed. Key fixes: unknown/malformed `client_reference_id` now logged + 200 (AC12 closed); permanent DB errors (SQLSTATE 22/23) no longer 503-loop Stripe; checkout gated on `mode==='subscription' && payment_status` + `async_payment_succeeded` handled; `paused → canceled`; repeat-checkout customer replacement warned for reconciliation; `customerIdOf` guards `undefined`; bodyLimit exemption narrowed to exact `/webhooks/stripe`; >1 MB rejection test added; logs carry event/customer/session ids; T-47 updated (migration 005 wording, first-checkout race accepted). `.claudeignore` deletion confirmed deliberate by Lev. Backend **189 tests green** (+16), typecheck clean, live boot smoke re-verified (20 KB → signature check, /translate cap intact). Status → done. |

@@ -19,7 +19,7 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
     updateProfile: vi.fn(async () => {}),
     // Story 4.1 grew the interface with the webhook-owned subscription writers —
     // not exercised by the ProfilesService, but required to satisfy the type.
-    setSubscriptionByUserId: vi.fn(async () => {}),
+    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
     setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
     ...overrides,
   }

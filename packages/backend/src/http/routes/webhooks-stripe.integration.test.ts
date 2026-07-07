@@ -27,13 +27,17 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
     mergeSettings: vi.fn(async () => {}),
     getProfile: vi.fn(),
     updateProfile: vi.fn(async () => {}),
-    setSubscriptionByUserId: vi.fn(async () => {}),
+    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
     setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
     ...overrides,
   }
 }
 
 const silentLogger = { error: vi.fn(), warn: vi.fn() }
+
+// profiles.user_id is a Postgres uuid — the service shape-checks
+// client_reference_id, so the fixture must be a real UUID.
+const USER_UUID = '11111111-2222-4333-8444-555555555555'
 
 // App with the REAL verifier + REAL subscription service over a mock repository.
 function buildApp(repo: ProfilesRepository) {
@@ -71,14 +75,16 @@ describe('POST /webhooks/stripe — REAL signature verification (integration)', 
         object: {
           id: 'cs_1',
           object: 'checkout.session',
-          client_reference_id: 'user-uuid-123',
+          mode: 'subscription',
+          payment_status: 'paid',
+          client_reference_id: USER_UUID,
           customer: 'cus_int_1',
         },
       },
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ received: true })
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith('user-uuid-123', 'active', 'cus_int_1')
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_int_1')
   })
 
   it('AC3: a genuinely-signed customer.subscription.deleted → 200 and writes canceled by customer', async () => {
@@ -144,7 +150,7 @@ describe('POST /webhooks/stripe — REAL signature verification (integration)', 
       id: 'evt_int_6',
       object: 'event',
       type: 'checkout.session.completed',
-      data: { object: { id: 'cs_2', object: 'checkout.session', client_reference_id: null, customer: null } },
+      data: { object: { id: 'cs_2', object: 'checkout.session', mode: 'subscription', payment_status: 'paid', client_reference_id: null, customer: null } },
     })
     expect(res.status).toBe(200)
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()

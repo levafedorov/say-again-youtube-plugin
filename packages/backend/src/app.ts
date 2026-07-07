@@ -58,8 +58,11 @@ export function createApp(deps: AppDeps): Hono {
   // The Stripe webhook is EXEMPT from the 16 KB global cap (AC8): real Stripe
   // events routinely exceed it, and rejecting them pre-handler would make Stripe
   // redeliver forever. It enforces its OWN, larger 1 MB bound inside its factory.
+  // The exemption is the EXACT path, not the /webhooks/ prefix — a future webhook
+  // route must opt out here deliberately, so it can never run uncapped by accident
+  // (review 2026-07-07).
   app.use(async (c, next) => {
-    if (c.req.path.startsWith('/webhooks/')) return next()
+    if (c.req.path === '/webhooks/stripe') return next()
     return globalBodyLimit(c, next)
   })
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))

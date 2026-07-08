@@ -46,3 +46,43 @@ describe('ProfilesRepository.updateProfile (PATCH data-loss guard)', () => {
     expect(update).not.toHaveBeenCalled()
   })
 })
+
+// A select().eq().single() fake capturing the selected columns + eq scope, so a
+// test can assert the internal-only stripe_customer_id read (Story 4.3, AC10).
+function makeSelectClient(result: { data: unknown; error: unknown }) {
+  const single = vi.fn(() => Promise.resolve(result))
+  const eq = vi.fn((_col: string, _val: string) => ({ single }))
+  const select = vi.fn((_cols: string) => ({ eq }))
+  const from = vi.fn(() => ({ select }))
+  return { client: { from } as unknown as SupabaseClient, select, eq, single }
+}
+
+describe('ProfilesRepository.getStripeCustomerId (internal-only read, AC10)', () => {
+  it('selects ONLY stripe_customer_id, scoped to the user id', async () => {
+    const { client, select, eq } = makeSelectClient({
+      data: { stripe_customer_id: 'cus_123' },
+      error: null,
+    })
+    const repo = createSupabaseProfilesRepository(client)
+
+    const id = await repo.getStripeCustomerId('user-123')
+
+    expect(select).toHaveBeenCalledWith('stripe_customer_id')
+    expect(eq).toHaveBeenCalledWith('user_id', 'user-123')
+    expect(id).toBe('cus_123')
+  })
+
+  it('returns null when the column is null (never subscribed)', async () => {
+    const { client } = makeSelectClient({ data: { stripe_customer_id: null }, error: null })
+    const repo = createSupabaseProfilesRepository(client)
+
+    expect(await repo.getStripeCustomerId('user-123')).toBeNull()
+  })
+
+  it('throws the raw PostgREST error on a store failure (the service maps it)', async () => {
+    const { client } = makeSelectClient({ data: null, error: { code: 'XXALL' } })
+    const repo = createSupabaseProfilesRepository(client)
+
+    await expect(repo.getStripeCustomerId('user-123')).rejects.toEqual({ code: 'XXALL' })
+  })
+})

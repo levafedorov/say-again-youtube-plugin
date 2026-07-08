@@ -9,6 +9,7 @@ const FULL_ENV = {
   GCP_PROJECT_ID: 'my-gcp-project',
   STRIPE_SECRET_KEY: 'sk_test_123',
   STRIPE_WEBHOOK_SECRET: 'whsec_test_123',
+  STRIPE_PORTAL_RETURN_URL: 'https://www.youtube.com',
 } satisfies NodeJS.ProcessEnv
 
 describe('loadEnv', () => {
@@ -22,6 +23,7 @@ describe('loadEnv', () => {
       gcpProjectId: 'my-gcp-project',
       stripeSecretKey: 'sk_test_123',
       stripeWebhookSecret: 'whsec_test_123',
+      stripePortalReturnUrl: 'https://www.youtube.com',
       port: 3000,
     })
   })
@@ -75,6 +77,37 @@ describe('loadEnv', () => {
       expect(err).toBeInstanceOf(EnvValidationError)
       expect((err as EnvValidationError).missing).toContain('STRIPE_WEBHOOK_SECRET')
     }
+  })
+
+  it('AC12: throws when STRIPE_PORTAL_RETURN_URL is missing', () => {
+    const { STRIPE_PORTAL_RETURN_URL, ...partial } = FULL_ENV
+    try {
+      loadEnv(partial)
+      expect.unreachable('loadEnv should have thrown')
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError)
+      expect((err as EnvValidationError).missing).toContain('STRIPE_PORTAL_RETURN_URL')
+    }
+  })
+
+  it('AC12: throws when STRIPE_PORTAL_RETURN_URL is present but not an https URL', () => {
+    // Present-but-malformed is as fatal as missing — otherwise it boots green and
+    // fails per-user at the first "Manage subscription" click (surfaces as a 503).
+    for (const bad of ['www.youtube.com', 'http://www.youtube.com', 'not a url', 'ftp://x.io']) {
+      try {
+        loadEnv({ ...FULL_ENV, STRIPE_PORTAL_RETURN_URL: bad })
+        expect.unreachable(`loadEnv should have thrown for "${bad}"`)
+      } catch (err) {
+        expect(err).toBeInstanceOf(EnvValidationError)
+        expect((err as EnvValidationError).missing.join(' ')).toContain('STRIPE_PORTAL_RETURN_URL')
+      }
+    }
+  })
+
+  it('AC12: accepts a valid https STRIPE_PORTAL_RETURN_URL', () => {
+    expect(loadEnv({ ...FULL_ENV, STRIPE_PORTAL_RETURN_URL: 'https://example.com/done' }).stripePortalReturnUrl).toBe(
+      'https://example.com/done',
+    )
   })
 
   it('treats blank/whitespace values as missing and lists every missing var', () => {

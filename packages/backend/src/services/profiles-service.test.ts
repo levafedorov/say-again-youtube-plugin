@@ -17,8 +17,10 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
       subscription_status: 'free',
     })),
     updateProfile: vi.fn(async () => {}),
-    // Story 4.1 grew the interface with the webhook-owned subscription writers —
-    // not exercised by the ProfilesService, but required to satisfy the type.
+    // Story 4.1 grew the interface with the webhook-owned subscription writers, and
+    // Story 4.3 added the internal-only getStripeCustomerId — neither is exercised
+    // by the ProfilesService, but both are required to satisfy the type.
+    getStripeCustomerId: vi.fn(async () => null),
     setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
     setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
     ...overrides,

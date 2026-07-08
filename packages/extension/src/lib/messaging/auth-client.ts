@@ -4,6 +4,7 @@
 // calls only pull the SANITIZED session view or ask the worker to sign out.
 import type { AuthMessage, AuthMessageResponse, SessionView } from './auth-message'
 import type { UpgradeMessage, UpgradeStartResponse } from './upgrade-message'
+import type { BillingMessage, BillingManageResponse } from './billing-message'
 
 export async function getSessionView(): Promise<SessionView> {
   const msg: AuthMessage = { type: 'auth/get-session' }
@@ -29,4 +30,13 @@ export async function openAuthPage(): Promise<AuthMessageResponse> {
 export async function startUpgrade(): Promise<UpgradeStartResponse> {
   const msg: UpgradeMessage = { type: 'upgrade/start' }
   return (await browser.runtime.sendMessage(msg)) as UpgradeStartResponse
+}
+
+// Ask the worker to open the Stripe Customer Portal (Story 4.3, AC2). The worker
+// owns the session token (NFR13), so it — not the sidebar — POSTs /billing/portal
+// and opens the returned one-time URL in a new tab. Pro-only (the item renders only
+// for isPro), so there is no signed-out branch. Mirrors startUpgrade.
+export async function manageSubscription(): Promise<BillingManageResponse> {
+  const msg: BillingMessage = { type: 'billing/manage' }
+  return (await browser.runtime.sendMessage(msg)) as BillingManageResponse
 }

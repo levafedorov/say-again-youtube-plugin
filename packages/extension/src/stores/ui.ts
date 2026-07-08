@@ -14,6 +14,23 @@ export const useUiStore = defineStore('ui', () => {
   // (like sidebarOpen). Not persisted — no AC requires it.
   const settingsOpen = ref(false)
 
+  // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
+  // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
+  // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
+  // the store so a deeply-nested component (e.g. the SidebarAccount dropdown, where
+  // a failed "Manage subscription" click lives) can raise the App.vue banner without
+  // drilling an event up through Sidebar. Not persisted.
+  const flashNotice = ref<string | null>(null)
+  let flashTimer: ReturnType<typeof setTimeout> | null = null
+  function flash(message: string) {
+    if (flashTimer !== null) clearTimeout(flashTimer)
+    flashNotice.value = message
+    flashTimer = setTimeout(() => {
+      flashNotice.value = null
+      flashTimer = null
+    }, 3000)
+  }
+
   // Restore persisted state on mount (AC 1). Re-runs per /watch SPA navigation
   // because the Vue app re-mounts per video.
   async function hydrate() {
@@ -50,5 +67,15 @@ export const useUiStore = defineStore('ui', () => {
     persist()
   }
 
-  return { sidebarOpen, currentVideoOnly, settingsOpen, hydrate, toggleSidebar, setCurrentVideoOnly, toggleSettings }
+  return {
+    sidebarOpen,
+    currentVideoOnly,
+    settingsOpen,
+    flashNotice,
+    flash,
+    hydrate,
+    toggleSidebar,
+    setCurrentVideoOnly,
+    toggleSettings,
+  }
 })

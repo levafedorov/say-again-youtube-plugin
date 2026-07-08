@@ -30,9 +30,11 @@
 
       <div v-if="open" :class="$style.menu" role="menu">
         <p v-if="authStore.email" :class="$style.menuEmail">{{ authStore.email }}</p>
-        <!-- Free only: "Go Pro" → start the upgrade flow (Story 4.2, AC3). Reachable
-             only when signed in, so the worker always has a session and opens the
-             Payment Link directly. Becomes "Manage subscription" in Story 4.3. -->
+        <!-- Free vs pro are mutually exclusive (AC1/AC5). Free: "Go Pro" → start the
+             upgrade flow (Story 4.2, AC3). Pro: "Manage subscription" → open the
+             Stripe Customer Portal (Story 4.3, AC2). Both are reachable only when
+             signed in, so the worker always has a session. When a cancel flips isPro
+             false, this same gate reverts pro → free with no reload (AC5). -->
         <button
           v-if="!authStore.isPro"
           :class="$style.menuItem"
@@ -40,6 +42,14 @@
           @click="onGoPro"
         >
           Go Pro
+        </button>
+        <button
+          v-if="authStore.isPro"
+          :class="$style.menuItem"
+          role="menuitem"
+          @click="onManageSubscription"
+        >
+          Manage subscription
         </button>
         <button :class="$style.menuItem" role="menuitem" @click="onSignOut">Sign out</button>
       </div>
@@ -50,9 +60,15 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { openAuthPage as requestOpenAuthPage, startUpgrade } from '../lib/messaging/auth-client'
+import { useUiStore } from '../stores/ui'
+import {
+  openAuthPage as requestOpenAuthPage,
+  startUpgrade,
+  manageSubscription,
+} from '../lib/messaging/auth-client'
 
 const authStore = useAuthStore()
+const uiStore = useUiStore()
 const open = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
 
@@ -99,6 +115,33 @@ async function onGoPro() {
     if (!res.ok) console.error('[SayAgain] Go Pro upgrade did not open a tab:', res.reason)
   } catch (err) {
     console.error('[SayAgain] Go Pro upgrade failed', err)
+  }
+}
+
+// "Manage subscription" (Story 4.3, AC2/AC14): close the menu and ask the worker to
+// open the Stripe Customer Portal. Pro-only here → the worker always has a session.
+// On failure nothing opens a broken tab; unlike "Go Pro" (which has the always-
+// visible Upgrade CTA as its fallback surface), this pro path has NO visible surface,
+// so we raise a non-blocking flash notice (Story 4.3 review) in App.vue's banner —
+// a bare console.error would leave the click looking silently broken. A 'not_found'
+// (data drift / a cancel racing the click) and any other error share the generic
+// wording; a transient 503/network/refresh-unreachable says "try again in a moment".
+const MANAGE_RETRY_NOTICE = "Couldn't open subscription management — try again."
+async function onManageSubscription() {
+  close()
+  try {
+    const res = await manageSubscription()
+    if (!res.ok) {
+      console.error('[SayAgain] Manage subscription did not open a tab:', res.reason)
+      uiStore.flash(
+        res.reason === 'unavailable'
+          ? 'Subscription management is temporarily unavailable — try again in a moment.'
+          : MANAGE_RETRY_NOTICE,
+      )
+    }
+  } catch (err) {
+    console.error('[SayAgain] Manage subscription failed', err)
+    uiStore.flash(MANAGE_RETRY_NOTICE)
   }
 }
 

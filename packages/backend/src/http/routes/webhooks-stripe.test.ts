@@ -133,6 +133,7 @@ describe('global 16 KB bodyLimit exemption (AC8)', () => {
       identityProvider: stubIdentity as never,
       cardsService: stubCards as never,
       profilesService: stubProfiles as never,
+      billingService: { createPortalSession: vi.fn() } as never,
       stripeWebhookVerifier: makeVerifier(),
       subscriptionService: makeSubscriptionService(),
       requireAuth: passAuth,

@@ -74,11 +74,30 @@
            store getters — computed off the same `cards` ref as visibleCards, so
            the count updates immediately on every save/delete (AC 1, 2, 5). The
            limit notice is persistent: it shows whenever the cap is hit, even
-           without a Save attempt. No Upgrade button / account nudge (Story 4.2). -->
-      <p v-if="phrasesStore.atLimit" :class="$style.limitNotice">
-        Limit reached ({{ phrasesStore.count }}/{{ FREE_CARD_LIMIT }}). Delete a card to save a new one.
-      </p>
-      <p v-else :class="$style.counter">{{ phrasesStore.remaining }} of {{ FREE_CARD_LIMIT }} cards remaining</p>
+           without a Save attempt.
+
+           Story 4.2: the counter, limit notice, and Upgrade CTA are for anonymous
+           and free users only — the whole block is gated on !authStore.isPro (AC15).
+           A pro account is unlimited (nothing to count, nothing to upgrade to), so
+           AC7's "disappear" is satisfied by this gate flipping when refresh() lands. -->
+      <template v-if="!authStore.isPro">
+        <p v-if="phrasesStore.atLimit" :class="$style.limitNotice">
+          Limit reached ({{ phrasesStore.count }}/{{ FREE_CARD_LIMIT }}). Delete a card to save a new one.
+        </p>
+        <p v-else :class="$style.counter">{{ phrasesStore.remaining }} of {{ FREE_CARD_LIMIT }} cards remaining</p>
+
+        <!-- Upgrade CTA (AC1/AC2/AC3): visible for anon + free, both under-limit and
+             at-limit. Opens the Stripe Payment Link via the worker (signed-out routes
+             through auth first). Solid accent button, mirroring .play. -->
+        <button :class="$style.upgrade" @click="onUpgrade">Upgrade for unlimited cards</button>
+
+        <!-- Anonymous account nudge (AC8): only when signed out. Reuses the
+             already-wired worker open-auth-page call. -->
+        <p v-if="!authStore.signedIn" :class="$style.counter">
+          <button :class="$style.noticeLink" @click="openAuthPage">Create account / Sign in</button>
+          to save your phrases to the cloud.
+        </p>
+      </template>
 
       <!-- Non-blocking sign-in prompt after an involuntary sign-out (AC15, DD §4.9).
            Never a modal — a dismissible inline notice. -->
@@ -139,7 +158,8 @@ import { usePhrasesStore, FREE_CARD_LIMIT } from '../stores/phrases'
 import { useUiStore } from '../stores/ui'
 import { useSettingsStore } from '../stores/settings'
 import { useAuthStore } from '../stores/auth'
-import { openAuthPage as requestOpenAuthPage } from '../lib/messaging/auth-client'
+import { openAuthPage as requestOpenAuthPage, startUpgrade } from '../lib/messaging/auth-client'
+import { setPendingUpgrade } from '../lib/upgrade/pending-upgrade'
 
 const props = defineProps<{ adapter: VideoPlayerAdapter }>()
 
@@ -151,6 +171,28 @@ const authStore = useAuthStore()
 // Ask the worker to open the auth page (AC1/AC15) — content script has no browser.tabs.
 function openAuthPage() {
   requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
+}
+
+// Start the upgrade flow (AC3/AC4). The worker owns the user id, so it assembles
+// the Payment Link and opens the tab; a signed-out click routes through the auth
+// page and we record a one-shot pending intent that App.vue re-issues after
+// sign-in (AC11). A missing/broken Payment Link surfaces a non-blocking error and
+// opens nothing (AC12).
+async function onUpgrade() {
+  try {
+    const res = await startUpgrade()
+    if (res.ok) return
+    if (res.reason === 'signed-out') {
+      setPendingUpgrade()
+    } else if (res.reason === 'unavailable') {
+      flashError('Upgrade is temporarily unavailable.')
+    } else {
+      flashError("Couldn't start the upgrade — try again.")
+    }
+  } catch (err) {
+    console.error('[SayAgain] start upgrade failed', err)
+    flashError("Couldn't start the upgrade — try again.")
+  }
 }
 
 // Read once at setup. The Vue app re-mounts per /watch SPA navigation (Story
@@ -377,6 +419,25 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 600;
   color: #ffd27f;
+}
+
+/* Upgrade CTA (Story 4.2, DD-09): solid accent button, prominent vs the muted
+   status text. Sits under the counter/limit notice for anon + free users. */
+.upgrade {
+  align-self: flex-start;
+  cursor: pointer;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: #3b82f6;
+}
+
+.upgrade:hover {
+  background: #2f6fe0;
 }
 
 .empty {

@@ -5,6 +5,7 @@ import type { VideoInfo } from '../lib/adapters/video-player-adapter'
 import { buildCard, type StoredCard, type TranslationSnapshot } from '../lib/storage/card'
 import * as repo from '../lib/storage/cards-repository'
 import * as outbox from '../lib/storage/outbox-repository'
+import { useAuthStore } from './auth'
 
 export const FREE_CARD_LIMIT = 100
 
@@ -17,6 +18,15 @@ export class CardLimitReachedError extends Error {
 
 export const usePhrasesStore = defineStore('phrases', () => {
   const cards = ref<StoredCard[]>([])
+  const authStore = useAuthStore()
+
+  // Effective card limit wired to the subscription (Story 4.2, AC9 — the T-46
+  // deferred hook). ONLY a pro account is unlimited; anonymous, free, and canceled
+  // accounts stay capped at 100. Keyed off authStore.isPro (signedIn && active) —
+  // NOT authStore.cardLimit, because an anonymous user has cardLimit=null yet must
+  // remain capped. This one value drives count/remaining/atLimit AND the save()
+  // pre-check, so the limit lives in exactly one place.
+  const effectiveLimit = computed(() => (authStore.isPro ? Infinity : FREE_CARD_LIMIT))
 
   const byNewest = computed(() =>
     [...cards.value].sort((a, b) => b.created_at.localeCompare(a.created_at)),
@@ -27,8 +37,8 @@ export const usePhrasesStore = defineStore('phrases', () => {
   }
 
   const count = computed(() => cards.value.length)
-  const remaining = computed(() => Math.max(0, FREE_CARD_LIMIT - cards.value.length))
-  const atLimit = computed(() => cards.value.length >= FREE_CARD_LIMIT)
+  const remaining = computed(() => Math.max(0, effectiveLimit.value - cards.value.length))
+  const atLimit = computed(() => cards.value.length >= effectiveLimit.value)
 
   async function hydrate() {
     cards.value = await repo.getAll()
@@ -38,7 +48,7 @@ export const usePhrasesStore = defineStore('phrases', () => {
   // awaits an in-flight translation request — it reads the current snapshot and
   // persists whatever is there; a still-loading translation becomes `pending`.
   async function save(phrase: SelectedPhrase, info: VideoInfo, snapshot: TranslationSnapshot) {
-    if (cards.value.length >= FREE_CARD_LIMIT) throw new CardLimitReachedError()
+    if (cards.value.length >= effectiveLimit.value) throw new CardLimitReachedError()
     const card = buildCard(phrase, info, new Date(), snapshot)
     await repo.add(card)
     // Fire-and-forget outbox enqueue (T-26: local write first, cloud sync after).
@@ -66,5 +76,16 @@ export const usePhrasesStore = defineStore('phrases', () => {
     cards.value = newCards
   }
 
-  return { cards, byNewest, cardsForVideo, count, remaining, atLimit, hydrate, save, remove, setCards }
+  return {
+    cards,
+    byNewest,
+    cardsForVideo,
+    count,
+    remaining,
+    atLimit,
+    hydrate,
+    save,
+    remove,
+    setCards,
+  }
 })

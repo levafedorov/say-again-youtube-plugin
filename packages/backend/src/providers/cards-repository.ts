@@ -9,6 +9,12 @@ export interface CardsRepository {
   create(userId: string, card: Card): Promise<void>
   bulkCreate(userId: string, cards: Card[]): Promise<void>
   deleteByUser(userId: string, id: string): Promise<void>
+  // Story 4.2 (AC5/AC13): the free/anon 100-card backstop. `countByUser` gives the
+  // current stored count; `existsForUser` lets the service tell a genuine new insert
+  // (enforce the limit) from an idempotent re-save of an already-stored card (allow,
+  // preserving Story 3.4 idempotency). Both are cheap head-only count queries.
+  countByUser(userId: string): Promise<number>
+  existsForUser(userId: string, id: string): Promise<boolean>
 }
 
 // Natural-key unique constraint on `cards` (DD §6) — bulk dedup targets it (AC2).
@@ -156,6 +162,32 @@ export function createSupabaseCardsRepository(
         { onConflict: CARDS_NATURAL_KEY, ignoreDuplicates: true },
       )
       if (cardsError) throw cardsError
+    },
+
+    async countByUser(userId) {
+      // Head-only exact count (no rows returned — cheap). `count` is null on an
+      // empty/absent result; coerce to 0. Raw PostgREST error is thrown for the
+      // service to map (mirrors the other methods).
+      const { count, error } = await client
+        .from(CARDS_TABLE)
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+      if (error) throw error
+      return count ?? 0
+    },
+
+    async existsForUser(userId, id) {
+      // Membership probe for the idempotent-re-save carve-out (AC13): does THIS
+      // user already own a card with this id? Head-only count scoped to the PK +
+      // owner — matches 0 or 1 row. eq('user_id') keeps it ownership-scoped so a
+      // different user's id never counts as "already stored".
+      const { count, error } = await client
+        .from(CARDS_TABLE)
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .eq('id', id)
+      if (error) throw error
+      return (count ?? 0) > 0
     },
 
     async deleteByUser(userId, id) {

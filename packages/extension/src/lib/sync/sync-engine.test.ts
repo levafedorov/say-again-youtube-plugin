@@ -116,3 +116,46 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
     expect(result.failedCount).toBe(1)
   })
 })
+
+describe('runSyncPass — limit_reached backstop (Story 4.2, AC6 — align-on-403)', () => {
+  it('drops the rejected op and HYDRATES so local converges to the server list', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    // Server rejects the create (already at the free cap) and its authoritative
+    // list does NOT contain the rejected card.
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => ({ ok: false as const, code: 'limit_reached' as const })),
+      listCards: vi.fn(async () => ({ ok: true as const, cards: [] })),
+    })
+    const result = await runSyncPass(deps)
+    // Non-transient → dequeued so it never retries (does NOT hammer the outbox).
+    expect(deps.dequeueOp).toHaveBeenCalledWith(createOp)
+    // NOT counted as a transient failure — so the pass proceeds to hydrate.
+    expect(result.failedCount).toBe(0)
+    // Align-on-403: the local list converges to the server's authoritative list,
+    // reconciling the rejected card away rather than leaving a local-only orphan.
+    expect(deps.applyHydration).toHaveBeenCalledWith([])
+    expect(result.hydrated).toBe(true)
+  })
+
+  it('a limit_reached on ONE create drops only that op; a sibling success flushes, then hydrates', async () => {
+    const CARD_2: Card = { ...CARD, id: 'aaaaaaaa-0000-4000-8000-000000000002' }
+    const okOp: OutboxOp = { kind: 'create', card: CARD }
+    const limitOp: OutboxOp = { kind: 'create', card: CARD_2 }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [okOp, limitOp]),
+      postCard: vi.fn(async (_t, card) =>
+        card.id === CARD_2.id
+          ? ({ ok: false as const, code: 'limit_reached' as const })
+          : ({ ok: true as const }),
+      ),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(okOp)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(limitOp)
+    expect(result.flushedCount).toBe(1)
+    // Outbox fully drained (one flushed, one dropped) → the pass hydrates and aligns.
+    expect(deps.applyHydration).toHaveBeenCalled()
+    expect(result.hydrated).toBe(true)
+  })
+})

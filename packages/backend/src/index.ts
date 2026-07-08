@@ -64,9 +64,14 @@ function main(): void {
       createSupabaseClient(config.supabaseUrl, config.supabaseSecretKey),
     )
     const cardsRepository = createSupabaseCardsRepository(supabase)
-    const cardsService = createCardsService({ repository: cardsRepository })
     const profilesRepository = createSupabaseProfilesRepository(supabase)
     const profilesService = createProfilesService({ repository: profilesRepository })
+    // cardsService reuses profilesService for the 4.2 limit backstop (single source
+    // of the derived card_limit), mirroring the subscriptionService reuse below.
+    const cardsService = createCardsService({
+      repository: cardsRepository,
+      profilesService,
+    })
     // Stripe webhook (Story 4.1): the SDK instance lives here; the verifier is
     // its only consumer. `new Stripe(secret)` lets the SDK pin its default
     // apiVersion — verification is a pure local HMAC and apiVersion-independent.

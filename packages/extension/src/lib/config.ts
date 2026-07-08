@@ -2,3 +2,12 @@
 // import.meta.env.* scattered across files — go through here.
 export const BACKEND_URL: string =
   import.meta.env.WXT_BACKEND_URL ?? 'http://localhost:3000'
+
+// Stripe hosted Payment Link URL (Story 4.2, DD §5.5). A PUBLIC build-time value —
+// the webhook + client_reference_id do the real trust work, so this is safe
+// client-side. Unlike BACKEND_URL there is NO sensible default: an empty string
+// means "unset", and the worker MUST refuse to open a broken tab (surfacing a
+// non-blocking error instead) rather than construct a malformed URL (AC12). Deploy
+// injects WXT_STRIPE_PAYMENT_LINK (no .env in the repo — same as WXT_BACKEND_URL, T-32).
+export const STRIPE_PAYMENT_LINK: string =
+  import.meta.env.WXT_STRIPE_PAYMENT_LINK ?? ''

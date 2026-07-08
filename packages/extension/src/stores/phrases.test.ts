@@ -18,6 +18,7 @@ vi.mock('../lib/storage/outbox-repository', () => ({
 
 import * as repo from '../lib/storage/cards-repository'
 import { usePhrasesStore, FREE_CARD_LIMIT, CardLimitReachedError } from './phrases'
+import { useAuthStore } from './auth'
 
 const phrase: SelectedPhrase = { text: 'hello', timestamp: 5, x: 0, y: 0 }
 const info: VideoInfo = {
@@ -226,5 +227,35 @@ describe('phrases store', () => {
     await store.save(phrase, info, pendingSnapshot)
     expect(repo.add).toHaveBeenCalledOnce()
     expect(store.count).toBe(FREE_CARD_LIMIT)
+  })
+
+  // ── Effective limit wired to the subscription (Story 4.2, AC9) ───────────────
+  // Only a pro account is unlimited; anonymous/free/canceled stay capped at 100.
+
+  it('free/anon (isPro=false) stays capped at 100 — atLimit true at the cap', async () => {
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+    // Default auth store: signed out → isPro false.
+    expect(useAuthStore().isPro).toBe(false)
+    expect(store.atLimit).toBe(true)
+    await expect(store.save(phrase, info, pendingSnapshot)).rejects.toBeInstanceOf(CardLimitReachedError)
+  })
+
+  it('pro (isPro=true) is unlimited — atLimit false past 100', async () => {
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+    useAuthStore().isPro = true
+    expect(store.atLimit).toBe(false)
+    // remaining stays non-negative (block is hidden for pro, but must not go negative).
+    expect(store.remaining).toBeGreaterThanOrEqual(0)
+  })
+
+  it('pro (isPro=true) save() succeeds past the free cap and writes the card', async () => {
+    vi.mocked(repo.add).mockResolvedValue()
+    const store = await hydrateWith(FREE_CARD_LIMIT)
+    useAuthStore().isPro = true
+
+    await store.save(phrase, info, pendingSnapshot)
+
+    expect(repo.add).toHaveBeenCalledOnce()
+    expect(store.count).toBe(FREE_CARD_LIMIT + 1)
   })
 })

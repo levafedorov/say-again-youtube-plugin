@@ -17,9 +17,19 @@ export class DomainError extends Error {
   }
 }
 
-// Helper constructors for the codes this story produces.
+// Helper constructors for the codes this story produces
+// (validation_failed / unauthenticated / not_found / translation_unavailable /
+// service_unavailable / rate_limited / limit_reached).
 export function validationFailed(message: string, cause?: unknown): DomainError {
   return new DomainError('validation_failed', message, cause)
+}
+
+// The free/anon card-limit backstop (Story 4.2, AC5). The `limit_reached` code +
+// its 403 status already exist in shared/errors.ts + http/error-handler.ts; this
+// is the factory the service layer throws so it propagates as a deliberate 403
+// (never swallowed into the 503 store-error wrapper).
+export function limitReached(message = 'Card limit reached.', cause?: unknown): DomainError {
+  return new DomainError('limit_reached', message, cause)
 }
 
 export function unauthenticated(

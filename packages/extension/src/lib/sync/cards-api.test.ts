@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { postCard, deleteCard, listCards } from './cards-api'
+import { postCard, deleteCard, listCards, parseErrorCode } from './cards-api'
 import type { CardApiDeps } from './cards-api'
 import type { Card } from '@say-again/shared'
 
@@ -67,6 +67,28 @@ describe('postCard', () => {
     const fetch = vi.fn(async () => { throw new Error('offline') }) as unknown as typeof globalThis.fetch
     const result = await postCard(makeDeps(fetch), 'tok', CARD)
     expect(result).toEqual({ ok: false, code: 'network_error' })
+  })
+
+  it('returns limit_reached on 403 backstop response (Story 4.2, AC6/AC14)', async () => {
+    const result = await postCard(
+      makeDeps(mockFetch(403, { error: { code: 'limit_reached' } })),
+      'tok',
+      CARD,
+    )
+    expect(result).toEqual({ ok: false, code: 'limit_reached' })
+  })
+})
+
+// ──── parseErrorCode (Story 4.2) ───────────────────────────────────────────────
+
+describe('parseErrorCode', () => {
+  it('recognizes limit_reached instead of collapsing it to internal (AC14)', () => {
+    expect(parseErrorCode({ error: { code: 'limit_reached' } })).toBe('limit_reached')
+  })
+
+  it('still collapses unknown codes to internal', () => {
+    expect(parseErrorCode({ error: { code: 'totally_unknown' } })).toBe('internal')
+    expect(parseErrorCode({})).toBe('internal')
   })
 })
 

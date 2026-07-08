@@ -30,12 +30,14 @@
 
       <div v-if="open" :class="$style.menu" role="menu">
         <p v-if="authStore.email" :class="$style.menuEmail">{{ authStore.email }}</p>
-        <!-- Free only: disabled "Go Pro" stub (AC2, Epic 4 wires the real flow). -->
+        <!-- Free only: "Go Pro" → start the upgrade flow (Story 4.2, AC3). Reachable
+             only when signed in, so the worker always has a session and opens the
+             Payment Link directly. Becomes "Manage subscription" in Story 4.3. -->
         <button
           v-if="!authStore.isPro"
-          :class="[$style.menuItem, $style.disabled]"
+          :class="$style.menuItem"
           role="menuitem"
-          disabled
+          @click="onGoPro"
         >
           Go Pro
         </button>
@@ -48,7 +50,7 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { openAuthPage as requestOpenAuthPage } from '../lib/messaging/auth-client'
+import { openAuthPage as requestOpenAuthPage, startUpgrade } from '../lib/messaging/auth-client'
 
 const authStore = useAuthStore()
 const open = ref(false)
@@ -84,6 +86,20 @@ function onOutside(e: MouseEvent) {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') close()
+}
+
+// "Go Pro" (Story 4.2, AC3): close the menu and start the upgrade flow. Always
+// signed-in here → the worker opens the Payment Link tab directly (no pending
+// intent needed). A missing Payment Link / error is logged (non-blocking); the
+// sidebar's own Upgrade CTA carries the user-visible error surface.
+async function onGoPro() {
+  close()
+  try {
+    const res = await startUpgrade()
+    if (!res.ok) console.error('[SayAgain] Go Pro upgrade did not open a tab:', res.reason)
+  } catch (err) {
+    console.error('[SayAgain] Go Pro upgrade failed', err)
+  }
 }
 
 async function onSignOut() {

@@ -8,10 +8,11 @@ import { getProfile, updateProfile } from '../lib/sync/profile-api'
 import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
-import { BACKEND_URL } from '../lib/config'
+import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
 import type { TranslateMessage } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
+import type { UpgradeMessage, UpgradeStartResponse } from '../lib/messaging/upgrade-message'
 import { toProfileView } from '../lib/messaging/profile-message'
 import type { ProfileMessage, ProfilePatchResponse } from '../lib/messaging/profile-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
@@ -101,6 +102,13 @@ async function runSync() {
       listCards: (_token) => runAuthorized(authedRequestDeps, (token) => listCards(apiDeps, token)),
       applyHydration: (cards) => cardsRepo.setAll(cards),
     })
+
+    // Story 4.2 (align-on-403): a create op rejected by the server's free/anon
+    // 100-card backstop is dropped and the pass hydrates, so the local list
+    // converges to the authoritative cloud list. Every open sidebar picks up the
+    // change via the cards-repository storage watch (setAll → onChanged), flips
+    // `atLimit` on, and shows the standard limit-reached notice + Upgrade (AC2/AC6)
+    // — no dedicated push needed.
 
     if (result.status === 'inactive') {
       await clearSyncAlarm()
@@ -263,7 +271,7 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage | ProfileMessage
+    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
@@ -318,6 +326,46 @@ export default defineBackground(() => {
           console.error('[SayAgain] failed to open auth page', err)
           sendResponse({ ok: false, error: String(err) } satisfies AuthMessageResponse)
         })
+    } else if (msg?.type === 'upgrade/start') {
+      // Assemble the Payment Link in the WORKER only (AC10, NFR13): session.user.id
+      // lives solely in the worker-owned session; the sidebar's SessionView has no
+      // id. Append ?client_reference_id=<id> so 4.1's webhook resolves the payer.
+      if (!STRIPE_PAYMENT_LINK) {
+        // Unset build var (AC12): open NOTHING; surface a non-blocking error. Never
+        // construct/open a malformed URL.
+        console.error('[SayAgain] upgrade/start: STRIPE_PAYMENT_LINK is unset')
+        sendResponse({ ok: false, reason: 'unavailable' } satisfies UpgradeStartResponse)
+      } else {
+        authSessionRepo
+          .getSession()
+          .then(async (session) => {
+            if (session) {
+              // Signed-in (AC3): open the Payment Link tab directly. External https
+              // URL — no getURL; tabs.create to an external URL needs no `tabs`
+              // permission under the current manifest. Build via the URL API so a
+              // Payment Link that already carries a query string (e.g. ?locale=en)
+              // keeps it: a naive `?...` concatenation would double the `?` and Stripe
+              // would drop client_reference_id, silently breaking the payer→user
+              // resolution (4.1's webhook). searchParams.set also value-encodes the id.
+              // A malformed configured link throws here → caught below → non-blocking
+              // error, never a broken tab.
+              const url = new URL(STRIPE_PAYMENT_LINK)
+              url.searchParams.set('client_reference_id', session.user.id)
+              await browser.tabs.create({ url: url.toString() })
+              sendResponse({ ok: true } satisfies UpgradeStartResponse)
+            } else {
+              // Signed-out (AC4/AC11): open the auth page (reuse the open-auth-page
+              // logic) and tell the sidebar to hold the one-shot pendingUpgrade
+              // intent — it re-issues upgrade/start once on auth/session-changed.
+              await browser.tabs.create({ url: browser.runtime.getURL('/auth.html') })
+              sendResponse({ ok: false, reason: 'signed-out' } satisfies UpgradeStartResponse)
+            }
+          })
+          .catch((err) => {
+            console.error('[SayAgain] upgrade/start failed', err)
+            sendResponse({ ok: false, reason: 'error' } satisfies UpgradeStartResponse)
+          })
+      }
     } else if (msg?.type === 'auth/get-session') {
       // Sanitized pull (AC10, NFR13): toSessionView returns ONLY signedIn/email/
       // isPro — the tokens NEVER leave the worker. isPro is now data-driven (AC9):

@@ -28,12 +28,6 @@ export const usePhrasesStore = defineStore('phrases', () => {
   // pre-check, so the limit lives in exactly one place.
   const effectiveLimit = computed(() => (authStore.isPro ? Infinity : FREE_CARD_LIMIT))
 
-  // Set by the worker's cards/limit-reached push (AC6/AC14) when the cloud POST
-  // /cards is rejected by the server's free/anon backstop while the local count is
-  // still under the effective limit (e.g. cross-device). Surfaces a non-blocking
-  // "cloud save blocked — upgrade to sync" notice; the local card is kept.
-  const cloudLimitReached = ref(false)
-
   const byNewest = computed(() =>
     [...cards.value].sort((a, b) => b.created_at.localeCompare(a.created_at)),
   )
@@ -82,12 +76,6 @@ export const usePhrasesStore = defineStore('phrases', () => {
     cards.value = newCards
   }
 
-  // Set/clear the cloud-limit-reached notice (AC6/AC14). Set by the worker push;
-  // cleared once the account becomes pro (the whole block is gated on !isPro anyway).
-  function setCloudLimitReached(value: boolean) {
-    cloudLimitReached.value = value
-  }
-
   return {
     cards,
     byNewest,
@@ -95,11 +83,9 @@ export const usePhrasesStore = defineStore('phrases', () => {
     count,
     remaining,
     atLimit,
-    cloudLimitReached,
     hydrate,
     save,
     remove,
     setCards,
-    setCloudLimitReached,
   }
 })

@@ -103,15 +103,12 @@ async function runSync() {
       applyHydration: (cards) => cardsRepo.setAll(cards),
     })
 
-    // Story 4.2 (AC6/AC14): a create op hit the server's free/anon 100-card
-    // backstop. Push a non-blocking "cloud save blocked — upgrade" notice to every
-    // open sidebar. The op is already parked inside the pass (stops retrying); the
-    // local card is kept.
-    if (result.limitReached) {
-      broadcastCloudLimitReached().catch((err) =>
-        console.error('[SayAgain] failed to broadcast cloud limit', err),
-      )
-    }
+    // Story 4.2 (align-on-403): a create op rejected by the server's free/anon
+    // 100-card backstop is dropped and the pass hydrates, so the local list
+    // converges to the authoritative cloud list. Every open sidebar picks up the
+    // change via the cards-repository storage watch (setAll → onChanged), flips
+    // `atLimit` on, and shows the standard limit-reached notice + Upgrade (AC2/AC6)
+    // — no dedicated push needed.
 
     if (result.status === 'inactive') {
       await clearSyncAlarm()
@@ -220,26 +217,6 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
     )
   } catch (err) {
     console.error('[SayAgain] failed to broadcast session change', err)
-  }
-}
-
-// Worker→content push (Story 4.2, AC6/AC14): a cloud POST /cards was rejected by
-// the free/anon 100-card server backstop. Tell every open YouTube tab's sidebar to
-// show the non-blocking "cloud save blocked — upgrade to sync" notice. Mirrors
-// broadcastSessionChanged (same host-permission tab query, per-tab error swallowed).
-async function broadcastCloudLimitReached(): Promise<void> {
-  const message: UpgradeMessage = { type: 'cards/limit-reached' }
-  try {
-    const tabs = await browser.tabs.query({ url: '*://*.youtube.com/*' })
-    await Promise.all(
-      tabs.map((tab) =>
-        tab.id === undefined
-          ? Promise.resolve()
-          : browser.tabs.sendMessage(tab.id, message).catch(() => {}),
-      ),
-    )
-  } catch (err) {
-    console.error('[SayAgain] failed to broadcast cloud limit reached', err)
   }
 }
 
@@ -365,9 +342,16 @@ export default defineBackground(() => {
             if (session) {
               // Signed-in (AC3): open the Payment Link tab directly. External https
               // URL — no getURL; tabs.create to an external URL needs no `tabs`
-              // permission under the current manifest.
-              const url = `${STRIPE_PAYMENT_LINK}?client_reference_id=${encodeURIComponent(session.user.id)}`
-              await browser.tabs.create({ url })
+              // permission under the current manifest. Build via the URL API so a
+              // Payment Link that already carries a query string (e.g. ?locale=en)
+              // keeps it: a naive `?...` concatenation would double the `?` and Stripe
+              // would drop client_reference_id, silently breaking the payer→user
+              // resolution (4.1's webhook). searchParams.set also value-encodes the id.
+              // A malformed configured link throws here → caught below → non-blocking
+              // error, never a broken tab.
+              const url = new URL(STRIPE_PAYMENT_LINK)
+              url.searchParams.set('client_reference_id', session.user.id)
+              await browser.tabs.create({ url: url.toString() })
               sendResponse({ ok: true } satisfies UpgradeStartResponse)
             } else {
               // Signed-out (AC4/AC11): open the auth page (reuse the open-auth-page

@@ -258,11 +258,4 @@ describe('phrases store', () => {
     expect(repo.add).toHaveBeenCalledOnce()
     expect(store.count).toBe(FREE_CARD_LIMIT + 1)
   })
-
-  it('setCloudLimitReached toggles the cloud-limit notice flag (AC6/AC14)', async () => {
-    const store = usePhrasesStore()
-    expect(store.cloudLimitReached).toBe(false)
-    store.setCloudLimitReached(true)
-    expect(store.cloudLimitReached).toBe(true)
-  })
 })

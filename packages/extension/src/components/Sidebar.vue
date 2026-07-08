@@ -97,14 +97,6 @@
           <button :class="$style.noticeLink" @click="openAuthPage">Create account / Sign in</button>
           to save your phrases to the cloud.
         </p>
-
-        <!-- Cloud-save-blocked notice (AC6/AC14): the server's 100-card backstop
-             rejected a cloud sync while the local count was still under the limit
-             (e.g. cross-device). The local card is kept; upgrading unblocks sync. -->
-        <p v-if="phrasesStore.cloudLimitReached" :class="$style.limitNotice">
-          Cloud save blocked — you've reached the free limit.
-          <button :class="$style.noticeLink" @click="onUpgrade">Upgrade to sync</button>
-        </p>
       </template>
 
       <!-- Non-blocking sign-in prompt after an involuntary sign-out (AC15, DD §4.9).

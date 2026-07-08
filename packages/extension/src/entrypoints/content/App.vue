@@ -160,11 +160,6 @@ onMounted(() => {
       // on an involuntary/expired sign-out it falls back to local (editable again).
       settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate failed', err))
       if (msg.reason === 'expired') authStore.showSignInPrompt()
-    } else if (msg?.type === 'cards/limit-reached') {
-      // Worker push (AC6/AC14): a cloud POST /cards hit the free/anon server
-      // backstop. Surface the non-blocking "cloud save blocked" notice in the
-      // sidebar; the local card is already kept.
-      phrasesStore.setCloudLimitReached(true)
     }
     // Fire-and-forget push — no meaningful reply, but respond IMMEDIATELY so the
     // worker's broadcast (tabs.sendMessage → awaited Promise.all in

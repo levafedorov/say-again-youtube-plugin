@@ -21,11 +21,6 @@ export interface SyncPassResult {
   flushedCount: number
   failedCount: number
   hydrated: boolean
-  // Story 4.2 (AC6/AC14): a create op hit the server's free/anon 100-card backstop
-  // (limit_reached / 403). The op is parked (dequeued — non-transient, never
-  // succeeds on retry), the local card is kept (NFR8/NFR9 — never rolled back), and
-  // the worker broadcasts a non-blocking "cloud save blocked — upgrade" notice.
-  limitReached: boolean
 }
 
 // Flush-before-hydrate ordering (AC5): all outbox ops are sent UP first;
@@ -35,7 +30,7 @@ export interface SyncPassResult {
 export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
   const session = await deps.getSession()
   if (!session) {
-    return { status: 'inactive', flushedCount: 0, failedCount: 0, hydrated: false, limitReached: false }
+    return { status: 'inactive', flushedCount: 0, failedCount: 0, hydrated: false }
   }
 
   const token = session.accessToken
@@ -43,7 +38,6 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
 
   let flushedCount = 0
   let failedCount = 0
-  let limitReached = false
 
   // Flush all pending ops in order (AC5: all writes up before hydrate down).
   for (const op of ops) {
@@ -64,14 +58,21 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
       await deps.dequeueOp(op)
       flushedCount++
     } else if (op.kind === 'create' && result.code === 'limit_reached') {
-      // Non-transient: the free/anon cloud cap is hit (Story 4.2, AC6/AC14). Park
-      // the op (dequeue so it stops retrying — a 403 never succeeds on retry) and
-      // flag the UI. The local card is kept — NOT rolled back (NFR8/NFR9). This is
-      // NOT counted as a transient failure; instead we suppress hydration for this
-      // pass (below) so the authoritative cloud list can't wipe the just-saved local
-      // card in the same tick.
+      // The server's free/anon 100-card backstop rejected this create (403, Story
+      // 4.2 AC6). A 403 is non-transient — retrying never succeeds — so drop the op.
+      // Crucially this is NOT counted as a transient failure, so it does not block
+      // the hydrate below: on a fully-drained pass (failedCount === 0) the local list
+      // converges to the server's authoritative card list, the rejected card drops
+      // out, and the local count becomes the true server count (so `atLimit` turns on
+      // → the standard limit-reached notice + Upgrade show, AC2/AC6). Caveat: if a
+      // SIBLING op fails transiently in this same pass (failedCount > 0), hydration is
+      // skipped this pass (AC5 gate below), so the alignment — and therefore the
+      // notice — is deferred to the next fully-drained pass. Self-healing: the rejected
+      // card is never lost, just not yet reconciled. Align-on-403 (Lev, 2026-07-07)
+      // supersedes the earlier AC14 "keep local" reconciliation: the server is the
+      // single source of truth for the card list, so no orphaned local-only card is
+      // left to be wiped later.
       await deps.dequeueOp(op)
-      limitReached = true
     } else {
       // 401, 503, or network_error: keep op queued (no refresh in this story, AC12).
       failedCount++
@@ -79,11 +80,12 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
   }
 
   // Hydrate only if the outbox is fully drained (AC5: a still-queued delete
-  // must not be overwritten by a hydration that includes the deleted card) AND no
-  // limit_reached was hit this pass (AC14: keep the just-saved local card visible
-  // rather than let the authoritative cloud list overwrite it in the same pass).
+  // must not be overwritten by a hydration that includes the deleted card). A
+  // limit_reached create does NOT block hydration (align-on-403): letting the
+  // authoritative cloud list overwrite local is exactly how the server-rejected
+  // card is reconciled away, so the local list can never diverge from the server.
   let hydrated = false
-  if (failedCount === 0 && !limitReached) {
+  if (failedCount === 0) {
     // listCards now flows through the refresh wrapper (AC13): a 401 triggers a
     // refresh + retry inside the injected listCards; a malformed body surfaces as
     // a non-401 failure and simply skips hydration (no session loss).
@@ -99,6 +101,5 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
     flushedCount,
     failedCount,
     hydrated,
-    limitReached,
   }
 }

@@ -6,11 +6,12 @@ export type UpgradeMessage =
   // sidebar → worker: start the upgrade flow (open the Payment Link tab, or route
   // through the auth page when signed out).
   | { type: 'upgrade/start' }
-  // worker → content push: a cloud POST /cards was rejected by the free/anon
-  // 100-card server backstop (limit_reached / 403). The sidebar surfaces a
-  // non-blocking "cloud save blocked — upgrade to sync" notice (AC6/AC14). A
-  // second worker→content push alongside auth/session-changed.
-  | { type: 'cards/limit-reached' }
+// Note: there is no worker→content "cloud limit reached" push. When the server's
+// free/anon backstop rejects a cloud POST /cards (limit_reached / 403), the sync
+// pass drops the op and hydrates, so the local card list converges to the
+// authoritative cloud list (align-on-403). Every sidebar picks that up via the
+// cards-repository storage watch and shows the standard limit-reached notice +
+// Upgrade off `atLimit` — no dedicated message needed.
 
 // Response to `upgrade/start`.
 //  - ok:true                    → the Payment Link tab was opened (signed-in path, AC3).

@@ -69,6 +69,7 @@ const stubProfilesService = {
 // Stub Stripe webhook deps — not under test in this file (Story 4.1, grown AppDeps).
 const stubStripeWebhookVerifier = { constructEvent: vi.fn() }
 const stubSubscriptionService = { handleEvent: vi.fn(async () => {}) }
+const stubBillingService = { createPortalSession: vi.fn(async () => ({ url: 'https://billing.stripe.com/test' })) }
 
 function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = authorizedMiddleware) {
   return createApp({
@@ -76,6 +77,7 @@ function buildApp(cardsService: CardsService, requireAuth: MiddlewareHandler = a
     identityProvider: stubIdentityProvider,
     cardsService,
     profilesService: stubProfilesService,
+    billingService: stubBillingService,
     stripeWebhookVerifier: stubStripeWebhookVerifier,
     subscriptionService: stubSubscriptionService,
     requireAuth,

@@ -9,12 +9,14 @@ import { createTranslateRoute } from './http/routes/translate.js'
 import { createAuthRoute } from './http/routes/auth.js'
 import { createCardsRoute } from './http/routes/cards.js'
 import { createProfileRoute } from './http/routes/profile.js'
+import { createBillingRoute } from './http/routes/billing.js'
 import { createStripeWebhookRoute } from './http/routes/webhooks-stripe.js'
 import { validationFailed } from './services/errors.js'
 import type { TranslationService } from './services/translation-service.js'
 import type { IdentityProvider } from './providers/identity-provider.js'
 import type { CardsService } from './services/cards-service.js'
 import type { ProfilesService } from './services/profiles-service.js'
+import type { BillingService } from './services/billing-service.js'
 import type { SubscriptionService } from './services/subscription-service.js'
 import type { StripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
 import type { MiddlewareHandler } from 'hono'
@@ -25,6 +27,9 @@ export interface AppDeps {
   identityProvider: IdentityProvider
   cardsService: CardsService
   profilesService: ProfilesService
+  // Story 4.3 — POST /billing/portal: mints a Stripe Customer Portal session for
+  // the authed caller (reads their internal stripe_customer_id, writes nothing).
+  billingService: BillingService
   // Story 4.1 — the public, signature-verified Stripe webhook: the SDK boundary
   // that verifies the raw body, and the service that maps event → status write.
   stripeWebhookVerifier: StripeWebhookVerifier
@@ -69,6 +74,7 @@ export function createApp(deps: AppDeps): Hono {
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))
   app.route('/profile', createProfileRoute(deps.profilesService, deps.requireAuth))
+  app.route('/billing', createBillingRoute(deps.billingService, deps.requireAuth))
   app.route(
     '/webhooks/stripe',
     createStripeWebhookRoute(deps.stripeWebhookVerifier, deps.subscriptionService, deps.rateLimit),

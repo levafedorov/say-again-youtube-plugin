@@ -17,6 +17,14 @@ export interface ProfilesRepository {
   mergeSettings(userId: string, settings: ProfileMergeRequest): Promise<void>
   getProfile(userId: string): Promise<ProfileRow>
   updateProfile(userId: string, settings: ProfileUpdateRequest): Promise<void>
+  // Story 4.3 — internal-only read for the BillingService (POST /billing/portal).
+  // Returns the caller's stored Stripe customer id, or null when they never
+  // subscribed (the row always exists via the T-37 trigger, so a null column =
+  // "never subscribed" → the service maps it to not_found/404, never a crash).
+  // This is DELIBERATELY separate from getProfile: stripe_customer_id is
+  // webhook-owned + server-internal and is NEVER surfaced via GET /profile /
+  // GetProfileResponse (AC10, NFR13). Only the BillingService consumes it.
+  getStripeCustomerId(userId: string): Promise<string | null>
   // Story 4.1 — the webhook-owned subscription write path. These are the ONLY
   // writers of subscription_status / stripe_customer_id and are reachable solely
   // from the SubscriptionService (signature-verified webhook). No client route
@@ -80,6 +88,22 @@ export function createSupabaseProfilesRepository(
         .single()
       if (error) throw error
       return data as ProfileRow
+    },
+
+    async getStripeCustomerId(userId) {
+      // Scoped internal read (AC10): only stripe_customer_id, keyed by the authed
+      // caller's user id (never a request body — the route reads c.get('userId')).
+      // The row always exists (T-37 trigger) so .single() finds exactly one; a null
+      // column value means the user never subscribed. Raw PostgREST error
+      // propagates — the BillingService maps a transient failure to 503 and is the
+      // only consumer. stripe_customer_id is never widened into getProfile.
+      const { data, error } = await client
+        .from(PROFILES_TABLE)
+        .select('stripe_customer_id')
+        .eq('user_id', userId)
+        .single()
+      if (error) throw error
+      return (data as { stripe_customer_id: string | null }).stripe_customer_id ?? null
     },
 
     async updateProfile(userId, settings) {

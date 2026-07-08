@@ -10,6 +10,10 @@
     <p v-else-if="saved" :class="$style.degraded">Saved.</p>
     <p v-else-if="saveError" :class="$style.degraded">Couldn't save — try again.</p>
     <p v-else-if="limitReached" :class="$style.degraded">Limit reached — delete a card to save more.</p>
+    <!-- Ephemeral store-driven notice (Story 4.3 review): raised by nested panel
+         actions (e.g. a failed "Manage subscription" click) via uiStore.flash().
+         Same transient banner as the save/limit feedback; self-clears after 3s. -->
+    <p v-else-if="uiStore.flashNotice" :class="$style.degraded">{{ uiStore.flashNotice }}</p>
     <!-- AC 3: card is built and shown (phrase visible); translation stays idle until
          language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host. -->
     <PhraseCard

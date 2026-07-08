@@ -7,9 +7,13 @@
 // uses asymmetric signing keys (JWKS), not the legacy HS256 shared secret — see
 // Dev Agent Record Task 0 finding.
 // Story 4.1: STRIPE_SECRET_KEY (instantiates the SDK) + STRIPE_WEBHOOK_SECRET
-// (signature verification) landed for the webhook. STRIPE_PORTAL_RETURN_URL is
-// deliberately NOT here yet — it belongs to Story 4.3's Customer Portal; adding it
-// now would fail every current deploy for an unused required var (scope fence).
+// (signature verification) landed for the webhook.
+// Story 4.3: STRIPE_PORTAL_RETURN_URL landed here — the public https URL Stripe
+// returns the user to after they close the Customer Portal (POST /billing/portal).
+// 4.1 deliberately deferred it (adding it then would have failed every deploy for
+// an unused var); it is now required because the portal endpoint consumes it.
+// Its VALUE is a deploy decision (a public https:// URL — Stripe rejects non-http
+// and a chrome-extension:// page can't be used); the repo carries only the name.
 
 export interface BackendConfig {
   supabaseUrl: string
@@ -19,6 +23,7 @@ export interface BackendConfig {
   gcpProjectId: string
   stripeSecretKey: string
   stripeWebhookSecret: string
+  stripePortalReturnUrl: string
   port: number
 }
 
@@ -30,6 +35,7 @@ const REQUIRED_VARS = [
   'GCP_PROJECT_ID',
   'STRIPE_SECRET_KEY',
   'STRIPE_WEBHOOK_SECRET',
+  'STRIPE_PORTAL_RETURN_URL',
 ] as const
 
 const DEFAULT_PORT = 3000
@@ -42,6 +48,19 @@ export class EnvValidationError extends Error {
     super(`Missing required environment variable(s): ${missing.join(', ')}`)
     this.name = 'EnvValidationError'
     this.missing = missing
+  }
+}
+
+// STRIPE_PORTAL_RETURN_URL must be a real public https:// URL — Stripe's
+// billingPortal.sessions.create rejects a non-http return_url, and a
+// chrome-extension:// page can't be used. Validating only presence (blank check)
+// lets a scheme-less or http:// typo boot green, then fail at the user's first
+// "Manage subscription" click (surfacing as a 503). Fail fast at startup instead.
+function isHttpsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === 'https:'
+  } catch {
+    return false
   }
 }
 
@@ -66,6 +85,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     throw new EnvValidationError(missing)
   }
 
+  // Present but malformed is still a fatal misconfiguration (same fail-fast contract
+  // as a missing var): a non-https STRIPE_PORTAL_RETURN_URL would only blow up later
+  // at portal-session creation, per-user, as an opaque 503.
+  const portalReturnUrl = source.STRIPE_PORTAL_RETURN_URL!
+  if (!isHttpsUrl(portalReturnUrl)) {
+    throw new EnvValidationError([
+      `STRIPE_PORTAL_RETURN_URL (must be a valid https:// URL, got "${portalReturnUrl}")`,
+    ])
+  }
+
   return {
     supabaseUrl: source.SUPABASE_URL!,
     supabaseSecretKey: source.SUPABASE_SECRET_KEY!,
@@ -74,6 +103,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     gcpProjectId: source.GCP_PROJECT_ID!,
     stripeSecretKey: source.STRIPE_SECRET_KEY!,
     stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET!,
+    stripePortalReturnUrl: portalReturnUrl,
     port: resolvePort(source.PORT),
   }
 }

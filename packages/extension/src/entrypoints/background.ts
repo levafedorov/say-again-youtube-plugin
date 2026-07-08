@@ -5,6 +5,7 @@ import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
 import { runMerge } from '../lib/sync/merge-service'
 import { bulkUploadCards, mergeProfileSettings } from '../lib/sync/merge-api'
 import { getProfile, updateProfile } from '../lib/sync/profile-api'
+import { createPortalSession } from '../lib/sync/billing-api'
 import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
@@ -13,6 +14,7 @@ import type { TranslateMessage } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import type { UpgradeMessage, UpgradeStartResponse } from '../lib/messaging/upgrade-message'
+import type { BillingMessage, BillingManageResponse } from '../lib/messaging/billing-message'
 import { toProfileView } from '../lib/messaging/profile-message'
 import type { ProfileMessage, ProfilePatchResponse } from '../lib/messaging/profile-message'
 import * as cardsRepo from '../lib/storage/cards-repository'
@@ -271,7 +273,7 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage
+    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage | BillingMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
@@ -433,6 +435,40 @@ export default defineBackground(() => {
         .catch((err) => {
           console.error('[SayAgain] profile/patch failed', err)
           sendResponse({ ok: false, code: 'internal' } satisfies ProfilePatchResponse)
+        })
+    } else if (msg?.type === 'billing/manage') {
+      // Open the Stripe Customer Portal (Story 4.3, AC2). Pro-only item → the caller
+      // is always signed in, so runAuthorized has a session (no signed-out branch,
+      // unlike upgrade/start). The portal URL is minted by the backend from the
+      // JWT-resolved stripe_customer_id (NFR13) — the sidebar never sees the id.
+      runAuthorized(authedRequestDeps, (token) => createPortalSession(apiDeps, token))
+        .then(async (result) => {
+          if (result.ok) {
+            // External https billing.stripe.com URL — tabs.create needs no `tabs`
+            // permission under the current manifest (same as upgrade/start's tab).
+            await browser.tabs.create({ url: result.url })
+            sendResponse({ ok: true } satisfies BillingManageResponse)
+          } else {
+            // Map the failure code → a reason (AC14): a 404 is a rare pro-user edge
+            // (data drift / a cancel racing the click) surfaced as a non-blocking
+            // notice with no tab; a transient 503/network/refresh-unreachable is
+            // 'unavailable' (all retryable — a lingering `unauthenticated` here means
+            // runAuthorized couldn't refresh, e.g. the backend is unreachable, NOT a
+            // real sign-out); the rest are a generic 'error'. Never open a broken tab.
+            const reason: 'not_found' | 'unavailable' | 'error' =
+              result.code === 'not_found'
+                ? 'not_found'
+                : result.code === 'service_unavailable' ||
+                    result.code === 'network_error' ||
+                    result.code === 'unauthenticated'
+                  ? 'unavailable'
+                  : 'error'
+            sendResponse({ ok: false, reason } satisfies BillingManageResponse)
+          }
+        })
+        .catch((err) => {
+          console.error('[SayAgain] billing/manage failed', err)
+          sendResponse({ ok: false, reason: 'error' } satisfies BillingManageResponse)
         })
     } else {
       // Unknown message type — respond immediately so the caller doesn't hang waiting for the port.

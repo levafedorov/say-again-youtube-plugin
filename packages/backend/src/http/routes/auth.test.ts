@@ -56,6 +56,7 @@ const mockProfilesService = {
 // Stub Stripe webhook deps — not under test in this file (Story 4.1, grown AppDeps).
 const mockStripeWebhookVerifier = { constructEvent: vi.fn() }
 const mockSubscriptionService = { handleEvent: vi.fn(async () => {}) }
+const mockBillingService = { createPortalSession: vi.fn(async () => ({ url: 'https://billing.stripe.com/test' })) }
 
 // Middleware that passes through as authenticated (sets userId on context).
 const authorizedMiddleware: MiddlewareHandler = async (c, next) => {
@@ -74,6 +75,7 @@ function buildApp(provider: IdentityProvider, requireAuth: MiddlewareHandler = a
     identityProvider: provider,
     cardsService: mockCardsService,
     profilesService: mockProfilesService,
+    billingService: mockBillingService,
     stripeWebhookVerifier: mockStripeWebhookVerifier,
     subscriptionService: mockSubscriptionService,
     requireAuth,

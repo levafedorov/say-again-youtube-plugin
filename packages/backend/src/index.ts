@@ -16,7 +16,9 @@ import { createCardsService } from './services/cards-service.js'
 import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
 import { createProfilesService } from './services/profiles-service.js'
 import { createStripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
+import { createStripeBillingPortal } from './providers/stripe-billing-portal.js'
 import { createSubscriptionService } from './services/subscription-service.js'
+import { createBillingService } from './services/billing-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
 import { createRateLimiter } from './http/middleware/rate-limit.js'
 
@@ -82,6 +84,14 @@ function main(): void {
       config.stripeWebhookSecret,
     )
     const subscriptionService = createSubscriptionService({ repository: profilesRepository })
+    // Billing portal (Story 4.3): reuse the SAME stripe instance + profilesRepository
+    // (one Stripe client, one profiles read path). The provider is the only SDK
+    // boundary; the service is SDK-free and maps store/Stripe failures to 404/503.
+    const billingPortal = createStripeBillingPortal(stripe, config.stripePortalReturnUrl)
+    const billingService = createBillingService({
+      portal: billingPortal,
+      repository: profilesRepository,
+    })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
@@ -91,6 +101,7 @@ function main(): void {
       identityProvider,
       cardsService,
       profilesService,
+      billingService,
       stripeWebhookVerifier,
       subscriptionService,
       requireAuth,

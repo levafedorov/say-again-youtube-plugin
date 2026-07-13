@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — first-capture hint (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:560px; text-align:center;}
+  .stage-wrap{width:100%; max-width:640px;}
+  .bar{display:flex; gap:8px; margin-bottom:10px; align-items:center;}
+  .btn{font:inherit; font-size:13px; background:#1f1f1f; color:#fff; border:0.5px solid #333;
+    border-radius:8px; padding:7px 12px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+  .btn:hover{background:#272727;}
+  .hint-note{font-size:12px; color:#888;}
+  .spacer{flex:1;}
+
+  .player{position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9;}
+  .stage{position:absolute; inset:0; background:#c62d63; display:flex; align-items:center; justify-content:center;}
+  .flash{font-size:48px; font-weight:600; color:#f5c518; letter-spacing:1px; transform:skewX(-8deg);}
+
+  .coach{position:absolute; left:50%; transform:translateX(-50%); bottom:106px; z-index:6; display:flex; flex-direction:column; align-items:center; transition:opacity .25s;}
+  .coach .pill{display:flex; align-items:center; gap:8px; background:rgba(62,166,255,0.95); color:#fff; font-size:12px; padding:6px 12px; border-radius:999px; box-shadow:0 4px 14px rgba(0,0,0,0.35); animation:bob 1.6s ease-in-out infinite;}
+  .coach .x{font-size:13px; opacity:.85; cursor:pointer;}
+  .coach .arrow{font-size:15px; color:#3ea6ff; margin-top:-1px;}
+  @keyframes bob{0%,100%{transform:translateY(0);}50%{transform:translateY(3px);}}
+
+  .subline-wrap{position:absolute; left:16px; right:16px; bottom:58px; display:flex; justify-content:center;}
+  .subline{background:rgba(8,8,8,0.82); color:#fff; font-size:16px; line-height:1.5; padding:6px 11px; border-radius:6px;}
+
+  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px;}
+  .track{height:3px; background:rgba(255,255,255,0.28); border-radius:2px; margin-bottom:7px;}
+  .track>i{display:block; width:34%; height:100%; background:#f00; border-radius:2px;}
+  .crow{display:flex; align-items:center; gap:12px; color:#fff;}
+  .native{font-size:19px;}
+  .note{font-size:13px; color:#aaa; margin:12px 0 0; max-width:640px;}
+</style>
+</head>
+<body>
+  <h1>First-capture hint</h1>
+  <p class="sub">A one-time nudge that shows a new user how to capture: select a phrase in the subtitles. It solves risk 1.1 (no invitation to the core gesture) without adding any permanent UI.</p>
+
+  <div class="stage-wrap">
+    <div class="bar">
+      <button class="btn" onclick="showHint()"><i class="ti ti-rotate"></i> show again</button>
+      <span class="spacer"></span>
+      <span class="hint-note">the X closes it — and it never comes back</span>
+    </div>
+
+    <div class="player">
+      <div class="stage"><span class="flash">FLA<i class="ti ti-bolt"></i>H</span></div>
+
+      <div class="coach" id="coach">
+        <span class="pill">
+          <i class="ti ti-cursor-text" style="font-size:15px;"></i> Select a phrase to save it
+          <i class="ti ti-x x" onclick="hideHint()"></i>
+        </span>
+        <i class="ti ti-caret-down-filled arrow"></i>
+      </div>
+
+      <div class="subline-wrap"><span class="subline">You're listening to Flash FM, the sound of the eighties</span></div>
+
+      <div class="controls">
+        <div class="track"><i></i></div>
+        <div class="crow">
+          <i class="ti ti-player-play native"></i>
+          <i class="ti ti-volume native"></i>
+          <span style="font-size:11px; color:#ddd;">3:40 / 1:03:03</span>
+          <span class="spacer"></span>
+          <i class="ti ti-badge-cc native"></i>
+          <i class="ti ti-settings native"></i>
+          <i class="ti ti-arrows-maximize native"></i>
+        </div>
+      </div>
+    </div>
+
+    <p class="note">The text-caret icon reads as "you select text here". The hint appears on first playback, gently bobs with an arrow toward the subtitle, and disappears for good after the first save or the X. Pairs with hover-to-pause (default on) so the moving subtitle can actually be selected.</p>
+  </div>
+
+<script>
+  function hideHint(){ var c=document.getElementById('coach'); c.style.opacity=0; setTimeout(function(){c.style.display='none';},260); }
+  function showHint(){ var c=document.getElementById('coach'); c.style.display='flex'; requestAnimationFrame(function(){c.style.opacity=1;}); }
+</script>
+</body>
+</html>

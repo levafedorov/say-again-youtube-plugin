@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — plugin among native controls + responsive (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  :root{ --bg:#181818; --surface:#2b2b2b; --panel:#232323; --border:#3a3a3a;
+    --text:#f0f0ef; --text2:#b4b2a9; --text3:#888780; --accent:#3ea6ff; }
+  [data-theme="light"]{ --bg:#f9f9f9; --surface:#fff; --panel:#f2f2f2; --border:#e5e5e5;
+    --text:#0f0f0f; --text2:#5f5e5a; --text3:#8a8880; }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.6; padding:32px 16px;}
+  .wrap{max-width:900px; margin:0 auto;}
+  h1{font-size:22px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:14px; color:var(--text2); margin:0 0 20px;}
+  .bar{display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap;}
+  .btn{font:inherit; font-size:13px; background:var(--surface); color:var(--text);
+    border:0.5px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px;}
+  .btn:hover{background:var(--panel);}
+  .btn.active{background:var(--accent); color:#fff; border-color:var(--accent);}
+  .hint{font-size:12px; color:var(--text3);}
+  .spacer{flex:1;}
+
+  .player{position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9;}
+  .stage{position:absolute; inset:0; background:#8e2149;}
+
+  .subzone{position:absolute; left:0; right:0; bottom:64px; height:104px; overflow:hidden;
+    -webkit-mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent);
+    mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent);}
+  .reel{position:absolute; left:0; right:0; top:50%; display:flex; flex-direction:column;
+    align-items:center; gap:6px; transition:transform .28s cubic-bezier(.2,.7,.2,1);}
+  .line{cursor:pointer; max-width:86%; text-align:center; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; border-radius:6px; line-height:1.3; color:#fff;}
+  .line.cur{font-size:15px; font-weight:500; opacity:1; padding:4px 11px; background:rgba(0,0,0,0.95);}
+  .line.other{font-size:12px; font-weight:400; padding:2px 9px; background:rgba(8,8,8,0.5);}
+  .kw{display:inline-block; padding:0 3px; border-radius:6px; transition:all .18s ease;}
+  .line.cur .on{background:#ecc79c; color:#4a2e0f; transform:scale(1.12) translateY(-1px);}
+
+  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px; z-index:4;}
+  .track{height:3px; background:rgba(255,255,255,0.28); border-radius:2px; margin-bottom:7px;}
+  .track>i{display:block; width:53%; height:100%; background:#f00; border-radius:2px; position:relative;}
+  .track>i>span{position:absolute; right:-5px; top:-3px; width:9px; height:9px; background:#f00; border-radius:50%;}
+  .crow{display:flex; align-items:center; gap:10px; color:#fff;}
+  .native{font-size:19px;}
+
+  .pill{display:inline-flex; align-items:center; gap:1px; border:1.5px solid rgba(255,255,255,0.5); border-radius:999px; padding:2px 4px;}
+  .ib{background:none; border:none; cursor:pointer; color:#fff; display:flex; align-items:center; padding:4px 5px; border-radius:999px;}
+  .deckbtn{background:none; border:none; cursor:pointer; color:#fff; display:flex; align-items:center; gap:3px; margin-left:2px;}
+  .autoplay{display:inline-flex; align-items:center; width:30px; height:16px; background:rgba(255,255,255,0.3); border-radius:999px; position:relative; margin-left:2px;}
+  .autoplay>span{position:absolute; left:1px; width:14px; height:14px; background:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center;}
+  .hd{position:relative; display:inline-flex;}
+  .hd>span{position:absolute; top:-4px; right:-8px; background:#f00; color:#fff; font-size:7px; padding:0 2px; border-radius:2px; line-height:1.4;}
+  .chapter{display:inline-flex; align-items:center; gap:3px; color:#fff; font-size:11px; opacity:.9;}
+
+  .pluginFloat{display:none; position:absolute; top:10px; left:10px; z-index:5;}
+  .pluginFloat .grp{display:inline-flex; align-items:center; gap:1px; background:rgba(0,0,0,0.62);
+    border:1px solid rgba(255,255,255,0.35); border-radius:999px; padding:2px 4px;}
+  .sep{width:1px; height:16px; background:rgba(255,255,255,0.25); margin:0 3px;}
+
+  .deck{position:absolute; top:0; right:0; bottom:0; width:230px; background:rgba(14,14,16,0.94);
+    transform:translateX(100%); transition:transform .26s ease; padding:12px; display:flex;
+    flex-direction:column; z-index:6;}
+  .deck.on{transform:translateX(0);}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:13px; color:#fff; font-weight:500;}
+  .dhead .c{font-size:11px; color:#888;}
+  .hbtn{background:none; border:none; cursor:pointer; color:#888; display:flex;}
+  .items{display:flex; flex-direction:column; gap:1px; overflow:auto;}
+  .card{display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:7px; cursor:pointer;}
+  .card:hover{background:rgba(255,255,255,0.07);}
+  .card .p1{margin:0; font-size:12px; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .card .p2{margin:1px 0 0; font-size:10px; color:#888;}
+
+  .note{font-size:13px; color:var(--text2); margin:12px 0 0;}
+
+  /* Narrow layout: plugin moves to the top-left corner, clear of subtitles */
+  .player.narrow .pluginInline, .player.narrow .deckInline{display:none;}
+  .player.narrow .pluginFloat{display:block;}
+  .player.narrow .chapter{display:none;}
+  /* In a short player the subtitle zone sits closer to the timeline */
+  .player.narrow .subzone{bottom:34px; height:66px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SayAgain — among native controls + responsive</h1>
+  <p class="sub">Make the window narrower (or tap "narrow") — the shadowing pill and cards move to the top-left corner of the player, so they don't cover the subtitles.</p>
+
+  <div class="bar">
+    <button class="btn active" id="bw" onclick="force('wide')"><i class="ti ti-layout-sidebar-right-expand"></i> wide</button>
+    <button class="btn" id="bn" onclick="force('narrow')"><i class="ti ti-device-mobile"></i> narrow</button>
+    <button class="btn" id="ba" onclick="force('auto')"><i class="ti ti-arrows-horizontal"></i> auto (by width)</button>
+    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button>
+    <span class="spacer"></span>
+    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> cards</button>
+  </div>
+
+  <div id="frame">
+  <div class="player" id="player">
+    <div class="stage"></div>
+
+    <div class="pluginFloat">
+      <span class="grp">
+        <button class="ib" title="Back to now" onclick="pulse(this)"><i class="ti ti-arrow-back-up" style="font-size:16px;"></i></button>
+        <button class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+        <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+        <button class="ib" title="Voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
+        <span class="sep"></span>
+        <button class="ib" title="Cards" onclick="toggleDeck()" style="gap:3px;"><i class="ti ti-cards" style="font-size:16px;"></i><span style="font-size:11px;">12</span></button>
+      </span>
+    </div>
+
+    <div class="subzone" id="subzone"><div class="reel" id="reel"></div></div>
+
+    <div class="controls">
+      <div class="track"><i><span></span></i></div>
+
+      <div class="crow">
+        <i class="ti ti-player-play native"></i>
+        <i class="ti ti-volume native"></i>
+        <span style="font-size:11px; color:#fff;">10:48 / 20:27</span>
+        <span class="chapter">· In this video <i class="ti ti-chevron-right" style="font-size:13px;"></i></span>
+
+        <span class="spacer"></span>
+
+        <span class="pill pluginInline">
+          <button class="ib" title="Back to now" onclick="pulse(this)"><i class="ti ti-arrow-back-up" style="font-size:16px;"></i></button>
+          <button class="ib" title="Play again" onclick="pulse(this)"><i class="ti ti-rotate" style="font-size:16px;"></i></button>
+          <button class="ib" title="Loop" onclick="pulse(this)"><i class="ti ti-repeat" style="font-size:16px;"></i></button>
+          <button class="ib" title="Voice" onclick="mic(this)"><i class="ti ti-microphone" style="font-size:16px;"></i></button>
+        </span>
+        <button class="deckbtn deckInline" title="Cards" onclick="toggleDeck()"><i class="ti ti-cards" style="font-size:17px;"></i><span style="font-size:11px;">12</span></button>
+
+        <span class="autoplay"><span><i class="ti ti-player-pause" style="font-size:9px; color:#111;"></i></span></span>
+        <i class="ti ti-badge-cc native"></i>
+        <span class="hd"><i class="ti ti-settings native"></i><span>HD</span></span>
+        <i class="ti ti-code native"></i>
+        <i class="ti ti-arrows-maximize native"></i>
+      </div>
+    </div>
+
+    <div class="deck" id="deck">
+      <div class="dhead">
+        <span class="t">Cards</span><span class="c">12 of 100</span>
+        <span class="spacer"></span>
+        <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      </div>
+      <div class="items">
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">decir lo que ya crees · 10:48</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px; color:#888;"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">quedarse sin hacer nada · 8:20</p></div></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <p class="note">The switch happens by the real player width (≈ 520px). In a wide window the plugin sits in the right cluster like YouTube's own buttons; in a narrow one it moves to the top-left corner of the player, clear of the subtitles and the controls below.</p>
+</div>
+
+<script>
+  var lines=[
+    "At a time of escalating tensions in the world,",
+    "the entertainment industry can not idly stand by.",
+    "Being drunk doesn't make you say things you don't believe.",
+    "It makes you say things you already believe.",
+    "If this industry looks the other way, it sends a message.",
+    "That success excuses everything."
+  ];
+  var cur=3, view=3, LINEH=30, kidx=0, ktimer=null;
+  var reel=document.getElementById('reel');
+  function render(){
+    reel.innerHTML='';
+    for(var i=0;i<lines.length;i++){
+      var isCur=(i===cur), dv=Math.abs(i-view);
+      var el=document.createElement('span');
+      el.className='line '+(isCur?'cur':'other');
+      if(isCur){ el.innerHTML=lines[i].split(" ").map(function(w,wi){return '<span class="kw" data-i="'+wi+'">'+w+'</span>';}).join(' '); }
+      else { el.textContent=lines[i]; el.style.opacity=Math.max(0.5, 0.98 - dv*0.14).toFixed(2); }
+      reel.appendChild(el);
+    }
+    reel.style.transform='translateY(-50%) translateY('+(-(view)*LINEH)+'px)';
+  }
+  function pw(){reel.querySelectorAll('.cur .kw').forEach(function(s){s.classList.toggle('on',+s.dataset.i===kidx);});}
+  function kr(){clearInterval(ktimer);clearTimeout(ktimer);kidx=0;var cw=reel.querySelectorAll('.cur .kw');if(!cw.length)return;pw();ktimer=setInterval(function(){kidx++;if(kidx>=cw.length){clearInterval(ktimer);ktimer=setTimeout(kr,1000);return;}pw();},420);}
+  render();kr();
+
+  var open=false;
+  function toggleDeck(){open=!open;document.getElementById('deck').classList.toggle('on',open);}
+  function pulse(b){b.style.background='rgba(62,166,255,0.35)';setTimeout(function(){b.style.background='transparent';},500);}
+  function mic(b){b.style.color='#f55';setTimeout(function(){b.style.color='#fff';},800);}
+
+  var player=document.getElementById('player');
+  var mode='auto';
+  function applyAuto(){ if(mode!=='auto') return; player.classList.toggle('narrow', player.clientWidth < 520); }
+  function force(m){
+    mode=m;
+    document.getElementById('bw').classList.toggle('active', m==='wide');
+    document.getElementById('bn').classList.toggle('active', m==='narrow');
+    document.getElementById('ba').classList.toggle('active', m==='auto');
+    if(m==='wide'){ player.classList.remove('narrow'); document.getElementById('frame').style.maxWidth='900px'; }
+    else if(m==='narrow'){ player.classList.add('narrow'); document.getElementById('frame').style.maxWidth='360px'; }
+    else { document.getElementById('frame').style.maxWidth=''; applyAuto(); }
+  }
+  function toggleTheme(){ var h=document.documentElement, light=h.getAttribute('data-theme')==='light'; h.setAttribute('data-theme', light?'dark':'light'); document.getElementById('themeIcon').className=light?'ti ti-sun':'ti ti-moon'; }
+  if(window.ResizeObserver){ new ResizeObserver(applyAuto).observe(player); }
+  window.addEventListener('resize', applyAuto);
+  force('wide');
+</script>
+</body>
+</html>

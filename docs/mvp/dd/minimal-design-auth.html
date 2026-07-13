@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — sign in / sign up flow (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:24px 16px; display:flex; flex-direction:column; align-items:center;}
+  .ctl{display:flex; gap:5px; margin-bottom:14px; justify-content:center; flex-wrap:wrap;}
+  .cbtn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .cbtn:hover{background:#272727;}
+  .cbtn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .page{width:100%; max-width:640px; background:#0f0f0f; border-radius:14px; overflow:hidden; border:0.5px solid #262626;}
+  .top{display:flex; align-items:center; gap:8px; padding:14px 20px; border-bottom:0.5px solid #1f1f1f;}
+  .back{all:unset; cursor:pointer; color:#888; display:flex; align-items:center; gap:6px; font-size:13px;}
+  .mark{display:flex; align-items:center; gap:4px; color:#666; font-size:12px;}
+  .spacer{flex:1;}
+
+  .content{padding:44px 24px 48px;}
+  .col{max-width:320px; margin:0 auto;}
+  .head{text-align:center; margin-bottom:24px;}
+  .badge{width:48px; height:48px; border-radius:14px; display:flex; align-items:center; justify-content:center; margin:0 auto 14px;}
+  .head h1{margin:0 0 6px; font-size:22px; font-weight:500; color:#fff;}
+  .head .s{margin:0; font-size:13px; color:#9a9a9a; line-height:1.5;}
+
+  .fld{width:100%; background:#161616; border:0.5px solid #3a3a3a; border-radius:10px; padding:12px; color:#fff; font-size:14px; outline:none; margin-bottom:10px;}
+  .fld::placeholder{color:#666;}
+  .fldwrap{position:relative;}
+  .eye{position:absolute; right:12px; top:12px; cursor:pointer; color:#888;}
+  .gbtn{width:100%; box-sizing:border-box; cursor:pointer; background:#fff; color:#1a1a1a; font-size:14px; font-weight:500; padding:12px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:9px; margin-bottom:14px;}
+  .pbtn{width:100%; box-sizing:border-box; cursor:pointer; background:#3ea6ff; color:#fff; font-size:14px; font-weight:500; padding:13px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:8px; margin-top:2px;}
+  .divider{display:flex; align-items:center; gap:10px; margin:14px 0; color:#666; font-size:12px;}
+  .divider::before,.divider::after{content:''; flex:1; height:0.5px; background:#2b2b2b;}
+  .link{color:#8cc8ff; cursor:pointer;}
+  .foot{text-align:center; font-size:13px; color:#888; margin-top:18px;}
+  .forgot{text-align:right; margin:-2px 0 12px;}
+  .codebox{display:flex; gap:8px; justify-content:center; margin:6px 0 14px;}
+  .cbox{width:40px; height:48px; border:0.5px solid #3a3a3a; border-radius:10px; background:#161616; color:#fff; font-size:20px; display:flex; align-items:center; justify-content:center;}
+  .cbox.filled{border-color:#3ea6ff;}
+  .note{font-size:13px; color:#aaa; margin:14px 0 0; max-width:640px; text-align:center;}
+</style>
+</head>
+<body>
+  <div class="ctl">
+    <button class="cbtn" id="v-signin" onclick="setV('signin')">sign in</button>
+    <button class="cbtn" id="v-signup" onclick="setV('signup')">sign up</button>
+    <button class="cbtn" id="v-confirm" onclick="setV('confirm')">email code</button>
+    <button class="cbtn" id="v-reset1" onclick="setV('reset1')">reset · email</button>
+    <button class="cbtn" id="v-reset2" onclick="setV('reset2')">reset · password</button>
+    <button class="cbtn" id="v-succ_reg" onclick="setV('succ_reg')">✓ sign up</button>
+    <button class="cbtn" id="v-succ_in" onclick="setV('succ_in')">✓ sign in</button>
+    <button class="cbtn" id="v-succ_pw" onclick="setV('succ_pw')">✓ password</button>
+  </div>
+
+  <div class="page">
+    <div class="top">
+      <button class="back"><i id="backIcon" class="ti ti-arrow-left" style="font-size:18px;"></i><span id="backTxt">Back</span></button>
+      <span class="spacer"></span>
+      <span class="mark"><i class="ti ti-cards" style="font-size:15px;"></i>SayAgain</span>
+    </div>
+
+    <div class="content">
+      <div class="col">
+        <div class="head">
+          <div class="badge" id="hBadge"><i id="hIcon" class="ti ti-login-2" style="font-size:24px;"></i></div>
+          <h1 id="hTitle">Sign in</h1>
+          <p class="s" id="hSub"></p>
+        </div>
+        <div id="body"></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  function google(){ return '<div class="gbtn"><i class="ti ti-brand-google" style="font-size:17px;"></i>Continue with Google</div>'; }
+  function pass(ph){ return '<div class="fldwrap"><input class="fld" type="password" placeholder="'+(ph||'Password')+'"><i class="ti ti-eye eye" style="font-size:16px;"></i></div>'; }
+
+  var V={
+    signin:{ icon:'login-2', title:'Sign in', sub:'Sign in so your cards live in the cloud.', back:'Back',
+      body:function(){ return google()+'<div class="divider">or</div><input class="fld" type="email" placeholder="name@email.com">'+pass()
+        +'<div class="forgot"><span class="link" onclick="setV(\'reset1\')" style="font-size:12px;">Forgot your password?</span></div>'
+        +'<div class="pbtn"><i class="ti ti-login-2" style="font-size:16px;"></i>Sign in</div>'
+        +'<p class="foot">No account? <span class="link" onclick="setV(\'signup\')">Sign up</span></p>'; },
+      desc:'Sign in: Google + email/password, "Forgot password?", and a link to sign up.' },
+
+    signup:{ icon:'user-plus', title:'Sign up', sub:'Create an account — 100 cards free.', back:'Back',
+      body:function(){ return google()+'<div class="divider">or</div><input class="fld" type="email" placeholder="name@email.com">'+pass('Create a password')+pass('Confirm password')
+        +'<div class="pbtn"><i class="ti ti-user-plus" style="font-size:16px;"></i>Create account</div>'
+        +'<p class="foot" style="margin-top:14px;">By signing up, you agree to the terms and privacy policy.</p>'
+        +'<p class="foot" style="margin-top:10px;">Have an account? <span class="link" onclick="setV(\'signin\')">Sign in</span></p>'; },
+      desc:'Sign up: email, password, confirm password + Google.' },
+
+    confirm:{ icon:'mail-check', title:'Confirm your email', sub:'We sent a code to name@email.com', back:'Back',
+      body:function(){ return '<div class="codebox"><div class="cbox filled">4</div><div class="cbox filled">1</div><div class="cbox filled">7</div><div class="cbox">_</div><div class="cbox">_</div><div class="cbox">_</div></div>'
+        +'<div class="pbtn"><i class="ti ti-circle-check" style="font-size:16px;"></i>Confirm</div>'
+        +'<p class="foot" style="margin-top:16px;">No code? <span class="link">Send again</span></p>'; },
+      desc:'Email code: 6 boxes. Only after this is the account active, and your local cards get uploaded to the cloud.' },
+
+    reset1:{ icon:'lock-question', title:'Reset password', sub:'Enter your email and we\'ll send a code.', back:'To sign in',
+      body:function(){ return '<input class="fld" type="email" placeholder="name@email.com"><div class="pbtn"><i class="ti ti-send" style="font-size:16px;"></i>Send code</div>'
+        +'<p class="foot" style="margin-top:16px;"><span class="link" onclick="setV(\'signin\')">← Back to sign in</span></p>'; },
+      desc:'Reset, step 1: ask for a code by email. Not for Google accounts.' },
+
+    reset2:{ icon:'lock-cog', title:'New password', sub:'Enter the code from the email and a new password.', back:'Back',
+      body:function(){ return '<div class="codebox"><div class="cbox filled">8</div><div class="cbox filled">2</div><div class="cbox">_</div><div class="cbox">_</div><div class="cbox">_</div><div class="cbox">_</div></div>'
+        +pass('New password')+pass('Repeat new password')+'<div class="pbtn"><i class="ti ti-check" style="font-size:16px;"></i>Save password</div>'; },
+      desc:'Reset, step 2: code + new password with repeat.' },
+
+    succ_reg:{ ok:true, icon:'circle-check', title:'Account created', sub:'Welcome to SayAgain! Your saved cards are now in your account.', back:'Back',
+      body:function(){ return '<div class="pbtn"><i class="ti ti-player-play" style="font-size:16px;"></i>Back to the video</div>'; },
+      desc:'Sign-up success: green check + your local cards uploaded to the cloud (AC-20) + a button back to the video.' },
+
+    succ_in:{ ok:true, icon:'circle-check', title:'You\'re in', sub:'Welcome back! Your cards are loaded from your account.', back:'Back',
+      body:function(){ return '<div class="pbtn"><i class="ti ti-player-play" style="font-size:16px;"></i>Back to the video</div>'; },
+      desc:'Sign-in success: cards loaded from the cloud, a button back to the video.' },
+
+    succ_pw:{ ok:true, icon:'circle-check', title:'Password changed', sub:'You can sign in with your new password now.', back:'Back',
+      body:function(){ return '<div class="pbtn" onclick="setV(\'signin\')"><i class="ti ti-login-2" style="font-size:16px;"></i>Sign in</div>'; },
+      desc:'Password-change success: leads to the sign-in screen with the new password.' }
+  };
+
+  function setV(k){
+    var v=V[k];
+    var badge=document.getElementById('hBadge'), icon=document.getElementById('hIcon');
+    if(v.ok){ badge.style.background='rgba(76,175,125,0.12)'; badge.style.border='1px solid #2f6b4f'; icon.style.color='#4caf7d'; }
+    else { badge.style.background='rgba(62,166,255,0.12)'; badge.style.border='1px solid #2f5a80'; icon.style.color='#3ea6ff'; }
+    icon.className='ti ti-'+v.icon;
+    document.getElementById('hTitle').textContent=v.title;
+    document.getElementById('hSub').textContent=v.sub;
+    document.getElementById('backTxt').textContent=v.back;
+    document.getElementById('body').innerHTML=v.body();
+    document.getElementById('desc').textContent=v.desc;
+    ['signin','signup','confirm','reset1','reset2','succ_reg','succ_in','succ_pw'].forEach(function(id){document.getElementById('v-'+id).classList.toggle('active', id===k);});
+  }
+  setV('signin');
+</script>
+</body>
+</html>

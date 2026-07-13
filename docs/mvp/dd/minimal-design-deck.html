@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — cards: all states (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 18px; max-width:360px; text-align:center;}
+  .rowctl{display:flex; gap:6px; align-items:center; margin-bottom:8px; flex-wrap:wrap; justify-content:center;}
+  .lbl{font-size:12px; color:#888; margin-right:2px;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 10px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+  .ctlwrap{margin-bottom:16px;}
+
+  .deck{position:relative; width:300px; background:#181818; border-radius:12px; padding:14px; display:flex; flex-direction:column; min-height:250px;}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:14px; color:#fff; font-weight:500;}
+  .spacer{flex:1;}
+  .hbtn{position:relative; background:none; border:none; cursor:pointer; color:#888; display:flex; align-items:center; padding:0;}
+  .tip{position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); background:rgba(20,20,22,0.96); color:#fff; font-size:11px; padding:3px 8px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .12s; box-shadow:0 2px 8px rgba(0,0,0,0.4); z-index:9;}
+  .hbtn:hover .tip{opacity:1;}
+  .guest{cursor:pointer; color:#3ea6ff; font-size:12px; background:none; border:none;}
+  .avatar{width:24px; height:24px; border-radius:50%; background:#3ea6ff; display:flex; align-items:center; justify-content:center; color:#fff; font-size:11px;}
+
+  .menu{display:none; position:absolute; top:44px; right:10px; background:#222; border:0.5px solid #333; border-radius:10px; padding:5px; min-width:180px; z-index:5; box-shadow:0 6px 18px rgba(0,0,0,0.4);}
+  .mi{width:100%; text-align:left; background:none; border:none; cursor:pointer; display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:7px; color:#eee; font-size:13px;}
+  .mi:hover{background:#2d2d2d;}
+  .mi.accent{color:#8cc8ff;}
+  .mi-email{padding:8px 10px 6px; font-size:11px; color:#888;}
+  .msep{height:0.5px; background:#3a3a3a; margin:4px 6px;}
+
+  .body{flex:1; display:flex; flex-direction:column;}
+  .items{display:flex; flex-direction:column; gap:2px;}
+  .card{display:flex; align-items:flex-start; gap:8px; padding:8px 7px; border-radius:8px; cursor:pointer;}
+  .card:hover{background:#242424;}
+  .card>i{font-size:14px; color:#888; margin-top:2px; flex-shrink:0;}
+  .p1{margin:0; font-size:12px; color:#fff; line-height:1.35;}
+  .p2{margin:3px 0 0; font-size:11px; color:#8a8a8a; line-height:1.35;}
+  .meta{margin:3px 0 0; font-size:10px; color:#6a6a6a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .p1.nowrap,.p2.nowrap{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .pending{display:flex; align-items:flex-start; gap:5px;}
+  .spin{display:inline-block; animation:sp .9s linear infinite; color:#8a8a8a; margin-top:1px;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  .clamp2{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+
+  .empty{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px 8px;}
+  .empty .ico{font-size:30px; color:#5a5a5a; margin-bottom:12px;}
+  .empty .l1{margin:0; font-size:13px; color:#cfcfcf;}
+  .empty .l2{margin:6px 0 0; font-size:11px; color:#888; line-height:1.5; max-width:210px;}
+
+  .foot{margin-top:10px; padding-top:9px; border-top:0.5px solid #2c2c2c; display:flex; align-items:center; gap:8px; min-height:22px;}
+  .btnrow{display:flex; justify-content:center; margin-top:12px;}
+  .note{font-size:12px; color:#888; margin:14px 0 0; max-width:360px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Cards — all states</h1>
+  <p class="sub">Header + account + footer status and the card bodies (normal / loading / long / empty) all in one place. This used to be four files.</p>
+
+  <div class="ctlwrap">
+    <div class="rowctl">
+      <span class="lbl">account:</span>
+      <button class="btn" id="a-guest" onclick="setAuth(false)">guest</button>
+      <button class="btn" id="a-in" onclick="setAuth(true)">signed in</button>
+    </div>
+    <div class="rowctl">
+      <span class="lbl">cards:</span>
+      <button class="btn" id="c-filled" onclick="setCards('filled')">filled</button>
+      <button class="btn" id="c-loading" onclick="setCards('loading')">loading</button>
+      <button class="btn" id="c-nolang" onclick="setCards('nolang')">no language</button>
+      <button class="btn" id="c-long" onclick="setCards('long')">long</button>
+      <button class="btn" id="c-empty" onclick="setCards('empty')">empty</button>
+      <button class="btn" id="c-emptyv" onclick="setCards('emptyv')">empty in video</button>
+    </div>
+    <div class="rowctl">
+      <span class="lbl">footer:</span>
+      <button class="btn" id="s-auto" onclick="setS('auto')">auto</button>
+      <button class="btn" id="s-limit" onclick="setS('limit')">limit</button>
+      <button class="btn" id="s-subs" onclick="setS('subs')">subtitles</button>
+      <button class="btn" id="s-offline" onclick="setS('offline')">offline</button>
+    </div>
+  </div>
+
+  <div class="deck" id="deck">
+    <div class="dhead">
+      <i class="ti ti-cards" style="font-size:17px;"></i>
+      <span class="t">Cards</span>
+      <span class="spacer"></span>
+      <button class="hbtn" id="filt" onclick="toggleFilt()"><i class="ti ti-focus-2" style="font-size:16px;"></i><span class="tip">This video only</span></button>
+      <button class="hbtn"><i class="ti ti-settings" style="font-size:16px;"></i><span class="tip">Settings</span></button>
+      <button class="hbtn" id="acct" title="Account" onclick="toggleMenu(event)"></button>
+      <button class="hbtn"><i class="ti ti-x" style="font-size:17px;"></i><span class="tip">Close</span></button>
+    </div>
+
+    <div class="menu" id="menu"></div>
+
+    <div class="body" id="body"></div>
+
+    <div class="foot" id="foot"></div>
+  </div>
+
+  <p class="note" id="desc"></p>
+
+<script>
+  var loggedIn=false, cards='filled', status='auto', filtered=false, menuOpen=false;
+
+  /* ---------- header account ---------- */
+  function setAuth(v){
+    loggedIn=v; menuOpen=false; document.getElementById('menu').style.display='none';
+    var a=document.getElementById('acct');
+    a.innerHTML = v ? '<span class="avatar">L</span>' : '<span class="guest">Sign in</span>';
+    document.getElementById('a-guest').classList.toggle('active', !v);
+    document.getElementById('a-in').classList.toggle('active', v);
+    render();
+  }
+  function mi(icon,label,accent){ return '<button class="mi'+(accent?' accent':'')+'" onclick="event.stopPropagation()"><i class="ti ti-'+icon+'" style="font-size:16px;"></i>'+label+'</button>'; }
+  function toggleMenu(e){
+    if(e) e.stopPropagation();
+    if(!loggedIn) return;
+    menuOpen=!menuOpen;
+    var m=document.getElementById('menu');
+    if(!menuOpen){ m.style.display='none'; return; }
+    m.innerHTML='<div class="mi-email">flsfedorovlev@gmail.com</div><div class="msep"></div>'+mi('rocket','Go Pro',true)+'<div class="msep"></div>'+mi('logout','Sign out',false);
+    m.style.display='block';
+  }
+  document.addEventListener('click', function(){ if(menuOpen){ menuOpen=false; document.getElementById('menu').style.display='none'; } });
+  function toggleFilt(){ filtered=!filtered; document.getElementById('filt').style.color=filtered?'#3ea6ff':'#888'; render(); }
+
+  /* ---------- body (cards) ---------- */
+  function normalCards(){
+    return '<div class="items">'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 nowrap">un día de descanso · CDT Day 51</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">el sonido de los ochenta · Flash FM</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">idly stand by</p><p class="p2 nowrap">quedarse sin hacer nada · Warn You</p></div></div>'
+      +'</div>';
+  }
+  function loadingCards(){
+    return '<div class="items">'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">My 51st day on the CDT</p><p class="p2 pending" id="tr1"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p><p class="p2 pending" id="tr2"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p><p class="p2 nowrap">el sonido de los ochenta · Flash FM</p></div></div>'
+      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> server replied</button></div>';
+  }
+  function longCards(){
+    return '<div class="items">'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">whether Jew or Gentile, need to demonstrate that they understand how much is at stake</p><p class="p2 clamp2">judío o gentil, deben demostrar que entienden lo que está en juego</p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> Tried To Warn You — commentary breakdown</p></div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 clamp2">My 51st day on the CDT and I\'m taking a zero in Leadville today</p><p class="p2 pending" id="tr3"><i class="ti ti-loader-2 spin" style="font-size:11px;"></i><span>Translating…</span></p><p class="meta"><i class="ti ti-video" style="font-size:10px;"></i> CDT Day 51, Zero Day &amp; Gear Talk</p></div></div>'
+      +'</div><div class="btnrow"><button class="btn" onclick="fillTr()"><i class="ti ti-cloud-check"></i> server replied</button></div>';
+  }
+  function noLangCards(){
+    var setLine='<p class="p2" style="color:#8cc8ff; display:flex; align-items:center; gap:5px; cursor:pointer;"><i class="ti ti-language" style="font-size:11px;"></i>Set language to translate</p>';
+    return '<div class="items">'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">taking a zero</p>'+setLine+'</div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">the sound of the eighties</p>'+setLine+'</div></div>'
+      +'<div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1 nowrap">idly stand by</p>'+setLine+'</div></div>'
+      +'</div>';
+  }
+  function emptyAll(){
+    return '<div class="empty"><i class="ti ti-bookmark ico"></i><p class="l1">Your saved cards will be here</p><p class="l2">Choose a phrase in the subtitles, then tap Save to keep it here.</p></div>';
+  }
+  function emptyVideo(){
+    return '<div class="empty"><i class="ti ti-video-off ico"></i><p class="l1">No cards from this video yet</p><p class="l2">Turn off the filter to see all your cards.</p></div>';
+  }
+
+  function fillTr(){
+    var m={tr1:'mi día 51 en el CDT', tr2:'un día de descanso', tr3:'mi día 51 en el CDT, hoy tomo un día de descanso en Leadville'};
+    Object.keys(m).forEach(function(id){
+      var el=document.getElementById(id); if(!el) return;
+      el.style.transition='opacity .3s'; el.style.opacity=0;
+      setTimeout(function(){ el.className='p2 clamp2'; el.style.opacity=1; el.textContent=m[id]; el.id=''; }, 250);
+    });
+  }
+
+  /* ---------- footer ---------- */
+  function countText(){
+    if(cards==='empty') return '0/100 cards';
+    if(cards==='emptyv') return '0 in this video · 14 total';
+    return filtered ? '8 in this video · 14 total' : '14/100 cards';
+  }
+  function footerHtml(){
+    if(status==='limit'){
+      return '<i class="ti ti-alert-circle" style="font-size:15px; color:#e0a030;"></i><span style="font-size:11px; color:#e0c48a;">You\'ve saved 100 cards</span><span class="spacer"></span><button class="hbtn" style="font-size:11px; color:#8cc8ff; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
+    }
+    var right='';
+    if(status==='subs') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-message-off" style="font-size:13px;"></i>No subtitles here</span>';
+    else if(status==='offline') right='<span class="spacer"></span><span style="font-size:11px; color:#9a9a9a; display:flex; align-items:center; gap:5px;"><i class="ti ti-cloud-off" style="font-size:13px;"></i>Not synced</span>';
+    else if(cards!=='empty' && cards!=='emptyv') right='<span class="spacer"></span><button class="hbtn" style="font-size:11px; color:#8cc8ff; gap:4px;"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</button>';
+    return '<span style="font-size:11px; color:#888;">'+countText()+'</span>'+right;
+  }
+
+  /* ---------- render ---------- */
+  function render(){
+    var b=document.getElementById('body');
+    if(cards==='filled') b.innerHTML=normalCards();
+    else if(cards==='loading') b.innerHTML=loadingCards();
+    else if(cards==='nolang') b.innerHTML=noLangCards();
+    else if(cards==='long') b.innerHTML=longCards();
+    else if(cards==='empty') b.innerHTML=emptyAll();
+    else b.innerHTML=emptyVideo();
+    document.getElementById('foot').innerHTML=footerHtml();
+    document.getElementById('desc').textContent=descText();
+  }
+  function descText(){
+    var who=loggedIn?'signed in (avatar → Go Pro/Sign out)':'guest ("Sign in")';
+    var cardTxt={filled:'normal cards',loading:'translation loading (spinner → text)',nolang:'no language set (translation deferred, "Set language to translate")',long:'long text over 2 lines',empty:'empty — onboarding hint',emptyv:'empty in this video (filter on)'}[cards];
+    var st={auto:'count + Go Pro',limit:'you\'ve saved 100 + Go Pro',subs:'no subtitles here',offline:'offline'}[status];
+    return 'Account: '+who+' · cards: '+cardTxt+' · footer: '+st+'. Status priority: limit → subtitles → offline.';
+  }
+
+  function setCards(k){
+    cards=k;
+    ['filled','loading','nolang','long','empty','emptyv'].forEach(function(id){document.getElementById('c-'+id).classList.toggle('active', id===k);});
+    document.getElementById('filt').style.color=(k==='emptyv'||filtered)?'#3ea6ff':'#888';
+    render();
+  }
+  function setS(k){ status=k; ['auto','limit','subs','offline'].forEach(function(id){document.getElementById('s-'+id).classList.toggle('active', id===k);}); render(); }
+
+  setAuth(false); setCards('filled'); setS('auto');
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — player banner: states (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 16px; max-width:560px; text-align:center;}
+  .stage-wrap{width:100%; max-width:640px;}
+  .seg{display:flex; gap:5px; margin-bottom:10px; justify-content:center; flex-wrap:wrap; align-items:center;}
+  .lbl{font-size:12px; color:#888;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 11px; cursor:pointer;}
+  .btn:hover{background:#272727;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+
+  .player{position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9;}
+  .stage{position:absolute; inset:0; background:#2b2f38; display:flex; align-items:center; justify-content:center; color:#4a4f58;}
+
+  .banner{position:absolute; top:14px; left:50%; transform:translateX(-50%); opacity:0; transition:.2s; z-index:5; max-width:90%;}
+  .shell{display:flex; align-items:center; gap:9px; background:rgba(18,18,20,0.94); border:0.5px solid rgba(255,255,255,0.12); border-radius:999px; padding:8px 12px; box-shadow:0 4px 14px rgba(0,0,0,0.4);}
+  .shell .txt{font-size:12px; color:#eee;}
+  .shell .x{cursor:pointer; color:#888; display:flex; margin-left:2px;}
+  .shell .act{cursor:pointer; font-size:12px; color:#8cc8ff; display:flex; align-items:center; gap:4px; margin-left:2px;}
+
+  .subline-wrap{position:absolute; left:16px; right:16px; bottom:56px; display:flex; justify-content:center;}
+  .subline{background:rgba(8,8,8,0.82); color:#fff; font-size:15px; padding:6px 10px; border-radius:6px;}
+
+  .controls{position:absolute; left:0; right:0; bottom:0; padding:0 12px 8px;}
+  .track{height:3px; background:rgba(255,255,255,0.28); border-radius:2px; margin-bottom:7px;}
+  .track>i{display:block; width:20%; height:100%; background:#f00; border-radius:2px;}
+  .crow{display:flex; align-items:center; gap:12px; color:#fff;}
+  .native{font-size:19px;}
+  .spacer{flex:1;}
+  .note{font-size:13px; color:#aaa; margin:12px 0 0; max-width:640px;}
+</style>
+</head>
+<body>
+  <h1>Player banner — states</h1>
+  <p class="sub">A quiet notice over the video (top center, like YouTube's own notices). Colors: amber = attention/blocked, gray = passive info, green = success, blue = action.</p>
+
+  <div class="stage-wrap">
+    <div class="seg">
+      <span class="lbl">banner:</span>
+      <button class="btn" id="b-subs" onclick="setB('subs')">subtitles</button>
+      <button class="btn" id="b-limit" onclick="setB('limit')">limit</button>
+      <button class="btn" id="b-offline" onclick="setB('offline')">offline</button>
+      <button class="btn" id="b-saved" onclick="setB('saved')">saved</button>
+      <button class="btn" id="b-none" onclick="setB('none')">hide</button>
+    </div>
+
+    <div class="player">
+      <div class="stage"><i class="ti ti-player-play" style="font-size:60px;"></i></div>
+
+      <div class="banner" id="banner"></div>
+
+      <div class="subline-wrap"><span class="subline">My 51st day and I'm taking a zero in Leadville</span></div>
+
+      <div class="controls">
+        <div class="track"><i></i></div>
+        <div class="crow">
+          <i class="ti ti-player-play native"></i>
+          <i class="ti ti-volume native"></i>
+          <span style="font-size:11px; color:#ddd;">2:14 / 20:27</span>
+          <span class="spacer"></span>
+          <i class="ti ti-badge-cc native"></i>
+          <i class="ti ti-settings native"></i>
+          <i class="ti ti-arrows-maximize native"></i>
+        </div>
+      </div>
+    </div>
+
+    <p class="note" id="desc"></p>
+  </div>
+
+<script>
+  var banner=document.getElementById('banner'), autohide=null;
+  function shell(inner){ return '<div class="shell">'+inner+'</div>'; }
+  var states={
+    subs:{ html:shell('<i class="ti ti-message-off" style="font-size:16px; color:#e0a030;"></i><span class="txt">No subtitles here — turn on subtitles to save phrases</span><span class="x"><i class="ti ti-x" style="font-size:15px;"></i></span>'),
+      desc:"No subtitles (amber = attention). This is the main blocker — without subtitles you can't capture. A hint to turn them on + a close button. It stays until you turn on subtitles." },
+    limit:{ html:shell('<i class="ti ti-alert-circle" style="font-size:16px; color:#e0a030;"></i><span class="txt">You\'ve saved 100 cards</span><span class="act"><i class="ti ti-rocket" style="font-size:13px;"></i>Go Pro</span>'),
+      desc:"Limit (amber + a blue Go Pro action). The same message as in the footer and the popup — one language." },
+    offline:{ html:shell('<i class="ti ti-cloud-off" style="font-size:16px; color:#9a9a9a;"></i><span class="txt">Offline — saved on your device</span>'),
+      desc:"Offline (gray = passive info). Nothing is broken, syncing catches up. It can disappear on its own when you're back online." },
+    saved:{ html:shell('<i class="ti ti-circle-check" style="font-size:16px; color:#4caf7d;"></i><span class="txt">Saved!</span>'),
+      desc:"Saved (green = success). A short banner — it goes away on its own after ~2s. It repeats the card flying into the panel, so you may keep just one of them." }
+  };
+  function setB(k){
+    clearTimeout(autohide);
+    ['b-subs','b-limit','b-offline','b-saved','b-none'].forEach(function(id){document.getElementById(id).classList.toggle('active', id==='b-'+k);});
+    if(k==='none'){ banner.style.opacity=0; document.getElementById('desc').textContent='Banner hidden — nothing is shown when at rest.'; return; }
+    banner.innerHTML=states[k].html; banner.style.opacity=1;
+    document.getElementById('desc').textContent=states[k].desc;
+    if(k==='saved'){ autohide=setTimeout(function(){ banner.style.opacity=0; }, 2000); }
+  }
+  setB('subs');
+</script>
+</body>
+</html>

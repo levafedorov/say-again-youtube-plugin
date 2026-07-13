@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — cards tab on the YouTube dashboard (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  :root{ --page:#0f0f0f; --surf:#0f0f0f; --border:#272727; --border2:#1c1c1c; --t1:#fff; --t2:#888;
+    --search-bg:#121212; --search-bd:#303030; --deck:#181818; --deck-bd:#303030; --card-hover:#272727; --accent:#3ea6ff; }
+  [data-theme="light"]{ --page:#f9f9f9; --surf:#fff; --border:#e5e5e5; --border2:#eee; --t1:#0f0f0f; --t2:#606060;
+    --search-bg:#fff; --search-bd:#ccc; --deck:#fff; --deck-bd:#e5e5e5; --card-hover:#f2f2f2; }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:var(--page); color:var(--t1); padding:22px; display:flex; justify-content:center;}
+  .wrap{width:100%; max-width:1000px;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px; color:var(--t1);}
+  .subt{font-size:13px; color:var(--t2); margin:0 0 14px; max-width:520px;}
+  .ctl{display:flex; align-items:center; gap:12px; margin-bottom:12px;}
+  .ctl label{font-size:13px; color:var(--t2);}
+  input[type=range]{flex:1; accent-color:var(--accent);}
+  .rawn{font-size:14px; font-weight:500; min-width:70px; text-align:right; color:var(--t1);}
+  .btn{font:inherit; font-size:13px; background:var(--surf); color:var(--t1); border:0.5px solid var(--border);
+    border-radius:8px; padding:7px 12px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+  .btn:hover{background:var(--card-hover);}
+
+  .page{position:relative; background:var(--surf); border-radius:12px; overflow:hidden; border:0.5px solid var(--border);}
+  .top{display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:0.5px solid var(--border);}
+  .top i{color:var(--t1);}
+  .brand{display:flex; align-items:center; gap:3px;} .brand i{font-size:26px; color:#f00;} .brand span{font-size:15px; font-weight:500;}
+  .search{display:flex; align-items:center; background:var(--search-bg); border:0.5px solid var(--search-bd); border-radius:999px; padding:7px 16px; width:240px; color:var(--t2); font-size:13px;}
+  .avatar{width:28px; height:28px; border-radius:50%; background:var(--accent); display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:12px;}
+  .spacer{flex:1;}
+
+  .layout{display:flex;}
+  .side{width:70px; flex-shrink:0; padding:14px 0; display:flex; flex-direction:column; gap:18px; align-items:center; border-right:0.5px solid var(--border2);}
+  .nav{display:flex; flex-direction:column; align-items:center; gap:4px; color:var(--t2);}
+  .nav.on{color:var(--t1);}
+  .nav span{font-size:10px;}
+  .grid{flex:1; padding:16px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px;}
+  .thumb{aspect-ratio:16/9; border-radius:10px;}
+  .vt{margin:8px 0 0; color:var(--t1); font-size:12px; line-height:1.3;}
+  .vc{margin:2px 0 0; color:var(--t2); font-size:11px;}
+
+  .tab{cursor:pointer; position:absolute; top:50%; right:0; transform:translateY(-50%); z-index:8;
+    background:var(--accent); color:#fff; padding:13px 8px; border-radius:12px 0 0 12px; border:none;
+    display:flex; flex-direction:column; align-items:center; gap:6px; box-shadow:-2px 0 12px rgba(0,0,0,0.25);}
+  .tab .n{font-size:11px; font-weight:500;}
+
+  .deck{position:absolute; top:0; right:0; bottom:0; width:270px; background:var(--deck); border-left:0.5px solid var(--deck-bd);
+    transform:translateX(100%); transition:transform .28s ease; padding:16px; display:flex; flex-direction:column; z-index:10;
+    box-shadow:-4px 0 18px rgba(0,0,0,0.12);}
+  .deck.on{transform:translateX(0);}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:6px;} .dhead i{color:var(--t1);}
+  .dhead .t{font-size:15px; font-weight:500; color:var(--t1);}
+  .hbtn{background:none; border:none; cursor:pointer; color:var(--t2); display:flex;}
+  .dcount{margin:0 0 14px; font-size:11px; color:var(--t2);}
+  .items{display:flex; flex-direction:column; gap:2px; overflow:auto;}
+  .card{display:flex; align-items:center; gap:8px; padding:8px 7px; border-radius:8px; cursor:pointer;}
+  .card:hover{background:var(--card-hover);}
+  .card i{color:var(--t2);}
+  .card .p1{margin:0; font-size:12px; color:var(--t1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .card .p2{margin:1px 0 0; font-size:10px; color:var(--t2);}
+  .note{font-size:13px; color:var(--t2); margin:14px 0 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SayAgain — cards tab on the dashboard</h1>
+  <p class="subt">A tab on the right edge opens your cards over the feed. The number on the tab is short (1.2k / 15k); the full number is in the header.</p>
+
+  <div class="ctl">
+    <label>cards:</label>
+    <input type="range" id="rng" min="0" max="20000" value="128" step="1">
+    <span class="rawn" id="rawn">128</span>
+    <button class="btn" onclick="toggleDeck()"><i class="ti ti-cards"></i> cards</button>
+    <button class="btn" onclick="toggleTheme()"><i class="ti ti-sun" id="themeIcon"></i> theme</button>
+  </div>
+
+  <div class="page">
+    <div class="top">
+      <i class="ti ti-menu-2" style="font-size:20px;"></i>
+      <span class="brand"><i class="ti ti-brand-youtube"></i><span>Premium</span></span>
+      <span class="spacer"></span>
+      <div class="search"><i class="ti ti-search" style="font-size:15px; margin-right:7px;"></i>Search</div>
+      <span class="spacer"></span>
+      <i class="ti ti-plus" style="font-size:20px;"></i>
+      <i class="ti ti-bell" style="font-size:20px;"></i>
+      <span class="avatar">L</span>
+    </div>
+
+    <div class="layout">
+      <div class="side">
+        <div class="nav on"><i class="ti ti-home" style="font-size:20px;"></i><span>Home</span></div>
+        <div class="nav"><i class="ti ti-brand-youtube" style="font-size:20px;"></i><span>Shorts</span></div>
+        <div class="nav"><i class="ti ti-subscript" style="font-size:20px;"></i><span>Subs</span></div>
+        <div class="nav"><i class="ti ti-user" style="font-size:20px;"></i><span>You</span></div>
+      </div>
+
+      <div class="grid">
+        <div><div class="thumb" style="background:#3a2d4a;"></div><p class="vt">GTA Vice City Flash FM</p><p class="vc">VasilyX</p></div>
+        <div><div class="thumb" style="background:#4a3320;"></div><p class="vt">CDT Day 51, Zero Day</p><p class="vc">Hiking the Bush</p></div>
+        <div><div class="thumb" style="background:#2a3a4a;"></div><p class="vt">Nightfall Jazz Piano</p><p class="vc">orine</p></div>
+        <div><div class="thumb" style="background:#402028;"></div><p class="vt">Fever 105 Remastered</p><p class="vc">Shaivu</p></div>
+        <div><div class="thumb" style="background:#26402a;"></div><p class="vt">Emotion 98.3 Radio</p><p class="vc">Tores New</p></div>
+        <div><div class="thumb" style="background:#333;"></div><p class="vt">Why Cinema Got Worse</p><p class="vc">ANOIR</p></div>
+      </div>
+    </div>
+
+    <button class="tab" id="edgeTab" title="Open cards" onclick="toggleDeck()">
+      <i class="ti ti-cards" style="font-size:20px;"></i><span class="n" id="tabn">128</span>
+    </button>
+
+    <div class="deck" id="deck">
+      <div class="dhead">
+        <i class="ti ti-cards" style="font-size:18px;"></i>
+        <span class="t">Cards</span>
+        <span class="spacer"></span>
+        <button class="hbtn" title="Settings"><i class="ti ti-settings" style="font-size:16px;"></i></button>
+        <button class="hbtn" title="Close" onclick="toggleDeck()"><i class="ti ti-x" style="font-size:17px;"></i></button>
+      </div>
+      <p class="dcount" id="dcount">128 cards</p>
+      <div class="items">
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">say things you already believe</p><p class="p2">decir lo que ya crees · Tried To Warn You</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">el sonido de los ochenta · Flash FM</p></div></div>
+        <div class="card"><i class="ti ti-player-play" style="font-size:14px;"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">un día de descanso · CDT Day 51</p></div></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">The tab number stays short at any count. Switch light/dark with the "theme" button: the page and the cards panel change together, and the tab stays blue.</p>
+</div>
+
+<script>
+  function compact(n){
+    if(n<1000) return ''+n;
+    if(n<10000) return (n/1000).toFixed(1).replace('.0','')+'k';
+    if(n<1000000) return Math.round(n/1000)+'k';
+    return (n/1000000).toFixed(1).replace('.0','')+'m';
+  }
+  var rng=document.getElementById('rng');
+  function upd(){
+    var n=+rng.value;
+    document.getElementById('rawn').textContent=n.toLocaleString('en-US');
+    document.getElementById('tabn').textContent=compact(n);
+    document.getElementById('dcount').textContent=(n<=100)?(n+' of 100'):(n.toLocaleString('en-US')+' cards');
+  }
+  rng.addEventListener('input',upd);
+  var open=false;
+  function toggleDeck(){open=!open;document.getElementById('deck').classList.toggle('on',open);}
+  function toggleTheme(){
+    var h=document.documentElement, light=h.getAttribute('data-theme')==='light';
+    h.setAttribute('data-theme', light?'dark':'light');
+    document.getElementById('themeIcon').className = light?'ti ti-sun':'ti ti-moon';
+  }
+  upd();
+</script>
+</body>
+</html>

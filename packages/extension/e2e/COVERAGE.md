@@ -147,6 +147,17 @@ The fake backend rejects the seeded token until a refresh happens.
 |---|---|
 | cards › an anonymous save never calls the cloud | An anonymous save writes locally only — no `POST /cards`. |
 
+### Stories 3.1 / 3.3 — auth page — `auth.spec.ts`
+The auth page (`chrome-extension://<id>/auth.html`) drives its own forms against
+the fake backend. (Real Supabase auth — email OTP, Google — stays manual.)
+| Test | Verifies |
+|---|---|
+| auth › sign-in with rejected credentials shows an error | Backend 401 → the sign-in form shows an error. |
+| auth › a successful sign-in reaches the signed-in view | Backend returns a session → forwarded to the worker → "Вы вошли". |
+| auth › sign-up advances to the email-confirmation step | Sign-up success → the confirm-email step with the pending email. |
+| auth › a wrong confirmation code shows an error | Confirm-email 401 → error on the code form. |
+| auth › the forgot-password flow advances to the recovery step | Password-reset request → the new-password (recovery) step. |
+
 ### Stories 4.2 / 4.3 — upgrade & subscription management — `billing.spec.ts`
 | Test | Verifies |
 |---|---|

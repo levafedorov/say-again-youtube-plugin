@@ -89,6 +89,7 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | settings › toggling hover-to-pause persists and survives reload | Toggle → switch checked + `local:settings.hover_to_pause = true`; restored ON after reload. |
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
+| hover › an open first-run prompt keeps the video paused after the cursor leaves the caption (2.6) | The open first-run prompt is a second "keep paused" source; dismissing it resumes playback. |
 
 ## Notes on media
 

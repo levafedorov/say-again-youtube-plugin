@@ -83,6 +83,16 @@ Scope: trade-offs and stage-specific risks only. The full deferred feature list 
 
 ---
 
+## Тестирование — канареечные тесты против живого YouTube (отложено)
+
+Автоматические E2E-тесты (`packages/extension/e2e/`, запуск одной командой `pnpm --filter @say-again/extension e2e`) прогоняются против **локальных снимков** страницы YouTube (`e2e/pages/*.html`), а не против живого сайта — это сознательный выбор ради стабильности: нет флейки от рекламы, A/B-экспериментов и редизайнов, тесты детерминированы и годятся для запуска на каждый коммит.
+
+**Следствие (принятый риск).** Эти тесты **не заметят**, если YouTube поменяет свою вёрстку (классы/структуру плеера и субтитров): селекторы в `youtube-player-adapter.ts` могут сломаться в поле, а зелёный прогон этого не покажет. Это та же дыра, что и в T-18 — нет автоматического обнаружения полевых поломок от изменений YouTube; ловим их вручную (DD-11) и по жалобам пользователей.
+
+**Отложенная мера — «канареечные» тесты.** Небольшой набор (2–3) E2E-тестов против **настоящего** YouTube, запускаемый по расписанию (например, раз в день), а не на каждый коммит. Их задача — не проверять наш код, а первыми сигналить, что YouTube сменил разметку: падение канарейки означает «пора чинить селекторы адаптера», а не «сломался билд». Держатся отдельно от основного набора, потому что живой YouTube нестабилен и не годится для блокировки коммитов; на Linux CI оборачиваются в `xvfb-run`. Пока не сделаны — ловля таких поломок остаётся ручной (T-18).
+
+---
+
 ## Redesign scope — deferred (2026-07-13)
 
 Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `dd/MOCKUPS-MAP.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. When `srs.md`/`urs.md` are updated for the redesign, mirror T-50–T-52 into `srs.md` §1 "Out of scope" as well (DOC_RULES rule 10).

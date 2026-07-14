@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hover Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      Player with a <video> that is actually PLAYING, driven by a canvas
+      MediaStream (no external media file). Its paused/play/pause are the real
+      native ones, so they're shared with the extension's isolated world — which
+      a page-world property override would NOT be. Used for hover-to-pause (1.6):
+      the video starts playing; hovering the caption must pause it.
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <div style="height: 200px"></div>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">Hello there general Kenobi</span>
+        </div>
+      </div>
+      <video muted playsinline></video>
+    </div>
+    <script>
+      const video = document.querySelector('video')
+      const canvas = document.createElement('canvas')
+      canvas.width = 32
+      canvas.height = 32
+      const ctx = canvas.getContext('2d')
+      let on = false
+      // Keep drawing so the captured stream stays live.
+      setInterval(() => {
+        on = !on
+        ctx.fillStyle = on ? '#111' : '#eee'
+        ctx.fillRect(0, 0, 32, 32)
+      }, 100)
+      ctx.fillRect(0, 0, 32, 32)
+      video.srcObject = canvas.captureStream(10)
+      video.play().catch(() => {})
+    </script>
+  </body>
+</html>

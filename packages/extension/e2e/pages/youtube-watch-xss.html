@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Capture Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      Same as youtube-watch-player.html but the caption text contains characters
+      that would be dangerous if ever treated as markup (< > & "). The rendered
+      text is: tag <b> amp & quote "x"  (written HTML-escaped so it renders as
+      those literal characters). Used to verify phrases are stored verbatim and
+      rendered as text, never interpreted (NFR15 / XSS).
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <video></video>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">tag &lt;b&gt; amp &amp; quote "x"</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

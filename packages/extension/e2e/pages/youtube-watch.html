@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Smoke Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      Minimal YouTube /watch snapshot for the SayAgain e2e smoke test.
+      Intentionally has NO #movie_player / .html5-video-player element, so the
+      real YouTubePlayerAdapter.getPlayerRoot() returns null and App.vue flips
+      to its "Subtitles not detected." degraded banner — a deterministic,
+      observable behavior. Richer snapshots (real player + caption segments for
+      drag-select) get added as the suite grows.
+    -->
+    <div id="page">SayAgain e2e fixture — YouTube watch page stand-in.</div>
+  </body>
+</html>

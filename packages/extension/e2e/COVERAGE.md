@@ -1,0 +1,197 @@
+# E2E coverage map
+
+What each e2e test covers, grouped by spec file and mapped to the MVP story it
+exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
+use `e2e:build`). See `README.md` for how the harness loads the extension.
+
+All tests drive the **built extension** loaded into a real Chromium against a
+**local YouTube snapshot** (`pages/*.html`) served via route interception — no
+live YouTube. Storage assertions read/seed `chrome.storage.local` through the
+extension's service worker (in place of manual DevTools inspection).
+
+Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
+starts automatically (`webServer` in the config) on `localhost:3000` — the port
+the extension is built to call. It returns scripted responses; tests configure it
+per-case with `configureBackend(request, …)` and it's reset before every test.
+No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
+
+## Shared helpers (`helpers.ts`)
+
+| Helper | What it does |
+|---|---|
+| `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
+| `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` stops the first-run prompt whose backdrop would block the Save/Play buttons. |
+| `readCards` | Read the persisted cards array. |
+| `openSidebar` | Open the sidebar (idempotent — already-open after a reload is fine). |
+| `selectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word) and wait for the phrase card. |
+
+## Fixtures (`pages/`)
+
+| File | Shape | Used for |
+|---|---|---|
+| `youtube-watch.html` | No player element | Degraded state (no captions/player). |
+| `youtube-watch-player.html` | `#movie_player` + `<video>` + one caption line | The main capture/replay/save fixture. |
+| `youtube-watch-player-novideo.html` | `#movie_player` + caption, **no** `<video>` | Replay-failure path (seek finds no video). |
+| `youtube-watch-player-playing.html` | Player + caption + a `<video>` playing a live canvas MediaStream | Hover-to-pause behavior (real, shared paused state). |
+| `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
+
+## Coverage by story
+
+### Story 1.1 — mounting & isolation — `smoke.spec.ts`, `navigation.spec.ts`
+| Test | Verifies |
+|---|---|
+| smoke › mounts the shadow-root overlay | Extension loads, content script injects on a watch URL, `say-again-ui` host mounts. |
+| smoke › shows the degraded banner when the player is absent | Real adapter reports "no player" → "Subtitles not detected." banner. |
+| navigation › mounts exactly one overlay (no stacking) | Exactly one `say-again-ui` after load and after reload. |
+| navigation › UI is isolated in a shadow root | Host has an (open) `shadowRoot`; the only page-`<head>` SayAgain style is the intended subtitle-selectable rule → component CSS can't leak. |
+| navigation › re-initializes on navigation to another video | After a full nav to another `/watch`, one overlay and capture still works. |
+
+### Story 1.2 — capture & dismiss — `capture.spec.ts`, `dismiss.spec.ts`
+| Test | Verifies |
+|---|---|
+| capture › selecting a caption line shows a phrase card with that text | Native drag-select (triple-click) → card shows the selected phrase + Play/Save. |
+| dismiss › Escape clears the card | `Escape` → card gone. |
+| dismiss › clicking outside the card clears it | Click on the page outside our shadow UI → card gone. |
+
+### Story 1.3 — replay — `replay.spec.ts`
+| Test | Verifies |
+|---|---|
+| replay › Play keeps the card open and shows no error when the player is present | Play (with `<video>` present) leaves the card open, no error; repeated Play too. |
+| replay › Play shows a non-blocking error when the player video is missing | No `<video>` → "Couldn't replay — player not found."; card stays open. |
+| replay › Play seeks the video to the fallback timestamp (no transcript) | With no transcript, `video.currentTime` becomes `capture time − 0.75` (fallback head-start). |
+| replay › Play seeks to the spoken time from the transcript (timedtext) | A posted `sayagain-sniffer` transcript body → `video.currentTime` = spoken time − 0.3 (proves the json3 timing pipeline end-to-end). |
+
+### Story 1.4 — save to local storage — `save.spec.ts`
+| Test | Verifies |
+|---|---|
+| save › Save writes a full card record | Persisted `local:cards` record has phrase/platform/video_id/title/url/id/created_at. |
+| save › Save shows a brief on-screen confirmation | **`test.fixme` — KI-1**: the "Saved." banner never paints (see considerations.md). Flip to `test` when fixed. |
+| save › a saved card survives a page reload | Card still in storage + sidebar after reload. |
+| save › a card saved on another video records that video id | Two saves on different `?v=` → two distinct `video_id`s. |
+| save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored exactly; rendered as literal text in the sidebar. |
+
+### Story 1.5 — sidebar list & interactions — `sidebar.spec.ts`
+| Test | Verifies |
+|---|---|
+| sidebar › shows saved cards newest-first | Seeded cards render in reverse-chronological order. |
+| sidebar › empty-state message when there are no cards | "Select a subtitle phrase to save it here." |
+| sidebar › deleting a card removes it from the list and storage | Delete button removes the card from the DOM and `local:cards`. |
+| sidebar › current-video-only filter shows only this video’s cards and persists | Filter narrows the list to the current `?v=`; `local:ui.current_video_only` persisted. |
+| sidebar › sidebar open state is restored after a reload | `local:ui.sidebar_open` persisted; sidebar re-opens on reload. |
+| sidebar › Play on a card from another video navigates to that video | Cross-video Play → full navigation to that video's URL. |
+| sidebar › dangerous characters in a card render as literal text | Seeded `< > & "` renders as text in the sidebar. |
+
+### Story 1.6 — settings panel & hover behavior — `settings.spec.ts`, `hover.spec.ts`
+| Test | Verifies |
+|---|---|
+| settings › opens with hover-to-pause OFF by default | Settings panel shows "Hover to pause"; the Reka switch is unchecked. |
+| settings › toggling hover-to-pause persists and survives reload | Toggle → switch checked + `local:settings.hover_to_pause = true`; restored ON after reload. |
+| hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
+| hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
+| hover › an open first-run prompt keeps the video paused after the cursor leaves the caption (2.6) | The open first-run prompt is a second "keep paused" source; dismissing it resumes playback. |
+
+## Notes on media
+
+`hover.spec.ts` and the two replay-seek tests use real media behavior:
+- A **source-less `<video>` still holds an assigned `currentTime`** (HTML default
+  playback position), so replay seek is asserted without any media file.
+- `play()` on a source-less `<video>` **never settles** (don't `await` it) and
+  its `paused` state isn't meaningful — so hover-to-pause uses a `<video>` fed by
+  a live **canvas `captureStream()`**, whose native paused/play state is real and
+  shared with the extension's isolated world. The context launches with
+  `--autoplay-policy=no-user-gesture-required` so it starts playing.
+
+### Story 2.2 — translation on the phrase card — `translation.spec.ts`
+| Test | Verifies |
+|---|---|
+| translation › a captured phrase shows its translation | With a native language set, capturing a phrase fetches `/translate` (fake backend) and the card shows the translation. |
+| translation › a backend 503 shows "Translation unavailable" and does not block Save | Fake backend 503 → the card shows the non-blocking "Translation unavailable" affordance; Save still works. |
+| translation › saving after the translation loads stores it as done | Save after the translation arrives → stored card has `translation` + `translation_status: done`. |
+| translation › saving while the translation is still loading stores it as pending | Save during a delayed translation → stored card is `pending`, `translation: null`, save-time `translation_lang` recorded. |
+
+### Story 2.4 — first-run language prompt — `firstrun.spec.ts`
+| Test | Verifies |
+|---|---|
+| firstrun › opens on the first capture and sends no translation request | No native language → the first capture opens the prompt; no `/translate` call. |
+| firstrun › confirming a language closes the prompt and translates in that language | Pick a language in the picker + Confirm → prompt closes, translation fires in that language. |
+| firstrun › dismissing the prompt keeps the card and sends no request | Dismiss → prompt closes, phrase card stays, no `/translate` call. |
+
+### Story 2.5 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+| Test | Verifies |
+|---|---|
+| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
+| keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
+
+### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`
+A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+| Test | Verifies |
+|---|---|
+| signed-in › signed out shows the Sign in / Sign up entry | Anonymous → the sidebar header shows the sign-in entry. |
+| signed-in › a free account shows the menu with Go Pro and Sign out | Free session → "Account menu" → email + "Go Pro" + "Sign out", no "Manage subscription". |
+| signed-in › a pro account shows Manage subscription (not Go Pro) and the PRO badge | Pro session (cloud profile active) → "Pro account menu" → "Manage subscription", no "Go Pro". |
+| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → header reverts to sign-in and `local:cards` is emptied (DD-09). |
+| signed-in › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language + hover-to-pause → the settings panel reflects them. |
+| signed-in › settings go read-only when the profile is unreachable (offline) | `GET /profile` 503 → "Settings are read-only while offline." + disabled switch. |
+
+### Story 3.6 — token refresh on 401 — `refresh.spec.ts`
+The fake backend rejects the seeded token until a refresh happens.
+| Test | Verifies |
+|---|---|
+| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → user stays signed in, no prompt. |
+| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out (header reverts). |
+| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, keeps working on cache. |
+| refresh › a retry still 401 after a successful refresh signs out with no second refresh | Retry still 401 → sign-out; exactly one refresh (loop guard). |
+
+### Story 3.4 — cloud card sync — `cards.spec.ts`
+| Test | Verifies |
+|---|---|
+| cards › an anonymous save never calls the cloud | An anonymous save writes locally only — no `POST /cards`. |
+
+### Stories 3.1 / 3.3 — auth page — `auth.spec.ts`
+The auth page (`chrome-extension://<id>/auth.html`) drives its own forms against
+the fake backend. (Real Supabase auth — email OTP, Google — stays manual.)
+| Test | Verifies |
+|---|---|
+| auth › sign-in with rejected credentials shows an error | Backend 401 → the sign-in form shows an error. |
+| auth › a successful sign-in reaches the signed-in view | Backend returns a session → forwarded to the worker → "Вы вошли". |
+| auth › sign-up advances to the email-confirmation step | Sign-up success → the confirm-email step with the pending email. |
+| auth › a wrong confirmation code shows an error | Confirm-email 401 → error on the code form. |
+| auth › the forgot-password flow advances to the recovery step | Password-reset request → the new-password (recovery) step. |
+
+### Stories 4.2 / 4.3 — upgrade & subscription management — `billing.spec.ts`
+| Test | Verifies |
+|---|---|
+| billing › a pro user opens the Stripe billing portal in a new tab | "Manage subscription" → `POST /billing/portal` → a new tab opens at the returned URL. |
+| billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
+| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
+
+## Fake backend control API (`fake-backend/server.mjs`)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /__test/health` | Readiness probe (Playwright waits on it). |
+| `POST /__test/reset` | Restore default responses (auto-called before every test). |
+| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`. |
+| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503; `delay` → wait then ok. |
+
+Add endpoints here as more Epic 2–4 flows get covered (profile, cards, auth
+refresh, billing).
+
+## Not automatable here (by design)
+
+These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
+- **Real external services** — Supabase email OTP (3.1), password-reset email
+  (3.3), Google OAuth consent (3.2), real Stripe payment / cancel round-trips
+  (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their
+  value IS the live integration; the fake backend only proves the client reacts
+  correctly to a given response.
+- **Background SyncEngine timing** — the signed-in cloud card UPLOAD / HYDRATE
+  (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously on
+  save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
+  tests. (The anonymous local-only path IS covered above.)
+- **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
+  over minutes; unit-tested (`retry-pending`).
+- **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
+- **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
+  `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

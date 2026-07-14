@@ -1,0 +1,60 @@
+import { test, expect } from './fixtures'
+import { openSidebar, seedCards, makeCards, readCards, selectCaption, seedSettings } from './helpers'
+
+// Native language pre-set so the first-run prompt's backdrop never blocks Save
+// in the capture-based tests below.
+test.beforeEach(async ({ context }) => {
+  await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+})
+
+// Story 1.7 — remaining-count display + 100-card limit enforcement, automated.
+// Cards are seeded straight into chrome.storage.local (the manual "set local:cards
+// to a 100-element array in DevTools" shortcut), so the states are deterministic.
+test.describe('card limit & remaining counter (1.7)', () => {
+  test('the counter shows remaining below the cap', async ({ openWatch, context }) => {
+    await seedCards(context, makeCards(3))
+    const page = await openWatch('youtube-watch-player')
+    await openSidebar(page)
+    await expect(page.getByText('97 of 100 cards remaining')).toBeVisible()
+  })
+
+  test('the counter updates immediately on delete', async ({ openWatch, context }) => {
+    await seedCards(context, makeCards(3))
+    const page = await openWatch('youtube-watch-player')
+    await openSidebar(page)
+    await expect(page.getByText('97 of 100 cards remaining')).toBeVisible()
+    await page.getByRole('button', { name: 'Delete phrase' }).first().click()
+    await expect(page.getByText('98 of 100 cards remaining')).toBeVisible()
+  })
+
+  test('at 100 cards the limit notice replaces the counter', async ({ openWatch, context }) => {
+    await seedCards(context, makeCards(100))
+    const page = await openWatch('youtube-watch-player')
+    await openSidebar(page)
+    await expect(
+      page.getByText('Limit reached (100/100). Delete a card to save a new one.'),
+    ).toBeVisible()
+    await expect(page.getByText(/of 100 cards remaining/)).toHaveCount(0)
+  })
+
+  test('Save is blocked at 100 cards — no new write', async ({ openWatch, context }) => {
+    await seedCards(context, makeCards(100))
+    const page = await openWatch('youtube-watch-player')
+    await selectCaption(page)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Limit reached — delete a card to save more.')).toBeVisible()
+    expect(await readCards(context)).toHaveLength(100)
+  })
+
+  test('deleting one card re-enables Save', async ({ openWatch, context }) => {
+    await seedCards(context, makeCards(100))
+    const page = await openWatch('youtube-watch-player')
+    await openSidebar(page)
+    await page.getByRole('button', { name: 'Delete phrase' }).first().click()
+    await expect(page.getByText('1 of 100 cards remaining')).toBeVisible()
+
+    await selectCaption(page)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(async () => (await readCards(context)).length, { timeout: 5000 }).toBe(100)
+  })
+})

@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-06-16 | **Status:** Approved
+**Updated:** 2026-07-14 | **Status:** Approved
 
 ---
 
@@ -38,7 +38,7 @@ Tiers:
 | UN-05 | I need to see my saved phrases while watching a video without leaving YouTube. |
 | UN-06 | I need to replay any saved phrase directly from my phrase list, returning to the original video moment. |
 | UN-07 | I need to remove saved phrases I no longer want. |
-| UN-12 | I need to see a translation of the selected phrase in my native language as soon as the phrase card opens, so I understand its meaning without leaving the video. |
+| UN-12 | I need to see a translation of the selected phrase in my native language as soon as the capture popup opens, so I understand its meaning without leaving the video. |
 | UN-22 | I need to configure my native language in settings so that all translations are displayed in the language I understand. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
 | UN-14 | I need the extension to work in my preferred browser. |
@@ -50,6 +50,11 @@ Tiers:
 | UN-52 | I need to reset my password if I forget it, so I don't lose access to my account. |
 | UN-53 | I need to sign up and sign in with my Google account, so I don't have to create and remember another password. |
 | UN-54 | I need to cancel or manage my subscription myself, without contacting support. |
+| UN-55 | On my very first video, I need a visible one-time invitation showing me that I capture a phrase by selecting subtitle text, so I discover the core gesture instead of staring at a clean screen. |
+| UN-56 | If I start capturing before I have chosen my translation language, I need to not be trapped: the capture popup should still open and let me save, and offer me an inline way to choose the language, filling in the translation afterwards. |
+| UN-57 | While watching, I need clear over-the-video notices when something needs my attention (no subtitles here, card limit reached), when I'm offline, or when a save succeeded — so I'm not left guessing. |
+| UN-58 | I need to repeat (loop) a phrase or the current line on demand, so I can hear it again as many times as I want while deciding or practising. |
+| UN-59 | While watching, I need the subtitles shown as a readable strip — the current line clear, earlier lines available to scroll back through, and the current word highlighted as it is spoken — so I can follow along and pick any phrase to capture from it. |
 
 ---
 
@@ -59,29 +64,42 @@ Tiers:
 
 - As a learner, when hover-to-pause is enabled and I hover over the subtitle area, the video pauses automatically so I can read and select a phrase without it disappearing.
 - As a learner, when I move my cursor away from the subtitle area, the video resumes from where it paused.
-- As a learner, when I select a word or phrase from YouTube subtitles, a phrase card appears so that I can take action on it without disrupting playback.
-- As a learner, I can press Replay on the phrase card so the video jumps back to the phrase's timestamp and plays it again.
-- As a learner, I can press Save on the phrase card so the phrase is stored with its source video, the exact moment it was spoken, today's date, and translation.
-- As a learner, I can dismiss the phrase card so the video continues without saving anything.
+- As a learner, when I select a word or phrase from the subtitles, the capture popup appears so that I can take action on it without disrupting playback.
+- As a learner, I can press Replay on the capture popup so the video jumps back to the phrase's timestamp and plays it again.
+- As a learner, I can press Loop on the capture popup so the phrase plays again and again until I stop it.
+- As a learner, I can press Save on the capture popup so the phrase is stored with its source video, the exact moment it was spoken, today's date, and translation.
+- As a learner, I can dismiss the capture popup so the video continues without saving anything.
+- As a first-time learner, a one-time hint invites me to select a phrase from the subtitles; it disappears for good after my first save or when I close it.
+- As a learner who hasn't set a language yet, the capture popup shows a "Choose language" chip where the translation would be; I can still save, and the translation is filled in once I pick a language.
 
 **Configuration flow**
 
-- As a learner, I can access the settings panel from the YouTube sidebar while watching a video.
+- As a learner, I can open settings while watching a video (from the cards panel header) as a centered window over the video.
 - As a learner, on my first phrase selection the extension asks me which language I want to see translations in — I can type to find it quickly in the list — so I set it once before any translation appears.
-- As a learner, I can configure my native language in settings so that translations on phrase cards appear in the language I understand.
+- As a learner, I can configure my native language in settings so that translations in the capture popup and on saved cards appear in the language I understand.
 - As a learner, I can toggle hover-to-pause on or off in settings so I can decide whether hovering over subtitles automatically pauses the video.
 
-**Sidebar flow** (while watching YouTube)
+**Cards panel flow** (while watching YouTube)
 
-- As a learner, I can open a sidebar panel while watching YouTube to see my saved phrases without leaving the video.
-- As a learner, I can toggle "current video only" in the sidebar so the list shows only phrases captured from the video I am currently watching.
-- As a learner, I can click any saved phrase card in the sidebar so the video seeks to the exact timestamp and plays the phrase.
-- As a learner, I can delete a saved phrase from the sidebar so my collection stays relevant.
+- As a learner, I can open and close the cards panel from a Cards button in the player control bar; the button shows how many cards I have. The panel slides in over the video (or over the page recommendations on a full watch page) and takes no permanent space.
+- As a learner, I can toggle "current video only" in the cards panel so the list shows only phrases captured from the video I am currently watching.
+- As a learner, I can click any saved card in the cards panel so the video seeks to the exact timestamp and plays the phrase.
+- As a learner, I can delete a saved card from the cards panel so my collection stays relevant.
+
+**Player notices flow**
+
+- As a learner, I see a short banner over the video when a save succeeds, when this video has no subtitles, when I've hit the card limit, or when I'm offline, so I always know the state of capture without opening anything.
+
+**Rolling subtitles flow**
+
+- As a learner, I see the subtitles as a strip where the current line is sharp and earlier lines are dimmed; the current word is highlighted as it is spoken, so I can follow along.
+- As a learner, I can scroll or click back through earlier lines to re-read them, and a "back to now" control returns me to the live line.
+- As a learner, I can select a phrase directly from this subtitle strip to open the capture popup, exactly as I would from the native caption line.
 
 **Translation flow**
 
-- As a learner, when a phrase card opens after I select text from subtitles, I can see an automatic translation of the phrase in my configured native language so I understand it without leaving the video.
-- As a learner, when I open a saved phrase card in the sidebar, I can see the translation that was captured at save time.
+- As a learner, when the capture popup opens after I select text from subtitles, I can see an automatic translation of the phrase in my configured native language so I understand it without leaving the video.
+- As a learner, when I open a saved card in the cards panel, I can see the translation that was captured at save time.
 
 **Account and sync flow**
 
@@ -129,3 +147,10 @@ Deferred to later stages (see `docs/target/urs.md`):
 - 30-day card recovery / archival after cancellation (UN-18)
 - Live transcript panel with clickable words and search (UN-19, UN-20, UN-21)
 - Safari support (Chrome and Firefox only in MVP)
+
+Deferred from the minimalist redesign pass (see `considerations.md` T-50–T-53):
+
+- Dashboard / opening your cards when no video is playing, from the YouTube home feed (T-50)
+- Light/dark theme switching for page-level surfaces (T-51)
+- Microphone / speak-aloud pronunciation practice (T-52)
+- Automatic looping / auto-repeat with timing calibration — loop and repeat ship as plain buttons only (T-53)

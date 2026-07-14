@@ -3,7 +3,9 @@
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
 YouTube watch page — no live YouTube, so no flakiness from ads / A-B tests /
-redesigns.
+redesigns. Backend calls hit a **fake backend** that Playwright starts and stops
+automatically, so the whole suite runs from one command (nothing to launch by
+hand). See `fake-backend/server.mjs` and `COVERAGE.md`.
 
 ## Run it
 
@@ -58,14 +60,16 @@ mapped to the MVP story, plus the helper/fixture reference.
 
 ## Not yet covered (next steps)
 
-- Epics 2–4 client flows against a **local fake backend** (translation, pending
-  retry, token refresh, upgrade/portal tabs) — see the coverage map artifact.
+- More Epic 2–4 client flows against the fake backend (pending-translation retry,
+  token refresh on 401, offline outbox, cloud settings sync, upgrade/portal tabs)
+  — see the coverage map artifact. Each adds an endpoint to `fake-backend/server.mjs`.
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —
   their failure means YouTube changed its markup, not that the build broke.
 - Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
 
-Epic 1's client-side scenarios are covered, including replay seek and
-hover-to-pause behavior (see `COVERAGE.md` → "Notes on media").
+Epic 1's client-side scenarios are covered (including replay seek and
+hover-to-pause behavior — see `COVERAGE.md` → "Notes on media"), plus Story 2.2
+translation against the fake backend.
 
 ## Known issue found here
 

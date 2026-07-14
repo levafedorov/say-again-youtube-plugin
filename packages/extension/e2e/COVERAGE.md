@@ -9,6 +9,12 @@ All tests drive the **built extension** loaded into a real Chromium against a
 live YouTube. Storage assertions read/seed `chrome.storage.local` through the
 extension's service worker (in place of manual DevTools inspection).
 
+Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
+starts automatically (`webServer` in the config) on `localhost:3000` — the port
+the extension is built to call. It returns scripted responses; tests configure it
+per-case with `configureBackend(request, …)` and it's reset before every test.
+No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
+
 ## Shared helpers (`helpers.ts`)
 
 | Helper | What it does |
@@ -95,8 +101,26 @@ extension's service worker (in place of manual DevTools inspection).
   shared with the extension's isolated world. The context launches with
   `--autoplay-policy=no-user-gesture-required` so it starts playing.
 
-## Still out of this pass (need a fake backend)
+### Story 2.2 — translation on the phrase card — `translation.spec.ts`
+| Test | Verifies |
+|---|---|
+| translation › a captured phrase shows its translation | With a native language set, capturing a phrase fetches `/translate` (fake backend) and the card shows the translation. |
+| translation › a backend 503 shows "Translation unavailable" and does not block Save | Fake backend 503 → the card shows the non-blocking "Translation unavailable" affordance; Save still works. |
 
-Epics 2–4 client flows (translation, pending retry, token refresh, upgrade/portal
-tabs) — see the coverage-map artifact. These need a local fake backend on
-`localhost:3000` returning scripted responses.
+## Fake backend control API (`fake-backend/server.mjs`)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /__test/health` | Readiness probe (Playwright waits on it). |
+| `POST /__test/reset` | Restore default responses (auto-called before every test). |
+| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`. |
+| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503; `delay` → wait then ok. |
+
+Add endpoints here as more Epic 2–4 flows get covered (profile, cards, auth
+refresh, billing).
+
+## Still to come (more Epic 2–4 client flows)
+
+Pending-translation retry (2.3), token refresh on 401 (3.6), offline card outbox
+(3.4), cloud settings sync (3.7), upgrade/portal tabs (4.2/4.3) — all against the
+same fake backend. See the coverage-map artifact for the full list.

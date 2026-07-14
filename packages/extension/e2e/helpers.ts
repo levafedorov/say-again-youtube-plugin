@@ -1,4 +1,18 @@
-import { expect, type BrowserContext, type Page, type Worker } from '@playwright/test'
+import { expect, type APIRequestContext, type BrowserContext, type Page, type Worker } from '@playwright/test'
+
+// The fake backend (see fake-backend/server.mjs) — same origin the extension is
+// built to call.
+const FAKE_BACKEND = 'http://localhost:3000'
+
+/** Restore the fake backend to its default responses (call before each test). */
+export async function resetBackend(request: APIRequestContext): Promise<void> {
+  await request.post(`${FAKE_BACKEND}/__test/reset`)
+}
+
+/** Script the fake backend's next responses, e.g. { translate: { mode: 'unavailable' } }. */
+export async function configureBackend(request: APIRequestContext, patch: unknown): Promise<void> {
+  await request.post(`${FAKE_BACKEND}/__test/config`, { data: patch })
+}
 
 // The extension's background service worker — our handle for reading/seeding
 // chrome.storage.local from tests (it has the extension's chrome.* APIs).

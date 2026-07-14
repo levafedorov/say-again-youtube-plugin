@@ -82,5 +82,11 @@ export const test = base.extend<{
   },
 })
 
+// Reset the fake backend to its defaults before every test so one test's scripted
+// responses never leak into the next (the backend is a single shared server).
+test.beforeEach(async ({ request }) => {
+  await request.post('http://localhost:3000/__test/reset').catch(() => {})
+})
+
 export const expect = test.expect
 export { WATCH_URL, EXTENSION_PATH }

@@ -57,8 +57,9 @@ test.describe('save a phrase to local storage (1.4)', () => {
 
     await page.reload()
     await openSidebar(page)
-    // Scope to the sidebar card — the caption text also lives in the page.
-    await expect(page.getByRole('listitem').getByText(CAPTION)).toBeVisible()
+    // Scope to the sidebar card's phrase line; `exact` avoids also matching the
+    // translation line ("[en] <phrase>") the fake backend fills in.
+    await expect(page.getByRole('listitem').getByText(CAPTION, { exact: true })).toBeVisible()
     await expectCardCount(context, 1)
   })
 
@@ -88,9 +89,9 @@ test.describe('save a phrase to local storage (1.4)', () => {
     expect(card.phrase_text).toBe('tag <b> amp & quote "x"')
 
     // Sidebar must render it as literal text (Vue escapes) — no injected <b>.
-    // Scope to the sidebar card — the caption text also lives in the page.
+    // `exact` matches the phrase line, not the "[en] …" translation line.
     await openSidebar(page)
-    await expect(page.getByRole('listitem').getByText('tag <b> amp & quote "x"')).toBeVisible()
+    await expect(page.getByRole('listitem').getByText('tag <b> amp & quote "x"', { exact: true })).toBeVisible()
   })
 })
 

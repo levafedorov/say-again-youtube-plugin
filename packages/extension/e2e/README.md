@@ -40,24 +40,38 @@ pnpm --filter @say-again/extension exec playwright install chromium
   intercepts the navigation and serves `pages/youtube-watch.html` instead — the
   URL is real, the bytes are ours and deterministic.
 
-## Files
+## Structure
 
 - `fixtures.ts` — launches the persistent context with the extension, exposes
-  `context` / `extensionId` / `openWatch(fixture?)` fixtures, wires the route.
-  `openWatch('name')` serves `pages/name.html` (default: `youtube-watch`).
-- `pages/youtube-watch.html` — bare snapshot, no player (degraded-state case).
-- `pages/youtube-watch-player.html` — snapshot with `#movie_player` and a
-  `.ytp-caption-segment` caption line (phrase-capture case).
-- `smoke.spec.ts` — overlay mounts; degraded banner when no player.
-- `capture.spec.ts` — drag-select a caption line → phrase card with that text.
+  `context` / `extensionId` / `openWatch(fixture?, videoId?)`, wires the route.
+  `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID` served from
+  `pages/name.html` (default fixture: `youtube-watch`).
+- `helpers.ts` — storage read/seed via the service worker, card + settings
+  seeding, `openSidebar`, `selectCaption`.
+- `pages/*.html` — local YouTube-watch snapshots (see the fixtures table in
+  `COVERAGE.md`).
+- `*.spec.ts` — the tests, one file per area (smoke, capture, dismiss, replay,
+  save, sidebar, settings, navigation, limit).
+
+**→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
+mapped to the MVP story, plus the helper/fixture reference.
 
 ## Not yet covered (next steps)
 
-- **Correct replay time**: select a word → Play → the `<video>` seeks to the
-  spoken time. Recipe: `page.evaluate` to post the sniffer message
+- **Playable-video fixture** unlocks the two known gaps: the real replay seek
+  (Story 1.3 — `<video>` jumps to the phrase time) and hover-to-pause behavior
+  (Story 1.6). A source-less `<video>` won't hold `currentTime`/`paused`. For the
+  seek, also post the sniffer message
   `{ source: 'sayagain-sniffer', type: 'timedtext-body', body: <json3 string> }`
-  before selecting, then assert the seek. Needs a *seekable* `<video>` in the
-  snapshot (a source-less element won't hold `currentTime`).
+  before selecting to drive a deterministic timestamp.
+- Epics 2–4 client flows against a **local fake backend** (translation, pending
+  retry, token refresh, upgrade/portal tabs) — see the coverage map artifact.
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —
   their failure means YouTube changed its markup, not that the build broke.
 - Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
+
+## Known issue found here
+
+`save.spec.ts` has one `test.fixme` — the "Saved." confirmation banner never
+paints (KI-1 in `docs/mvp/considerations.md`). Flip it back to `test` as the
+regression check once the app is fixed.

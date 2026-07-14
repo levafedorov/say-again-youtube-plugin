@@ -26,9 +26,13 @@ export async function storageClear(context: BrowserContext): Promise<void> {
   await sw.evaluate(() => chrome.storage.local.clear())
 }
 
-/** Open the sidebar (it starts collapsed) by clicking the expand toggle. */
+// Ensure the sidebar is open. Idempotent: after a reload it may already be open
+// (sidebar_open is persisted), in which case the toggle reads "Collapse" and we
+// leave it. Waits for the app to mount first (either toggle state present).
 export async function openSidebar(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Expand SayAgain panel' }).click()
+  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  const expand = page.getByRole('button', { name: 'Expand SayAgain panel' })
+  if (await expand.count()) await expand.click()
 }
 
 // Select the WHOLE caption line via a real mouse drag, then wait for the phrase

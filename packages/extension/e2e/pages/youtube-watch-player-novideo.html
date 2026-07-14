@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Capture Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      Player present (#movie_player, so NOT degraded) and a caption line, but
+      NO <video> element. Used for the replay-failure path: adapter.seekTo() finds
+      no <video>, returns false, and App.vue shows the non-blocking
+      "Couldn't replay — player not found." message.
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <!-- Spacer stands in for the <video>'s height so the caption sits below
+           the top edge; the phrase card renders above the selection and must
+           stay within the viewport to be clickable. -->
+      <div style="height: 200px"></div>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">Hello there general Kenobi</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,133 @@
+import { expect, type BrowserContext, type Page, type Worker } from '@playwright/test'
+
+// The extension's background service worker — our handle for reading/seeding
+// chrome.storage.local from tests (it has the extension's chrome.* APIs).
+export async function serviceWorker(context: BrowserContext): Promise<Worker> {
+  let [sw] = context.serviceWorkers()
+  if (!sw) sw = await context.waitForEvent('serviceworker')
+  return sw
+}
+
+/** Read the whole chrome.storage.local (all keys) via the service worker. */
+export async function storageGetAll(context: BrowserContext): Promise<Record<string, unknown>> {
+  const sw = await serviceWorker(context)
+  return sw.evaluate(() => chrome.storage.local.get(null)) as Promise<Record<string, unknown>>
+}
+
+/** Set keys in chrome.storage.local via the service worker (seeding fixtures). */
+export async function storageSet(context: BrowserContext, items: Record<string, unknown>): Promise<void> {
+  const sw = await serviceWorker(context)
+  await sw.evaluate((data) => chrome.storage.local.set(data), items)
+}
+
+/** Clear all extension storage — a clean slate between seeded scenarios. */
+export async function storageClear(context: BrowserContext): Promise<void> {
+  const sw = await serviceWorker(context)
+  await sw.evaluate(() => chrome.storage.local.clear())
+}
+
+/** Open the sidebar (it starts collapsed) by clicking the expand toggle. */
+export async function openSidebar(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Expand SayAgain panel' }).click()
+}
+
+// Select the WHOLE caption line via a real mouse drag, then wait for the phrase
+// card to appear.
+//
+// A drag (not a triple-click) is used deliberately: a native triple-click in
+// headless sometimes registers as a double-click and selects a single word, so
+// the card would show e.g. "general" instead of the full line. A drag selects a
+// character range by geometry, edge-to-edge, so it grabs the whole text. We poll
+// until the page selection equals the caption's full text (re-dragging if a run
+// under-selected), which also confirms App.vue's mouseup listener is wired.
+export async function selectCaption(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  const segment = page.locator('.ytp-caption-segment')
+  const expected = ((await segment.textContent()) ?? '').trim()
+
+  await expect
+    .poll(
+      async () => {
+        const box = await segment.boundingBox()
+        if (box) {
+          const midY = box.y + box.height / 2
+          await page.mouse.move(box.x + 1, midY)
+          await page.mouse.down()
+          await page.mouse.move(box.x + box.width - 1, midY, { steps: 20 })
+          await page.mouse.up()
+        }
+        return page.evaluate(() => window.getSelection()?.toString().trim() ?? '')
+      },
+      { timeout: 10_000, intervals: [150, 300, 500, 800] },
+    )
+    .toBe(expected)
+
+  await page.getByRole('button', { name: 'Save' }).waitFor()
+}
+
+// A StoredCard shaped exactly like src/lib/storage/card.ts. Kept local to the
+// harness so seeding never imports app code (the extension is a black box here).
+export interface SeedCard {
+  id: string
+  phrase_text: string
+  platform: 'youtube'
+  video_id: string
+  video_title: string
+  video_url: string
+  timestamp_seconds: number
+  created_at: string
+  translation: string | null
+  translation_status: 'pending' | 'done'
+  translation_lang: string | null
+}
+
+// Build one valid card. `i` drives a unique id + an ascending created_at, so a
+// higher i is "newer" (matches the store's newest-first sort).
+export function makeCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard {
+  const created = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()
+  return {
+    id: `seed-${String(i).padStart(4, '0')}`,
+    phrase_text: `seeded phrase ${i}`,
+    platform: 'youtube',
+    video_id: 'SMOKE_TEST',
+    video_title: 'Seeded Video',
+    video_url: 'https://www.youtube.com/watch?v=SMOKE_TEST',
+    timestamp_seconds: i,
+    created_at: created,
+    translation: null,
+    translation_status: 'pending',
+    translation_lang: null,
+    ...overrides,
+  }
+}
+
+/** Seed N generated cards. */
+export function makeCards(n: number, overrides: Partial<SeedCard> = {}): SeedCard[] {
+  return Array.from({ length: n }, (_, i) => makeCard(i + 1, overrides))
+}
+
+// Seed local:cards BEFORE opening the watch page, so the content script hydrates
+// from them on mount. Writes both the value (`cards`) and WXT's version metadata
+// (`cards$`) so getValue() doesn't attempt a migration.
+export async function seedCards(context: BrowserContext, cards: SeedCard[]): Promise<void> {
+  await storageSet(context, { cards, cards$: { v: 1 } })
+}
+
+/** Read the persisted cards array (or [] if unset). */
+export async function readCards(context: BrowserContext): Promise<SeedCard[]> {
+  const all = await storageGetAll(context)
+  return (all.cards as SeedCard[]) ?? []
+}
+
+// Seed local:settings. Setting a native_language matters for capture tests:
+// without one, the first-run language prompt opens with a full-viewport backdrop
+// (z-index 2) that sits over the phrase card (z-index 1) and intercepts the Save
+// click. A returning user who already picked a language never sees that prompt.
+export async function seedSettings(
+  context: BrowserContext,
+  settings: { hover_to_pause: boolean; native_language: string | null },
+): Promise<void> {
+  // settings$ must be v2 (SETTINGS_SCHEMA_VERSION) — seeding v1 makes WXT run the
+  // v2 migration on read, which resets native_language to null.
+  await storageSet(context, { settings, settings$: { v: 2 } })
+}

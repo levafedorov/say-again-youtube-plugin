@@ -23,7 +23,7 @@ function fixtureHtml(name: string): string {
 export const test = base.extend<{
   context: BrowserContext
   extensionId: string
-  openWatch: (fixture?: string) => Promise<Page>
+  openWatch: (fixture?: string, videoId?: string) => Promise<Page>
 }>({
   context: async ({}, use) => {
     if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
@@ -69,10 +69,11 @@ export const test = base.extend<{
     // Depending on extensionId guarantees the MV3 service worker has started
     // before we navigate, so the content script is registered and ready.
     void extensionId
-    await use(async (fixture?: string) => {
-      const url = fixture ? `${WATCH_URL}&fixture=${fixture}` : WATCH_URL
+    await use(async (fixture?: string, videoId = 'SMOKE_TEST') => {
+      const params = new URLSearchParams({ v: videoId })
+      if (fixture) params.set('fixture', fixture)
       const page = await context.newPage()
-      await page.goto(url)
+      await page.goto(`https://www.youtube.com/watch?${params.toString()}`)
       return page
     })
   },

@@ -1,3 +1,5 @@
 {
-  "extends": "./.wxt/tsconfig.json"
+  "extends": "./.wxt/tsconfig.json",
+  "//": "e2e/ is Playwright test infra (its own runtime globals like `chrome`); Playwright compiles it, so it's excluded from the app typecheck. .output is build output.",
+  "exclude": ["e2e", ".output"]
 }

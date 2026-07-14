@@ -133,6 +133,27 @@ A session is seeded straight into storage (`seedSignedIn`) — no real auth flow
 | signed-in › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language + hover-to-pause → the settings panel reflects them. |
 | signed-in › settings go read-only when the profile is unreachable (offline) | `GET /profile` 503 → "Settings are read-only while offline." + disabled switch. |
 
+### Story 3.6 — token refresh on 401 — `refresh.spec.ts`
+The fake backend rejects the seeded token until a refresh happens.
+| Test | Verifies |
+|---|---|
+| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → user stays signed in, no prompt. |
+| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out (header reverts). |
+| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, keeps working on cache. |
+| refresh › a retry still 401 after a successful refresh signs out with no second refresh | Retry still 401 → sign-out; exactly one refresh (loop guard). |
+
+### Story 3.4 — cloud card sync — `cards.spec.ts`
+| Test | Verifies |
+|---|---|
+| cards › an anonymous save never calls the cloud | An anonymous save writes locally only — no `POST /cards`. |
+
+### Stories 4.2 / 4.3 — upgrade & subscription management — `billing.spec.ts`
+| Test | Verifies |
+|---|---|
+| billing › a pro user opens the Stripe billing portal in a new tab | "Manage subscription" → `POST /billing/portal` → a new tab opens at the returned URL. |
+| billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
+| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -145,8 +166,20 @@ A session is seeded straight into storage (`seedSignedIn`) — no real auth flow
 Add endpoints here as more Epic 2–4 flows get covered (profile, cards, auth
 refresh, billing).
 
-## Still to come (more Epic 2–4 client flows)
+## Not automatable here (by design)
 
-Pending-translation retry (2.3), token refresh on 401 (3.6), offline card outbox
-(3.4), cloud settings sync (3.7), upgrade/portal tabs (4.2/4.3) — all against the
-same fake backend. See the coverage-map artifact for the full list.
+These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
+- **Real external services** — Supabase email OTP (3.1), password-reset email
+  (3.3), Google OAuth consent (3.2), real Stripe payment / cancel round-trips
+  (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their
+  value IS the live integration; the fake backend only proves the client reacts
+  correctly to a given response.
+- **Background SyncEngine timing** — the signed-in cloud card UPLOAD / HYDRATE
+  (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously on
+  save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
+  tests. (The anonymous local-only path IS covered above.)
+- **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
+  over minutes; unit-tested (`retry-pending`).
+- **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
+- **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
+  `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

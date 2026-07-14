@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Capture Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      YouTube /watch snapshot WITH a player and a caption line, for the
+      phrase-capture (drag-select) e2e test. The class names mirror the real
+      markup the adapter keys on (youtube-player-adapter.ts):
+        #movie_player.html5-video-player  -> getPlayerRoot()
+        .ytp-caption-window-container     -> isWithinSubtitle()
+        .ytp-caption-segment              -> a caption word/segment
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <video></video>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">Hello there general Kenobi</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

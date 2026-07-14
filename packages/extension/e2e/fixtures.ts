@@ -1,0 +1,82 @@
+import { test as base, chromium, type BrowserContext, type Page } from '@playwright/test'
+import path from 'node:path'
+import fs from 'node:fs'
+
+// The WXT build output for Chrome (Manifest V3). `wxt build` must run first;
+// the context fixture asserts this with a clear message rather than a cryptic
+// "extension failed to load".
+const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3')
+const PAGES_DIR = path.resolve(__dirname, 'pages')
+
+// A youtube.com/watch URL — the content script matches `*://*.youtube.com/*`,
+// so the URL must stay on youtube.com for Chrome to inject it. The BYTES are
+// served from a local fixture (see the route below), so no live YouTube is ever
+// hit and the DOM is deterministic. `?fixture=<name>` picks which snapshot.
+const WATCH_URL = 'https://www.youtube.com/watch?v=SMOKE_TEST'
+
+function fixtureHtml(name: string): string {
+  // Only allow simple names — the value comes from a URL query param.
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`Bad fixture name: ${name}`)
+  return fs.readFileSync(path.join(PAGES_DIR, `${name}.html`), 'utf8')
+}
+
+export const test = base.extend<{
+  context: BrowserContext
+  extensionId: string
+  openWatch: (fixture?: string) => Promise<Page>
+}>({
+  context: async ({}, use) => {
+    if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
+      throw new Error(
+        `Built extension not found at ${EXTENSION_PATH}.\n` +
+          'Build it first: `pnpm --filter @say-again/extension build` ' +
+          '(or run `pnpm --filter @say-again/extension e2e:build`).',
+      )
+    }
+
+    const context = await chromium.launchPersistentContext('', {
+      // `channel: 'chromium'` is what lets extensions load in the new headless
+      // mode (confirmed against Playwright + WXT docs). Set HEADED=1 to watch it.
+      channel: 'chromium',
+      headless: !process.env.HEADED,
+      args: [
+        `--disable-extensions-except=${EXTENSION_PATH}`,
+        `--load-extension=${EXTENSION_PATH}`,
+      ],
+    })
+
+    // Serve the local YouTube-watch snapshot for ANY youtube.com/watch
+    // navigation. Deterministic body, real youtube.com URL → content script
+    // injects, no A/B tests or ads or redesigns to fight. `?fixture=<name>`
+    // selects the snapshot file (defaults to youtube-watch).
+    await context.route('https://www.youtube.com/watch**', (route) => {
+      const name = new URL(route.request().url()).searchParams.get('fixture') ?? 'youtube-watch'
+      route.fulfill({ contentType: 'text/html', body: fixtureHtml(name) })
+    })
+
+    await use(context)
+    await context.close()
+  },
+
+  extensionId: async ({ context }, use) => {
+    // MV3: the extension id is the host segment of the service-worker URL.
+    let [serviceWorker] = context.serviceWorkers()
+    if (!serviceWorker) serviceWorker = await context.waitForEvent('serviceworker')
+    await use(serviceWorker.url().split('/')[2])
+  },
+
+  openWatch: async ({ context, extensionId }, use) => {
+    // Depending on extensionId guarantees the MV3 service worker has started
+    // before we navigate, so the content script is registered and ready.
+    void extensionId
+    await use(async (fixture?: string) => {
+      const url = fixture ? `${WATCH_URL}&fixture=${fixture}` : WATCH_URL
+      const page = await context.newPage()
+      await page.goto(url)
+      return page
+    })
+  },
+})
+
+export const expect = test.expect
+export { WATCH_URL, EXTENSION_PATH }

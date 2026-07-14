@@ -24,7 +24,20 @@ export const test = base.extend<{
   context: BrowserContext
   extensionId: string
   openWatch: (fixture?: string, videoId?: string) => Promise<Page>
+  autoResetBackend: void
 }>({
+  // Auto fixture: reset the fake backend to defaults before EVERY test, in every
+  // file, so one test's scripted responses never leak into the next. (A file-scope
+  // test.beforeEach in this shared module would only bind to the first importing
+  // spec — an auto fixture binds to all.) Runs during fixture setup, before each
+  // spec's own beforeEach, so a beforeEach may still configure the backend after.
+  autoResetBackend: [
+    async ({ request }, use) => {
+      await request.post('http://localhost:3000/__test/reset').catch(() => {})
+      await use()
+    },
+    { auto: true },
+  ],
   context: async ({}, use) => {
     if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
       throw new Error(
@@ -80,12 +93,6 @@ export const test = base.extend<{
       return page
     })
   },
-})
-
-// Reset the fake backend to its defaults before every test so one test's scripted
-// responses never leak into the next (the backend is a single shared server).
-test.beforeEach(async ({ request }) => {
-  await request.post('http://localhost:3000/__test/reset').catch(() => {})
 })
 
 export const expect = test.expect

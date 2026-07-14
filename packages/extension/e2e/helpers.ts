@@ -14,6 +14,14 @@ export async function configureBackend(request: APIRequestContext, patch: unknow
   await request.post(`${FAKE_BACKEND}/__test/config`, { data: patch })
 }
 
+/** Read the fake backend's counters + received payloads, for assertions. */
+export async function backendState(
+  request: APIRequestContext,
+): Promise<{ counts: Record<string, number>; received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] } }> {
+  const res = await request.get(`${FAKE_BACKEND}/__test/state`)
+  return res.json()
+}
+
 // The extension's background service worker — our handle for reading/seeding
 // chrome.storage.local from tests (it has the extension's chrome.* APIs).
 export async function serviceWorker(context: BrowserContext): Promise<Worker> {

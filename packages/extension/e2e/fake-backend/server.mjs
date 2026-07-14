@@ -1,33 +1,65 @@
 // Fake backend for e2e — a tiny, dependency-free stand-in for the real Hono API.
-// Playwright starts it automatically (see playwright.config.ts `webServer`), so
-// nothing needs to be launched by hand. It listens on the SAME port the extension
-// is built to call (localhost:3000, matching host_permissions + WXT_BACKEND_URL).
+// Playwright starts/stops it via `webServer`, so the whole suite runs from one
+// command with nothing to launch by hand. It listens on the SAME port the
+// extension is built to call (localhost:3000, matching host_permissions +
+// WXT_BACKEND_URL) and never touches Supabase/Google/Stripe.
 //
-// It never touches Supabase/Google/Stripe — it returns scripted responses that
-// tests configure per-case via the control API:
-//   POST /__test/reset   → restore defaults (call before each test)
-//   POST /__test/config  → shallow-merge into the config (e.g. { translate: { mode: 'unavailable' } })
+// Tests script it per-case via the control API and read counters back:
+//   POST /__test/reset   → restore defaults (auto-called before each test)
+//   POST /__test/config  → shallow-merge into state (e.g. { translate: { mode: 'unavailable' } })
+//   GET  /__test/state   → { counts, received } for assertions (e.g. exactly one refresh)
 //   GET  /__test/health  → readiness probe for Playwright
 //
-// Add real endpoints here as more Epic 2–4 client flows get covered.
+// Error envelope everywhere: { error: { code, message } }.
 import { createServer } from 'node:http'
 
 const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3000)
+const nowSec = () => Math.floor(Date.now() / 1000)
 
-function defaultConfig() {
+const USER = { id: 'user-1', email: 'test@example.com' }
+function session(accessToken) {
   return {
-    // 'ok' → 200 { translation }; 'unavailable' → 503; 'delay' → wait then 200.
-    translate: { mode: 'ok', delayMs: 0 },
+    accessToken,
+    refreshToken: `refresh-${accessToken}`,
+    expiresAt: nowSec() + 3600,
+    user: USER,
   }
 }
-let config = defaultConfig()
+
+function defaultState() {
+  return {
+    // POST /translate: 'ok' → { translation }; 'unavailable' → 503; 'delay' → wait then ok.
+    translate: { mode: 'ok', delayMs: 0 },
+    // The profile GET /profile returns (PATCH merges into it → down-sync tests).
+    profile: { native_language: null, hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
+    profileGet: { mode: 'ok' }, // 'ok' | 'unavailable' (503)
+    // GET /cards returns this array; POST/DELETE/bulk mutate it.
+    cards: [],
+    cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
+    // Auth for protected endpoints + the refresh flow.
+    //   mode: 'accept' (any bearer ok) | 'reject-until-refresh' | 'reject-always'
+    //   refreshMode: 'ok' | 'unauthenticated' (401 → sign out) | 'unavailable' (503 → keep working)
+    auth: { mode: 'accept', refreshMode: 'ok' },
+    // POST /billing/portal: 'ok' → { url }; 'not_found' → 404; 'unavailable' → 503.
+    billing: { mode: 'ok', url: 'https://billing.stripe.com/session/test' },
+    // Auth-page endpoints.
+    signin: { mode: 'ok' }, // 'ok' → session; 'invalid' → 401 unauthenticated
+    confirmEmail: { mode: 'ok' }, // 'ok' → session; 'invalid' → 401
+    signup: { mode: 'ok' }, // 'ok' → {}; 'exists' → 409-ish validation
+    // internal
+    _refreshed: false,
+    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, translate: 0, signout: 0 },
+    received: { cards: [], bulk: [], profilePatch: [] },
+  }
+}
+let state = defaultState()
 
 function sendJson(res, status, body) {
   const s = JSON.stringify(body)
   res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(s) })
   res.end(s)
 }
-const apiError = (res, status, code) => sendJson(res, status, { error: { code } })
+const apiError = (res, status, code, message = code) => sendJson(res, status, { error: { code, message } })
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function readBody(req) {
@@ -41,32 +73,139 @@ async function readBody(req) {
   }
 }
 
+// Bearer-token gate for protected endpoints. Returns true if the request may
+// proceed; false means respond 401 unauthenticated.
+function authorized(req) {
+  const bearer = (req.headers['authorization'] ?? '').replace(/^Bearer\s+/i, '').trim()
+  if (!bearer) return false
+  if (state.auth.mode === 'reject-always') return false
+  if (state.auth.mode === 'reject-until-refresh') return state._refreshed
+  return true // 'accept'
+}
+
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
   const method = req.method
 
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
+  if (pathname === '/__test/state') return sendJson(res, 200, { counts: state.counts, received: state.received })
   if (pathname === '/__test/reset' && method === 'POST') {
-    config = defaultConfig()
+    state = defaultState()
     return sendJson(res, 200, { ok: true })
   }
   if (pathname === '/__test/config' && method === 'POST') {
     const patch = await readBody(req)
-    config = { ...config, ...patch }
-    return sendJson(res, 200, { ok: true, config })
+    state = { ...state, ...patch }
+    return sendJson(res, 200, { ok: true })
   }
 
   // --- translation (Story 2.2) --------------------------------------------
   if (pathname === '/translate' && method === 'POST') {
+    state.counts.translate++
     const body = await readBody(req)
-    const t = config.translate ?? { mode: 'ok' }
+    const t = state.translate
     if (t.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
     if (t.mode === 'delay' && t.delayMs) await delay(t.delayMs)
     return sendJson(res, 200, { translation: `[${body.targetLang ?? '??'}] ${body.text ?? ''}` })
   }
 
-  // --- anything else: log (so we can add it later) + graceful not_found ----
+  // --- auth refresh (Story 3.6) — PUBLIC, no bearer ------------------------
+  if (pathname === '/auth/refresh' && method === 'POST') {
+    state.counts.refresh++
+    if (state.auth.refreshMode === 'unauthenticated') return apiError(res, 401, 'unauthenticated')
+    if (state.auth.refreshMode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    state._refreshed = true
+    return sendJson(res, 200, session(`rotated-${state.counts.refresh}`))
+  }
+
+  // --- auth page endpoints (Stories 3.1 / 3.2 / 3.3) ----------------------
+  if (pathname === '/auth/signin' && method === 'POST') {
+    if (state.signin.mode === 'invalid') return apiError(res, 401, 'unauthenticated', 'Invalid credentials')
+    return sendJson(res, 200, session('signin-access'))
+  }
+  if (pathname === '/auth/signup' && method === 'POST') {
+    if (state.signup.mode === 'exists') return apiError(res, 400, 'validation_failed', 'Email already registered')
+    return sendJson(res, 200, { ok: true })
+  }
+  if (pathname === '/auth/confirm-email' && method === 'POST') {
+    if (state.confirmEmail.mode === 'invalid') return apiError(res, 401, 'unauthenticated', 'Invalid code')
+    return sendJson(res, 200, session('confirm-access'))
+  }
+  if (pathname === '/auth/oauth/google' && method === 'POST') {
+    return sendJson(res, 200, { url: 'https://accounts.google.com/o/oauth2/fake' })
+  }
+  if (pathname === '/auth/password-reset' && method === 'POST') return sendJson(res, 200, { ok: true })
+  if (pathname === '/auth/password-update' && method === 'POST') return sendJson(res, 200, { ok: true })
+  if (pathname === '/auth/signout' && method === 'POST') {
+    state.counts.signout++
+    return sendJson(res, 200, { ok: true })
+  }
+
+  // --- everything below is PROTECTED (needs a valid bearer) ---------------
+  const isProtected =
+    pathname === '/profile' ||
+    pathname === '/profile/merge' ||
+    pathname === '/cards' ||
+    pathname.startsWith('/cards/') ||
+    pathname === '/billing/portal'
+  if (isProtected && !authorized(req)) return apiError(res, 401, 'unauthenticated')
+
+  // --- profile (Stories 3.7 / 4.x) ----------------------------------------
+  if (pathname === '/profile' && method === 'GET') {
+    state.counts.profileGet++
+    if (state.profileGet.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    return sendJson(res, 200, state.profile)
+  }
+  if (pathname === '/profile' && method === 'PATCH') {
+    const body = await readBody(req)
+    state.received.profilePatch.push(body)
+    if (typeof body.native_language !== 'undefined') state.profile.native_language = body.native_language
+    if (typeof body.hover_to_pause !== 'undefined') state.profile.hover_to_pause = body.hover_to_pause
+    return sendJson(res, 200, { ok: true })
+  }
+  if (pathname === '/profile/merge' && method === 'POST') {
+    await readBody(req)
+    return sendJson(res, 200, { ok: true })
+  }
+
+  // --- cards (Stories 3.4 / 4.2) ------------------------------------------
+  if (pathname === '/cards' && method === 'GET') {
+    state.counts.cardsGet++
+    return sendJson(res, 200, state.cards)
+  }
+  if (pathname === '/cards' && method === 'POST') {
+    state.counts.cardsPost++
+    if (state.cardsPost.mode === 'limit') return apiError(res, 403, 'limit_reached', 'Card limit reached')
+    if (state.cardsPost.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    const card = await readBody(req)
+    state.received.cards.push(card)
+    if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+    return sendJson(res, 200, { ok: true })
+  }
+  if (pathname.startsWith('/cards/') && method === 'DELETE') {
+    state.counts.cardsDelete++
+    const id = decodeURIComponent(pathname.slice('/cards/'.length))
+    state.cards = state.cards.filter((c) => c.id !== id)
+    return sendJson(res, 200, { ok: true })
+  }
+  if (pathname === '/cards/bulk' && method === 'POST') {
+    const arr = await readBody(req)
+    if (Array.isArray(arr)) {
+      state.received.bulk.push(...arr)
+      for (const card of arr) if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+    }
+    return sendJson(res, 200, { ok: true })
+  }
+
+  // --- billing (Story 4.3) ------------------------------------------------
+  if (pathname === '/billing/portal' && method === 'POST') {
+    if (state.billing.mode === 'not_found') return apiError(res, 404, 'not_found')
+    if (state.billing.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    return sendJson(res, 200, { url: state.billing.url })
+  }
+
+  // --- unhandled: log + graceful not_found --------------------------------
   console.log(`[fake-backend] unhandled ${method} ${pathname}`)
   return apiError(res, 404, 'not_found')
 })

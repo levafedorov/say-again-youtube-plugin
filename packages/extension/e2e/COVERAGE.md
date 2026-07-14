@@ -106,6 +106,21 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 |---|---|
 | translation › a captured phrase shows its translation | With a native language set, capturing a phrase fetches `/translate` (fake backend) and the card shows the translation. |
 | translation › a backend 503 shows "Translation unavailable" and does not block Save | Fake backend 503 → the card shows the non-blocking "Translation unavailable" affordance; Save still works. |
+| translation › saving after the translation loads stores it as done | Save after the translation arrives → stored card has `translation` + `translation_status: done`. |
+| translation › saving while the translation is still loading stores it as pending | Save during a delayed translation → stored card is `pending`, `translation: null`, save-time `translation_lang` recorded. |
+
+### Story 2.4 — first-run language prompt — `firstrun.spec.ts`
+| Test | Verifies |
+|---|---|
+| firstrun › opens on the first capture and sends no translation request | No native language → the first capture opens the prompt; no `/translate` call. |
+| firstrun › confirming a language closes the prompt and translates in that language | Pick a language in the picker + Confirm → prompt closes, translation fires in that language. |
+| firstrun › dismissing the prompt keeps the card and sends no request | Dismiss → prompt closes, phrase card stays, no `/translate` call. |
+
+### Story 2.5 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+| Test | Verifies |
+|---|---|
+| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
+| keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

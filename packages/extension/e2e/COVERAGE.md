@@ -122,6 +122,17 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | keyboard › typing in the language picker does not leak keys to the page | Keys typed in the picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
 | keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
+### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`
+A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+| Test | Verifies |
+|---|---|
+| signed-in › signed out shows the Sign in / Sign up entry | Anonymous → the sidebar header shows the sign-in entry. |
+| signed-in › a free account shows the menu with Go Pro and Sign out | Free session → "Account menu" → email + "Go Pro" + "Sign out", no "Manage subscription". |
+| signed-in › a pro account shows Manage subscription (not Go Pro) and the PRO badge | Pro session (cloud profile active) → "Pro account menu" → "Manage subscription", no "Go Pro". |
+| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → header reverts to sign-in and `local:cards` is emptied (DD-09). |
+| signed-in › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language + hover-to-pause → the settings panel reflects them. |
+| signed-in › settings go read-only when the profile is unreachable (offline) | `GET /profile` 503 → "Settings are read-only while offline." + disabled switch. |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |

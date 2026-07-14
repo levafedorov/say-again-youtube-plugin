@@ -145,6 +145,35 @@ export async function readCards(context: BrowserContext): Promise<SeedCard[]> {
   return (all.cards as SeedCard[]) ?? []
 }
 
+// Seed a signed-in session directly into storage so tests don't have to drive the
+// real auth flow. Writes `auth-session` (drives signedIn/email) + `profile-cache`
+// (drives isPro / settings). NOTE: for a pro user, also point the fake backend's
+// GET /profile at an active profile — the worker re-fetches it on mount and the
+// cache is overwritten by that response. See configureBackend({ profile: … }).
+export async function seedSignedIn(
+  context: BrowserContext,
+  opts: { pro?: boolean; userId?: string; email?: string; nativeLanguage?: string | null; hoverToPause?: boolean } = {},
+): Promise<void> {
+  const pro = opts.pro ?? false
+  const session = {
+    accessToken: 'seed-access-token',
+    refreshToken: 'seed-refresh-token',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: opts.userId ?? 'user-1', email: opts.email ?? 'test@example.com' },
+  }
+  const profile = {
+    native_language: opts.nativeLanguage ?? null,
+    hover_to_pause: opts.hoverToPause ?? false,
+    subscription_status: pro ? 'active' : 'free',
+    card_limit: pro ? null : 100,
+  }
+  await storageSet(context, {
+    'auth-session': session, // no version metadata on this item
+    'profile-cache': profile,
+    'profile-cache$': { v: 1 },
+  })
+}
+
 // Seed local:settings. Setting a native_language matters for capture tests:
 // without one, the first-run language prompt opens with a full-viewport backdrop
 // (z-index 2) that sits over the phrase card (z-index 1) and intercepts the Save

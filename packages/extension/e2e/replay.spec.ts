@@ -35,4 +35,45 @@ test.describe('replay from the phrase card (1.3)', () => {
     // Non-blocking: the card stays open so the user can try again.
     await expect(page.getByRole('button', { name: '▶ Play' })).toBeVisible()
   })
+
+  // A source-less <video> still holds an assigned currentTime (the HTML "default
+  // playback position"), so we can assert the seek target directly.
+  test('Play seeks the video to the fallback timestamp (no transcript)', async ({ openWatch }) => {
+    const page = await openWatch('youtube-watch-player')
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+    // Player at t=10; with no transcript, replay time = currentTime - 0.75 (fallback head-start).
+    await page.evaluate(() => {
+      ;(document.querySelector('video') as HTMLVideoElement).currentTime = 10
+    })
+    await selectCaption(page)
+    await page.getByRole('button', { name: '▶ Play' }).click()
+
+    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
+    expect(t).toBeCloseTo(9.25, 2)
+  })
+
+  test('Play seeks to the spoken time from the transcript (timedtext)', async ({ openWatch }) => {
+    const page = await openWatch('youtube-watch-player')
+    // Wait for the app (the timing source registers its window 'message' listener
+    // in onMounted) before posting the sniffer's transcript body.
+    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.evaluate(() => {
+      window.postMessage(
+        {
+          source: 'sayagain-sniffer',
+          type: 'timedtext-body',
+          body: JSON.stringify({
+            events: [{ tStartMs: 5000, segs: [{ utf8: 'Hello there general Kenobi' }] }],
+          }),
+        },
+        '*',
+      )
+    })
+    await selectCaption(page)
+    await page.getByRole('button', { name: '▶ Play' }).click()
+
+    // Word spoken at 5000 ms → replay = 5.0 − 0.3 head-start = 4.7 s.
+    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
+    expect(t).toBeCloseTo(4.7, 1)
+  })
 })

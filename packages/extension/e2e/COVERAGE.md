@@ -27,6 +27,7 @@ extension's service worker (in place of manual DevTools inspection).
 | `youtube-watch.html` | No player element | Degraded state (no captions/player). |
 | `youtube-watch-player.html` | `#movie_player` + `<video>` + one caption line | The main capture/replay/save fixture. |
 | `youtube-watch-player-novideo.html` | `#movie_player` + caption, **no** `<video>` | Replay-failure path (seek finds no video). |
+| `youtube-watch-player-playing.html` | Player + caption + a `<video>` playing a live canvas MediaStream | Hover-to-pause behavior (real, shared paused state). |
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
 
 ## Coverage by story
@@ -52,7 +53,8 @@ extension's service worker (in place of manual DevTools inspection).
 |---|---|
 | replay › Play keeps the card open and shows no error when the player is present | Play (with `<video>` present) leaves the card open, no error; repeated Play too. |
 | replay › Play shows a non-blocking error when the player video is missing | No `<video>` → "Couldn't replay — player not found."; card stays open. |
-| *(actual seek to the phrase time — needs a playable video; not yet covered)* | — |
+| replay › Play seeks the video to the fallback timestamp (no transcript) | With no transcript, `video.currentTime` becomes `capture time − 0.75` (fallback head-start). |
+| replay › Play seeks to the spoken time from the transcript (timedtext) | A posted `sayagain-sniffer` transcript body → `video.currentTime` = spoken time − 0.3 (proves the json3 timing pipeline end-to-end). |
 
 ### Story 1.4 — save to local storage — `save.spec.ts`
 | Test | Verifies |
@@ -74,17 +76,27 @@ extension's service worker (in place of manual DevTools inspection).
 | sidebar › Play on a card from another video navigates to that video | Cross-video Play → full navigation to that video's URL. |
 | sidebar › dangerous characters in a card render as literal text | Seeded `< > & "` renders as text in the sidebar. |
 
-### Story 1.6 — settings panel — `settings.spec.ts`
+### Story 1.6 — settings panel & hover behavior — `settings.spec.ts`, `hover.spec.ts`
 | Test | Verifies |
 |---|---|
 | settings › opens with hover-to-pause OFF by default | Settings panel shows "Hover to pause"; the Reka switch is unchecked. |
 | settings › toggling hover-to-pause persists and survives reload | Toggle → switch checked + `local:settings.hover_to_pause = true`; restored ON after reload. |
-| *(hover actually pausing/resuming the video — needs a playable video; not yet covered)* | — |
+| hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
+| hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
 
-## Known gaps (need a playable-video fixture, out of this pass)
+## Notes on media
 
-- Story 1.3 — the real seek (video jumps to the phrase time).
-- Story 1.6 — hover-to-pause **behavior** (video pauses on hover, resumes on leave).
+`hover.spec.ts` and the two replay-seek tests use real media behavior:
+- A **source-less `<video>` still holds an assigned `currentTime`** (HTML default
+  playback position), so replay seek is asserted without any media file.
+- `play()` on a source-less `<video>` **never settles** (don't `await` it) and
+  its `paused` state isn't meaningful — so hover-to-pause uses a `<video>` fed by
+  a live **canvas `captureStream()`**, whose native paused/play state is real and
+  shared with the extension's isolated world. The context launches with
+  `--autoplay-policy=no-user-gesture-required` so it starts playing.
 
-A source-less `<video>` doesn't hold `currentTime` or a meaningful `paused`
-state, so these stay manual until a small playable media fixture is added.
+## Still out of this pass (need a fake backend)
+
+Epics 2–4 client flows (translation, pending retry, token refresh, upgrade/portal
+tabs) — see the coverage-map artifact. These need a local fake backend on
+`localhost:3000` returning scripted responses.

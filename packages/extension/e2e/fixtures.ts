@@ -42,6 +42,9 @@ export const test = base.extend<{
       args: [
         `--disable-extensions-except=${EXTENSION_PATH}`,
         `--load-extension=${EXTENSION_PATH}`,
+        // Let the hover-to-pause fixture's <video> start playing without a user
+        // gesture, so hovering can pause it (Story 1.6 behavior).
+        '--autoplay-policy=no-user-gesture-required',
       ],
     })
 

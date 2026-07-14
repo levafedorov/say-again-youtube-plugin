@@ -58,17 +58,14 @@ mapped to the MVP story, plus the helper/fixture reference.
 
 ## Not yet covered (next steps)
 
-- **Playable-video fixture** unlocks the two known gaps: the real replay seek
-  (Story 1.3 — `<video>` jumps to the phrase time) and hover-to-pause behavior
-  (Story 1.6). A source-less `<video>` won't hold `currentTime`/`paused`. For the
-  seek, also post the sniffer message
-  `{ source: 'sayagain-sniffer', type: 'timedtext-body', body: <json3 string> }`
-  before selecting to drive a deterministic timestamp.
 - Epics 2–4 client flows against a **local fake backend** (translation, pending
   retry, token refresh, upgrade/portal tabs) — see the coverage map artifact.
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —
   their failure means YouTube changed its markup, not that the build broke.
 - Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
+
+Epic 1's client-side scenarios are covered, including replay seek and
+hover-to-pause behavior (see `COVERAGE.md` → "Notes on media").
 
 ## Known issue found here
 

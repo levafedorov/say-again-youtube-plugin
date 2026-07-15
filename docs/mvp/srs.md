@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-06-16 | **Status:** Approved
+**Updated:** 2026-07-14 | **Status:** Approved
 
 ---
 
@@ -10,11 +10,15 @@ This document defines the system requirements for the **MVP stage** of SayAgain.
 Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target/srs.md` for traceability. Gaps in the sequence are deferred features. MVP-specific acceptance criteria are numbered from AC-49.
 
 **In scope**
-- Phrase capture from YouTube subtitles with instant translation at the moment of selection
-- Replay of captured phrases using YouTube's existing player
+- Phrase capture from YouTube subtitles with instant translation at the moment of selection, via a **capture popup** over the video
+- Replay of captured phrases using YouTube's existing player; on-demand **Loop** (plain-button repeat) of a phrase / the current line
 - Persistent phrase storage (local for anonymous users, cloud for registered users)
-- Sidebar phrase list with "current video only" filter
-- Hover-to-pause and native-language settings
+- **Cards panel** — a slide-in saved-cards surface with a "current video only" filter, opened from a control-bar Cards button
+- **Player notices** — over-the-video banners for save / no-subtitles / limit / offline states
+- **First-capture hint** — a one-time invitation to the core capture gesture
+- **Rolling subtitle strip with karaoke word-highlight**, capture directly from the strip, with a never-worse-than-native fallback floor (see §4.13)
+- Hover-to-pause (default **On**) and native-language settings
+- Restyled settings, authentication, and upgrade surfaces (settings as an in-page window with a language sub-screen; auth and upgrade as standalone full pages)
 - Optional account creation and cloud sync (Supabase)
 - Subscription via Stripe to lift the 100-card limit
 
@@ -27,6 +31,12 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 - Multi-device offline merge and SRS-state conflict resolution
 - 30-day archival / grace period after cancellation
 - Safari support; mobile browsers; other video platforms
+
+**Out of scope — deferred from the minimalist redesign pass** (see `considerations.md` T-50–T-53)
+- Dashboard / opening cards when no video is playing, from the YouTube home feed (T-50)
+- Light/dark theme switching for page-level surfaces; surfaces over the dark video stay dark (T-51)
+- Microphone / speak-aloud pronunciation practice (T-52)
+- Automatic looping / auto-repeat with timing calibration — Loop and repeat ship as plain buttons only (T-53)
 
 ---
 
@@ -64,14 +74,27 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 
 ### 4.1 Phrase Capture
 
-The system shall detect text selection within YouTube subtitle elements and display a phrase card overlay.
+The system shall detect text selection within the subtitles (the native caption line or the plugin's rolling subtitle strip, §4.13) and display a **capture popup** over the video.
 
-- The system shall trigger a phrase card within 500 ms of text selection in an active subtitle.
-- The phrase card shall expose three actions: Replay, Save, and Dismiss.
-- The phrase card shall not obstruct YouTube video controls.
-- The system shall dismiss the phrase card on a single click outside it or on Esc keypress.
+- The system shall trigger the capture popup within 500 ms of text selection in an active subtitle.
+- The capture popup shall expose four actions: **Play again (replay), Loop, Save, and Dismiss**. Loop replays the phrase repeatedly until the user stops it.
+- The capture popup's action pill shall be **tinted blue** to tie it visually to the highlighted selection (as distinct from the white control-bar pill that acts on the whole line, §4.13). No text labels are added to the icon buttons beyond the instant hover labels (DD UX-DR-05).
+- The capture popup shall wrap a long phrase and its translation up to **3 lines** at a fixed width (~330 px).
+- The capture popup shall not obstruct YouTube video controls.
+- The system shall dismiss the capture popup on a single click outside it or on Esc keypress.
+- The capture popup floats over the plugin's rolling subtitle strip (§4.13); its exact anchoring is finalized from the subtitle spike outcome (see DD).
 - When hover-to-pause is enabled, the system shall pause video playback when the cursor enters the subtitle area.
 - The system shall resume playback when the cursor leaves the subtitle area.
+
+**Inline choose-language chip (§4.1a — no language set)**
+- If no native language is set, the capture popup shall still open on selection and let the user save; in place of the translation it shall show a quiet **"Choose language"** chip (not a blocking window). Tapping the chip opens the language picker; the card is saved and its translation filled once a language is chosen (pairs with the "Set language to translate" card state, §4.3).
+
+**Instant hover labels**
+- Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header shall show an **instant styled label below the button on hover**, with the native `title` tooltip kept as the accessibility baseline (DD UX-DR-05).
+
+**First-capture hint (onboarding)**
+- On first playback, the system shall show a **one-time** first-capture hint — a soft blue coach pill "Select a phrase to save it" with a text-caret icon and an arrow toward the subtitle, gently bobbing — that invites the user to the core capture gesture.
+- The hint shall disappear permanently after the user's first save or when dismissed, and shall add **no permanent UI** at rest.
 
 ### 4.2 Replay
 
@@ -80,9 +103,9 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 - The system shall seek the player to the phrase timestamp (±1 second) and resume playback.
 - The system shall never re-download or buffer video content independently of YouTube's player.
 
-### 4.3 Phrase List (Sidebar)
+### 4.3 Cards Panel
 
-The system shall persist and display saved phrase cards in a sidebar panel accessible while watching YouTube.
+The system shall persist and display saved cards in a **cards panel** accessible while watching YouTube.
 
 **Data**
 - The system shall store each saved phrase together with its translation, the source video, the exact moment it was spoken, the save date, and whether its translation is complete.
@@ -90,20 +113,24 @@ The system shall persist and display saved phrase cards in a sidebar panel acces
 - The system shall support permanent deletion of individual cards.
 - For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
 - The system shall block new saves and notify the user when the 100-card limit is reached.
+- A card whose translation was deferred because no language was set shall show **"Set language to translate"** and be filled with a translation once a language is chosen (pairs with the inline choose-language chip in the capture popup, §4.1a).
 
-**Sidebar panel**
-- The sidebar shall display saved phrase cards from all videos.
-- The sidebar shall include a "Current video only" toggle that filters the list to cards captured from the video currently being watched.
-- The "Current video only" toggle shall update automatically when the user navigates to a different video.
+**Cards panel**
+- The cards panel is a **slide-in overlay that takes no permanent layout space**: it slides in over the video from the right while watching, and over the page recommendations from the page's right edge on a full watch page.
+- The cards panel shall be opened and closed from a **Cards button in the player control bar**, which carries a **count badge** showing how many cards the user has.
+- The cards panel header shall contain: the **"Current video only"** filter, **Settings** (gear), **Account** (Sign-in link / avatar dropdown, per DD-09), and **Close**.
+- The cards panel shall display saved cards from all videos.
+- The "Current video only" toggle shall filter the list to cards captured from the video currently being watched, and shall update automatically when the user navigates to a different video.
+- The cards panel shall show a **footer status line** with a fixed priority: **limit → no-subtitles → offline**; in the normal ("auto") state it shows the card count and a quiet Go Pro (not shown at 0 cards). This footer is the quiet, always-on counterpart to the over-video player notices (§4.12).
 
 ### 4.6 Translation
 
-The system shall automatically display a translation of the selected phrase when the phrase card opens.
+The system shall automatically display a translation of the selected phrase when the capture popup opens.
 
-- Translation shall appear on the phrase card at the moment of selection, before the user decides to save.
+- Translation shall appear in the capture popup at the moment of selection, before the user decides to save.
 - Translation shall be rendered in the user's configured native language (see 4.10 Settings).
 - Translation shall be fetched through the backend proxy and cached to avoid redundant requests.
-- The translation shall be stored alongside the phrase when saved, so it is available in the sidebar without a second API call.
+- The translation shall be stored alongside the phrase when saved, so it is available in the cards panel without a second API call.
 - If the translation service is unavailable at save time, the card shall be saved immediately and marked as awaiting translation. The system shall automatically retry and fill in the translation when the service becomes available.
 - Cards awaiting translation shall display a visual indicator until the translation is filled.
 
@@ -132,36 +159,61 @@ The system shall enforce tier-based card limits and manage subscription state vi
 - The system shall reflect an active subscription by removing the card limit for that account.
 - The system shall let a subscribed user manage or cancel the subscription themselves by opening the payment provider's billing portal (Stripe Customer Portal) from the extension; no in-extension billing form is provided. A cancellation made there flows back through the same subscription webhook.
 - When a subscription ends, the system shall revert the account to the free tier. Existing cards remain accessible; new saves are blocked while the account is over the 100-card limit.
+- The **Upgrade** action shall be presented on a **standalone full-page upgrade screen** whose single primary CTA reflects the three account states: guest → "Sign in and get Pro" (routes to auth first); free → "Get Pro" (opens the Stripe Payment Link); Pro → "Pro is active" + "Manage subscription" (opens the Stripe Customer Portal). This is a presentation change only — no new billing logic; payment and management remain on external Stripe pages (unchanged).
+  - `[PLACEHOLDER]` The upgrade page's price and its "What you get with Pro" copy are placeholders pending a product decision; they must be finalized before release and must not read as gating cloud storage, which is available to free registered users too.
 - **Deferred:** archival of cards above 100 and the 30-day resubscription grace period are target-stage features and are not implemented in MVP.
 
 ### 4.10 Settings
 
-The system shall expose a user-configurable settings panel accessible from the YouTube sidebar.
+The system shall expose a user-configurable settings surface accessible while watching a video.
 
-- The settings panel shall be accessible from the YouTube sidebar while watching a video.
+- Settings shall be opened from the **cards panel header (gear)** while watching a video, presented as a **centered in-page window over a dimmed background**.
 - Settings changes shall take effect immediately without requiring a page reload.
 - Settings shall be persisted in browser extension storage and survive page reloads and browser restarts.
-- For registered users, settings shall sync to the cloud alongside phrase data.
+- For registered users, settings shall sync to the cloud alongside phrase data (read-only while offline).
 - The system shall expose the following configurable options:
 
 | Setting | Options | Default |
 |---|---|---|
 | Native language | Searchable supported-language list | None (prompt on first use) |
-| Hover-to-pause | On / Off | Off |
+| Hover-to-pause | On / Off | **On** |
 
 - The native language setting controls the target language for all translations displayed in the extension.
-- The supported-language list is a fixed set defined by the system. The picker shall let the user type to filter the list (the set of languages is long), and shall only offer languages the system can translate to.
-- If no native language is configured, the system shall prompt the user to choose it from the supported-language list on their first phrase selection, before the translation is shown. There is no automatic detection or pre-filled suggestion in MVP.
+- The supported-language list is a fixed set defined by the system. Choosing a language opens a **language sub-screen inside the settings window** with a back arrow; the picker lets the user type to filter the list (the set of languages is long), shows each language in its native script plus its English name with a check on the current one, and shall only offer languages the system can translate to.
+- If no native language is configured, the system shall prompt the user to choose it from the supported-language list on their first phrase selection, before the translation is shown (first-run "Choose your language" window over the video). There is no automatic detection or pre-filled suggestion in MVP.
+- **Hover-to-pause defaults to On** so the moving subtitle can actually be selected; it pairs with the first-capture hint (§4.1), which teaches *why* while the default enables *how*.
+
+### 4.12 Player Notices
+
+The system shall show a **banner notice over the player** (top center, styled like YouTube's own notices) for these states, using the shared state color language (DD UX-DR-11):
+
+- **No subtitles** — amber; blocks capture; stays until subtitles are available. Text only, no "turn on CC" button.
+- **Limit reached** — amber, with Go Pro.
+- **Offline** — gray; may auto-clear on reconnect.
+- **Saved** — green; auto-hides after ~2 s.
+
+- The banner **complements** the cards-panel footer status (§4.3): the footer is a quiet always-on indicator; the banner is a visible over-video notice. The wording is shared across the capture popup, the footer, and the banner ("one language").
+
+### 4.13 Rolling Subtitles & Karaoke
+
+The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The exact strip anchoring/scroll mechanism (how the strip sits under the header and scrolls with the player) is **to be finalized from the subtitle spike outcome** (see DD); the requirements below are surface-neutral.
+
+- **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
+- **Karaoke word-highlight.** On auto-generated (ASR) captions the current word shall be highlighted (warm-sand `#ecc79c` pill) as it is spoken. On manual captions, per-word timing may be unavailable; the system shall degrade to a **line-level** highlight.
+- **Capture from the strip.** Selecting a phrase from the rolling strip shall open the capture popup exactly as selecting from the native caption line does (§4.1). The capture popup floats over the strip.
+- **Whole-line shadowing.** A **white control-bar pill** shall act on the whole current line (as distinct from the blue capture-popup pill that acts on a picked fragment).
+- **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → line-level strip from caption appearance time → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`). A no-captions video is covered by the "no subtitles" player notice (§4.12).
 
 ---
 
 ## 5. Non-functional Requirements
 
 ### Performance
-- The phrase card overlay must appear within 500 ms of text selection.
+- The capture popup must appear within 500 ms of text selection.
 - When hover-to-pause is enabled, the video must pause within 300 ms of the cursor entering the subtitle area.
 - Same-video replay: seek must complete and playback must begin within 1 second.
-- Translation must appear on the phrase card within 500 ms for a cached result and within 2 seconds for a fresh request. A loading indicator must be shown while the request is in flight.
+- Translation must appear in the capture popup within 500 ms for a cached result and within 2 seconds for a fresh request. A loading indicator must be shown while the request is in flight.
+- Steady-state karaoke highlighting (§4.13) must not introduce visible jank and must keep the content-script memory within the ≤50 MB budget on a long (1-hour) video.
 - The content script memory footprint must not exceed 50 MB during a typical YouTube session.
 - All sync and translation API calls must be non-blocking; no background network request may freeze the extension UI.
 
@@ -170,7 +222,7 @@ The system shall expose a user-configurable settings panel accessible from the Y
 - If the translation service is unavailable, the extension must still allow phrase capture and save; the translation is filled in automatically when the service recovers (see 4.6).
 - If cloud sync is unavailable, the extension must continue to function fully using local storage; sync resumes automatically when connectivity is restored, with no local changes lost.
 - When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay.
-- If the content script cannot detect subtitle elements, the sidebar must display a "Subtitles not detected" message.
+- If the content script cannot detect subtitle elements, the system must surface the state in **both** the cards-panel footer ("No subtitles here") **and** a player banner ("No subtitles here — turn on subtitles to save phrases", §4.12).
 - The extension must handle YouTube DOM changes and SPA navigation without crashing.
 - All existing phrase cards must remain accessible after an extension update; schema changes must be handled via migration without data loss.
 
@@ -192,23 +244,23 @@ The system shall expose a user-configurable settings panel accessible from the Y
 
 | ID | Criterion |
 |---|---|
-| AC-01 | Selecting text in an active YouTube subtitle triggers a phrase card overlay within 500 ms. |
+| AC-01 | Selecting text in an active subtitle (native caption line or rolling strip) triggers the capture popup within 500 ms. |
 | AC-02 | Pressing Replay seeks the player to the phrase timestamp (±1 second) and resumes playback. |
 | AC-03 | Pressing Save stores the phrase with its translation, source video, the exact moment it was spoken, and the save date. |
 | AC-04 | The saved phrase list displays all saved cards in reverse-chronological order. |
-| AC-05 | Clicking a phrase card in the list navigates to the video at the correct timestamp and plays it. |
+| AC-05 | Clicking a saved card in the cards panel navigates to the video at the correct timestamp and plays it. |
 | AC-06 | Deleting a phrase card removes it permanently from storage. |
-| AC-07 | The phrase card overlay does not block video controls and can be dismissed with a single click or Esc. |
+| AC-07 | The capture popup does not block video controls and can be dismissed with a single click or Esc. |
 | AC-13 | When hover-to-pause is enabled, hovering over the subtitle area pauses the video within 300 ms. |
 | AC-14 | Moving the cursor away from the subtitle area resumes playback from the paused position. |
-| AC-15 | When the 100-card limit is reached, the Save action is disabled and a limit indicator is shown to the user. |
+| AC-15 | When the 100-card limit is reached, the Save action is disabled and the limit is shown in three coordinated places — the capture popup (Save dimmed + quiet "You've saved 100 cards" + Go Pro), the cards-panel footer (amber + Go Pro), and a player banner (amber + Go Pro). Play again and Loop stay active. |
 | AC-20 | Signing in for the first time uploads all local storage cards to the user's cloud account. |
 | AC-21 | First-sign-in upload skips cards that already exist in the account (the same phrase from the same video moment); no duplicates appear. |
-| AC-37 | The settings panel is accessible from the YouTube sidebar while watching a video. |
+| AC-37 | Settings are accessible from the cards-panel header (gear) while watching a video, opening as a centered in-page window over a dimmed background. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
-| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the searchable supported list (type to filter) before the phrase card shows a translation. No automatic detection or pre-fill. |
-| AC-49 | The phrase card displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
+| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the searchable supported list (type to filter), presented as a "Choose your language" window over the video, before the capture popup shows a translation. Close/Esc must not trap the user. No automatic detection or pre-fill. |
+| AC-49 | The capture popup displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
 | AC-51 | Subscribing via the Stripe Payment Link (while signed in) removes the 100-card limit for the account after the webhook confirms payment. A signed-out user invoking Upgrade is routed to sign-up / sign-in first. |
 | AC-52 | A signed-in user stays signed in across token expiry without re-entering credentials; the extension signs the user out only on explicit Sign out or an unrecoverable session. |
@@ -217,8 +269,20 @@ The system shall expose a user-configurable settings panel accessible from the Y
 | AC-55 | A user who signed up with email and password can request a password-reset code by email and set a new password by entering that code, after which they can sign in with the new password. |
 | AC-56 | A user can sign up and sign in with Google; after sign-in, cards load from the cloud account exactly as for an email/password account. |
 | AC-57 | An email/password sign-up cannot sign in until the code from the confirmation email is entered; the first-sign-in local→cloud upload runs only after that first confirmed sign-in. |
-| AC-58 | The "Current video only" toggle filters the sidebar to cards from the current video and updates automatically when the user navigates to a different video. |
+| AC-58 | The "Current video only" toggle filters the cards panel to cards from the current video and updates automatically when the user navigates to a different video. |
 | AC-59 | A card saved while translation was unavailable (`pending`) shows a pending indicator and is automatically filled with a translation, in the language stored on the card, once the service is reachable again. |
 | AC-60 | For a registered user, a settings change (native language, hover-to-pause) is persisted to the cloud and is reflected after signing in on another device. |
-| AC-61 | For anonymous and free registered users, the sidebar displays the number of saved cards remaining before the 100-card limit, and the count updates as cards are saved or deleted. |
+| AC-61 | For anonymous and free registered users, the cards panel displays the number of saved cards remaining before the 100-card limit, and the count updates as cards are saved or deleted. |
 | AC-62 | When hover-to-pause is turned off in settings, hovering over the subtitle area does not pause the video; turning it on restores the pause-on-hover behavior. |
+| AC-63 | On a fresh install, hover-to-pause is **On by default**. |
+| AC-64 | The first-capture hint appears once on first playback, can be dismissed, and never reappears after the first save or dismissal; it leaves no permanent UI at rest. |
+| AC-65 | The capture popup exposes Play again, Loop, Save, and Dismiss; Loop replays the phrase repeatedly until stopped. |
+| AC-66 | With no native language set, the capture popup shows a "Choose language" chip in place of the translation; tapping it opens the language picker; the user can still save the card. |
+| AC-67 | A card saved before a language was set shows "Set language to translate" and is filled with a translation once the language is chosen. |
+| AC-68 | The player banner shows the no-subtitles / limit / offline / saved states with the correct color; the "saved" banner auto-hides after ~2 s; the no-subtitles banner is text-only (no "turn on CC" button). |
+| AC-69 | The cards panel slides in over the video (and over page recommendations on a full watch page), takes no permanent layout space, and is opened/closed from a control-bar Cards button that shows the card count. |
+| AC-70 | The cards-panel footer status follows the priority limit → no-subtitles → offline. |
+| AC-71 | Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header show an instant styled label below the button on hover, with the native `title` tooltip kept as the accessibility baseline. |
+| AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
+| AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
+| AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |

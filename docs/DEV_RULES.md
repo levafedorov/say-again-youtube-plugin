@@ -1,0 +1,236 @@
+# Development Rules
+
+Updated: 2026-07-15
+Status: Proposed — becomes binding when `_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md` completes.
+
+Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
+This file governs **how work is planned, built, reviewed and merged** — for every epic and
+every story from here on, regardless of subject matter.
+
+These rules are deliberately short. A rule that is not enforceable by a script, a CI check, a
+BMAD override, or a review question is a wish, not a rule — see §12.
+
+---
+
+## 1. Principles
+
+1. **One fact, one home.** Every requirement, decision and status has exactly one definition
+   site. Everything else cites it. Duplication is a defect.
+2. **Derive, don't mutate.** Shared state is generated from per-item files. Two parallel
+   workers never write the same file.
+3. **Commit what we author; ignore what we install.** Our rules, overrides and scripts are
+   source and live in git. Vendored libraries are dependencies and do not.
+4. **Isolation over coordination.** Two tracks must not need to agree on anything while
+   running.
+5. **Optimize for a cold context.** A fact should cost one grep, not a whole-file read.
+6. **Discovery is normal, not failure.** Integration problems surface when a surface exists.
+   Spikes and reality-checks are cheap guidance, never mandatory gates.
+
+---
+
+## 2. The pipeline
+
+Every change enters the system through the same path. Each stage has one owner and one output.
+
+```
+intent (Lev)
+  → docs/mvp/urs.md          user need — gets a UN-xx
+  → docs/mvp/srs.md          system requirement — gets FR-xx / NFR-xx / A-xx / AC-xx
+  → docs/mvp/dd.md           design decision — gets a DD-xx   (only if architectural)
+  → docs/mvp/ux.md           UX requirement — gets a UX-DR-xx (only if it has a surface)
+  → epics.md                 epic + story breakdown — CITES ids, DEFINES none
+  → story file               one story, one file, Status: ready-for-dev
+  → branch + worktree        story/<story_key>
+  → code + tests             on that branch only
+  → review                   on that branch only
+  → merge to trunk           = done
+```
+
+**Rules:**
+
+- **Nothing enters a story that is not first a requirement with an ID.** The one exception is
+  the story's own "acceptance criteria required to leave the system working" block — the dev
+  agent owns those, and they must stay small enough to fit in that block. If they don't, they
+  are a requirement and belong in `srs.md`.
+- **`epics.md` defines nothing.** It breaks work down and cites IDs. If a fact exists only in
+  `epics.md`, that is a bug.
+- **Requirements flow forward only.** Changing a story never changes what was required.
+  Changing what is required goes back to §7.
+
+---
+
+## 3. Trunk, branches, worktrees
+
+- **`main` is the only trunk.** It is always releasable-in-intent, always green, and is the
+  base for every branch and every diff.
+- Branch namespaces — no others:
+  - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
+  - `spike/<slug>` — throwaway (§8). Messy commits are fine.
+  - `docs/<slug>` — documentation-only work.
+- **One story = one branch = one worktree = one commit** on merge, `--no-ff`.
+  Review fixes stay on the branch.
+- Worktrees live at `../say-again-<branch-slug>`. Created only via `wt new`, never by hand.
+- **The merge into `main` is what marks a story `done`.** Nothing else does.
+- **Pruning is part of merging.** `wt done` removes the worktree and deletes the branch local
+  and remote. A merged branch that still exists is an error, not history.
+
+---
+
+## 4. Multi-track
+
+A **track** is: one branch + one worktree + one agent + one declared surface. Tracks are
+designed to be independent; if two tracks need to coordinate at runtime, they were scoped
+wrong.
+
+**Rules:**
+
+1. **Declare the surface.** Every story file names the subsystem/files it owns, in its
+   frontmatter (`surface:`). Two concurrent tracks **must** have disjoint surfaces. If they
+   overlap, they serialize — no exceptions, no "we'll be careful".
+2. **Never write shared or generated state on a track.** The sprint index, and anything else
+   marked generated, is written on the trunk only. A track writes its own story file and its
+   own code.
+3. **Forward-merge, don't diverge.** Every active track merges `main` into itself after each
+   trunk merge, or daily, whichever is sooner. A track that has not seen the trunk in a week
+   is a merge incident waiting to happen.
+4. **Declare the convergence point before starting.** A track states up front where it merges
+   and what "acceptable to merge" means. A track without a stated endpoint is a hobby.
+5. **Bound concurrency by review capacity, not by ambition.** Lev is the reviewer for product
+   and visual decisions and cannot be parallelized. Default ceiling: 2–3 tracks, of which at
+   most one requires live visual review. Doc and spike tracks are cheap; story tracks are not.
+6. **Track types and what they may touch:**
+   - *Story track* — product code + its tests + the docs its change invalidates (§7).
+   - *Spike track* — anything, because none of it merges (§8).
+   - *Docs track* — `docs/` and `_bmad-output/` only, never product code.
+
+---
+
+## 5. Story contract
+
+A story file is the unit of work and the unit of memory. It must carry:
+
+- `Status:` frontmatter — **the single source of truth for status** (§6).
+- `surface:` frontmatter — what it owns (§4.1).
+- `baseline_commit:` frontmatter — the trunk commit it branched from.
+- Acceptance criteria: cited spec IDs, plus story-local checks numbered
+  **`AC <story>.<n>`** (e.g. `AC 4.3.1`) — never a bare `AC 3`, which collides with spec-level
+  `AC-3`.
+- A **scope fence** — what this story is *not*. The fence is binding (§7).
+- References to the `docs/` sections it implements.
+
+Story files are **append-only history** once merged. They are never retrofitted.
+
+---
+
+## 6. Status protocol
+
+- **The story file's `Status:` is the truth.** Nothing else.
+- **The sprint index is generated**, never hand-edited, and regenerated on the trunk.
+- Transitions are **monotonic**: `backlog → ready-for-dev → in-progress → review → done`.
+  Status never regresses; a rejected review returns the story to `in-progress`, which is not a
+  regression because `done` was never reached.
+- Epic status is derived from its stories. Nobody sets it by hand.
+- **No narrative in machine files.** Decisions and history go to `_bmad-output/decision-log.md`
+  and the retros. A YAML file carries no prose.
+
+---
+
+## 7. Change protocol (agile)
+
+Change is expected. The rule is not "resist change" — it is **land change at the right
+altitude, once**. Classify by what the change actually invalidates:
+
+| What happened | Where it lands | Who decides |
+|---|---|---|
+| Lev changes what the product should do | `urs.md`, then `srs.md` (kept in sync per DOC_RULES rule 10), then `epics.md` | Lev |
+| An AC needs clarifying, meaning unchanged | The story file + its Change Log | agent |
+| Code proves a design decision wrong | **`dd.md` is corrected** — in the same branch as the code | agent proposes, Lev approves |
+| We deliberately accept a lesser solution | A `T-xx` trade-off in `considerations.md` — forward-looking, never a description of old behavior | agent proposes, Lev approves |
+| Work is discovered mid-story that is out of its fence | A **new story** (if needed now) or a **`DW-xx`** deferred item (if not). **Never grown into the current story.** | agent |
+| A review finds a real problem we won't fix now | `DW-xx` in `deferred-work.md` | agent |
+| A known bug ships | `KI-xx` in `known-issues.md` | agent |
+| The plan itself no longer makes sense | `correct-course` → a dated sprint-change-proposal | Lev |
+
+**The three rules that matter most:**
+
+1. **Stories do not grow.** The scope fence is binding. Discovery is routed, not absorbed.
+   This is what keeps a story reviewable and a track parallel-safe.
+2. **The doc that a change invalidates is fixed in the same branch as the change.** Not
+   "recorded as a trade-off for later", not "noted in the retro" — corrected, at the source.
+   A trade-off row records *what we gave up*, never *that the design doc is now wrong*. This
+   single rule is what prevents the design docs from drifting out from under the code.
+3. **Two contradicting documents is never an acceptable resting state.** If code and spec
+   disagree, one of them is a defect. Decide which, that day.
+
+---
+
+## 8. Spikes
+
+A spike buys information, not code.
+
+- **Write the acceptance bar before starting** — the specific, measurable thing that decides
+  go/no-go. A spike without a stated bar produces opinions.
+- The branch is `spike/<slug>` and its **code is throwaway**. It never becomes the
+  implementation.
+- **Only the findings document merges**: `docs/temp/<topic>-feasibility.md`, ending in an
+  explicit go / no-go / conditional-go plus the conditions.
+- A "go" produces requirements and stories through §2 like anything else — the spike does not
+  skip the pipeline.
+- Spikes are **offered, never mandated**. They are cheap guidance for genuinely unknown
+  territory, not a gate in front of ordinary work.
+
+---
+
+## 9. Review and merge
+
+- Review runs **on the story branch**, diffed against `main`.
+- Findings are written in the plain-language three-part form required by `CLAUDE.md`: what the
+  user does and sees, why it happens (file and line), how to fix it in full.
+- Every finding ends in exactly one of: fixed on this branch, `DW-xx`, `KI-xx`, or dismissed
+  with a reason. Nothing is left implicit.
+- **Approved + all fixes resolved → merge to `main` → the story is `done`.** Not approved →
+  the branch stays open. No partial merges.
+
+---
+
+## 10. Quality gates
+
+- **CI runs on every branch and every PR.** A track without CI signal is unsupervised work.
+- The gate is: typecheck, unit tests, e2e, lint, `sprint-index --check`, `doc-checker`.
+- **Manual checks are declared, not assumed.** Anything DOM-coupled to YouTube, or dependent
+  on a real external service, is manual or canary by design and must say so in the coverage
+  map — with where it *is* covered instead.
+- A green trunk is a precondition for starting a track, not a goal to reach later.
+
+---
+
+## 11. Agents
+
+- **One agent owns one track.** Cross-track coordination happens through Lev, not between
+  agents.
+- Project agent roles are committed under `.claude/agents/` so every worktree has them.
+- Fan-out (multiple agents inside one task) is for **breadth**: parallel search, parallel
+  review lenses, adversarial verification. It is not for splitting one story's implementation
+  across agents — that reintroduces the coordination we removed in §4.
+- **One hat at a time.** Product and visual direction is Lev's; technical load is the agent's.
+  A single turn does not mix "what should this look like" with "how should this be built".
+
+---
+
+## 12. The learning loop
+
+A retrospective produces action items. **An action item is not done when it is written down.
+It is done when it cannot be forgotten**, which means exactly one of:
+
+- an override in `_bmad/custom/*.toml` (the workflow now enforces it),
+- a check in CI (the build now enforces it),
+- a rule in this file or `DOC_RULES.md` (review now enforces it),
+- a script that makes the wrong thing impossible.
+
+A note, a memory, or a good intention is **not** an implementation.
+
+The precedent is the model: the Epic 1 retrospective found that bundled commits made single
+stories unreviewable. That finding became `_bmad/custom/bmad-{create-story,dev-story,code-review}.toml`,
+and compliance for the next three epics was 16 out of 16. That is what a closed loop looks
+like — and it is also why those overrides must live in git (§1.3), because a rule nobody can
+see is a rule that silently stops applying.

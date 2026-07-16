@@ -1,0 +1,52 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import type { TranscriptWord, TranscriptCue } from '../lib/capture/timedtext'
+
+// Rolling-subtitles prototype (Step 1): a reactive holder for the FULL parsed
+// transcript of the CURRENT video. Historically the json3 word list lived
+// privately inside the timing source and was used only to time a single manual
+// capture; here we expose it (words for per-word karaoke, cues for line-level
+// rendering/counting) so later steps can render a strip. Fed by the existing
+// main-world sniffer + parseJson3 path — no new capture code.
+//
+// Lifecycle: this store is created per content-script mount (a fresh Pinia is
+// built in content/index.ts on every /watch mount), so it naturally resets on
+// SPA navigation. See MVP note: a cached track that triggers no fresh timedtext
+// fetch will leave this empty — the overlay then honestly reports "no transcript".
+//
+// Step 3: the data is tagged with the `videoId` it belongs to. This is the anchor
+// for the Option-A floor — the strip may hide the native caption line ONLY while
+// this store holds words for the video on screen NOW, never the previous video's
+// text lingering across an SPA navigation (feasibility §2 / §4.8).
+export const useTranscriptStore = defineStore('transcript', () => {
+  const words = ref<TranscriptWord[]>([])
+  const cues = ref<TranscriptCue[]>([])
+  // The video these words/cues were captured for; '' until a transcript arrives.
+  const videoId = ref<string>('')
+
+  const captured = computed(() => words.value.length > 0)
+  const wordCount = computed(() => words.value.length)
+  const lineCount = computed(() => cues.value.length)
+  // True per-word times only exist for ASR; manual captions share a cue start, so
+  // more cues-than-words-ish density hints at line-level-only data (see feasibility §1.1).
+  const perWord = computed(
+    () => words.value.length > 0 && cues.value.length > 0 && words.value.length > cues.value.length,
+  )
+
+  function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {
+    videoId.value = next.videoId
+    words.value = next.words
+    cues.value = next.cues
+  }
+
+  // Drop the previous video's data. `nextVideoId` marks which video we are now
+  // waiting on (words stay empty → captured false → native captions visible) so a
+  // late/stale reply for a DIFFERENT video can't be mistaken for the current one.
+  function reset(nextVideoId = '') {
+    videoId.value = nextVideoId
+    words.value = []
+    cues.value = []
+  }
+
+  return { words, cues, videoId, captured, wordCount, lineCount, perWord, setTranscript, reset }
+})

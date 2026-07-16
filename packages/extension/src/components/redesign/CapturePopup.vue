@@ -1,0 +1,287 @@
+<template>
+  <!-- Redesign capture popup — PRESENTATIONAL ONLY. The phrase-capture popup that
+       appears over the subtitle on selection. Visual targets:
+       docs/mvp/dd/minimal-design-capture.html (states) +
+       minimal-design-capture-no-language.html (the no-language variant). Meant to be
+       placed inside a position: relative player container; it centres itself just
+       above the subtitle line. The pill is BLUE-TINTED (border + fill) to signal it
+       acts on the piece you picked (vs the white control-bar pill for whole lines).
+       Driven by props; emits the actions. Icons: @tabler/icons-vue. -->
+  <div :class="$style.popup" role="dialog" aria-label="Saved phrase">
+    <p :class="[$style.phrase, $style.clamp3]">{{ phrase }}</p>
+
+    <!-- Translation region — spinner → text, OR the no-language chip. -->
+    <p v-if="translationState === 'loading'" :class="[$style.ptr, $style.pending]">
+      <IconLoader2 :size="12" :class="$style.spin" /><span>Translating…</span>
+    </p>
+    <p v-else-if="translationState === 'translated'" :class="[$style.ptr, $style.clamp3]">
+      {{ translation }}
+    </p>
+    <div
+      v-else
+      :class="$style.langchip"
+      role="button"
+      @click="emit('chooseLanguage')"
+    >
+      <IconLanguage :size="13" />Choose language<IconChevronRight :size="12" />
+    </div>
+
+    <!-- Actions: the blue-tinted pill + a muted close. -->
+    <div :class="$style.actions">
+      <span :class="$style.pill">
+        <button :class="$style.ib" aria-label="Play again" @click="emit('playAgain')">
+          <IconRotate :size="16" /><span :class="$style.tip">Play again</span>
+        </button>
+        <button :class="$style.ib" aria-label="Loop" @click="emit('loop')">
+          <IconRepeat :size="16" /><span :class="$style.tip">Loop</span>
+        </button>
+        <button
+          :class="[$style.ib, limit && $style.ibDisabled]"
+          :aria-label="limit ? 'Limit reached' : 'Save'"
+          :disabled="limit"
+          @click="onSave"
+        >
+          <IconBookmark :size="16" /><span :class="$style.tip">{{ limit ? 'Limit reached' : 'Save' }}</span>
+        </button>
+      </span>
+      <span :class="$style.spacer" />
+      <button :class="[$style.ib, $style.ibMut]" aria-label="Close" @click="emit('close')">
+        <IconX :size="15" /><span :class="$style.tip">Close (Esc)</span>
+      </button>
+    </div>
+
+    <!-- Limit row (mockup: Save dimmed + a quiet Go Pro; play/loop still work). -->
+    <div v-if="limit" :class="$style.limitRow">
+      <IconBookmarkOff :size="14" :class="$style.limitIcon" />
+      <span :class="$style.limitText">You've saved {{ limitCount }} cards</span>
+      <span :class="$style.spacer" />
+      <button :class="$style.goPro" @click="emit('goPro')">
+        <IconRocket :size="13" />Go Pro
+      </button>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import {
+  IconLoader2,
+  IconLanguage,
+  IconChevronRight,
+  IconRotate,
+  IconRepeat,
+  IconBookmark,
+  IconBookmarkOff,
+  IconX,
+  IconRocket,
+} from '@tabler/icons-vue'
+
+export type CaptureTranslationState = 'loading' | 'translated' | 'no-language'
+
+const props = withDefaults(
+  defineProps<{
+    phrase: string
+    translationState: CaptureTranslationState
+    /** Shown when translationState === 'translated'. */
+    translation?: string | null
+    /** Limit reached — Save is dimmed and a quiet Go Pro line appears. */
+    limit?: boolean
+    limitCount?: number
+  }>(),
+  {
+    translation: null,
+    limit: false,
+    limitCount: 100,
+  },
+)
+
+const emit = defineEmits<{
+  playAgain: []
+  loop: []
+  save: []
+  close: []
+  chooseLanguage: []
+  goPro: []
+}>()
+
+function onSave() {
+  if (!props.limit) emit('save')
+}
+</script>
+
+<style module>
+.popup {
+  --accent: #3ea6ff;
+
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 100px;
+  background: rgba(12, 12, 14, 0.95);
+  border-radius: 10px;
+  padding: 10px 11px;
+  max-width: 330px;
+  z-index: 5;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.phrase {
+  margin: 0;
+  font-size: 14px;
+  color: #fff;
+  line-height: 1.4;
+}
+
+.ptr {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #9aa;
+  line-height: 1.4;
+}
+
+.pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.spin {
+  color: #9aa;
+  margin-top: 2px;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.clamp3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* No-language chip — a quiet inline ask where the translation would be. */
+.langchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(62, 166, 255, 0.14);
+  border: 0.5px solid var(--accent);
+  color: #8cc8ff;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* Blue-tinted pill (ties the popup to the highlighted selection). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1.5px solid var(--accent);
+  background: rgba(62, 166, 255, 0.14);
+  border-radius: 999px;
+  padding: 2px 4px;
+}
+
+.ib {
+  all: unset;
+  position: relative;
+  cursor: pointer;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  padding: 4px 7px;
+  border-radius: 999px;
+  transition: background 0.12s;
+}
+
+.ib:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ibMut {
+  color: #7a7f86;
+  padding: 4px;
+}
+
+.ibDisabled {
+  color: #4f4f4f;
+  cursor: default;
+}
+
+.ibDisabled:hover {
+  background: transparent;
+}
+
+/* Instant hover label (UX risk 2.1) — styled tooltip below the button. */
+.tip {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 22, 0.96);
+  color: #fff;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 9;
+}
+
+.ib:hover .tip {
+  opacity: 1;
+}
+
+.limitRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+
+.limitIcon {
+  color: #e0a030;
+  flex-shrink: 0;
+}
+
+.limitText {
+  font-size: 11px;
+  color: #e0c48a;
+}
+
+.goPro {
+  all: unset;
+  cursor: pointer;
+  font-size: 11px;
+  color: #8cc8ff;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+</style>

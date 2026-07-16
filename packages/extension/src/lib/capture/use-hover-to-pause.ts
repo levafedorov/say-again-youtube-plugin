@@ -17,18 +17,27 @@ import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 // The reconcile model replaces the scattered pause/resume in the pointer handlers
 // and the enabled-watcher with a single predicate driven by three inputs (pointer
 // state, enabled setting, overlay state). See Dev Notes → "The reconcile model".
+// `extraInside` (rolling-subtitles Step A): a THIRD "keep paused" source, driven
+// by hover over OUR rolling strip. The strip replaces (and hides) YouTube's native
+// caption line, so `adapter.isWithinSubtitle` — which only knows YouTube's markup —
+// never fires for it. The strip lives in our shadow overlay and reports its own
+// hover state; App.vue feeds it in here so hovering the strip pauses the video
+// exactly like hovering the native line used to (letting the line hold still to
+// select a phrase). Default `() => false` keeps the signature backward-compatible.
 export function useHoverToPause(
   adapter: VideoPlayerAdapter,
   enabled: () => boolean,
   interactionOpen: () => boolean = () => false,
+  extraInside: () => boolean = () => false,
 ): void {
   let insideSubtitle = false
   let pausedByHover = false
 
   // The video must be held hover-paused while hover is ON and EITHER the cursor
-  // is in the subtitle area OR a SayAgain interaction overlay is open (Story 2.6).
+  // is in the subtitle area OR a SayAgain interaction overlay is open (Story 2.6)
+  // OR the cursor is over our rolling strip / its capture popup (Step A).
   function shouldHoldPaused() {
-    return enabled() && (insideSubtitle || interactionOpen())
+    return enabled() && (insideSubtitle || interactionOpen() || extraInside())
   }
 
   // Single point that brings the player in line with shouldHoldPaused(), keeping
@@ -69,7 +78,7 @@ export function useHoverToPause(
   //   ON→OFF while hover-paused (existing AC 5),
   //   overlay open while playing (Story 2.6 AC 2),
   //   overlay close while cursor off subtitle (Story 2.6 AC 3).
-  const stopWatch = watch([enabled, interactionOpen], reconcile)
+  const stopWatch = watch([enabled, interactionOpen, extraInside], reconcile)
 
   onMounted(() => {
     document.addEventListener('mouseover', handleMouseOver)

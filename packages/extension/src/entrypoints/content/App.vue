@@ -15,9 +15,14 @@
          Same transient banner as the save/limit feedback; self-clears after 3s. -->
     <p v-else-if="uiStore.flashNotice" :class="$style.degraded">{{ uiStore.flashNotice }}</p>
     <!-- AC 3: card is built and shown (phrase visible); translation stays idle until
-         language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host. -->
+         language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host.
+         BOTH capture paths (native caption line AND our rolling strip) use this same
+         MVP PhraseCard — the redesign pill popup was mis-scoped and is no longer
+         wired here. `stripPopupHolder` only re-styles the card's z-index so the strip
+         can't overlap it (bug 1); positioning still comes from x/y like always. -->
     <PhraseCard
       v-if="selectedPhrase"
+      :class="stripCaptureOpen ? $style.stripPopupHolder : undefined"
       :phrase="selectedPhrase.text"
       :x="selectedPhrase.x"
       :y="selectedPhrase.y"
@@ -34,19 +39,37 @@
       @dismiss="onFirstRunDismiss"
     />
     <Sidebar :adapter="adapter" />
+    <!-- Rolling-subtitles Step 2: OUR real strip over the player, fed by the live
+         transcript store + playback clock. Self-gates (Option-A floor): draws and
+         hides the native line only while it has data, otherwise renders nothing. -->
+    <RollingSubtitles
+      :adapter="adapter"
+      @capture="onStripCapture"
+      @update:hovered="stripHovered = $event"
+    />
+    <!-- Rolling-subtitles prototype Step 1: dev-only instrumentation overlay.
+         Additive — renders no strip and never touches the native caption line.
+         Stays available behind its flag for the ±150ms drift readout. -->
+    <component :is="TranscriptDevOverlay" v-if="devOverlayEnabled && TranscriptDevOverlay" :adapter="adapter" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import type { SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import PhraseCard from '../../components/PhraseCard.vue'
 import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
+import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
-import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-source-mainworld-body'
-import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
+import {
+  createMainWorldBodyTimingSource,
+  requestBufferedTranscript,
+  requestAutoEnableCaptions,
+} from '../../lib/capture/transcript-source-mainworld-body'
+import { useTranscriptStore } from '../../stores/transcript'
+import { useSubtitleCapture, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
 import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
@@ -79,15 +102,79 @@ const { translationState, translate, resetTranslation } = useTranslation()
 // Worker→content push listener (AC15): the only push in the otherwise-pull model.
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
-const timingSource = createMainWorldBodyTimingSource()
+// Rolling-subtitles Step 1: the same parsed transcript is now ALSO published to a
+// reactive store (words + line/cue structure) for the dev overlay — the MVP
+// selection-timing behavior of the source is unchanged.
+const transcriptStore = useTranscriptStore()
+
+// Step 3 dev switch (feasibility §4.6) — DEV BUILDS ONLY. With
+// `localStorage.setItem('sayagain-force-transcript-miss','1')` the pipeline behaves
+// as if NO transcript was captured — the sink below drops every parsed body (live
+// AND buffer-replayed), so the store stays empty, the strip never draws, and the
+// native caption line stays visible. Lets us test the Option-A floor on ANY video
+// without hunting for a naturally-missing one. Guarded by `import.meta.env.DEV` so a
+// production build compiles the whole switch out (Story 5.1: no dev/state toggles in
+// the shipped extension) — the localStorage flag does nothing on a shipped build.
+function forceTranscriptMiss(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    return localStorage.getItem('sayagain-force-transcript-miss') === '1'
+  } catch {
+    return false
+  }
+}
+
+// The sink for parsed transcripts. Gated centrally here so BOTH paths that can
+// populate the store — a live json3 capture and a buffered replay on mount — honor
+// the force-miss switch identically.
+const timingSource = createMainWorldBodyTimingSource((t) => {
+  if (forceTranscriptMiss()) return
+  transcriptStore.setTranscript(t)
+})
+
+// Dev-only instrumentation overlay — DEV BUILDS ONLY. The overlay component is pulled
+// in through a DEV-gated dynamic import so a production build tree-shakes it out
+// entirely (its `import.meta.env.DEV ? … : null` branch folds to null in prod, and the
+// dead `import()` is dropped from the bundle); `devOverlayEnabled` is likewise just
+// `import.meta.env.DEV`. There is deliberately NO production `localStorage` escape
+// hatch anymore — Story 5.1 requires no dev/state toggles in the shipped extension.
+const TranscriptDevOverlay = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('../../components/dev/TranscriptDevOverlay.vue'))
+  : null
+const devOverlayEnabled = import.meta.env.DEV
 
 const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSource)
+
+// Rolling-subtitles Step A: capture from OUR strip. The strip hides the native
+// caption line, so the MVP's select-the-native-text gesture can't reach the text
+// anymore. A drag-selection on the strip arrives here as a ready SelectedPhrase; we
+// write it into the SAME `selectedPhrase` the native path uses, so the existing
+// watcher below (translate / first-run) and the PhraseCard + onSave/onPlay pipeline
+// handle it unchanged — nothing about storage or translation is reimplemented.
+const stripHovered = ref(false)
+// True while a phrase captured FROM THE STRIP has its popup open — keeps the video
+// paused through the whole hover → select → Save/close interaction even after the
+// cursor leaves the strip. Scoped to strip captures, so native-line behavior is
+// untouched. Cleared when the selection is dismissed (watcher below).
+const stripCaptureOpen = ref(false)
+function onStripCapture(phrase: SelectedPhrase) {
+  selectedPhrase.value = phrase
+  stripCaptureOpen.value = true
+}
 
 // Only the first-run prompt counts as an interaction overlay (AC 7): mirrors its
 // v-if (showFirstRun && selectedPhrase). Settings picker does NOT pause the video
 // by itself — normal hover-out behavior applies when the cursor leaves the subtitle.
 const interactionOpen = computed(() => showFirstRun.value && !!selectedPhrase.value)
-useHoverToPause(adapter, () => settingsStore.hoverToPause, () => interactionOpen.value)
+// Step A: hovering our strip (or holding a strip capture popup open) pauses the
+// video too — the native line is hidden, so this is the redesign's default-ON
+// hover-to-pause, reusing the same composable/guard as the native path.
+useHoverToPause(
+  adapter,
+  () => settingsStore.hoverToPause,
+  () => interactionOpen.value,
+  () => stripHovered.value || stripCaptureOpen.value,
+)
 
 // Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
 // paying in the Stripe tab, switching back to YouTube reflects pro without a manual
@@ -103,6 +190,10 @@ watch(selectedPhrase, (newPhrase) => {
   clearSaveFeedback()
   resetTranslation()
   showFirstRun.value = false
+  // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
+  // strip capture. A new native capture leaves this false (only onStripCapture
+  // sets it), so the native path's hover behavior is unchanged.
+  if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
   if (settingsStore.nativeLanguage) {
     // AC 8: language already set — translate immediately, no prompt
@@ -128,6 +219,25 @@ watch(
 onMounted(() => {
   if (!adapter.getPlayerRoot()) {
     degraded.value = true
+  }
+  // Rolling-subtitles Step 3 (nav-gap fix): this component tree is re-created on
+  // every SPA navigation to a new /watch page, so its transcript listener attaches
+  // AFTER the player may already have fetched (or cache-served) the new video's
+  // timedtext. First reset the store to the current video (drops any stale data,
+  // keeps native captions visible until we truly have this video's words), then ask
+  // the long-lived MAIN-world sniffer to replay the buffered transcript for it — if
+  // the response fired in the mount gap, this repopulates the strip; otherwise the
+  // next live request does. force-miss short-circuits the repopulation via the sink.
+  const mountVideoId = adapter.getCurrentVideoId()
+  transcriptStore.reset(mountVideoId)
+  if (mountVideoId) {
+    requestBufferedTranscript(mountVideoId)
+    // Variant 1: auto-turn-ON captions and select the ASR (auto-generated,
+    // original-language) track so the strip always has a transcript without the
+    // user clicking CC. Fired ONCE per video here (App.vue re-mounts on SPA nav to
+    // a new /watch); the MAIN-world sniffer dedupes per videoId so it never
+    // re-enables frame-by-frame and respects a user who later turns CC off.
+    requestAutoEnableCaptions(mountVideoId)
   }
   phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
@@ -306,6 +416,17 @@ function onOutsideClick(e: MouseEvent) {
   inset: 0;
   pointer-events: none;
   z-index: 0;
+}
+
+/* Bug 1: a strip-capture PhraseCard must sit ABOVE the rolling strip. PhraseCard's
+   own `.card` is z-index: 1 — the SAME as RollingSubtitles' strip host, which is a
+   sibling in this .overlay stacking context that paints LATER in DOM order, so the
+   strip would cover the card. This override (only applied for strip captures) lifts
+   the card above the strip. `!important` so it wins over `.card`'s z-index regardless
+   of CSS-module bundle order; everything else (fixed position, transform) stays from
+   `.card`. Native-line captures never get this class (the strip isn't drawn then). */
+.stripPopupHolder {
+  z-index: 10 !important;
 }
 
 .degraded {

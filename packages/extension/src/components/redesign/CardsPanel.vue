@@ -1,0 +1,706 @@
+<template>
+  <!-- Redesign "Cards" panel — PRESENTATIONAL ONLY. Driven entirely by props,
+       communicates via typed emits. No store reads, no backend, no hydrate().
+       Visual target: docs/mvp/dd/minimal-design-deck.html. Palette lives as local
+       CSS custom properties on .deck (the extension has no shared token system).
+       Icons: @tabler/icons-vue — the redesign standard, matching the wireframes
+       (the mockup's Tabler CDN is blocked in the extension, so we bundle it). -->
+  <div :class="$style.deck">
+    <!-- ---------- header ---------- -->
+    <div :class="$style.dhead">
+      <IconCards :size="17" :class="$style.brandIcon" />
+      <span :class="$style.title">Cards</span>
+      <span :class="$style.spacer" />
+
+      <!-- "This video only" filter — icon turns accent blue when on. -->
+      <button
+        type="button"
+        :class="[$style.hbtn, filtered && $style.hbtnOn]"
+        aria-label="This video only"
+        :aria-pressed="filtered"
+        @click="emit('toggleFilter')"
+      >
+        <IconFocus2 :size="16" />
+        <span :class="$style.tip">This video only</span>
+      </button>
+
+      <button
+        type="button"
+        :class="$style.hbtn"
+        aria-label="Settings"
+        @click="emit('openSettings')"
+      >
+        <IconSettings :size="16" />
+        <span :class="$style.tip">Settings</span>
+      </button>
+
+      <!-- Account: guest → "Sign in" link; signed in → avatar → dropdown. -->
+      <button
+        v-if="account === 'guest'"
+        type="button"
+        :class="$style.guest"
+        @click="emit('signIn')"
+      >
+        Sign in
+      </button>
+      <div v-else :class="$style.acctWrap" ref="acctRef">
+        <button
+          type="button"
+          :class="$style.acctBtn"
+          aria-label="Account"
+          :aria-expanded="menuOpen"
+          aria-haspopup="menu"
+          @click.stop="toggleMenu"
+        >
+          <span :class="$style.avatar">{{ avatarLabel }}</span>
+        </button>
+        <div v-if="menuOpen" :class="$style.menu" role="menu">
+          <div :class="$style.menuEmail">{{ email }}</div>
+          <div :class="$style.msep" />
+          <button
+            type="button"
+            :class="[$style.mi, $style.miAccent]"
+            role="menuitem"
+            @click="onGoPro"
+          >
+            <IconRocket :size="16" />Go Pro
+          </button>
+          <div :class="$style.msep" />
+          <button type="button" :class="$style.mi" role="menuitem" @click="onSignOut">
+            <IconLogout :size="16" />Sign out
+          </button>
+        </div>
+      </div>
+
+      <button type="button" :class="$style.hbtn" aria-label="Close" @click="emit('close')">
+        <IconX :size="17" />
+        <span :class="$style.tip">Close</span>
+      </button>
+    </div>
+
+    <!-- ---------- body ---------- -->
+    <div :class="$style.body">
+      <!-- Empty states (derived from an empty card list + emptyReason). -->
+      <div v-if="isEmpty" :class="$style.empty">
+        <template v-if="emptyReason === 'inVideo'">
+          <IconVideoOff :size="30" :class="$style.emptyIcon" />
+          <p :class="$style.emptyL1">No cards from this video yet</p>
+          <p :class="$style.emptyL2">Turn off the filter to see all your cards.</p>
+        </template>
+        <template v-else>
+          <IconBookmark :size="30" :class="$style.emptyIcon" />
+          <p :class="$style.emptyL1">Your saved cards will be here</p>
+          <p :class="$style.emptyL2">Choose a phrase in the subtitles, then tap Save to keep it here.</p>
+        </template>
+      </div>
+
+      <div v-else :class="$style.items">
+        <div
+          v-for="card in cards"
+          :key="card.id"
+          :class="$style.card"
+          @click="emit('play', card.id)"
+        >
+          <IconPlayerPlay :size="14" :class="$style.cardIcon" />
+
+          <div :class="$style.cardContent">
+            <!-- Phrase: one-liner for short cards, 2-line clamp for long ones. -->
+            <p :class="[$style.p1, isLong(card) ? $style.clamp2 : $style.nowrap]">
+              {{ card.phrase_text }}
+            </p>
+
+            <!-- Second line: loading spinner / set-language / translation. -->
+            <p v-if="stateOf(card) === 'loading'" :class="$style.pending">
+              <IconLoader2 :size="11" :class="$style.spin" /><span>Translating…</span>
+            </p>
+            <p
+              v-else-if="stateOf(card) === 'nolang'"
+              :class="$style.setLang"
+              @click.stop="emit('openSettings')"
+            >
+              <IconLanguage :size="11" />Set language to translate
+            </p>
+            <template v-else>
+              <p v-if="isLong(card)" :class="[$style.p2, $style.clamp2]">{{ card.translation }}</p>
+              <p v-else :class="[$style.p2, $style.nowrap]">
+                {{ card.translation }} · {{ card.video_title }}
+              </p>
+            </template>
+
+            <!-- Long cards get a dedicated video-title meta line with a video icon. -->
+            <p v-if="isLong(card)" :class="$style.meta">
+              <IconVideo :size="10" />{{ card.video_title }}
+            </p>
+          </div>
+
+          <!-- Delete affordance (hover-reveal — kept out of the resting look to
+               preserve the mockup's clean rows, but required by the emit contract). -->
+          <button
+            type="button"
+            :class="$style.cardDelete"
+            aria-label="Delete card"
+            @click.stop="emit('delete', card.id)"
+          >
+            <IconX :size="13" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- footer ---------- -->
+    <div :class="$style.foot">
+      <template v-if="footerStatus === 'limit'">
+        <IconAlertCircle :size="15" :class="$style.limitIcon" />
+        <span :class="$style.limitText">You've saved {{ limitCount }} cards</span>
+        <span :class="$style.spacer" />
+        <button type="button" :class="$style.goPro" @click="emit('goPro')">
+          <IconRocket :size="13" />Go Pro
+        </button>
+      </template>
+      <template v-else>
+        <span :class="$style.count">{{ countText }}</span>
+        <template v-if="footerStatus === 'subtitles'">
+          <span :class="$style.spacer" />
+          <span :class="$style.footNote"><IconMessageOff :size="13" />No subtitles here</span>
+        </template>
+        <template v-else-if="footerStatus === 'offline'">
+          <span :class="$style.spacer" />
+          <span :class="$style.footNote"><IconCloudOff :size="13" />Not synced</span>
+        </template>
+        <template v-else-if="!isEmpty">
+          <span :class="$style.spacer" />
+          <button type="button" :class="$style.goPro" @click="emit('goPro')">
+            <IconRocket :size="13" />Go Pro
+          </button>
+        </template>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch, onUnmounted } from 'vue'
+// Redesign standardises on Tabler icons — they match the wireframes exactly
+// (minimal-design-deck.html uses ti-* classes). Per-icon named imports.
+import {
+  IconCards,
+  IconFocus2,
+  IconSettings,
+  IconX,
+  IconPlayerPlay,
+  IconLoader2,
+  IconLanguage,
+  IconBookmark,
+  IconAlertCircle,
+  IconRocket,
+  IconCloudOff,
+  IconMessageOff,
+  IconVideo,
+  IconVideoOff,
+  IconLogout,
+} from '@tabler/icons-vue'
+
+// Mock card shape — mirrors the fields of the real shared `Card` that matter for
+// display (see packages/shared/src/cards.ts). No backend types imported so the
+// component stays purely presentational.
+export interface CardsPanelCard {
+  id: string
+  phrase_text: string
+  translation: string | null
+  translation_lang: string | null
+  translation_status: 'pending' | 'done'
+  video_title: string
+}
+
+export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline'
+export type EmptyReason = 'onboarding' | 'inVideo'
+
+const props = withDefaults(
+  defineProps<{
+    account: 'guest' | 'signedIn'
+    cards: CardsPanelCard[]
+    filtered: boolean
+    footerStatus: FooterStatus
+    /** Why the list is empty — chooses the onboarding vs "none in this video" hint. */
+    emptyReason?: EmptyReason
+    /** Dropdown email + counts. Defaults mirror the mockup's sample numbers. */
+    email?: string
+    avatarLabel?: string
+    savedCount?: number
+    limitCount?: number
+    inVideoCount?: number
+  }>(),
+  {
+    emptyReason: 'onboarding',
+    email: 'flsfedorovlev@gmail.com',
+    avatarLabel: 'L',
+    savedCount: 14,
+    limitCount: 100,
+    inVideoCount: 8,
+  },
+)
+
+const emit = defineEmits<{
+  play: [id: string]
+  delete: [id: string]
+  toggleFilter: []
+  openSettings: []
+  close: []
+  signIn: []
+  goPro: []
+  signOut: []
+}>()
+
+const isEmpty = computed(() => props.cards.length === 0)
+
+// Per-card layout is derived purely from content: long text switches the card to
+// a 2-line clamp + a dedicated video-title meta line (matches the deck "long"
+// state); short text stays a compact one-liner.
+const LONG_THRESHOLD = 40
+function isLong(card: CardsPanelCard): boolean {
+  return (
+    card.phrase_text.length > LONG_THRESHOLD ||
+    (card.translation !== null && card.translation.length > LONG_THRESHOLD)
+  )
+}
+
+// Second-line state, derived from the card fields (mirrors Sidebar.vue's rules):
+// pending+lang → still translating; no translation AND no language → the
+// "Set language to translate" affordance (UX risk 1.3); otherwise show the text.
+function stateOf(card: CardsPanelCard): 'loading' | 'nolang' | 'done' {
+  if (card.translation_status === 'pending' && card.translation_lang !== null) return 'loading'
+  if (card.translation === null && card.translation_lang === null) return 'nolang'
+  return 'done'
+}
+
+// Footer count text — same logic as the mockup, but parameterised by props.
+const countText = computed(() => {
+  const total = props.savedCount
+  if (isEmpty.value) {
+    return props.emptyReason === 'inVideo'
+      ? `0 in this video · ${total} total`
+      : `0/${props.limitCount} cards`
+  }
+  return props.filtered
+    ? `${props.inVideoCount} in this video · ${total} total`
+    : `${props.savedCount}/${props.limitCount} cards`
+})
+
+// ---------- account dropdown (plain positioned menu, mirroring SidebarAccount) ----------
+const menuOpen = ref(false)
+const acctRef = ref<HTMLElement | null>(null)
+
+function toggleMenu() {
+  menuOpen.value = !menuOpen.value
+}
+
+function onOutside(e: MouseEvent) {
+  if (acctRef.value && !e.composedPath().includes(acctRef.value)) menuOpen.value = false
+}
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') menuOpen.value = false
+}
+
+watch(menuOpen, (open) => {
+  if (open) {
+    document.addEventListener('mousedown', onOutside, true)
+    document.addEventListener('keydown', onKeydown, true)
+  } else {
+    document.removeEventListener('mousedown', onOutside, true)
+    document.removeEventListener('keydown', onKeydown, true)
+  }
+})
+
+function onGoPro() {
+  menuOpen.value = false
+  emit('goPro')
+}
+function onSignOut() {
+  menuOpen.value = false
+  emit('signOut')
+}
+
+onUnmounted(() => {
+  document.removeEventListener('mousedown', onOutside, true)
+  document.removeEventListener('keydown', onKeydown, true)
+})
+</script>
+
+<style module>
+.deck {
+  /* Palette (from minimal-design-deck.html) — local tokens, no global system. */
+  --bg: #181818;
+  --accent: #3ea6ff;
+  --accent-soft: #8cc8ff;
+  --icon: #888;
+  --text: #fff;
+  --card-hover: #242424;
+  --menu-bg: #222;
+  --border: #333;
+  --sep: #3a3a3a;
+
+  position: relative;
+  width: 300px;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 250px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ---------- header ---------- */
+.dhead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.brandIcon {
+  color: var(--text);
+}
+
+.title {
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.hbtn {
+  position: relative;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--icon);
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+
+.hbtn:hover {
+  color: #bbb;
+}
+
+.hbtnOn,
+.hbtnOn:hover {
+  color: var(--accent);
+}
+
+/* Instant hover label (UX risk 2.1) — styled tooltip below the button, not the
+   slow native title. */
+.tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 22, 0.96);
+  color: #fff;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 9;
+}
+
+.hbtn:hover .tip {
+  opacity: 1;
+}
+
+.guest {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.acctWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.acctBtn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+}
+
+.avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 11px;
+}
+
+.menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  background: var(--menu-bg);
+  border: 0.5px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  min-width: 180px;
+  z-index: 5;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.mi {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: #eee;
+  font-size: 13px;
+}
+
+.mi:hover {
+  background: #2d2d2d;
+}
+
+.miAccent {
+  color: var(--accent-soft);
+}
+
+.menuEmail {
+  padding: 8px 10px 6px;
+  font-size: 11px;
+  color: var(--icon);
+}
+
+.msep {
+  height: 0.5px;
+  background: var(--sep);
+  margin: 4px 6px;
+}
+
+/* ---------- body ---------- */
+.body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.card:hover {
+  background: var(--card-hover);
+}
+
+.cardIcon {
+  color: var(--icon);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cardContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.p1 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.p2 {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #8a8a8a;
+  line-height: 1.35;
+}
+
+.meta {
+  margin: 3px 0 0;
+  font-size: 10px;
+  color: #6a6a6a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nowrap {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clamp2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pending {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #8a8a8a;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+  color: #8a8a8a;
+  margin-top: 1px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.setLang {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.cardDelete {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--icon);
+  padding: 0;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.card:hover .cardDelete {
+  opacity: 1;
+}
+
+.cardDelete:hover {
+  color: #fff;
+}
+
+/* ---------- empty ---------- */
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px 8px;
+}
+
+.emptyIcon {
+  color: #5a5a5a;
+  margin-bottom: 12px;
+}
+
+.emptyL1 {
+  margin: 0;
+  font-size: 13px;
+  color: #cfcfcf;
+}
+
+.emptyL2 {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--icon);
+  line-height: 1.5;
+  max-width: 210px;
+}
+
+/* ---------- footer ---------- */
+.foot {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 0.5px solid #2c2c2c;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.count {
+  font-size: 11px;
+  color: var(--icon);
+}
+
+.footNote {
+  font-size: 11px;
+  color: #9a9a9a;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.goPro {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+
+.limitIcon {
+  color: #e0a030;
+}
+
+.limitText {
+  font-size: 11px;
+  color: #e0c48a;
+}
+</style>

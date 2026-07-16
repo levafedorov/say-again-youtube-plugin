@@ -7,6 +7,25 @@ const PLAYER_SELECTORS = ['#movie_player', '.html5-video-player'] as const
 const CAPTION_SEGMENT_CLASS = 'ytp-caption-segment'
 const CAPTION_SEGMENT_SELECTOR = `.${CAPTION_SEGMENT_CLASS}`
 const CAPTION_CONTAINER_SELECTOR = '.ytp-caption-window-container'
+// The right-hand cluster of the bottom control bar (subtitles / settings /
+// fullscreen buttons live in here). It's a flex row that survives across YouTube's
+// control layouts, so it's the stable anchor for injecting our own control-bar button.
+const RIGHT_CONTROLS_SELECTOR = '.ytp-right-controls'
+// YouTube flags an in-progress ad by adding one of these classes to the player
+// root (#movie_player). `ad-showing` covers the whole ad slot; `ad-interrupting`
+// is the brief transition frame. Either means the on-screen video is the ad's.
+const AD_PLAYER_CLASSES = ['ad-showing', 'ad-interrupting'] as const
+// The corner mini-player is a distinct <ytd-miniplayer> element; YouTube marks it
+// active via the `active` attribute while the player is pinned to the corner.
+const MINIPLAYER_ACTIVE_SELECTOR = 'ytd-miniplayer[active]'
+// Live streams carry a live badge in the control bar; YouTube also stamps the
+// player root with `ytp-live`. Either presence marks the current stream as live.
+const LIVE_PLAYER_CLASS = 'ytp-live'
+const LIVE_BADGE_SELECTOR = '.ytp-live-badge'
+// YouTube's caption on/off toggle in the bottom control bar. It carries the user's
+// caption intent as `aria-pressed` ("true" = captions on). Reading it lets our strip
+// honor a manual "turn subtitles off" via the native button instead of ignoring it.
+const SUBTITLES_BUTTON_SELECTOR = '.ytp-subtitles-button'
 
 // Resolve the element to query from: the element itself, or a text node's parent.
 function elementFor(node: Node | null): Element | null {
@@ -14,6 +33,21 @@ function elementFor(node: Node | null): Element | null {
   if (node.nodeType === Node.TEXT_NODE) return node.parentElement
   return node instanceof Element ? node : null
 }
+
+const HIDE_CAPTIONS_STYLE_ID = 'sayagain-hide-native-captions'
+const HIDE_SKIP_AHEAD_STYLE_ID = 'sayagain-hide-skip-ahead'
+// YouTube's over-video ephemeral pills that overlap our strip area, hidden together
+// while our strip is showing:
+//   • `.ytp-suggested-action`      — the bottom-right white badge with a ▷▷ icon
+//     labelled "Skip ahead" / "Posunout dopředu" (and other suggested actions).
+//   • `.ytp-timely-actions-content` — the "timely actions" content container YouTube
+//     MOUNTS and UNMOUNTS into the player on its own schedule (confirmed live in the
+//     DOM). Because it's added/removed as a whole node rather than toggled, a hide
+//     tied to a specific existing element misses it; a class rule catches every
+//     instance the moment YouTube mounts one.
+// Both are descendants of #movie_player. A single class rule covers current AND
+// future-mounted instances of either.
+const SUGGESTED_ACTION_SELECTOR = '.ytp-suggested-action, .ytp-timely-actions-content'
 
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   // Single seam for the underlying <video>; null when the player isn't rendered.
@@ -96,6 +130,16 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     }
   }
 
+  getCurrentVideoId(): string {
+    // Cheap URL parse (no DOM), safe to call every frame. Mirrors the `v` param
+    // used by getCurrentVideoInfo, but without the title querySelector cost.
+    try {
+      return new URL(location.href).searchParams.get('v') ?? ''
+    } catch {
+      return ''
+    }
+  }
+
   getPlayerRoot(): Element | null {
     for (const sel of PLAYER_SELECTORS) {
       try {
@@ -106,6 +150,153 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
       }
     }
     return null
+  }
+
+  getCaptionLayerAnchor(): Element | null {
+    // Rolling-subtitles CAPTION-LAYER mount (spike). YouTube's native caption
+    // container (.ytp-caption-window-container) is a DIRECT child of #movie_player
+    // and shares the player's caption stacking layer: it paints OVER the <video>
+    // (the video container is z-index 10) but UNDER the chrome controls and popup
+    // menus (bottom bar z-index 59, settings/quality/context popups z-index 2300).
+    // We insert our strip host as this container's SIBLING inside #movie_player so
+    // the strip inherits that exact layer for free — over the video, under the UI —
+    // and rides the player into fullscreen automatically (the layer is INSIDE the
+    // fullscreen element). Returns the anchor to insert AFTER, or null until captions
+    // have rendered at least once (the container is created lazily by YouTube; the
+    // caller falls back to appending to the player root, which stacks the same).
+    return this.getPlayerRoot()?.querySelector(CAPTION_CONTAINER_SELECTOR) ?? null
+  }
+
+  getControlBarAnchor(): Element | null {
+    // The right-hand control cluster of the bottom bar. Our INTERACTIVE back-to-now
+    // pill is inserted here as a SIBLING of the native buttons (subtitles / settings /
+    // fullscreen), so — unlike the passive caption-layer strip that sits UNDER the
+    // controls — it renders ABOVE the video controls and is clickable, and it follows
+    // the control bar's own auto-hide (visible only while the controls are shown).
+    // Null until the control bar is rendered; the caller retries on the next frame.
+    return this.getPlayerRoot()?.querySelector(RIGHT_CONTROLS_SELECTOR) ?? null
+  }
+
+  setNativeCaptionsHidden(hidden: boolean): void {
+    // Page-level style (the native line lives in the page DOM, not our shadow
+    // host). `opacity: 0` rather than `display: none`: it keeps YouTube's own
+    // caption layout untouched (no reflow/observer thrash) while making the line
+    // invisible under our strip. Idempotent — remove/insert a single <style>.
+    //
+    // Crucially we hide the caption WINDOWS (the container's children), NOT the
+    // `.ytp-caption-window-container` itself. YouTube fades/hides its captions
+    // by driving the CONTAINER's own opacity/display/visibility (e.g. when the
+    // fullscreen recommendations panel slides up). If we clobbered the
+    // container's opacity we'd mask that intent and could never tell YouTube is
+    // suppressing its own line — so `nativeCaptionsSuppressed()` below can read
+    // the container's YouTube-owned style while our override only dims the
+    // windows inside it. (feasibility §3, fullscreen/layout row.)
+    const existing = document.getElementById(HIDE_CAPTIONS_STYLE_ID)
+    if (hidden) {
+      if (existing) return
+      const style = document.createElement('style')
+      style.id = HIDE_CAPTIONS_STYLE_ID
+      style.textContent = `${CAPTION_CONTAINER_SELECTOR} > * { opacity: 0 !important; }`
+      document.head.appendChild(style)
+    } else {
+      existing?.remove()
+    }
+  }
+
+  setSkipAheadHidden(hidden: boolean): void {
+    // Hide YouTube's bottom-right "Skip ahead" / suggested-action pill while our strip
+    // is showing (it overlaps our area). Same page-level single-<style> pattern as
+    // setNativeCaptionsHidden, but with `display: none` — we want the pill GONE, not
+    // dimmed, and we don't need to preserve any YouTube layout intent here. Idempotent;
+    // removing the <style> restores YouTube's own show/hide behaviour untouched.
+    const existing = document.getElementById(HIDE_SKIP_AHEAD_STYLE_ID)
+    if (hidden) {
+      if (existing) return
+      const style = document.createElement('style')
+      style.id = HIDE_SKIP_AHEAD_STYLE_ID
+      style.textContent = `${SUGGESTED_ACTION_SELECTOR} { display: none !important; }`
+      document.head.appendChild(style)
+    } else {
+      existing?.remove()
+    }
+  }
+
+  nativeCaptionsSuppressed(): boolean {
+    // Mirror YouTube's OWN intent for its native caption line. Scoped to
+    // fullscreen: that is the only layout where YouTube slides a panel (the
+    // "scroll up for recommendations" / watch-next strip) over the video and
+    // deliberately gets its captions out of the way. Off-fullscreen YouTube
+    // keeps captions up during playback, so there is nothing to mirror and we
+    // leave the windowed / theater strip behavior exactly as earlier steps
+    // built it — this early return also keeps the per-frame poll cheap.
+    if (!document.fullscreenElement) return false
+    const container = this.getPlayerRoot()?.querySelector(CAPTION_CONTAINER_SELECTOR)
+    if (!(container instanceof HTMLElement)) return false
+    // Read the container's YouTube-owned style. Our hide override (above) only
+    // dims the children, so display / visibility / opacity here reflect what
+    // YouTube itself is doing — not our masking. Any of these going "hidden"
+    // means YouTube is suppressing its line (recs panel up, fade-out, etc.).
+    const cs = getComputedStyle(container)
+    if (cs.display === 'none' || cs.visibility === 'hidden') return true
+    const opacity = Number.parseFloat(cs.opacity)
+    return Number.isFinite(opacity) && opacity < 0.1
+  }
+
+  isAdPlaying(): boolean {
+    // YouTube toggles `ad-showing` / `ad-interrupting` on the player root for the
+    // whole duration of an ad (pre-roll, mid-roll, post-roll). Reading the class
+    // list is cheaper and more reliable than sniffing the ad module DOM, and it
+    // flips exactly when the ad's <video>/timedtext swap in and out.
+    const player = this.getPlayerRoot()
+    if (!player) return false
+    return AD_PLAYER_CLASSES.some((c) => player.classList.contains(c))
+  }
+
+  isMiniplayer(): boolean {
+    // The mini-player is its own element; its `active` attribute is set only while
+    // the player is pinned to the corner and cleared when it expands back to the
+    // normal watch player. A single attribute-selector query, safe to poll.
+    try {
+      return !!document.querySelector(MINIPLAYER_ACTIVE_SELECTOR)
+    } catch {
+      return false
+    }
+  }
+
+  isLive(): boolean {
+    // Prefer the class YouTube stamps on the player root; fall back to the live
+    // badge in the control bar. Either present ⇒ treat the stream as live so the
+    // floor keeps native captions instead of a stale static-cue strip. A finished
+    // stream that became a regular VOD has neither, so VOD is unaffected.
+    const player = this.getPlayerRoot()
+    if (!player) return false
+    if (player.classList.contains(LIVE_PLAYER_CLASS)) return true
+    try {
+      // The live badge element exists in the control-bar template on EVERY video
+      // (display:none on VOD), so its mere PRESENCE is a false positive that would
+      // suppress our strip on all VOD. Require it to be actually VISIBLE — only a
+      // real live stream shows it — via offsetParent (null when display:none is set
+      // anywhere up the tree).
+      const badge = player.querySelector(LIVE_BADGE_SELECTOR) as HTMLElement | null
+      return !!badge && badge.offsetParent !== null
+    } catch {
+      return false
+    }
+  }
+
+  captionsEnabled(): boolean {
+    // The user's caption intent, read from the native CC toggle's `aria-pressed`
+    // ("true" = captions on). Our strip hides the native line and renders its own, so
+    // without consulting this the strip would ignore the user pressing the native
+    // "turn subtitles off" button and keep showing. DEFAULT TO true when the button
+    // can't be read (it's a stable control-bar element, present on every watch page) so
+    // a transient DOM miss never blinks the strip off.
+    const player = this.getPlayerRoot()
+    const btn = (player ?? document).querySelector(SUBTITLES_BUTTON_SELECTOR)
+    if (!(btn instanceof HTMLElement)) return true
+    const pressed = btn.getAttribute('aria-pressed')
+    if (pressed === null) return true
+    return pressed === 'true'
   }
 
   isWithinSubtitle(node: Node | null): boolean {

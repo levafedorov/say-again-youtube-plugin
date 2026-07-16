@@ -1,20 +1,62 @@
 import type { CaptionTimingSource } from './timing-source'
-import { parseJson3, findSelectionStartMs, type TranscriptWord } from './timedtext'
+import { parseJson3, parseJson3Cues, findSelectionStartMs, type TranscriptWord, type TranscriptCue } from './timedtext'
 
 // PROTOTYPE: json3 timedtext via main-world sniffer (response body).
 // The main-world sniffer posts the player's raw timedtext body; we parse it
 // directly (no re-fetch). Real per-word spoken times. No extra permissions.
 const HEAD_START_SEC = 0.3
 
-export function createMainWorldBodyTimingSource(): CaptionTimingSource {
+/**
+ * Ask the long-lived MAIN-world sniffer to replay the buffered transcript for the
+ * given video (Step 3 nav-gap fix). Called on content-script mount: if the
+ * timedtext response already fired before this fresh mount attached its listener,
+ * the sniffer answers with the buffered body as a normal `timedtext-body` message,
+ * so the new video's strip is populated instead of staying empty. A no-op on the
+ * sniffer side when nothing is buffered for that video.
+ */
+export function requestBufferedTranscript(videoId: string): void {
+  window.postMessage({ source: 'sayagain-content', type: 'request-timedtext', videoId }, '*')
+}
+
+/**
+ * Ask the long-lived MAIN-world sniffer to auto-enable captions and select the ASR
+ * (auto-generated, original-language) track for the given video (Variant 1). The
+ * caption-enable logic must run in the MAIN world because the isolated content script
+ * cannot call `#movie_player`'s JS methods; this thin call just posts the request and
+ * the sniffer does the work. Called ONCE per video from App.vue's onMounted (App.vue
+ * re-mounts on SPA navigation, so a new /watch page re-triggers it). Selecting the ASR
+ * track makes YouTube fetch its timedtext, which the sniffer already captures → the
+ * strip is fed with original-language auto-captions (per-word karaoke) with no CC click.
+ */
+export function requestAutoEnableCaptions(videoId: string): void {
+  window.postMessage({ source: 'sayagain-content', type: 'request-auto-captions', videoId }, '*')
+}
+
+/**
+ * @param onTranscript optional sink for the FULL parsed transcript (words + cues +
+ *   the videoId it belongs to), called every time a fresh json3 body is parsed
+ *   (live OR replayed from the buffer). Rolling-subtitles uses the videoId to prove
+ *   the data belongs to the video on screen now; the MVP capture path is unaffected
+ *   (the private `words` list still drives selection timing exactly as before).
+ */
+export function createMainWorldBodyTimingSource(
+  onTranscript?: (t: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) => void,
+): CaptionTimingSource {
   let words: TranscriptWord[] = []
 
   const onMessage = (e: MessageEvent) => {
-    const d = e.data as { source?: string; type?: string; body?: string }
+    const d = e.data as { source?: string; type?: string; videoId?: string; body?: string }
     if (d?.source !== 'sayagain-sniffer' || d.type !== 'timedtext-body' || !d.body) return
     try {
-      const parsed = parseJson3(JSON.parse(d.body))
-      if (parsed.length) words = parsed
+      const json = JSON.parse(d.body)
+      const parsed = parseJson3(json)
+      if (parsed.length) {
+        words = parsed
+        // Additive: publish the full transcript (per-word list + line/cue structure),
+        // tagged with the videoId it belongs to, for rendering/instrumentation.
+        // parseJson3 stays the untouched MVP source.
+        onTranscript?.({ videoId: d.videoId ?? '', words: parsed, cues: parseJson3Cues(json) })
+      }
     } catch {
       /* body wasn't json3 (e.g. XML fmt) — ignore for this prototype */
     }

@@ -17,6 +17,12 @@
     <p v-else-if="translationState === 'translated'" :class="[$style.ptr, $style.clamp3]">
       {{ translation }}
     </p>
+    <!-- Translation failed (offline / backend 503). Quiet, non-blocking — Save still
+         works and stores the card with translation_status 'pending' (parity with the
+         MVP PhraseCard's "Translation unavailable"). -->
+    <p v-else-if="translationState === 'error'" :class="[$style.ptr, $style.pending]">
+      <IconAlertTriangle :size="12" :class="$style.errIcon" /><span>Translation unavailable</span>
+    </p>
     <div
       v-else
       :class="$style.langchip"
@@ -73,9 +79,10 @@ import {
   IconBookmarkOff,
   IconX,
   IconRocket,
+  IconAlertTriangle,
 } from '@tabler/icons-vue'
 
-export type CaptureTranslationState = 'loading' | 'translated' | 'no-language'
+export type CaptureTranslationState = 'loading' | 'translated' | 'no-language' | 'error'
 
 const props = withDefaults(
   defineProps<{
@@ -121,6 +128,9 @@ function onSave() {
   padding: 10px 11px;
   max-width: 330px;
   z-index: 5;
+  /* Teleported into a pointer-events:none player overlay host, so re-enable pointer
+     events on the popup itself to stay interactive (buttons, outside-click scoping). */
+  pointer-events: auto;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -148,6 +158,12 @@ function onSave() {
   color: #9aa;
   margin-top: 2px;
   animation: spin 0.9s linear infinite;
+}
+
+.errIcon {
+  color: #e0a030;
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 
 @keyframes spin {

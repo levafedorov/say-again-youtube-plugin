@@ -8,7 +8,7 @@ test.describe('first-run language prompt (2.4)', () => {
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
 
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Choose your native language' })).toBeVisible()
     await expect(page.getByText('Choose your native language')).toBeVisible()
     // No language set yet → nothing was translated.
     expect((await backendState(request)).counts.translate).toBe(0)
@@ -18,7 +18,7 @@ test.describe('first-run language prompt (2.4)', () => {
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
 
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', { name: 'Choose your native language' })
     const combo = dialog.getByRole('combobox')
     await combo.click()
     await combo.pressSequentially('Russian') // typing opens + filters the Reka combobox
@@ -34,7 +34,7 @@ test.describe('first-run language prompt (2.4)', () => {
     await selectCaption(page)
 
     await page.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Choose your native language' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible() // card still there
     expect((await backendState(request)).counts.translate).toBe(0)
   })

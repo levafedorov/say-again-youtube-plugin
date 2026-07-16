@@ -16,7 +16,7 @@ test.describe('replay from the phrase card (1.3)', () => {
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
 
-    const play = page.getByRole('button', { name: '▶ Play' })
+    const play = page.getByRole('button', { name: 'Play again' })
     await play.click()
     await expect(play).toBeVisible() // card stays open
     await expect(page.getByText(REPLAY_ERROR)).toHaveCount(0)
@@ -30,10 +30,10 @@ test.describe('replay from the phrase card (1.3)', () => {
     const page = await openWatch('youtube-watch-player-novideo')
     await selectCaption(page)
 
-    await page.getByRole('button', { name: '▶ Play' }).click()
+    await page.getByRole('button', { name: 'Play again' }).click()
     await expect(page.getByText(REPLAY_ERROR)).toBeVisible()
     // Non-blocking: the card stays open so the user can try again.
-    await expect(page.getByRole('button', { name: '▶ Play' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible()
   })
 
   // A source-less <video> still holds an assigned currentTime (the HTML "default
@@ -46,7 +46,7 @@ test.describe('replay from the phrase card (1.3)', () => {
       ;(document.querySelector('video') as HTMLVideoElement).currentTime = 10
     })
     await selectCaption(page)
-    await page.getByRole('button', { name: '▶ Play' }).click()
+    await page.getByRole('button', { name: 'Play again' }).click()
 
     const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
     expect(t).toBeCloseTo(9.25, 2)
@@ -70,7 +70,7 @@ test.describe('replay from the phrase card (1.3)', () => {
       )
     })
     await selectCaption(page)
-    await page.getByRole('button', { name: '▶ Play' }).click()
+    await page.getByRole('button', { name: 'Play again' }).click()
 
     // Word spoken at 5000 ms → replay = 5.0 − 0.3 head-start = 4.7 s.
     const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)

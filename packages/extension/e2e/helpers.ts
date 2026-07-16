@@ -88,7 +88,10 @@ export async function selectCaption(page: Page): Promise<void> {
     )
     .toBe(expected)
 
-  await page.getByRole('button', { name: 'Save' }).waitFor()
+  // Wait for the redesign capture popup (Story 5.4). "Play again" is present in every
+  // popup state — including at the card limit, where "Save" is relabelled "Limit
+  // reached" and disabled — so it's the stable readiness signal.
+  await page.getByRole('button', { name: 'Play again' }).waitFor()
 }
 
 // A StoredCard shaped exactly like src/lib/storage/card.ts. Kept local to the

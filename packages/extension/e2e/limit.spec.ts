@@ -41,8 +41,13 @@ test.describe('card limit & remaining counter (1.7)', () => {
     await seedCards(context, makeCards(100))
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Limit reached — delete a card to save more.')).toBeVisible()
+    // Redesign (AC-15): the popup itself carries the limit display — Save is dimmed +
+    // relabelled "Limit reached" with a "You've saved 100 cards" line, while Play again
+    // and Loop stay active. No new card can be written.
+    const popup = page.getByRole('dialog', { name: 'Saved phrase' })
+    await expect(popup.getByText("You've saved 100 cards")).toBeVisible()
+    await expect(popup.getByRole('button', { name: 'Limit reached' })).toBeDisabled()
+    await expect(popup.getByRole('button', { name: 'Play again' })).toBeEnabled()
     expect(await readCards(context)).toHaveLength(100)
   })
 

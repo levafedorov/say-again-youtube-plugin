@@ -20,17 +20,26 @@
          MVP PhraseCard — the redesign pill popup was mis-scoped and is no longer
          wired here. `stripPopupHolder` only re-styles the card's z-index so the strip
          can't overlap it (bug 1); positioning still comes from x/y like always. -->
-    <PhraseCard
-      v-if="selectedPhrase"
-      :class="stripCaptureOpen ? $style.stripPopupHolder : undefined"
-      :phrase="selectedPhrase.text"
-      :x="selectedPhrase.x"
-      :y="selectedPhrase.y"
-      :translation-state="translationState"
-      @play="onPlay"
-      @save="onSave"
-      @dismiss="clearSelection"
-    />
+    <!-- Story 5.4: the redesign blue capture popup replaces the MVP PhraseCard. It is
+         Teleported INTO a caption-layer host inside #movie_player (usePlayerOverlayHost)
+         so it centres over the video above the subtitle, follows fullscreen/scroll, and
+         sits ABOVE the native chrome (it's an interaction surface). Both capture paths —
+         the native caption line AND the rolling strip — set `selectedPhrase`, so both
+         open this same popup + the existing translate/save/replay pipeline. -->
+    <Teleport v-if="selectedPhrase && popupMountEl" :to="popupMountEl">
+      <CapturePopup
+        :phrase="selectedPhrase.text"
+        :translation-state="captureTranslationState"
+        :translation="captureTranslation"
+        :limit="captureLimit"
+        @play-again="onPlay"
+        @loop="toggleLoop"
+        @save="onSave"
+        @close="clearSelection"
+        @choose-language="onChooseLanguage"
+        @go-pro="onCardsUpgrade"
+      />
+    </Teleport>
     <!-- AC 3/4/7: first-run prompt when no native language is set; card stays
          visible alongside the prompt so the user can see the captured phrase. -->
     <FirstRunLanguagePrompt
@@ -97,7 +106,9 @@
 import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import type { SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
-import PhraseCard from '../../components/PhraseCard.vue'
+import CapturePopup, {
+  type CaptureTranslationState,
+} from '../../components/redesign/CapturePopup.vue'
 import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
@@ -108,6 +119,8 @@ import CardsPanel, {
 } from '../../components/redesign/CardsPanel.vue'
 import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
+import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
+import { computeLoopEnd } from '../../lib/capture/loop-region'
 import {
   createMainWorldBodyTimingSource,
   requestBufferedTranscript,
@@ -205,6 +218,77 @@ const stripCaptureOpen = ref(false)
 function onStripCapture(phrase: SelectedPhrase) {
   selectedPhrase.value = phrase
   stripCaptureOpen.value = true
+}
+
+// ---- Story 5.4: redesign capture popup (over-video, wired to translate/save/loop) ----
+// The popup lives in a caption-layer host inside #movie_player so it centres over the
+// video and follows fullscreen; z 9000 keeps it above the strip and the native chrome
+// (it's an interaction surface, unlike the under-chrome strip).
+const { mountEl: popupMountEl } = usePlayerOverlayHost(adapter, {
+  zIndex: 9000,
+  attr: 'data-sayagain-popup',
+})
+
+// Map the MVP translation state → the popup's three visual states. No native language
+// set → the "Choose language" chip; the spinner while loading; a quiet "Translation
+// unavailable" on a failed/offline translate (worker 503) — parity with the MVP card,
+// not a silent blank line; otherwise the translated text.
+const captureTranslationState = computed<CaptureTranslationState>(() => {
+  if (!settingsStore.nativeLanguage) return 'no-language'
+  const status = translationState.value.status
+  if (status === 'loading') return 'loading'
+  if (status === 'error') return 'error'
+  return 'translated'
+})
+const captureTranslation = computed(() =>
+  translationState.value.status === 'done' ? translationState.value.text : null,
+)
+const captureLimit = computed(() => phrasesStore.atLimit)
+
+// Choose-language chip → open the (MVP) language picker; the redesign FirstRunLanguage
+// window is Story 6.3.
+function onChooseLanguage() {
+  showFirstRun.value = true
+}
+
+// Loop (T-53 — a plain repeat, no auto-calibration): toggle replaying the captured
+// phrase between its start and the end of its transcript cue (or a fixed span when there
+// is no transcript). seekTo() also plays; a light rAF re-seeks at the cue end. Stops on
+// toggle-off, a new/cleared selection (watch below), or unmount — no listener leaks.
+const loopActive = ref(false)
+let loopRaf = 0
+let loopStartSec = 0
+let loopEndSec = 0
+
+function stopLoop() {
+  loopActive.value = false
+  if (loopRaf) {
+    cancelAnimationFrame(loopRaf)
+    loopRaf = 0
+  }
+}
+
+function loopTick() {
+  if (!loopActive.value) return
+  if (adapter.getCurrentTime() >= loopEndSec) adapter.seekTo(loopStartSec)
+  loopRaf = requestAnimationFrame(loopTick)
+}
+
+function toggleLoop() {
+  if (loopActive.value) {
+    stopLoop()
+    return
+  }
+  const phrase = selectedPhrase.value
+  if (!phrase) return
+  loopStartSec = phrase.timestamp
+  loopEndSec = computeLoopEnd(
+    transcriptStore.cues.map((c) => c.startMs),
+    phrase.timestamp,
+  )
+  loopActive.value = true
+  adapter.seekTo(loopStartSec)
+  loopRaf = requestAnimationFrame(loopTick)
 }
 
 // Only the first-run prompt counts as an interaction overlay (AC 7): mirrors its
@@ -338,6 +422,8 @@ function onCardsOpenSettings() {
 }
 
 watch(selectedPhrase, (newPhrase) => {
+  // Any selection change (new capture, Save, Dismiss, Esc) ends a running Loop.
+  stopLoop()
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
@@ -455,6 +541,7 @@ onUnmounted(() => {
   unwatchCards?.()
   unwatchCards = null
   timingSource.disconnect()
+  stopLoop()
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
@@ -555,9 +642,16 @@ function onEscape(e: KeyboardEvent) {
 
 function onOutsideClick(e: MouseEvent) {
   if (!selectedPhrase.value) return
-  const isInsideOurUi = e.composedPath().some(
-    (el) => (el as Element).tagName?.toLowerCase() === 'say-again-ui',
-  )
+  // "Ours" = our main shadow host OR the capture-popup's own player-overlay host (the
+  // popup is Teleported OUT of say-again-ui into #movie_player, so a click on it would
+  // otherwise read as "outside" and dismiss the card the user is interacting with).
+  const isInsideOurUi = e.composedPath().some((el) => {
+    const node = el as Element
+    return (
+      node.tagName?.toLowerCase() === 'say-again-ui' ||
+      node.hasAttribute?.('data-sayagain-popup') === true
+    )
+  })
   if (!isInsideOurUi) clearSelection()
 }
 </script>

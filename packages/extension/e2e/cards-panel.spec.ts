@@ -178,7 +178,11 @@ test.describe('CardsPanel — footer states (5.3)', () => {
     await injectTranscript(page) // captured → true, yet the limit still wins
     await openPanel(page)
 
-    await expect(page.getByText("You've saved 100 cards")).toBeVisible()
+    // AC-15: the same "You've saved 100 cards" wording is coordinated across places —
+    // here it shows in BOTH the cards-panel footer (Story 5.3) AND the player notice
+    // banner (Story 6.1). Assert exactly two matches (the capture popup is not open in
+    // this test), which also fixes the strict-mode ambiguity a bare toBeVisible hit.
+    await expect(page.getByText("You've saved 100 cards")).toHaveCount(2)
   })
 
   test('offline: a signed-in user with an unreachable profile sees "Not synced"', async ({ openWatch, context, request }) => {

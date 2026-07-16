@@ -51,6 +51,17 @@
         @go-pro="onCardsUpgrade"
       />
     </Teleport>
+    <!-- Story 6.2 (AC-64): one-time first-capture coach hint, pinned bottom-center just
+         above the subtitle line and pointing down at it. Shares the SAME caption-layer
+         notice host as the banner (no extra rAF loop) — the two never overlap spatially
+         (banner top-center, hint bottom-center) and rarely coincide (the hint only shows
+         before the first save, on a video that HAS subtitles). Visibility is driven by
+         the component's own `:visible` prop (not a v-if on the Teleport) so its internal
+         fade Transition actually plays on show/retire; at rest it renders nothing, so no
+         permanent UI is left behind. Retires for good on first save or X. -->
+    <Teleport v-if="bannerMountEl" :to="bannerMountEl">
+      <FirstCaptureHint :visible="firstCaptureHintVisible" @dismiss="onFirstCaptureHintDismiss" />
+    </Teleport>
     <!-- AC 3/4/7: first-run prompt when no native language is set; card stays
          visible alongside the prompt so the user can see the captured phrase. -->
     <FirstRunLanguagePrompt
@@ -130,6 +141,7 @@ import CardsPanel, {
 } from '../../components/redesign/CardsPanel.vue'
 import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
 import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
+import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
@@ -283,6 +295,32 @@ const bannerStatus = computed<BannerStatus | null>(() => {
 function onBannerDismiss() {
   if (bannerStatus.value === 'saved') bannerSaved.value = false
   else if (bannerStatus.value === 'no-subtitles') noSubsDismissed.value = true
+}
+
+// Story 6.2 (AC-64): show the first-capture coach hint only before the user has ever
+// saved — gated on a live transcript (there must be a subtitle to point at and select)
+// and zero cards. `firstCaptureHintDone` is the permanent off-switch: it's set the
+// moment a card exists (the watcher below, covering both a fresh first save AND a
+// returning user whose cards just hydrated) or when the user dismisses the hint.
+const firstCaptureHintVisible = computed(
+  () => !uiStore.firstCaptureHintDone && transcriptStore.captured && phrasesStore.count === 0,
+)
+
+// Once at least one card exists — whether from this session's first save or from a
+// returning user's hydrated cards — the gesture is learned: retire the hint for good so
+// it never reappears (e.g. if they later delete every card). immediate:true also covers
+// the hydrate that lands before this watcher is wired.
+watch(
+  () => phrasesStore.count,
+  (n) => {
+    if (n > 0) uiStore.markFirstCaptureHintDone()
+  },
+  { immediate: true },
+)
+
+// X on the hint → retire it permanently (AC-64), same off-switch as the first save.
+function onFirstCaptureHintDismiss() {
+  uiStore.markFirstCaptureHintDone()
 }
 
 // Map the MVP translation state → the popup's three visual states. No native language

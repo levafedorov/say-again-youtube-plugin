@@ -5,31 +5,35 @@ import { openSidebar, storageGetAll } from './helpers'
 // hover-to-pause *behavior* (video actually pauses) needs a playable video and
 // stays out of this suite; here we cover the setting control + its persistence,
 // which are pure DOM + local storage.
-test.describe('settings panel — hover to pause (1.6)', () => {
-  test('opens with hover-to-pause OFF by default', async ({ openWatch }) => {
+test.describe('settings panel — hover to pause (1.6 / 6.2)', () => {
+  test('opens with hover-to-pause ON by default (redesign default, 6.2 AC-63)', async ({ openWatch }) => {
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await page.getByRole('button', { name: 'Open settings' }).click()
     await expect(page.getByText('Hover to pause')).toBeVisible()
-    await expect(page.getByRole('switch')).not.toBeChecked()
+    // Story 6.2 flipped the fresh-install default from Off to On (the rolling
+    // subtitle moves, so pausing on hover is what makes a phrase selectable).
+    await expect(page.getByRole('switch')).toBeChecked()
   })
 
-  test('toggling hover-to-pause persists and survives reload', async ({ openWatch, context }) => {
+  test('toggling hover-to-pause OFF persists and survives reload', async ({ openWatch, context }) => {
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await page.getByRole('button', { name: 'Open settings' }).click()
 
+    // Starts ON (the 6.2 default); toggling turns it Off and that choice sticks.
     const toggle = page.getByRole('switch')
-    await toggle.click()
     await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
     await expect
       .poll(async () => (await storageGetAll(context)).settings)
-      .toMatchObject({ hover_to_pause: true })
+      .toMatchObject({ hover_to_pause: false })
 
-    // Restored ON after a reload.
+    // Restored OFF after a reload.
     await page.reload()
     await openSidebar(page)
     await page.getByRole('button', { name: 'Open settings' }).click()
-    await expect(page.getByRole('switch')).toBeChecked()
+    await expect(page.getByRole('switch')).not.toBeChecked()
   })
 })

@@ -26,6 +26,17 @@ export const useUiStore = defineStore('ui', () => {
     cardsPanelOpen.value = !cardsPanelOpen.value
   }
 
+  // Story 6.2 (AC-64): the one-time first-capture coach hint. `done` is persisted —
+  // once the user saves their first card or dismisses the hint (X), it never shows
+  // again on this device. Idempotent: writing true when already true is a harmless
+  // fire-and-forget persist, so App.vue's count watcher can call it freely.
+  const firstCaptureHintDone = ref(false)
+  function markFirstCaptureHintDone() {
+    if (firstCaptureHintDone.value) return
+    firstCaptureHintDone.value = true
+    persist()
+  }
+
   // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
   // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
   // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
@@ -49,6 +60,7 @@ export const useUiStore = defineStore('ui', () => {
     const state = await repo.getState()
     sidebarOpen.value = state.sidebar_open
     currentVideoOnly.value = state.current_video_only
+    firstCaptureHintDone.value = state.first_capture_hint_done
     settingsOpen.value = false
     cardsPanelOpen.value = false
   }
@@ -61,6 +73,7 @@ export const useUiStore = defineStore('ui', () => {
       .setState({
         sidebar_open: sidebarOpen.value,
         current_video_only: currentVideoOnly.value,
+        first_capture_hint_done: firstCaptureHintDone.value,
       })
       .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
   }
@@ -85,6 +98,7 @@ export const useUiStore = defineStore('ui', () => {
     currentVideoOnly,
     settingsOpen,
     cardsPanelOpen,
+    firstCaptureHintDone,
     flashNotice,
     flash,
     hydrate,
@@ -93,5 +107,6 @@ export const useUiStore = defineStore('ui', () => {
     toggleSettings,
     setCardsPanelOpen,
     toggleCardsPanel,
+    markFirstCaptureHintDone,
   }
 })

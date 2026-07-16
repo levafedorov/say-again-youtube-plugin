@@ -86,8 +86,8 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 ### Story 1.6 — settings panel & hover behavior — `settings.spec.ts`, `hover.spec.ts`
 | Test | Verifies |
 |---|---|
-| settings › opens with hover-to-pause OFF by default | Settings panel shows "Hover to pause"; the Reka switch is unchecked. |
-| settings › toggling hover-to-pause persists and survives reload | Toggle → switch checked + `local:settings.hover_to_pause = true`; restored ON after reload. |
+| settings › opens with hover-to-pause ON by default (6.2 AC-63) | Settings panel shows "Hover to pause"; the Reka switch is **checked** — Story 6.2 flipped the fresh-install default from Off to On. |
+| settings › toggling hover-to-pause OFF persists and survives reload | Starts ON (6.2 default); toggle → switch unchecked + `local:settings.hover_to_pause = false`; restored OFF after reload. |
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
 | hover › an open first-run prompt keeps the video paused after the cursor leaves the caption (2.6) | The open first-run prompt is a second "keep paused" source; dismissing it resumes playback. |
@@ -204,6 +204,16 @@ One notice at a time inside the player, chosen by fixed priority: saved → limi
 | player-banner › at the 100-card cap the "limit" notice offers Go Pro | Seeding 100 cards (`atLimit`) → "You've saved 100 cards" + a Go Pro button. |
 | player-banner › a signed-in user whose profile is unreachable sees the "offline" notice | `seedSignedIn` + `profileGet: unavailable` (read-only) + a posted transcript (suppresses no-subtitles) → "…saved on your device". |
 | player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
+
+### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`
+A one-time "Select a phrase to save it" pill in the player's caption layer, shown only before the first save and only with a live transcript to point at; retires permanently on first save or dismiss (persisted).
+| Test | Verifies |
+|---|---|
+| first-capture-hint › shows the coach pill for a first-time user once a transcript is live | No cards + no transcript → hidden; injecting a transcript → the pill appears. |
+| first-capture-hint › dismissing the hint (X) hides it, and it stays gone after a reload | Clicking Dismiss hides it; `firstCaptureHintDone` is persisted, so re-opening the watch page (with a transcript) never brings it back. |
+| first-capture-hint › never shows for a returning user who already has saved cards | Seeding cards (prior saves) → the hint stays hidden even with a live transcript (the gesture is already learned). |
+| first-capture-hint › the first save retires the hint (AC-64) | On a caption fixture with a live transcript the hint shows; a real capture+Save (first card) retires it. |
+| first-capture-hint › does not resurrect after the user deletes every card | Seed one card (hint already retired), delete it via the panel back to zero cards → the persisted flag keeps the hint from returning. |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

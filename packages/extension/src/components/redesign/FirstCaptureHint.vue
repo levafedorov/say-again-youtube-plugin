@@ -64,6 +64,10 @@ const emit = defineEmits<{
 .x {
   opacity: 0.85;
   cursor: pointer;
+  /* The caption-layer host is pointer-events:none so the bobbing pill never eats
+     clicks meant for the subtitle beneath it; the X re-enables them for itself so
+     the user can dismiss the hint. */
+  pointer-events: auto;
 }
 
 .x:hover {

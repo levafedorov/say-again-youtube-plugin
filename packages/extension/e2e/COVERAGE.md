@@ -124,6 +124,14 @@ capture opens the "Choose your language" window over the video instead of transl
 | firstrun › the chip re-opens the same language window (AC-66 recovery) | Tapping the popup's "Choose language" chip re-opens the window. |
 | firstrun › AC-67: a card saved before a language was set fills in once a language is chosen | A seeded no-language card shows "Set language to translate"; choosing a language back-fills it and the background retry translates it (`[ru] …`). |
 
+### Story 5.5 — instant hover labels (title a11y baseline) — `hover-labels.spec.ts`
+AC-71: icon buttons carry the styled instant `.tip` label (CSS opacity-on-hover, not headless-assertable) plus a native `title` as the accessibility baseline. Tests assert the titles on the live surfaces. DD-15 resolved (b): the control-bar label renders above the button (inline, no portal).
+| Test | Verifies |
+|---|---|
+| hover-labels › the control-bar Cards button carries a Cards title (DD-15 surface) | The Teleported control-bar Cards button has `title="Cards"` (the label renders above it — DD-15 b). |
+| hover-labels › the cards-panel header buttons carry titles | "This video only" / "Settings" / "Close" header buttons each carry their `title`. |
+| hover-labels › the capture popup pill buttons carry titles | Play again / Loop / Save / Close (Esc) popup-pill buttons each carry their `title`. |
+
 ### Story 6.4 — settings window — `settings-window.spec.ts`
 The redesign settings window (a centered in-page window over a dimmed backdrop) opened from the CardsPanel gear, wired to the real settings store.
 | Test | Verifies |

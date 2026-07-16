@@ -13,10 +13,13 @@
       <span :class="$style.spacer" />
 
       <!-- "This video only" filter — icon turns accent blue when on. -->
+      <!-- AC-71: instant styled `.tip` on hover; native `title` (same text) kept as the
+           accessibility baseline. -->
       <button
         type="button"
         :class="[$style.hbtn, filtered && $style.hbtnOn]"
         aria-label="This video only"
+        title="This video only"
         :aria-pressed="filtered"
         @click="emit('toggleFilter')"
       >
@@ -28,6 +31,7 @@
         type="button"
         :class="$style.hbtn"
         aria-label="Settings"
+        title="Settings"
         @click="emit('openSettings')"
       >
         <IconSettings :size="16" />
@@ -72,7 +76,7 @@
         </div>
       </div>
 
-      <button type="button" :class="$style.hbtn" aria-label="Close" @click="emit('close')">
+      <button type="button" :class="$style.hbtn" aria-label="Close" title="Close" @click="emit('close')">
         <IconX :size="17" />
         <span :class="$style.tip">Close</span>
       </button>

@@ -165,7 +165,7 @@ Source of truth: SRS §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13 and §6 (AC-4
 - UX-DR-02: Cards panel = slide-in overlay — over the video (watch player) and over the recommendations (full page); opened from a control-bar Cards button with a count badge (DD-14).
 - UX-DR-03: Two shadowing pills — **blue** capture-popup pill acts on the picked fragment; **white** control-bar pill shadows the whole current line. The mockup's voice/microphone button is **omitted** (T-52).
 - UX-DR-04: Capture-popup restyle — Play again / Loop / Save + a muted Close; blue tint; ~330 px, wraps up to 3 lines; translation spinner → text.
-- UX-DR-05: Instant hover labels under pills — styled label below each icon button on hover, native `title` kept as a11y baseline. The control-bar label must overflow the player — **conflicts with DD-03's no-portal rule; resolved by DD-15 (decision needed)**.
+- UX-DR-05: Instant hover labels under pills — styled label on hover, native `title` kept as a11y baseline. Below the button for mid-player surfaces (capture popup), **above** the button for bottom control-bar surfaces so the label stays within the player clip — **resolved by DD-15 (b), no portal**.
 - UX-DR-06: First-capture hint — one-time soft-blue coach pill "Select a phrase to save it"; bobs; gone for good after first save / dismiss; no permanent UI at rest.
 - UX-DR-07: Inline choose-language chip — with no language set the popup shows a quiet "Choose language" chip (not a blocking window); saved cards show "Set language to translate"; no dead-end.
 - UX-DR-08: Player banner — top-center over-video notice (like YouTube's own): no-subtitles / limit / offline / saved; saved auto-hides ~2 s; no-subtitles is text-only.
@@ -178,7 +178,7 @@ Source of truth: SRS §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13 and §6 (AC-4
 ### Redesign technical decisions
 
 - DD-14: Cards panel is a slide-in overlay (inline, `position: fixed`, no teleport per DD-03), reserves no permanent layout space, opened from a control-bar Cards button with a count badge. No data-model / storage change.
-- DD-15: **Open decision** — the control-bar hover label must overflow the player (a portal in the mockups) vs DD-03's no-portal rule. Resolve by a small prototype: (a) narrowly relax DD-03 for this one non-interactive, style-self-contained label via a controlled portal, or (b) an inline solution that reads without escaping the player clip.
+- DD-15: **RESOLVED (Story 5.5) → option (b), inline, no portal.** The control-bar hover label is rendered **above** the button (`bottom: 100%`) instead of below-and-overflowing the player edge, so it stays within the player clip while DD-03's no-portal rule stays fully intact — no controlled-portal relaxation was needed. Applied to the live control-bar Cards button (`PlayerCardsControl`) and the control-bar pill component (`ControlBarPill`, wired in Epic 7); mid-player surfaces (the capture popup) keep the label **below** the button since they have room. The label is style-self-contained in the shadow host, non-interactive (`pointer-events: none`), and carries no focus / outside-click / cross-boundary aria — nothing that DD-03 guards against. *(The mockup literally drew the label spilling through the player's bottom edge like a portaled tooltip; the shipped inline-above reading is a small visual deviation for the product owner to confirm.)*
 - DD-16: Rolling strip — the **layered fallback floor is load-bearing and fixed**: json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions (never blank/frozen); the native line is hidden **only while the strip has live data**. The exact strip anchoring/scroll mechanism (under the header, scroll with the player, survival across seek / ads / fullscreen-theater-resize / live streams / auto-translated tracks / SPA nav) is **finalized from the subtitle spike outcome**; only the requirements-level behavior + fallback floor are fixed here. The spike outcome: render in our own overlay, hide native captions ONLY while our strip shows, go under the masthead via z-index — do NOT inject into the player DOM.
 
 ### Redesign-new / changed acceptance criteria (SRS §6)
@@ -1202,7 +1202,7 @@ So that I learn what a control does without waiting for the slow native tooltip.
 
 **Given** an icon button in the capture-popup pill, the control-bar pill, or the cards-panel header,
 **When** I hover it,
-**Then** a styled label appears **instantly below the button**, with the native `title` tooltip retained as the accessibility baseline (UX-DR-05, AC-71).
+**Then** a styled label appears **instantly** next to the button — **below** for mid-player surfaces (the capture popup) and **above** for bottom control-bar surfaces so it stays within the player clip (DD-15 (b), no portal) — with the native `title` tooltip retained as the accessibility baseline (UX-DR-05, AC-71).
 
 **Given** the bottom control-bar pill's label must overflow the player,
 **When** DD-15 is resolved via a small prototype,

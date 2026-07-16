@@ -33,17 +33,20 @@
     </div>
 
     <!-- Actions: the blue-tinted pill + a muted close. -->
+    <!-- AC-71: the styled `.tip` is the instant on-hover label; the native `title`
+         (same text) is kept as the accessibility baseline. -->
     <div :class="$style.actions">
       <span :class="$style.pill">
-        <button :class="$style.ib" aria-label="Play again" @click="emit('playAgain')">
+        <button :class="$style.ib" aria-label="Play again" title="Play again" @click="emit('playAgain')">
           <IconRotate :size="16" /><span :class="$style.tip">Play again</span>
         </button>
-        <button :class="$style.ib" aria-label="Loop" @click="emit('loop')">
+        <button :class="$style.ib" aria-label="Loop" title="Loop" @click="emit('loop')">
           <IconRepeat :size="16" /><span :class="$style.tip">Loop</span>
         </button>
         <button
           :class="[$style.ib, limit && $style.ibDisabled]"
           :aria-label="limit ? 'Limit reached' : 'Save'"
+          :title="limit ? 'Limit reached' : 'Save'"
           :disabled="limit"
           @click="onSave"
         >
@@ -51,7 +54,7 @@
         </button>
       </span>
       <span :class="$style.spacer" />
-      <button :class="[$style.ib, $style.ibMut]" aria-label="Close" @click="emit('close')">
+      <button :class="[$style.ib, $style.ibMut]" aria-label="Close" title="Close (Esc)" @click="emit('close')">
         <IconX :size="15" /><span :class="$style.tip">Close (Esc)</span>
       </button>
     </div>

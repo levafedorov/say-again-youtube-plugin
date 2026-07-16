@@ -28,8 +28,14 @@ type Placement = 'wide' | 'narrow'
  * shadow carries a copy of the main shadow-root CSS so the Teleported control keeps
  * its CSS-module styles (same mechanism the strip host uses).
  */
-export function useControlBarHost(adapter: YouTubePlayerAdapter): { mountEl: Ref<HTMLElement | null> } {
+export function useControlBarHost(
+  adapter: YouTubePlayerAdapter,
+): { mountEl: Ref<HTMLElement | null>; placement: Ref<Placement> } {
   const mountEl = ref<HTMLElement | null>(null)
+  // Reactive placement so the Teleported control can flip position-dependent chrome
+  // (e.g. a hover label goes ABOVE the button in the bottom control bar but BELOW it
+  // in the top-left narrow corner — DD-15). Defaults 'wide' until the first measure.
+  const placementRef = ref<Placement>('wide')
   let hostEl: HTMLDivElement | null = null
   let styleEl: HTMLStyleElement | null = null
   let placement: Placement | null = null
@@ -133,6 +139,7 @@ export function useControlBarHost(adapter: YouTubePlayerAdapter): { mountEl: Ref
 
     if (next !== placement) {
       placement = next
+      placementRef.value = next
       applyHostStyle(next)
       // Force a re-parent into the new placement's container.
       hostEl?.remove()
@@ -159,5 +166,5 @@ export function useControlBarHost(adapter: YouTubePlayerAdapter): { mountEl: Ref
     mountEl.value = null
   })
 
-  return { mountEl }
+  return { mountEl, placement: placementRef }
 }

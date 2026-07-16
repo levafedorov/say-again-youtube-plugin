@@ -11,14 +11,15 @@
     <button
       :class="[$style.ib, backToNowActive && $style.ibActive]"
       aria-label="Back to now"
+      title="Back to now"
       @click="emit('backToNow')"
     >
       <IconArrowBackUp :size="17" /><span :class="$style.tip">Back to now</span>
     </button>
-    <button :class="$style.ib" aria-label="Play again" @click="emit('playAgain')">
+    <button :class="$style.ib" aria-label="Play again" title="Play again" @click="emit('playAgain')">
       <IconRotate :size="17" /><span :class="$style.tip">Play again</span>
     </button>
-    <button :class="$style.ib" aria-label="Loop" @click="emit('loop')">
+    <button :class="$style.ib" aria-label="Loop" title="Loop" @click="emit('loop')">
       <IconRepeat :size="17" /><span :class="$style.tip">Loop</span>
     </button>
   </span>
@@ -75,10 +76,13 @@ const emit = defineEmits<{
   color: var(--accent);
 }
 
-/* Instant hover label (UX risk 2.1) — styled tooltip below the button. */
+/* Instant hover label (UX risk 2.1). DD-15(b): this pill lives in the bottom control
+   bar, so the label renders ABOVE the button (within the player clip) — inline, no
+   portal, DD-03 intact. The capture popup's identical label stays BELOW because that
+   popup floats mid-player where a below-label has room. */
 .tip {
   position: absolute;
-  top: calc(100% + 7px);
+  bottom: calc(100% + 7px);
   left: 50%;
   transform: translateX(-50%);
   background: rgba(20, 20, 22, 0.96);

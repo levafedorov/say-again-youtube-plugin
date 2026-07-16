@@ -10,11 +10,17 @@
       type="button"
       :class="$style.deckbtn"
       aria-label="Cards"
+      title="Cards"
       :aria-pressed="uiStore.cardsPanelOpen"
       @click="uiStore.toggleCardsPanel()"
     >
       <IconCards :size="18" />
       <span :class="$style.badge">{{ phrasesStore.count }}</span>
+      <!-- AC-71 + DD-15(b): instant styled hover label, inline (no portal, DD-03 intact).
+           Placement-aware so it never overflows the player clip: ABOVE the button in the
+           bottom control bar (wide), BELOW it in the top-left corner (narrow). Native
+           `title` above is the a11y baseline. -->
+      <span :class="[$style.tip, placement === 'narrow' ? $style.tipBelow : $style.tipAbove]">Cards</span>
     </button>
   </Teleport>
 </template>
@@ -28,7 +34,7 @@ import { useUiStore } from '../../stores/ui'
 
 const props = defineProps<{ adapter: YouTubePlayerAdapter }>()
 
-const { mountEl } = useControlBarHost(props.adapter)
+const { mountEl, placement } = useControlBarHost(props.adapter)
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 </script>
@@ -38,6 +44,7 @@ const uiStore = useUiStore()
    sits to the right of the cards icon (mockup `.deckbtn`). */
 .deckbtn {
   all: unset;
+  position: relative; /* anchor for the hover label */
   cursor: pointer;
   color: #fff;
   display: inline-flex;
@@ -56,5 +63,37 @@ const uiStore = useUiStore()
 .badge {
   font-size: 12px;
   line-height: 1;
+}
+
+/* DD-15(b): instant hover label, inline (no portal, DD-03 intact), placement-aware so it
+   stays within the player clip — ABOVE the button in the bottom control bar (wide),
+   BELOW it in the top-left corner (narrow, where an above-label would clip the top). */
+.tip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 22, 0.96);
+  color: #fff;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 9;
+}
+
+.tipAbove {
+  bottom: calc(100% + 8px);
+}
+
+.tipBelow {
+  top: calc(100% + 8px);
+}
+
+.deckbtn:hover .tip {
+  opacity: 1;
 }
 </style>

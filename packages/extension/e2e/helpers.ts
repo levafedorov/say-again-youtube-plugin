@@ -57,8 +57,7 @@ export async function openSidebar(page: Page): Promise<void> {
   if (await expand.count()) await expand.click()
 }
 
-// Select the WHOLE caption line via a real mouse drag, then wait for the phrase
-// card to appear.
+// Select the WHOLE caption line via a real mouse drag (no readiness wait).
 //
 // A drag (not a triple-click) is used deliberately: a native triple-click in
 // headless sometimes registers as a double-click and selects a single word, so
@@ -66,7 +65,11 @@ export async function openSidebar(page: Page): Promise<void> {
 // character range by geometry, edge-to-edge, so it grabs the whole text. We poll
 // until the page selection equals the caption's full text (re-dragging if a run
 // under-selected), which also confirms App.vue's mouseup listener is wired.
-export async function selectCaption(page: Page): Promise<void> {
+//
+// Used directly by the no-language first-run tests (Story 6.3), where the selection
+// opens the language WINDOW instead of the capture popup — so those wait for the
+// window, not the popup. Most tests want selectCaption below (drag + popup wait).
+export async function dragSelectCaption(page: Page): Promise<void> {
   await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
   const segment = page.locator('.ytp-caption-segment')
   const expected = ((await segment.textContent()) ?? '').trim()
@@ -87,10 +90,15 @@ export async function selectCaption(page: Page): Promise<void> {
       { timeout: 10_000, intervals: [150, 300, 500, 800] },
     )
     .toBe(expected)
+}
 
-  // Wait for the redesign capture popup (Story 5.4). "Play again" is present in every
-  // popup state — including at the card limit, where "Save" is relabelled "Limit
-  // reached" and disabled — so it's the stable readiness signal.
+// Select the caption line and wait for the redesign capture popup (Story 5.4).
+// "Play again" is present in every popup state — including at the card limit, where
+// "Save" is relabelled "Limit reached" and disabled — so it's the stable readiness
+// signal. Requires a native language to be set (else the first no-language selection
+// opens the first-run language window instead of the popup — Story 6.3).
+export async function selectCaption(page: Page): Promise<void> {
+  await dragSelectCaption(page)
   await page.getByRole('button', { name: 'Play again' }).waitFor()
 }
 

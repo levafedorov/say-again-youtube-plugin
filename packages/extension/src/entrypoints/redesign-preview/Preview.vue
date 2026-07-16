@@ -286,6 +286,7 @@
           <div class="track"><i /></div>
           <FirstRunLanguageWindow
             :open="firstRunOpen"
+            :languages="previewLanguages"
             :selected-code="chosenCode"
             @select="onLanguageSelect"
             @close="onFirstRunClose"
@@ -423,6 +424,7 @@ import CapturePopup, {
   type CaptureTranslationState,
 } from '../../components/redesign/CapturePopup.vue'
 import ControlBarPill from '../../components/redesign/ControlBarPill.vue'
+import { SUPPORTED_LANGUAGES } from '@say-again/shared'
 import {
   IconCards,
   IconPlayerPause,
@@ -640,6 +642,12 @@ const captureSubline = computed(() => {
 // ---------------- First-run language ----------------
 const firstRunOpen = ref(true)
 const chosenCode = ref<string | null>('es')
+// The real translatable list (single source) for the language-window preview.
+const previewLanguages = SUPPORTED_LANGUAGES.map((l) => ({
+  code: l.code,
+  native: l.native,
+  english: l.label,
+}))
 
 function onLanguageSelect(code: string) {
   log('language:select', code)

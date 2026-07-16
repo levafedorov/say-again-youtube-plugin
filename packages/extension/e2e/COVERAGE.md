@@ -21,10 +21,11 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
 | `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
-| `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` stops the first-run prompt whose backdrop would block the Save/Play buttons. |
+| `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
 | `openSidebar` | Open the sidebar (idempotent — already-open after a reload is fine). |
-| `selectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word) and wait for the phrase card. |
+| `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. |
+| `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
 
 ## Fixtures (`pages/`)
 
@@ -90,7 +91,7 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | settings › toggling hover-to-pause OFF persists and survives reload | Starts ON (6.2 default); toggle → switch unchecked + `local:settings.hover_to_pause = false`; restored OFF after reload. |
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
-| hover › an open first-run prompt keeps the video paused after the cursor leaves the caption (2.6) | The open first-run prompt is a second "keep paused" source; dismissing it resumes playback. |
+| hover › an open first-run language window keeps the video paused after the cursor leaves the caption (2.6 / 6.3) | The open first-run language window is a second "keep paused" source; closing it resumes playback. |
 
 ## Notes on media
 
@@ -111,17 +112,23 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | translation › saving after the translation loads stores it as done | Save after the translation arrives → stored card has `translation` + `translation_status: done`. |
 | translation › saving while the translation is still loading stores it as pending | Save during a delayed translation → stored card is `pending`, `translation: null`, save-time `translation_lang` recorded. |
 
-### Story 2.4 — first-run language prompt — `firstrun.spec.ts`
+### Story 6.3 — first-run language window & choose-language recovery — `firstrun.spec.ts`
+Replaces the MVP Story 2.4 prompt. No native language seeded → the FIRST no-language
+capture opens the "Choose your language" window over the video instead of translating.
 | Test | Verifies |
 |---|---|
-| firstrun › opens on the first capture and sends no translation request | No native language → the first capture opens the prompt; no `/translate` call. |
-| firstrun › confirming a language closes the prompt and translates in that language | Pick a language in the picker + Confirm → prompt closes, translation fires in that language. |
-| firstrun › dismissing the prompt keeps the card and sends no request | Dismiss → prompt closes, phrase card stays, no `/translate` call. |
+| firstrun › opens on the first no-language capture and sends no translation request | The window shows INSTEAD of the capture popup (mutually exclusive); no `/translate` call (AC-48). |
+| firstrun › choosing a language closes the window and translates the phrase in it | Filter + click a language row → window closes, translation fires in that language. |
+| firstrun › closing the window is not a trap: the popup opens with the chip and Save still works | Close (X) → the capture popup appears with the "Choose language" chip; Save stores the card with no language, no `/translate` (AC-66). |
+| firstrun › after a skip, the next selection opens the popup chip directly, not the window | Skip once → a later selection goes straight to the popup chip (the window is a one-time prompt, persisted). |
+| firstrun › the chip re-opens the same language window (AC-66 recovery) | Tapping the popup's "Choose language" chip re-opens the window. |
+| firstrun › AC-67: a card saved before a language was set fills in once a language is chosen | A seeded no-language card shows "Set language to translate"; choosing a language back-fills it and the background retry translates it (`[ru] …`). |
 
-### Story 2.5 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+### Story 2.5 / 6.3 — keyboard isolation for picker inputs — `keyboard.spec.ts`
 | Test | Verifies |
 |---|---|
-| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
+| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the MVP sidebar picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
+| keyboard › typing in the first-run language window search does not leak keys to the page (6.3) | The redesign window is teleported OUT of the `.overlay` guard, so it isolates keys itself — `k`/`f` typed in its search never reach the page document. |
 | keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
 ### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`

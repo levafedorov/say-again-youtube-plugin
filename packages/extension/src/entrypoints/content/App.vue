@@ -24,7 +24,7 @@
          sits ABOVE the native chrome (it's an interaction surface). Both capture paths —
          the native caption line AND the rolling strip — set `selectedPhrase`, so both
          open this same popup + the existing translate/save/replay pipeline. -->
-    <Teleport v-if="selectedPhrase && popupMountEl" :to="popupMountEl">
+    <Teleport v-if="selectedPhrase && popupMountEl && !firstRunLanguageOpen" :to="popupMountEl">
       <CapturePopup
         :phrase="selectedPhrase.text"
         :translation-state="captureTranslationState"
@@ -36,6 +36,22 @@
         @close="clearSelection"
         @choose-language="onChooseLanguage"
         @go-pro="onCardsUpgrade"
+      />
+    </Teleport>
+    <!-- Story 6.3 (AC-48): first-run language window. Until a language is set, the
+         FIRST no-language selection opens this over-video window INSTEAD of the capture
+         popup (mutually exclusive — the popup Teleport above is gated on
+         !firstRunLanguageOpen). Shares the SAME caption-layer interaction host as the
+         popup (popupMountEl, z 9000) — no extra rAF loop. Close/Esc is not a trap: the
+         window shuts and the popup returns with the "Choose language" chip so the user
+         can still save. The chip re-opens this same window (onChooseLanguage), AC-66. -->
+    <Teleport v-if="popupMountEl && firstRunLanguageOpen" :to="popupMountEl">
+      <FirstRunLanguageWindow
+        :open="firstRunLanguageOpen"
+        :languages="languageOptions"
+        :selected-code="settingsStore.nativeLanguage"
+        @select="onFirstRunLanguageSelect"
+        @close="onFirstRunLanguageClose"
       />
     </Teleport>
     <!-- Story 6.1: player notice banner — a quiet top-center notice INSIDE the player
@@ -62,13 +78,6 @@
     <Teleport v-if="bannerMountEl" :to="bannerMountEl">
       <FirstCaptureHint :visible="firstCaptureHintVisible" @dismiss="onFirstCaptureHintDismiss" />
     </Teleport>
-    <!-- AC 3/4/7: first-run prompt when no native language is set; card stays
-         visible alongside the prompt so the user can see the captured phrase. -->
-    <FirstRunLanguagePrompt
-      v-if="showFirstRun && selectedPhrase"
-      @confirm="onFirstRunConfirm"
-      @dismiss="onFirstRunDismiss"
-    />
     <Sidebar :adapter="adapter" />
     <!-- Rolling-subtitles Step 2: OUR real strip over the player, fed by the live
          transcript store + playback clock. Self-gates (Option-A floor): draws and
@@ -126,12 +135,14 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import type { SupportedLanguageCode } from '@say-again/shared'
+import { SUPPORTED_LANGUAGES, type SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import CapturePopup, {
   type CaptureTranslationState,
 } from '../../components/redesign/CapturePopup.vue'
-import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
+import FirstRunLanguageWindow, {
+  type LanguageOption,
+} from '../../components/redesign/FirstRunLanguageWindow.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
 import CardsPanel, {
@@ -167,7 +178,15 @@ import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pend
 import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
 
 const degraded = ref(false)
-const showFirstRun = ref(false)
+// Story 6.3: whether the redesign first-run language window is open (replaces the MVP
+// showFirstRun + FirstRunLanguagePrompt). Opened by the first no-language selection
+// (AC-48) and by the capture popup's "Choose language" chip (AC-66).
+const firstRunLanguageOpen = ref(false)
+// The full translatable list mapped to the window's {code, native, english} shape —
+// SUPPORTED_LANGUAGES is the single source (shared); the window filters it itself.
+const languageOptions = computed<LanguageOption[]>(() =>
+  SUPPORTED_LANGUAGES.map((l) => ({ code: l.code, native: l.native, english: l.label })),
+)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
 const saveError = ref(false)
@@ -339,10 +358,9 @@ const captureTranslation = computed(() =>
 )
 const captureLimit = computed(() => phrasesStore.atLimit)
 
-// Choose-language chip → open the (MVP) language picker; the redesign FirstRunLanguage
-// window is Story 6.3.
 function onChooseLanguage() {
-  showFirstRun.value = true
+  // AC-66: the popup's "Choose language" chip re-opens the same first-run window.
+  firstRunLanguageOpen.value = true
 }
 
 // Loop (T-53 — a plain repeat, no auto-calibration): toggle replaying the captured
@@ -385,10 +403,10 @@ function toggleLoop() {
   loopRaf = requestAnimationFrame(loopTick)
 }
 
-// Only the first-run prompt counts as an interaction overlay (AC 7): mirrors its
-// v-if (showFirstRun && selectedPhrase). Settings picker does NOT pause the video
-// by itself — normal hover-out behavior applies when the cursor leaves the subtitle.
-const interactionOpen = computed(() => showFirstRun.value && !!selectedPhrase.value)
+// Only the first-run language window counts as an interaction overlay (AC 7): while it
+// is open the video stays paused so the captured phrase isn't lost. The MVP settings
+// picker does NOT pause by itself — normal hover-out behavior applies.
+const interactionOpen = computed(() => firstRunLanguageOpen.value && !!selectedPhrase.value)
 // Step A: hovering our strip (or holding a strip capture popup open) pauses the
 // video too — the native line is hidden, so this is the redesign's default-ON
 // hover-to-pause, reusing the same composable/guard as the native path.
@@ -521,20 +539,41 @@ watch(selectedPhrase, (newPhrase) => {
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
-  showFirstRun.value = false
+  firstRunLanguageOpen.value = false
   // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
   // strip capture. A new native capture leaves this false (only onStripCapture
   // sets it), so the native path's hover behavior is unchanged.
   if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
   if (settingsStore.nativeLanguage) {
-    // AC 8: language already set — translate immediately, no prompt
+    // AC 8: language already set — translate immediately, no window
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
-  } else {
-    // AC 3: language not set — show first-run prompt; card is built, no request yet
-    showFirstRun.value = true
+  } else if (!uiStore.firstRunLanguagePrompted) {
+    // AC-48: FIRST no-language selection — open the language window INSTEAD of the
+    // capture popup (before any translation). Mark it prompted so a later selection
+    // (after a skip) goes straight to the popup's "Choose language" chip (AC-66).
+    firstRunLanguageOpen.value = true
+    uiStore.markFirstRunLanguagePrompted()
   }
+  // else (prompted, no language): the popup opens with the "Choose language" chip
+  // (captureTranslationState 'no-language') — the user can pick a language via the chip
+  // or still Save the card, which stores translation_lang=null (AC-66 / AC-67).
 })
+
+// AC-67: back-fill the chosen language onto cards saved before any language was set
+// (they show "Set language to translate"). Fires when the effective language changes
+// AND on card-count changes (covers the returning-user hydrate order); idempotent — a
+// no-op once every card has a language. The background retry then fills the text.
+watch(
+  [() => settingsStore.nativeLanguage, () => phrasesStore.count],
+  ([lang]) => {
+    if (lang)
+      phrasesStore
+        .adoptLanguageForNolangCards(lang)
+        .catch((err) => console.error('[SayAgain] language back-fill failed', err))
+  },
+  { immediate: true },
+)
 
 // Re-hydrate settings whenever the settings panel is opened (Story 3.7 AC4
 // recovery): a registered user who went read-only while offline gets a fresh
@@ -736,18 +775,22 @@ async function onSave() {
   }
 }
 
-function onFirstRunConfirm(code: SupportedLanguageCode) {
-  // AC 4: save language, close prompt, fire translation with freshly chosen code
+function onFirstRunLanguageSelect(code: string) {
+  // AC-48: save the chosen language, close the window, and translate the captured
+  // phrase in it. setNativeLanguage also triggers the AC-67 back-fill watcher above,
+  // so any earlier "Set language to translate" cards start translating too. The code
+  // comes from SUPPORTED_LANGUAGES, so it is a valid SupportedLanguageCode.
   settingsStore.setNativeLanguage(code)
-  showFirstRun.value = false
+  firstRunLanguageOpen.value = false
   if (selectedPhrase.value) {
-    translate(selectedPhrase.value.text, code)
+    translate(selectedPhrase.value.text, code as SupportedLanguageCode)
   }
 }
 
-function onFirstRunDismiss() {
-  // AC 7: close prompt; card stays (user can still Save → pending, or Dismiss)
-  showFirstRun.value = false
+function onFirstRunLanguageClose() {
+  // AC-48: Close / Esc is NOT a trap — shut the window and keep the captured phrase.
+  // The capture popup then reappears with the "Choose language" chip; Save still works.
+  firstRunLanguageOpen.value = false
 }
 
 function isolateKeys(e: KeyboardEvent) {
@@ -755,7 +798,15 @@ function isolateKeys(e: KeyboardEvent) {
 }
 
 function onEscape(e: KeyboardEvent) {
-  if (e.key === 'Escape') clearSelection()
+  if (e.key !== 'Escape') return
+  // Esc closes the first-run language window WITHOUT clearing the selection (AC-48 —
+  // not trapped): the popup then returns with the chip. Only when the window is closed
+  // does Esc dismiss the capture popup itself.
+  if (firstRunLanguageOpen.value) {
+    firstRunLanguageOpen.value = false
+    return
+  }
+  clearSelection()
 }
 
 function onOutsideClick(e: MouseEvent) {

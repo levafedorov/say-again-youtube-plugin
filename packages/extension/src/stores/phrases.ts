@@ -76,6 +76,24 @@ export const usePhrasesStore = defineStore('phrases', () => {
     cards.value = newCards
   }
 
+  // Story 6.3 (AC-67): a card saved before any language was set is stored with
+  // translation_lang=null and shows "Set language to translate". The moment a
+  // language IS chosen, adopt it on those cards so they translate. The repository does
+  // one batched write (its watch pushes the update back via setCards, flipping the
+  // panel from "Set language to translate" to "Translating…"); the background retry
+  // then fills the text. For a REGISTERED user we ALSO enqueue a `create` outbox op per
+  // stamped card (same as save()) so the language reaches the cloud — otherwise the
+  // next hydration (cardsRepo.setAll(cloudCards)) would overwrite the local stamp with
+  // the still-null cloud row and the card would be stuck forever. Idempotent — a no-op
+  // once every card has a language, so App.vue can call it freely on language change.
+  async function adoptLanguageForNolangCards(lang: string): Promise<void> {
+    const stamped = await repo.stampLanguageOnPending(lang)
+    for (const card of stamped) {
+      // Fire-and-forget, coalesced in the outbox (replaces any pending create(null)).
+      outbox.enqueue({ kind: 'create', card }).catch(() => {})
+    }
+  }
+
   return {
     cards,
     byNewest,
@@ -87,5 +105,6 @@ export const usePhrasesStore = defineStore('phrases', () => {
     save,
     remove,
     setCards,
+    adoptLanguageForNolangCards,
   }
 })

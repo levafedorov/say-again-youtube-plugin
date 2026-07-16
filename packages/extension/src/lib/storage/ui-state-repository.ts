@@ -7,12 +7,16 @@ import { UI_STATE_DEFAULT, UI_STATE_SCHEMA_VERSION, type UiState } from './ui-st
 // so any future migration runs before the store reads (migrate-before-read, A-12).
 const uiItem = storage.defineItem<UiState>('local:ui', {
   fallback: UI_STATE_DEFAULT,
-  version: UI_STATE_SCHEMA_VERSION, // 2 — added first_capture_hint_done (Story 6.2)
+  version: UI_STATE_SCHEMA_VERSION, // 3 — added first_run_language_prompted (Story 6.3)
   migrations: {
     // v2 (Story 6.2): add first_capture_hint_done. Existing installs default to
     // false; the store's mount-time watcher then marks it done immediately for any
     // user who already has saved cards, so returning users never see the hint.
     2: (old: Record<string, unknown>) => ({ ...old, first_capture_hint_done: false }),
+    // v3 (Story 6.3): add first_run_language_prompted. Existing installs default to
+    // false — the first-run language window shows on their next no-language selection
+    // (harmless; it's the same one-time onboarding a fresh install gets).
+    3: (old: Record<string, unknown>) => ({ ...old, first_run_language_prompted: false }),
   },
 })
 

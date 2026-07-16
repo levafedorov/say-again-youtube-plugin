@@ -9,15 +9,22 @@ export interface UiState {
   // makes their first save or dismisses it — persisted so it never reappears, on this
   // device, across the per-/watch re-mount and future sessions.
   first_capture_hint_done: boolean
+  // Story 6.3 (AC-48 / AC-66): whether the first-run language window has been shown
+  // once. After it's shown (and possibly skipped), a later selection with no language
+  // opens the capture popup's quiet "Choose language" chip instead of the window
+  // again. Persisted so a reload doesn't re-trigger the one-time window.
+  first_run_language_prompted: boolean
 }
 
-export const UI_STATE_SCHEMA_VERSION = 2
+export const UI_STATE_SCHEMA_VERSION = 3
 
 // Panel starts collapsed (the toggle handle stays visible so it can be opened)
 // and shows all videos by default (UX-DR2). The first-capture hint has not been
-// dismissed yet on a fresh install (Story 6.2).
+// dismissed yet, and the first-run language window has not been shown, on a fresh
+// install (Stories 6.2 / 6.3).
 export const UI_STATE_DEFAULT: UiState = {
   sidebar_open: false,
   current_video_only: false,
   first_capture_hint_done: false,
+  first_run_language_prompted: false,
 }

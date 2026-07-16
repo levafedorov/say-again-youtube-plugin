@@ -15,7 +15,7 @@
       aria-modal="true"
       aria-label="Choose your language"
       @click.self="emit('close')"
-      @keydown.esc="emit('close')"
+      @keydown.esc.stop="emit('close')"
     >
       <div :class="$style.sheet">
         <div :class="$style.mhead">
@@ -36,6 +36,8 @@
             :class="$style.searchInput"
             placeholder="Start typing a language…"
             aria-label="Search languages"
+            @keydown="onSearchKeydown"
+            @keyup.stop
           />
         </div>
 
@@ -60,9 +62,6 @@
 </template>
 
 <script lang="ts">
-// Module scope (a normal <script>, not <script setup>) so the default list can be
-// referenced from withDefaults below — SFC defaults are hoisted and cannot see
-// locals declared inside <script setup>.
 export interface LanguageOption {
   code: string
   /** Name in the language's own script (e.g. "Español"). */
@@ -70,27 +69,6 @@ export interface LanguageOption {
   /** English name (e.g. "Spanish"). */
   english: string
 }
-
-// Default list mirrors the mockup (native + English). The consumer can pass its
-// own `languages` — the component stays purely presentational.
-const DEFAULT_LANGUAGES: LanguageOption[] = [
-  { code: 'en', native: 'English', english: 'English' },
-  { code: 'es', native: 'Español', english: 'Spanish' },
-  { code: 'fr', native: 'Français', english: 'French' },
-  { code: 'de', native: 'Deutsch', english: 'German' },
-  { code: 'it', native: 'Italiano', english: 'Italian' },
-  { code: 'pt', native: 'Português', english: 'Portuguese' },
-  { code: 'ru', native: 'Русский', english: 'Russian' },
-  { code: 'pl', native: 'Polski', english: 'Polish' },
-  { code: 'uk', native: 'Українська', english: 'Ukrainian' },
-  { code: 'tr', native: 'Türkçe', english: 'Turkish' },
-  { code: 'ja', native: '日本語', english: 'Japanese' },
-  { code: 'zh', native: '中文', english: 'Chinese' },
-  { code: 'ko', native: '한국어', english: 'Korean' },
-  { code: 'ar', native: 'العربية', english: 'Arabic' },
-  { code: 'hi', native: 'हिन्दी', english: 'Hindi' },
-  { code: 'nl', native: 'Nederlands', english: 'Dutch' },
-]
 </script>
 
 <script setup lang="ts">
@@ -100,12 +78,13 @@ import { IconX, IconSearch, IconCheck } from '@tabler/icons-vue'
 const props = withDefaults(
   defineProps<{
     open: boolean
-    languages?: LanguageOption[]
+    /** The translatable languages to show (single source: SUPPORTED_LANGUAGES). The
+        component stays presentational — the consumer owns the list. */
+    languages: LanguageOption[]
     /** The currently chosen language code — gets the check mark. */
     selectedCode?: string | null
   }>(),
   {
-    languages: () => DEFAULT_LANGUAGES,
     selectedCode: null,
   },
 )
@@ -117,6 +96,17 @@ const emit = defineEmits<{
 
 const searchTerm = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
+
+// Keyboard isolation (Story 2.5): this window is teleported OUT of the main
+// say-again-ui overlay (into the player's caption-layer host) to sit over the video,
+// so the overlay's global keydown guard doesn't cover it. Stop keystrokes typed in the
+// search box from reaching YouTube's document shortcuts (k=pause, f=fullscreen, digits
+// seek); still handle Esc here to close, since stopping propagation also hides it from
+// the app's document-level Escape handler.
+function onSearchKeydown(e: KeyboardEvent) {
+  e.stopPropagation()
+  if (e.key === 'Escape') emit('close')
+}
 
 // Manual filtering by native OR English name (mockup parity).
 const filtered = computed(() => {
@@ -149,6 +139,10 @@ watch(
   align-items: center;
   justify-content: center;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* The caption-layer host this is teleported into is pointer-events:none; the modal
+     is a full interaction surface (backdrop click-to-close + the sheet), so re-enable
+     pointer events on itself. */
+  pointer-events: auto;
 }
 
 .sheet {

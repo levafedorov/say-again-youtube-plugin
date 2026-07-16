@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { seedSettings, selectCaption } from './helpers'
+import { seedSettings, selectCaption, dragSelectCaption } from './helpers'
 
 // Story 1.6 — hover-to-pause behavior. Uses the "playing" fixture (a live canvas
 // MediaStream) so the <video>'s real paused/play state is observable and shared
@@ -44,20 +44,22 @@ test.describe('hover-to-pause behavior (1.6)', () => {
     expect(await isPaused(page)).toBe(false)
   })
 
-  // Story 2.6 — an open overlay (the first-run prompt) is a second "keep paused"
-  // source: the video stays paused even after the cursor leaves the caption.
-  test('an open first-run prompt keeps the video paused after the cursor leaves the caption', async ({ openWatch, context }) => {
-    // hover ON + no native language → capture opens the first-run prompt.
+  // Story 2.6 / 6.3 — an open overlay (the first-run language window) is a second
+  // "keep paused" source: the video stays paused even after the cursor leaves the
+  // caption.
+  test('an open first-run language window keeps the video paused after the cursor leaves the caption', async ({ openWatch, context }) => {
+    // hover ON + no native language → the first capture opens the language window.
     await seedSettings(context, { hover_to_pause: true, native_language: null })
     const page = await openWatch('youtube-watch-player-playing')
-    await selectCaption(page) // hover pauses during the drag; then the prompt opens
+    await dragSelectCaption(page) // hover pauses during the drag; then the window opens
+    await expect(page.getByRole('dialog', { name: 'Choose your language' })).toBeVisible()
 
-    // Cursor off the caption, but the prompt keeps it paused (interactionOpen).
+    // Cursor off the caption, but the window keeps it paused (interactionOpen).
     await page.mouse.move(5, 5)
     await expect.poll(() => isPaused(page)).toBe(true)
 
-    // Dismissing the prompt resumes playback.
-    await page.getByRole('button', { name: 'Dismiss' }).click()
+    // Closing the window resumes playback.
+    await page.getByRole('dialog', { name: 'Choose your language' }).getByRole('button', { name: 'Close' }).click()
     await expect.poll(() => isPaused(page)).toBe(false)
   })
 })

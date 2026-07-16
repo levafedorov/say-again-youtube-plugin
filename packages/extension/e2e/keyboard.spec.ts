@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { openSidebar } from './helpers'
+import { openSidebar, dragSelectCaption } from './helpers'
 
 // Story 2.5 — keyboard-event isolation. Keystrokes typed inside a SayAgain input
 // (the language picker) must be stopped before they reach the page's document,
@@ -28,6 +28,23 @@ test.describe('keyboard isolation for picker inputs (2.5)', () => {
     await page.keyboard.press('f')
 
     // Isolated at the .overlay guard → nothing reached the page document.
+    expect(await probedKeys(page)).toEqual([])
+  })
+
+  test('typing in the first-run language window search does not leak keys to the page (6.3)', async ({ openWatch }) => {
+    // No language seeded → the first capture opens the language window, which is
+    // teleported OUT of the main overlay guard, so it isolates keys on its own.
+    const page = await openWatch('youtube-watch-player')
+    await dragSelectCaption(page)
+    await page
+      .getByRole('dialog', { name: 'Choose your language' })
+      .getByPlaceholder('Start typing a language…')
+      .click()
+
+    await installKeyProbe(page)
+    await page.keyboard.press('k') // YouTube: pause
+    await page.keyboard.press('f') // YouTube: fullscreen
+
     expect(await probedKeys(page)).toEqual([])
   })
 

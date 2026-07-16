@@ -37,6 +37,16 @@ export const useUiStore = defineStore('ui', () => {
     persist()
   }
 
+  // Story 6.3 (AC-48 / AC-66): whether the one-time first-run language window has
+  // been shown. Persisted so a reload doesn't re-open the window; after it's shown,
+  // a no-language selection uses the capture popup's "Choose language" chip instead.
+  const firstRunLanguagePrompted = ref(false)
+  function markFirstRunLanguagePrompted() {
+    if (firstRunLanguagePrompted.value) return
+    firstRunLanguagePrompted.value = true
+    persist()
+  }
+
   // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
   // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
   // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
@@ -61,6 +71,7 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen.value = state.sidebar_open
     currentVideoOnly.value = state.current_video_only
     firstCaptureHintDone.value = state.first_capture_hint_done
+    firstRunLanguagePrompted.value = state.first_run_language_prompted
     settingsOpen.value = false
     cardsPanelOpen.value = false
   }
@@ -74,6 +85,7 @@ export const useUiStore = defineStore('ui', () => {
         sidebar_open: sidebarOpen.value,
         current_video_only: currentVideoOnly.value,
         first_capture_hint_done: firstCaptureHintDone.value,
+        first_run_language_prompted: firstRunLanguagePrompted.value,
       })
       .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
   }
@@ -99,6 +111,7 @@ export const useUiStore = defineStore('ui', () => {
     settingsOpen,
     cardsPanelOpen,
     firstCaptureHintDone,
+    firstRunLanguagePrompted,
     flashNotice,
     flash,
     hydrate,
@@ -108,5 +121,6 @@ export const useUiStore = defineStore('ui', () => {
     setCardsPanelOpen,
     toggleCardsPanel,
     markFirstCaptureHintDone,
+    markFirstRunLanguagePrompted,
   }
 })

@@ -9,29 +9,32 @@
 export interface SupportedLanguage {
   /** Google Cloud Translation v2 target-language code (ISO-639-1). */
   code: string
-  /** Human-readable label for the Story 2.4 picker. */
+  /** English name — the Story 2.4 picker label + the redesign "English name". */
   label: string
+  /** The language's name in its own script (e.g. "Español"), for the redesign
+      language pickers (Story 6.3 first-run window / 6.4 settings), AC-48. */
+  native: string
 }
 
 export const SUPPORTED_LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'it', label: 'Italian' },
-  { code: 'pt', label: 'Portuguese' },
-  { code: 'pl', label: 'Polish' },
-  { code: 'uk', label: 'Ukrainian' },
-  { code: 'tr', label: 'Turkish' },
-  { code: 'ar', label: 'Arabic' },
-  { code: 'hi', label: 'Hindi' },
-  { code: 'zh', label: 'Chinese' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'sv', label: 'Swedish' },
-  { code: 'cs', label: 'Czech' },
+  { code: 'en', label: 'English', native: 'English' },
+  { code: 'ru', label: 'Russian', native: 'Русский' },
+  { code: 'es', label: 'Spanish', native: 'Español' },
+  { code: 'fr', label: 'French', native: 'Français' },
+  { code: 'de', label: 'German', native: 'Deutsch' },
+  { code: 'it', label: 'Italian', native: 'Italiano' },
+  { code: 'pt', label: 'Portuguese', native: 'Português' },
+  { code: 'pl', label: 'Polish', native: 'Polski' },
+  { code: 'uk', label: 'Ukrainian', native: 'Українська' },
+  { code: 'tr', label: 'Turkish', native: 'Türkçe' },
+  { code: 'ar', label: 'Arabic', native: 'العربية' },
+  { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
+  { code: 'zh', label: 'Chinese', native: '中文' },
+  { code: 'ja', label: 'Japanese', native: '日本語' },
+  { code: 'ko', label: 'Korean', native: '한국어' },
+  { code: 'nl', label: 'Dutch', native: 'Nederlands' },
+  { code: 'sv', label: 'Swedish', native: 'Svenska' },
+  { code: 'cs', label: 'Czech', native: 'Čeština' },
 ] as const satisfies readonly SupportedLanguage[]
 
 // Derived literal union of the codes above — the type the backend and picker use.

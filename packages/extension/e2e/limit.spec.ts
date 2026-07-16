@@ -1,25 +1,31 @@
 import { test, expect } from './fixtures'
 import { openSidebar, seedCards, makeCards, readCards, selectCaption, seedSettings } from './helpers'
 
-// Native language pre-set so the first-run prompt's backdrop never blocks Save
-// in the capture-based tests below.
+// Native language pre-set so the first-run window never opens over the capture in
+// the capture-based tests below.
 test.beforeEach(async ({ context }) => {
   await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
 })
+
+// These tests are about the count/limit, not translation. Seed already-translated
+// cards (a language IS set here) so the Story 6.3 AC-67 back-fill doesn't stamp +
+// re-translate a fresh 100 in the background, which would churn the card store while
+// the test deletes/saves. This matches the realistic state of a capped account.
+const RESOLVED = { translation_status: 'done' as const, translation_lang: 'en', translation: 'seeded translation' }
 
 // Story 1.7 — remaining-count display + 100-card limit enforcement, automated.
 // Cards are seeded straight into chrome.storage.local (the manual "set local:cards
 // to a 100-element array in DevTools" shortcut), so the states are deterministic.
 test.describe('card limit & remaining counter (1.7)', () => {
   test('the counter shows remaining below the cap', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(3))
+    await seedCards(context, makeCards(3, RESOLVED))
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await expect(page.getByText('97 of 100 cards remaining')).toBeVisible()
   })
 
   test('the counter updates immediately on delete', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(3))
+    await seedCards(context, makeCards(3, RESOLVED))
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await expect(page.getByText('97 of 100 cards remaining')).toBeVisible()
@@ -28,7 +34,7 @@ test.describe('card limit & remaining counter (1.7)', () => {
   })
 
   test('at 100 cards the limit notice replaces the counter', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(100))
+    await seedCards(context, makeCards(100, RESOLVED))
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await expect(
@@ -38,7 +44,7 @@ test.describe('card limit & remaining counter (1.7)', () => {
   })
 
   test('Save is blocked at 100 cards — no new write', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(100))
+    await seedCards(context, makeCards(100, RESOLVED))
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
     // Redesign (AC-15): the popup itself carries the limit display — Save is dimmed +
@@ -52,7 +58,7 @@ test.describe('card limit & remaining counter (1.7)', () => {
   })
 
   test('deleting one card re-enables Save', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(100))
+    await seedCards(context, makeCards(100, RESOLVED))
     const page = await openWatch('youtube-watch-player')
     await openSidebar(page)
     await page.getByRole('button', { name: 'Delete phrase' }).first().click()

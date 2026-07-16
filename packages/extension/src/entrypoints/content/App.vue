@@ -51,6 +51,44 @@
          Additive — renders no strip and never touches the native caption line.
          Stays available behind its flag for the ±150ms drift readout. -->
     <component :is="TranscriptDevOverlay" v-if="devOverlayEnabled && TranscriptDevOverlay" :adapter="adapter" />
+    <!-- Story 5.2: redesign control-bar Cards button (Teleported into the player's
+         control bar) + the slide-in CardsPanel it toggles. Additive alongside the MVP
+         Sidebar (Variant A) — no Epic 1-4 regression. Rich panel wiring (footer
+         priority, account dropdown, a dedicated Settings window, empty reasons, SPA
+         filter polish) lands in Stories 5.3 / 6.x. -->
+    <PlayerCardsControl :adapter="adapter" />
+    <!-- Slide from the viewport's right edge. v-if (not just an off-screen transform)
+         so the panel — and its copy of the card text — is ABSENT from the DOM while
+         closed: keeps it from clashing with the MVP Sidebar's cards (Variant A). Vue
+         <Transition> animates the mount/unmount via the transform classes below. -->
+    <Transition
+      :enter-active-class="$style.slideActive"
+      :leave-active-class="$style.slideActive"
+      :enter-from-class="$style.slideHidden"
+      :leave-to-class="$style.slideHidden"
+    >
+      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide">
+        <CardsPanel
+          :account="cardsAccount"
+          :cards="cardsPanelCards"
+          :filtered="uiStore.currentVideoOnly"
+          footer-status="auto"
+          :saved-count="cardsSavedCount"
+          :limit-count="FREE_CARD_LIMIT"
+          :in-video-count="cardsInVideoCount"
+          :email="cardsEmail"
+          :avatar-label="cardsAvatarLabel"
+          @play="onCardsPlay"
+          @delete="onCardsDelete"
+          @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
+          @open-settings="onCardsOpenSettings"
+          @close="uiStore.setCardsPanelOpen(false)"
+          @sign-in="openCardsAuth"
+          @go-pro="onCardsUpgrade"
+          @sign-out="onCardsSignOut"
+        />
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -62,6 +100,8 @@ import PhraseCard from '../../components/PhraseCard.vue'
 import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
+import CardsPanel, { type CardsPanelCard } from '../../components/redesign/CardsPanel.vue'
+import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import {
   createMainWorldBodyTimingSource,
@@ -71,7 +111,7 @@ import {
 import { useTranscriptStore } from '../../stores/transcript'
 import { useSubtitleCapture, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
-import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
+import { usePhrasesStore, CardLimitReachedError, FREE_CARD_LIMIT } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
@@ -80,8 +120,8 @@ import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
-import { startUpgrade } from '../../lib/messaging/auth-client'
-import { consumePendingUpgrade } from '../../lib/upgrade/pending-upgrade'
+import { startUpgrade, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
+import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
 import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
 
 const degraded = ref(false)
@@ -184,6 +224,93 @@ useHoverToPause(
 useForegroundRefresh(() => {
   authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
 })
+
+// ---- Story 5.2: control-bar Cards button + slide-in CardsPanel --------------------
+// The button (PlayerCardsControl) toggles uiStore.cardsPanelOpen; the panel below
+// reads the same real cards/filter the MVP Sidebar does, so behaviour matches Epic
+// 1-4. Read once at setup: the app re-mounts per /watch SPA navigation, so this
+// re-reads the new video each time — what makes the "current video only" filter
+// auto-update without a reload (mirrors Sidebar).
+const currentVideoId = adapter.getCurrentVideoInfo().videoId
+
+const cardsAccount = computed<'guest' | 'signedIn'>(() =>
+  authStore.signedIn ? 'signedIn' : 'guest',
+)
+
+// Real footer + account-menu data (code-review 5.2 #1): without these the panel falls
+// back to CardsPanel's mockup defaults ("14/100", the sample email) and shows the user
+// false numbers + a stranger's address. The footer STATUS priority (limit/no-subtitles/
+// offline) is still Story 5.3 — here we only feed the real count + identity.
+const cardsSavedCount = computed(() => phrasesStore.count)
+const cardsInVideoCount = computed(() => phrasesStore.cardsForVideo(currentVideoId).length)
+const cardsEmail = computed(() => authStore.email ?? '')
+const cardsAvatarLabel = computed(() =>
+  authStore.email ? authStore.email[0]!.toUpperCase() : 'U',
+)
+
+// Real cards mapped to the panel's presentational shape (fields 1:1 from StoredCard).
+const cardsPanelCards = computed<CardsPanelCard[]>(() => {
+  const list = uiStore.currentVideoOnly
+    ? phrasesStore.cardsForVideo(currentVideoId)
+    : phrasesStore.byNewest
+  return list.map((c) => ({
+    id: c.id,
+    phrase_text: c.phrase_text,
+    translation: c.translation,
+    translation_lang: c.translation_lang,
+    translation_status: c.translation_status,
+    video_title: c.video_title,
+  }))
+})
+
+// Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
+// navigate; permanent delete). The panel emits the card id, so resolve the card.
+function onCardsPlay(id: string) {
+  const card = phrasesStore.cards.find((c) => c.id === id)
+  if (!card) return
+  if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
+    if (!adapter.seekTo(card.timestamp_seconds)) uiStore.flash("Couldn't replay — player not found.")
+  } else {
+    adapter.navigateTo(card.video_url, card.timestamp_seconds)
+  }
+}
+
+function onCardsDelete(id: string) {
+  phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
+}
+
+// Account actions mirror Sidebar's wiring: Sign in / Go Pro reuse the worker flows;
+// Sign out reuses the store. (openSettings is a Story 6.4 placeholder — see below.)
+function openCardsAuth() {
+  requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
+}
+
+async function onCardsUpgrade() {
+  try {
+    const res = await startUpgrade()
+    if (res.ok) return
+    if (res.reason === 'signed-out') setPendingUpgrade()
+    else if (res.reason === 'unavailable') uiStore.flash('Upgrade is temporarily unavailable.')
+    else uiStore.flash("Couldn't start the upgrade — try again.")
+  } catch (err) {
+    console.error('[SayAgain] start upgrade failed', err)
+    uiStore.flash("Couldn't start the upgrade — try again.")
+  }
+}
+
+function onCardsSignOut() {
+  // Promise.resolve tolerates a void- or promise-returning signOut without an
+  // unhandled rejection. Story 5.3 routes account actions through one shared surface.
+  Promise.resolve(authStore.signOut()).catch((err) => console.error('[SayAgain] sign out failed', err))
+}
+
+// Story 6.4 gives the redesign its own Settings window; until then the gear reuses
+// the existing Sidebar settings view so it does something real (Variant A — both
+// surfaces coexist during the redesign).
+function onCardsOpenSettings() {
+  if (!uiStore.sidebarOpen) uiStore.toggleSidebar()
+  if (!uiStore.settingsOpen) uiStore.toggleSettings()
+}
 
 watch(selectedPhrase, (newPhrase) => {
   clearReplayError()
@@ -441,5 +568,41 @@ function onOutsideClick(e: MouseEvent) {
   padding: 6px 14px;
   border-radius: 4px;
   pointer-events: none;
+}
+
+/* Story 5.2: the slide-in Cards panel. Docked to the viewport's right edge, full
+   height, off-screen at translateX(100%), sliding to translateX(0) when open.
+   position: fixed at body level (inside our say-again-ui host), so it reserves NO
+   permanent layout space (DD-14 / UX-DR-02). CAVEAT: because it lives OUTSIDE
+   #movie_player, it does NOT render while the player is in native fullscreen (the
+   browser only paints descendants of the fullscreened element) — same as the MVP
+   sidebar; the Cards BUTTON still works there (its host is injected inside the player).
+   Story 5.3 decides whether to keep "no panel in fullscreen" or move the panel into the
+   player's layer like the subtitle strip. Above the video and the MVP sidebar
+   (z-index 1); YouTube's own menus are higher and still win. */
+.cardsSlide {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  pointer-events: auto;
+}
+
+/* Stretch the CardsPanel to the docked full height + square its outer edge. */
+.cardsSlide > * {
+  height: 100%;
+  border-radius: 0;
+}
+
+/* <Transition> classes: the panel slides between off-screen (translateX 100%) and its
+   resting position (no transform). `slideActive` is applied during enter AND leave. */
+.slideActive {
+  transition: transform 0.26s ease;
+}
+
+.slideHidden {
+  transform: translateX(100%);
 }
 </style>

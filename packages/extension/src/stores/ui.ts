@@ -14,6 +14,18 @@ export const useUiStore = defineStore('ui', () => {
   // (like sidebarOpen). Not persisted — no AC requires it.
   const settingsOpen = ref(false)
 
+  // Ephemeral open/closed state of the redesign slide-in Cards panel (Story 5.2),
+  // toggled by the control-bar Cards button and read by content/App.vue to slide the
+  // CardsPanel in/out. Not persisted — opening a panel is a transient gesture, and the
+  // AC only needs click-to-open / click-again-or-Close to shut it.
+  const cardsPanelOpen = ref(false)
+  function setCardsPanelOpen(value: boolean) {
+    cardsPanelOpen.value = value
+  }
+  function toggleCardsPanel() {
+    cardsPanelOpen.value = !cardsPanelOpen.value
+  }
+
   // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
   // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
   // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
@@ -38,6 +50,7 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen.value = state.sidebar_open
     currentVideoOnly.value = state.current_video_only
     settingsOpen.value = false
+    cardsPanelOpen.value = false
   }
 
   // Persist the full record (last-write-wins of one small record). Fire-and-forget
@@ -71,11 +84,14 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen,
     currentVideoOnly,
     settingsOpen,
+    cardsPanelOpen,
     flashNotice,
     flash,
     hydrate,
     toggleSidebar,
     setCurrentVideoOnly,
     toggleSettings,
+    setCardsPanelOpen,
+    toggleCardsPanel,
   }
 })

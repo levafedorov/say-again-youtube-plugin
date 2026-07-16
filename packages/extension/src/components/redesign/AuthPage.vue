@@ -24,22 +24,25 @@
           <p :class="$style.sub">{{ head.sub }}</p>
         </div>
 
+        <!-- error line (real flow feedback) -->
+        <p v-if="error" :class="$style.err" role="alert">{{ error }}</p>
+
         <!-- ===== sign in ===== -->
         <template v-if="state === 'signin'">
-          <button :class="$style.gbtn" @click="emit('google')">
+          <button :class="$style.gbtn" :disabled="busy" @click="emit('google')">
             <IconBrandGoogle :size="17" />Continue with Google
           </button>
           <div :class="$style.divider">or</div>
-          <input :class="$style.fld" type="email" placeholder="name@email.com" />
+          <input v-model="email" :class="$style.fld" type="email" autocomplete="email" placeholder="name@email.com" />
           <div :class="$style.fldwrap">
-            <input :class="$style.fld" :type="passType('signin')" placeholder="Password" />
+            <input v-model="password" :class="$style.fld" :type="passType('signin')" autocomplete="current-password" placeholder="Password" />
             <component :is="eyeIcon('signin')" :size="16" :class="$style.eye" @click="toggleReveal('signin')" />
           </div>
           <div :class="$style.forgot">
             <span :class="$style.linkSm" @click="emit('navigate', 'reset-email')">Forgot your password?</span>
           </div>
-          <button :class="$style.pbtn" @click="emit('signIn')">
-            <IconLogin2 :size="16" />Sign in
+          <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('signIn')">
+            <IconLogin2 :size="16" />{{ busy ? 'Signing in…' : 'Sign in' }}
           </button>
           <p :class="$style.foot">
             No account? <span :class="$style.link" @click="emit('navigate', 'signup')">Sign up</span>
@@ -48,21 +51,21 @@
 
         <!-- ===== sign up ===== -->
         <template v-else-if="state === 'signup'">
-          <button :class="$style.gbtn" @click="emit('google')">
+          <button :class="$style.gbtn" :disabled="busy" @click="emit('google')">
             <IconBrandGoogle :size="17" />Continue with Google
           </button>
           <div :class="$style.divider">or</div>
-          <input :class="$style.fld" type="email" placeholder="name@email.com" />
+          <input v-model="email" :class="$style.fld" type="email" autocomplete="email" placeholder="name@email.com" />
           <div :class="$style.fldwrap">
-            <input :class="$style.fld" :type="passType('new')" placeholder="Create a password" />
+            <input v-model="password" :class="$style.fld" :type="passType('new')" autocomplete="new-password" placeholder="Create a password" />
             <component :is="eyeIcon('new')" :size="16" :class="$style.eye" @click="toggleReveal('new')" />
           </div>
           <div :class="$style.fldwrap">
-            <input :class="$style.fld" :type="passType('confirm')" placeholder="Confirm password" />
+            <input v-model="confirmPassword" :class="$style.fld" :type="passType('confirm')" autocomplete="new-password" placeholder="Confirm password" />
             <component :is="eyeIcon('confirm')" :size="16" :class="$style.eye" @click="toggleReveal('confirm')" />
           </div>
-          <button :class="$style.pbtn" @click="emit('signUp')">
-            <IconUserPlus :size="16" />Create account
+          <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('signUp')">
+            <IconUserPlus :size="16" />{{ busy ? 'Creating…' : 'Create account' }}
           </button>
           <p :class="$style.footTight">By signing up, you agree to the terms and privacy policy.</p>
           <p :class="$style.foot">
@@ -79,13 +82,14 @@
               :class="[$style.cbox, otp[idx] && $style.cboxFilled]"
               inputmode="numeric"
               maxlength="1"
+              autocomplete="one-time-code"
               :value="otp[idx]"
               @input="onOtpInput($event, idx)"
               @keydown="onOtpKeydown($event, idx)"
             />
           </div>
-          <button :class="$style.pbtn" @click="emit('confirmCode')">
-            <IconCircleCheck :size="16" />Confirm
+          <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('confirmCode')">
+            <IconCircleCheck :size="16" />{{ busy ? 'Checking…' : 'Confirm' }}
           </button>
           <p :class="$style.foot">
             No code? <span :class="$style.link" @click="emit('resendCode')">Send again</span>
@@ -94,9 +98,9 @@
 
         <!-- ===== reset · email ===== -->
         <template v-else-if="state === 'reset-email'">
-          <input :class="$style.fld" type="email" placeholder="name@email.com" />
-          <button :class="$style.pbtn" @click="emit('sendResetCode')">
-            <IconSend :size="16" />Send code
+          <input v-model="email" :class="$style.fld" type="email" autocomplete="email" placeholder="name@email.com" />
+          <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('sendResetCode')">
+            <IconSend :size="16" />{{ busy ? 'Sending…' : 'Send code' }}
           </button>
           <p :class="$style.foot">
             <span :class="$style.link" @click="emit('navigate', 'signin')">← Back to sign in</span>
@@ -112,21 +116,22 @@
               :class="[$style.cbox, otp[idx] && $style.cboxFilled]"
               inputmode="numeric"
               maxlength="1"
+              autocomplete="one-time-code"
               :value="otp[idx]"
               @input="onOtpInput($event, idx)"
               @keydown="onOtpKeydown($event, idx)"
             />
           </div>
           <div :class="$style.fldwrap">
-            <input :class="$style.fld" :type="passType('new')" placeholder="New password" />
+            <input v-model="newPassword" :class="$style.fld" :type="passType('new')" autocomplete="new-password" placeholder="New password" />
             <component :is="eyeIcon('new')" :size="16" :class="$style.eye" @click="toggleReveal('new')" />
           </div>
           <div :class="$style.fldwrap">
-            <input :class="$style.fld" :type="passType('repeat')" placeholder="Repeat new password" />
+            <input v-model="repeatPassword" :class="$style.fld" :type="passType('repeat')" autocomplete="new-password" placeholder="Repeat new password" />
             <component :is="eyeIcon('repeat')" :size="16" :class="$style.eye" @click="toggleReveal('repeat')" />
           </div>
-          <button :class="$style.pbtn" @click="emit('savePassword')">
-            <IconCheck :size="16" />Save password
+          <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('savePassword')">
+            <IconCheck :size="16" />{{ busy ? 'Saving…' : 'Save password' }}
           </button>
         </template>
 
@@ -182,14 +187,33 @@ const props = withDefaults(
     state: AuthState
     /** Which success copy to show when state === 'success'. */
     successVariant?: SuccessVariant
-    /** Address shown in the confirm/reset copy. */
-    email?: string
+    /** Real-flow feedback (Story 6.5): an error message + a busy (submitting) flag. */
+    error?: string | null
+    busy?: boolean
+    /** Whether the current screen's form passes client-side validation. The primary
+        submit button is disabled until this is true (restores the Epic 3 gating).
+        Defaults true so the dev preview — which binds no fields — stays interactive. */
+    canSubmit?: boolean
   }>(),
   {
     successVariant: 'signin',
-    email: 'name@email.com',
+    error: null,
+    busy: false,
+    canSubmit: true,
   },
 )
+
+// Field values are OWNED BY THE PARENT (the auth entrypoint) via v-model, so the
+// existing Epic 3 handlers keep the logic verbatim; this component only renders and
+// two-way-binds them. All default to '' so the redesign-preview (which binds none)
+// still renders uncontrolled-looking empty fields.
+const email = defineModel<string>('email', { default: '' })
+const password = defineModel<string>('password', { default: '' })
+const confirmPassword = defineModel<string>('confirmPassword', { default: '' })
+const newPassword = defineModel<string>('newPassword', { default: '' })
+const repeatPassword = defineModel<string>('repeatPassword', { default: '' })
+// The 6 OTP boxes stay local; their joined value is exposed as the `code` model.
+const code = defineModel<string>('code', { default: '' })
 
 const emit = defineEmits<{
   google: []
@@ -219,7 +243,7 @@ const head = computed<HeadConfig>(() => {
     case 'signup':
       return { icon: IconUserPlus, title: 'Sign up', sub: 'Create an account — 100 cards free.', back: 'Back', ok: false }
     case 'email-code':
-      return { icon: IconMailCheck, title: 'Confirm your email', sub: `We sent a code to ${props.email}`, back: 'Back', ok: false }
+      return { icon: IconMailCheck, title: 'Confirm your email', sub: `We sent a code to ${email.value || 'your email'}`, back: 'Back', ok: false }
     case 'reset-email':
       return { icon: IconLockQuestion, title: 'Reset password', sub: "Enter your email and we'll send a code.", back: 'To sign in', ok: false }
     case 'reset-password':
@@ -261,6 +285,7 @@ function onOtpInput(e: Event, idx: number) {
   const val = input.value.replace(/\D/g, '').slice(-1)
   otp.value[idx] = val
   input.value = val
+  code.value = otp.value.join('') // expose the joined code to the parent's v-model
   if (val && idx < 5) siblingInput(input, idx + 1)?.focus()
 }
 function onOtpKeydown(e: KeyboardEvent, idx: number) {
@@ -275,6 +300,7 @@ watch(
   () => props.state,
   () => {
     otp.value = ['', '', '', '', '', '']
+    code.value = ''
   },
 )
 </script>
@@ -501,11 +527,28 @@ watch(
   text-decoration: underline;
 }
 
+.err {
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  background: rgba(224, 90, 90, 0.1);
+  border: 0.5px solid #7a3a3a;
+  border-radius: 8px;
+  color: #f0a5a5;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .foot {
   text-align: center;
   font-size: 13px;
   color: #888;
   margin-top: 18px;
+}
+
+.gbtn:disabled,
+.pbtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .footTight {

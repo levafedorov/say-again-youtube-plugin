@@ -2,7 +2,8 @@
 // No DOM, no Vue reactivity, no browser APIs — unit-testable in isolation.
 import type { ApiError } from '@say-again/shared'
 
-export type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in' | 'forgot-password' | 'recovery'
+// The auth screens are typed by `AuthState` (AuthPage.vue); the old `AuthView` union
+// was orphaned by the Story 6.5 restyle and removed.
 
 export function canSubmitSignIn(email: string, password: string): boolean {
   return isValidEmail(email) && password.length >= 8

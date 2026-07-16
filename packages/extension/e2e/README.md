@@ -71,8 +71,10 @@ Epic 1's client-side scenarios are covered (including replay seek and
 hover-to-pause behavior — see `COVERAGE.md` → "Notes on media"), plus Story 2.2
 translation against the fake backend.
 
-## Known issue found here
+## Known issue found here — RESOLVED (Story 6.1)
 
-`save.spec.ts` has one `test.fixme` — the "Saved." confirmation banner never
-paints (KI-1 in `docs/mvp/considerations.md`). Flip it back to `test` as the
-regression check once the app is fixed.
+`save.spec.ts` used to carry one `test.fixme` — the "Saved." confirmation banner
+never painted (KI-1 in `docs/mvp/considerations.md`). Story 6.1 replaced it with
+the PlayerBanner 'saved' notice ("Saved!"), driven by a `bannerSaved` flag that
+lives outside the clearSelection reset that used to swallow it; the test is now a
+passing regression check.

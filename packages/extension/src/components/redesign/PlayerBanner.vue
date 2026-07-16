@@ -117,6 +117,9 @@ onUnmounted(clearHideTimer)
 }
 
 .shell {
+  /* The overlay host is pointer-events:none (clicks pass through to the video); the
+     pill re-enables them so its Dismiss/Go Pro controls are clickable. */
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 9px;

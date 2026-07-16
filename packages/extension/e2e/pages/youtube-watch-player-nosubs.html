@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>No Subtitles Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      Player present (#movie_player, so NOT the "Subtitles not detected." degraded
+      state) with a real <video>, but NO caption line and NO timedtext body is ever
+      posted, so the transcript store stays empty (captured=false). Used for the
+      Story 6.1 "no-subtitles" notice banner: after the settle delay App.vue surfaces
+      "No subtitles here — turn on subtitles to save phrases" inside the player.
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <video></video>
+    </div>
+  </body>
+</html>

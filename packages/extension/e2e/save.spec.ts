@@ -11,7 +11,7 @@ test.beforeEach(async ({ context }) => {
 })
 
 // Wait until the persisted card count reaches `n` — the deterministic success
-// signal (the on-screen "Saved." banner self-clears after 3s, so it's read
+// signal (the on-screen "Saved!" notice self-clears after ~2s, so it's read
 // separately, not used as the gate here).
 async function expectCardCount(context: Parameters<typeof readCards>[0], n: number) {
   await expect.poll(async () => (await readCards(context)).length, { timeout: 5000 }).toBe(n)
@@ -39,14 +39,15 @@ test.describe('save a phrase to local storage (1.4)', () => {
     expect(card.created_at).toBeTruthy()
   })
 
-  // KNOWN ISSUE surfaced by this harness — see the note at the bottom of the file.
-  // The "Saved." confirmation never actually paints, so this stays fixme until the
-  // app is fixed; flipping it back to `test` is the regression check for the fix.
-  test.fixme('Save shows a brief on-screen confirmation', async ({ openWatch }) => {
+  // KI-1 FIXED in Story 6.1 (was test.fixme). The confirmation is now the PlayerBanner
+  // 'saved' notice, driven by a `bannerSaved` flag set AFTER the write and kept OUT of
+  // the clearSelection→clearSaveFeedback reset path — so it survives the reactive flush
+  // and actually paints (the old body-level "Saved." reset itself in the same flush).
+  test('Save shows a brief on-screen confirmation', async ({ openWatch }) => {
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved.')).toBeVisible({ timeout: 3000 })
+    await expect(page.getByText('Saved!')).toBeVisible({ timeout: 3000 })
   })
 
   test('a saved card survives a page reload', async ({ openWatch, context }) => {
@@ -95,9 +96,9 @@ test.describe('save a phrase to local storage (1.4)', () => {
   })
 })
 
-// NOTE — bug this harness surfaced (Story 1.4 "Saved." confirmation):
-// App.vue onSave() runs flashSaveFeedback('saved') and then clearSelection().
-// Clearing the selection fires the selectedPhrase watcher, which calls
-// clearSaveFeedback() and resets `saved` to false in the same reactive flush, so
-// the "Saved." banner never paints. The save itself works (asserted above via
-// storage). The fixme test above is the regression check once it's fixed.
+// NOTE — bug this harness surfaced (Story 1.4 "Saved." confirmation), NOW FIXED in
+// Story 6.1. The old body-level "Saved." banner used a `saved` ref that onSave() set and
+// then clearSelection() → the selectedPhrase watcher → clearSaveFeedback() reset to false
+// in the SAME reactive flush, so it never painted. Story 6.1 replaced it with the
+// PlayerBanner 'saved' notice driven by a `bannerSaved` flag that lives outside that reset
+// path; the test above (un-fixme'd) is the standing regression check.

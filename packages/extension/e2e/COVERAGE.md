@@ -67,7 +67,7 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | Test | Verifies |
 |---|---|
 | save › Save writes a full card record | Persisted `local:cards` record has phrase/platform/video_id/title/url/id/created_at. |
-| save › Save shows a brief on-screen confirmation | **`test.fixme` — KI-1**: the "Saved." banner never paints (see considerations.md). Flip to `test` when fixed. |
+| save › Save shows a brief on-screen confirmation | **KI-1 FIXED (Story 6.1)**: the PlayerBanner 'saved' notice ("Saved!") paints after a Save — the `bannerSaved` flag lives outside the clearSelection reset that used to swallow it. |
 | save › a saved card survives a page reload | Card still in storage + sidebar after reload. |
 | save › a card saved on another video records that video id | Two saves on different `?v=` → two distinct `video_id`s. |
 | save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored exactly; rendered as literal text in the sidebar. |
@@ -191,6 +191,15 @@ states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-
 | 5.3 › empty + filter OFF → "Your saved cards will be here" | No cards + the filter off → the onboarding empty hint. |
 | 5.2/5.3 › many cards: footer stays on screen and the list scrolls | 30 cards → the footer stays within the viewport (not pushed off-screen) and the card list is the scroll container. |
 | 5.2/5.3 › a narrow player floats the Cards button to the top-left corner | Shrinking the player below 520px moves the button host from `.ytp-right-controls` to `#movie_player` (absolute top:10px/left:10px). |
+
+### Story 6.1 — player notice banner — `player-banner.spec.ts`
+One notice at a time inside the player, chosen by fixed priority: saved → limit → no-subtitles → offline.
+| Test | Verifies |
+|---|---|
+| player-banner › a Save raises the "Saved!" notice, which auto-hides (~2s) | After a real Save the PlayerBanner 'saved' notice paints, then self-dismisses. |
+| player-banner › at the 100-card cap the "limit" notice offers Go Pro | Seeding 100 cards (`atLimit`) → "You've saved 100 cards" + a Go Pro button. |
+| player-banner › a signed-in user whose profile is unreachable sees the "offline" notice | `seedSignedIn` + `profileGet: unavailable` (read-only) + a posted transcript (suppresses no-subtitles) → "…saved on your device". |
+| player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

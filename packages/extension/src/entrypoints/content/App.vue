@@ -7,9 +7,7 @@
          actions (DD §4.9). -->
     <p v-if="degraded" :class="$style.degraded">Subtitles not detected.</p>
     <p v-else-if="replayError" :class="$style.degraded">Couldn't replay — player not found.</p>
-    <p v-else-if="saved" :class="$style.degraded">Saved.</p>
     <p v-else-if="saveError" :class="$style.degraded">Couldn't save — try again.</p>
-    <p v-else-if="limitReached" :class="$style.degraded">Limit reached — delete a card to save more.</p>
     <!-- Ephemeral store-driven notice (Story 4.3 review): raised by nested panel
          actions (e.g. a failed "Manage subscription" click) via uiStore.flash().
          Same transient banner as the save/limit feedback; self-clears after 3s. -->
@@ -37,6 +35,19 @@
         @save="onSave"
         @close="clearSelection"
         @choose-language="onChooseLanguage"
+        @go-pro="onCardsUpgrade"
+      />
+    </Teleport>
+    <!-- Story 6.1: player notice banner — a quiet top-center notice INSIDE the player
+         (its own caption-layer host, separate from the capture popup's). One banner at a
+         time, driven by a fixed-priority computed: saved → limit → no-subtitles → offline.
+         Teleported into #movie_player so it centres over the video and follows fullscreen.
+         Replaces the old body-level ".degraded" Saved./Limit-reached lines. -->
+    <Teleport v-if="bannerMountEl" :to="bannerMountEl">
+      <PlayerBanner
+        :status="bannerStatus"
+        :limit-count="FREE_CARD_LIMIT"
+        @dismiss="onBannerDismiss"
         @go-pro="onCardsUpgrade"
       />
     </Teleport>
@@ -118,6 +129,7 @@ import CardsPanel, {
   type EmptyReason,
 } from '../../components/redesign/CardsPanel.vue'
 import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
+import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
@@ -146,10 +158,22 @@ const degraded = ref(false)
 const showFirstRun = ref(false)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
-const saved = ref(false)
 const saveError = ref(false)
-const limitReached = ref(false)
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
+// ---- Story 6.1: player notice banner state --------------------------------------
+// A transient "Saved!" flag: set true AFTER a successful local write, cleared when
+// PlayerBanner self-dismisses (~2s). Deliberately NOT touched by clearSaveFeedback /
+// the selectedPhrase watcher — that reactive-flush reset is exactly what made the old
+// "Saved." banner (KI-1) never paint, so this flag lives outside that path.
+const bannerSaved = ref(false)
+// no-subtitles gate: `noSubsSettled` goes true ~4s after mount ONLY if we still have no
+// transcript, so a captioned video that is merely still fetching its timedtext never
+// flashes the notice. Cleared the instant a transcript arrives. `noSubsDismissed` lets
+// the user close the notice for this mount (a fresh /watch re-mount resets both).
+const NO_SUBS_SETTLE_MS = 4000
+const noSubsSettled = ref(false)
+const noSubsDismissed = ref(false)
+let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 let unwatchCards: (() => void) | null = null
 const adapter = new YouTubePlayerAdapter()
 const phrasesStore = usePhrasesStore()
@@ -228,6 +252,38 @@ const { mountEl: popupMountEl } = usePlayerOverlayHost(adapter, {
   zIndex: 9000,
   attr: 'data-sayagain-popup',
 })
+
+// Story 6.1: a SECOND caption-layer host for the notice banner — separate from the
+// popup host so the top-center notice and the centred capture popup never share a node
+// or fight for z-order. Under the popup (8500 < 9000): the popup is the interaction
+// surface, the banner is just a notice.
+const { mountEl: bannerMountEl } = usePlayerOverlayHost(adapter, {
+  zIndex: 8500,
+  attr: 'data-sayagain-banner',
+})
+
+// The one notice on screen, chosen by FIXED priority (highest first):
+//   saved       — a just-completed save (transient, self-hides ~2s)
+//   limit       — the free card cap is reached (persistent until a card is deleted)
+//   no-subtitles— this video has no transcript, gated by a settle delay (see above)
+//   offline     — a signed-in user whose profile is unreachable (read-only)
+// null → nothing renders. Each condition auto-clears when its underlying state flips,
+// so the banner follows real store state with no manual teardown.
+const bannerStatus = computed<BannerStatus | null>(() => {
+  if (bannerSaved.value) return 'saved'
+  if (phrasesStore.atLimit) return 'limit'
+  if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
+  if (authStore.signedIn && !settingsStore.editable) return 'offline'
+  return null
+})
+
+// PlayerBanner emits `dismiss` for the two dismissible states: the 'saved' notice fires
+// it on its own ~2s timer, and 'no-subtitles' fires it from its X button. Route each to
+// the right flag based on which notice is currently up.
+function onBannerDismiss() {
+  if (bannerStatus.value === 'saved') bannerSaved.value = false
+  else if (bannerStatus.value === 'no-subtitles') noSubsDismissed.value = true
+}
 
 // Map the MVP translation state → the popup's three visual states. No native language
 // set → the "Choose language" chip; the spinner while loading; a quiet "Translation
@@ -454,6 +510,17 @@ watch(
   },
 )
 
+// Story 6.1: the moment a transcript arrives, drop the no-subtitles settle flag so the
+// notice can never linger once we DO have captions (covers a track that loads after the
+// settle delay). The `!captured` guard in bannerStatus is the live gate; this just keeps
+// the flag honest.
+watch(
+  () => transcriptStore.captured,
+  (captured) => {
+    if (captured) noSubsSettled.value = false
+  },
+)
+
 onMounted(() => {
   if (!adapter.getPlayerRoot()) {
     degraded.value = true
@@ -477,6 +544,12 @@ onMounted(() => {
     // re-enables frame-by-frame and respects a user who later turns CC off.
     requestAutoEnableCaptions(mountVideoId)
   }
+  // Story 6.1: arm the no-subtitles settle timer. If, after the delay, still no
+  // transcript for this video, surface the notice; a transcript arriving first clears
+  // the flag via the watch above (and the live `!captured` guard) so it never shows.
+  noSubsTimer = setTimeout(() => {
+    if (!transcriptStore.captured) noSubsSettled.value = true
+  }, NO_SUBS_SETTLE_MS)
   phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
   // translation resolves → watch fires here → store updates → sidebar re-renders
@@ -541,6 +614,10 @@ onUnmounted(() => {
   unwatchCards?.()
   unwatchCards = null
   timingSource.disconnect()
+  if (noSubsTimer !== null) {
+    clearTimeout(noSubsTimer)
+    noSubsTimer = null
+  }
   stopLoop()
   clearReplayError()
   clearSaveFeedback()
@@ -560,17 +637,16 @@ function clearSaveFeedback() {
     clearTimeout(saveFeedbackTimer)
     saveFeedbackTimer = null
   }
-  saved.value = false
   saveError.value = false
-  limitReached.value = false
 }
 
-function flashSaveFeedback(target: 'saved' | 'error' | 'limit') {
+// Story 6.1: 'saved' and 'limit' are now PlayerBanner states (driven by bannerSaved /
+// phrasesStore.atLimit), so the only transient toast left here is the save FAILURE —
+// PlayerBanner has no error state (parity with replayError/flashNotice).
+function flashSaveError() {
   clearReplayError()
   clearSaveFeedback()
-  if (target === 'saved') saved.value = true
-  else if (target === 'limit') limitReached.value = true
-  else saveError.value = true
+  saveError.value = true
   saveFeedbackTimer = setTimeout(clearSaveFeedback, 3000)
 }
 
@@ -589,10 +665,9 @@ let saving = false
 
 async function onSave() {
   if (!selectedPhrase.value || saving) return
-  if (phrasesStore.atLimit) {
-    flashSaveFeedback('limit')
-    return
-  }
+  // At the cap: no write. The PlayerBanner 'limit' state (driven by atLimit) already
+  // carries the "You've saved 100 cards" notice, and the popup itself shows it too.
+  if (phrasesStore.atLimit) return
   saving = true
   try {
     // Build snapshot from the current translation state at save time (AC 3 + 4).
@@ -604,15 +679,20 @@ async function onSave() {
       lang: settingsStore.nativeLanguage,
     }
     await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo(), snapshot)
-    flashSaveFeedback('saved')
+    // Success → raise the 'saved' banner. Set BEFORE clearSelection() (which fires the
+    // selectedPhrase watcher → clearSaveFeedback); bannerSaved is intentionally outside
+    // that reset path, so — unlike the old "Saved." banner — it survives the flush and
+    // paints, then PlayerBanner self-dismisses it ~2s later. (Fixes KI-1.)
+    bannerSaved.value = true
     // Close the phrase-card popover once the card is persisted — including the
     // `pending` (translation-unavailable) path, which is still a successful save.
     // Without this the popover stays open and Save can be hit repeatedly, piling
     // up duplicate cards. The saved translation still surfaces live in the sidebar.
     clearSelection()
   } catch (e) {
-    if (e instanceof CardLimitReachedError) flashSaveFeedback('limit')
-    else flashSaveFeedback('error')
+    // A limit hit here means atLimit is now true → the PlayerBanner 'limit' state covers
+    // it; only a genuine write failure needs the transient error toast.
+    if (!(e instanceof CardLimitReachedError)) flashSaveError()
   } finally {
     saving = false
   }
@@ -707,7 +787,7 @@ function onOutsideClick(e: MouseEvent) {
   z-index: 50;
   /* Column so the child fills the fixed container's height via flex:1 — a robust
      alternative to percentage heights, which are fragile across flex/box-sizing and
-     were letting the panel exceed the viewport (footer pushed off-screen). */
+     let the panel exceed the viewport (footer pushed off-screen with a long list). */
   display: flex;
   flex-direction: column;
   pointer-events: auto;

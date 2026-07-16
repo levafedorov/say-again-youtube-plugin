@@ -340,6 +340,7 @@ onUnmounted(() => {
   --sep: #3a3a3a;
 
   position: relative;
+  box-sizing: border-box;
   width: 300px;
   background: var(--bg);
   color: var(--text);
@@ -504,11 +505,19 @@ onUnmounted(() => {
 /* ---------- body ---------- */
 .body {
   flex: 1;
+  /* min-height:0 lets this flex child shrink below its content inside the deck column
+     so the scroll lands on .items — without it a long list grows the whole panel and
+     pushes the footer below the viewport when the panel is docked full-height. */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .items {
+  flex: 1;
+  min-height: 0;
+  /* Scroll the card list itself; header + footer stay pinned (full-height dock). */
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;

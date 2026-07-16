@@ -35,6 +35,7 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | `youtube-watch-player-novideo.html` | `#movie_player` + caption, **no** `<video>` | Replay-failure path (seek finds no video). |
 | `youtube-watch-player-playing.html` | Player + caption + a `<video>` playing a live canvas MediaStream | Hover-to-pause behavior (real, shared paused state). |
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
+| `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 
 ## Coverage by story
 
@@ -165,6 +166,31 @@ the fake backend. (Real Supabase auth — email OTP, Google — stays manual.)
 | billing › a pro user opens the Stripe billing portal in a new tab | "Manage subscription" → `POST /billing/portal` → a new tab opens at the returned URL. |
 | billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
 | billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
+
+### Stories 5.2 / 5.3 — control-bar Cards button & slide-in panel — `cards-panel.spec.ts`
+The redesign's Cards button is Teleported into the player's control bar by
+`useControlBarHost` (open shadow DOM → Playwright pierces it). The `CardsPanel` it
+toggles reads the SAME real cards / filter / limit / offline state the MVP Sidebar
+does. All against the `youtube-watch-player-cards` snapshot. Footer/count/offline
+states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-body`
+`window.postMessage` (the snapshot ships none, so the footer defaults to "No subtitles here").
+| Test | Verifies |
+|---|---|
+| 5.2 › the Cards button appears in the control bar with a count badge | Button (aria-label "Cards") is injected into the control bar; badge shows the seeded card count ("3"). |
+| 5.2 › clicking the button opens the panel; clicking again closes it | First click opens the panel (a seeded phrase shows); a second click on the same button toggles it shut. |
+| 5.2 › the panel Close button (X) shuts the panel | The panel's Close control (aria-label "Close") removes the panel + its card text from the DOM. |
+| 5.3 › shows seeded cards newest-first | Newest card renders geometrically above the oldest (the panel has no list role). |
+| 5.3 › deleting a card removes it from the list and from storage | The first Delete control (aria-label "Delete card") removes the newest card from the DOM and shrinks `local:cards` 3→2. |
+| 5.3 › clicking a card from another video navigates to that video | A card whose `video_id` ≠ the current video → click → full navigation to that video's URL (mirrors the sidebar Play test). |
+| 5.3 › "This video only" filter narrows the list to the current video | The header focus button (aria-label "This video only") hides other-video cards, keeps this video's. |
+| 5.3 › footer normal: "N/100 cards" count when a transcript is present | With a captured transcript and under the limit → footer shows the auto count "3/100 cards". |
+| 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. |
+| 5.3 › footer limit: "You've saved 100 cards" even with a transcript | 100 cards + a transcript → the `limit` status beats `auto`; footer shows the limit line. |
+| 5.3 › footer offline: signed-in + unreachable profile → "Not synced" | Signed-in user, `GET /profile` 503 (read-only), transcript present, under limit → footer shows "Not synced". |
+| 5.3 › empty + filter ON → "No cards from this video" | No cards + the filter on → the "none in this video" empty hint. |
+| 5.3 › empty + filter OFF → "Your saved cards will be here" | No cards + the filter off → the onboarding empty hint. |
+| 5.2/5.3 › many cards: footer stays on screen and the list scrolls | 30 cards → the footer stays within the viewport (not pushed off-screen) and the card list is the scroll container. |
+| 5.2/5.3 › a narrow player floats the Cards button to the top-left corner | Shrinking the player below 520px moves the button host from `.ytp-right-controls` to `#movie_player` (absolute top:10px/left:10px). |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

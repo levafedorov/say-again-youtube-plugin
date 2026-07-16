@@ -72,7 +72,8 @@
           :account="cardsAccount"
           :cards="cardsPanelCards"
           :filtered="uiStore.currentVideoOnly"
-          footer-status="auto"
+          :footer-status="cardsFooterStatus"
+          :empty-reason="cardsEmptyReason"
           :saved-count="cardsSavedCount"
           :limit-count="FREE_CARD_LIMIT"
           :in-video-count="cardsInVideoCount"
@@ -100,7 +101,11 @@ import PhraseCard from '../../components/PhraseCard.vue'
 import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
-import CardsPanel, { type CardsPanelCard } from '../../components/redesign/CardsPanel.vue'
+import CardsPanel, {
+  type CardsPanelCard,
+  type FooterStatus,
+  type EmptyReason,
+} from '../../components/redesign/CardsPanel.vue'
 import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import {
@@ -246,6 +251,26 @@ const cardsInVideoCount = computed(() => phrasesStore.cardsForVideo(currentVideo
 const cardsEmail = computed(() => authStore.email ?? '')
 const cardsAvatarLabel = computed(() =>
   authStore.email ? authStore.email[0]!.toUpperCase() : 'U',
+)
+
+// Story 5.3: footer status line with the FIXED priority limit → no-subtitles → offline,
+// falling back to the normal "auto" count. `limit` = the effective card cap is reached
+// (phrasesStore.atLimit, subscription-aware); `subtitles` = this video has no captured
+// transcript (the strip's floor is up, so there's nothing to capture here); `offline` =
+// a signed-in user whose profile went read-only (Story 3.7 AC4). Each is derived from
+// the same real state the rest of the app uses — no new tracking.
+const cardsFooterStatus = computed<FooterStatus>(() => {
+  if (phrasesStore.atLimit) return 'limit'
+  if (!transcriptStore.captured) return 'subtitles'
+  if (authStore.signedIn && !settingsStore.editable) return 'offline'
+  return 'auto'
+})
+
+// Story 5.3: empty-state hint. With the "current video only" filter ON and no cards for
+// this video, show the "none in this video — turn off the filter" hint; otherwise the
+// onboarding hint.
+const cardsEmptyReason = computed<EmptyReason>(() =>
+  uiStore.currentVideoOnly ? 'inVideo' : 'onboarding',
 )
 
 // Real cards mapped to the panel's presentational shape (fields 1:1 from StoredCard).
@@ -586,13 +611,20 @@ function onOutsideClick(e: MouseEvent) {
   right: 0;
   bottom: 0;
   z-index: 50;
+  /* Column so the child fills the fixed container's height via flex:1 — a robust
+     alternative to percentage heights, which are fragile across flex/box-sizing and
+     were letting the panel exceed the viewport (footer pushed off-screen). */
   display: flex;
+  flex-direction: column;
   pointer-events: auto;
 }
 
-/* Stretch the CardsPanel to the docked full height + square its outer edge. */
+/* Fill the docked full height exactly (flex:1, no % height), allow internal scroll
+   (min-height:0), include padding in the height (border-box), square the outer edge. */
 .cardsSlide > * {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
   border-radius: 0;
 }
 

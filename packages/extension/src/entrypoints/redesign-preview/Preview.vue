@@ -327,6 +327,7 @@
             :native-language-code="settingsLangSet ? settingsLangCode : null"
             :hover-to-pause="settingsHover"
             :online="settingsOnline"
+            :languages="previewLanguages"
             @select-language="onSettingsSelectLanguage"
             @toggle-hover="onSettingsToggleHover"
             @close="onSettingsClose"

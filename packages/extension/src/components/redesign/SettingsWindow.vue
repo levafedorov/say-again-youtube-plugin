@@ -1,7 +1,4 @@
 <script lang="ts">
-// Module scope (normal <script>, not <script setup>) so the default list can be
-// referenced from withDefaults below — SFC prop defaults are hoisted and cannot
-// see locals declared inside <script setup>.
 export interface LanguageOption {
   code: string
   /** Name in the language's own script (e.g. "Español"). */
@@ -9,33 +6,6 @@ export interface LanguageOption {
   /** English name (e.g. "Spanish"). */
   english: string
 }
-
-// Default list mirrors the settings mockup (native + English). The consumer can
-// pass its own `languages` — the component stays purely presentational.
-const DEFAULT_LANGUAGES: LanguageOption[] = [
-  { code: 'en', native: 'English', english: 'English' },
-  { code: 'es', native: 'Español', english: 'Spanish' },
-  { code: 'fr', native: 'Français', english: 'French' },
-  { code: 'de', native: 'Deutsch', english: 'German' },
-  { code: 'it', native: 'Italiano', english: 'Italian' },
-  { code: 'ru', native: 'Русский', english: 'Russian' },
-  { code: 'pt', native: 'Português', english: 'Portuguese' },
-  { code: 'nl', native: 'Nederlands', english: 'Dutch' },
-  { code: 'pl', native: 'Polski', english: 'Polish' },
-  { code: 'uk', native: 'Українська', english: 'Ukrainian' },
-  { code: 'tr', native: 'Türkçe', english: 'Turkish' },
-  { code: 'ja', native: '日本語', english: 'Japanese' },
-  { code: 'zh', native: '中文', english: 'Chinese' },
-  { code: 'ko', native: '한국어', english: 'Korean' },
-  { code: 'ar', native: 'العربية', english: 'Arabic' },
-  { code: 'hi', native: 'हिन्दी', english: 'Hindi' },
-  { code: 'cs', native: 'Čeština', english: 'Czech' },
-  { code: 'sv', native: 'Svenska', english: 'Swedish' },
-  { code: 'fi', native: 'Suomi', english: 'Finnish' },
-  { code: 'el', native: 'Ελληνικά', english: 'Greek' },
-  { code: 'he', native: 'עברית', english: 'Hebrew' },
-  { code: 'vi', native: 'Tiếng Việt', english: 'Vietnamese' },
-]
 </script>
 
 <template>
@@ -55,7 +25,7 @@ const DEFAULT_LANGUAGES: LanguageOption[] = [
       aria-modal="true"
       aria-label="Settings"
       @click.self="emit('close')"
-      @keydown.esc="onEsc"
+      @keydown.esc.stop="onEsc"
     >
       <div :class="$style.sheet">
         <!-- ===== main view ===== -->
@@ -123,6 +93,8 @@ const DEFAULT_LANGUAGES: LanguageOption[] = [
               :class="$style.searchInput"
               placeholder="Start typing a language…"
               aria-label="Search languages"
+              @keydown="onSearchKeydown"
+              @keyup.stop
             />
           </div>
 
@@ -168,13 +140,14 @@ const props = withDefaults(
     hoverToPause: boolean
     /** Offline dims the controls and shows the "Not synced" footer (Story 3.7 AC4). */
     online?: boolean
-    languages?: LanguageOption[]
+    /** The translatable languages (single source: SUPPORTED_LANGUAGES). The component
+        stays presentational — the consumer owns the list. */
+    languages: LanguageOption[]
   }>(),
   {
     open: true,
     nativeLanguageCode: null,
     online: true,
-    languages: () => DEFAULT_LANGUAGES,
   },
 )
 
@@ -225,6 +198,16 @@ function onEsc() {
   else emit('close')
 }
 
+// Keyboard isolation (Story 2.5): the language sub-screen's search box is teleported
+// OUT of the main say-again-ui overlay's key guard, so stop keystrokes typed here from
+// reaching YouTube's document shortcuts (k=pause, f=fullscreen, digits seek); Esc is
+// handled here (back out / close) since stopping propagation hides it from the app's
+// document-level Escape handler.
+function onSearchKeydown(e: KeyboardEvent) {
+  e.stopPropagation()
+  if (e.key === 'Escape') onEsc()
+}
+
 // Going offline forces us back to the main view (the picker is unavailable).
 watch(
   () => props.online,
@@ -244,6 +227,10 @@ watch(
   align-items: center;
   justify-content: center;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* The caption-layer host this is teleported into is pointer-events:none; the modal
+     is a full interaction surface (backdrop click-to-close + the sheet), so re-enable
+     pointer events on itself. */
+  pointer-events: auto;
 }
 
 .sheet {

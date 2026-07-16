@@ -124,11 +124,25 @@ capture opens the "Choose your language" window over the video instead of transl
 | firstrun › the chip re-opens the same language window (AC-66 recovery) | Tapping the popup's "Choose language" chip re-opens the window. |
 | firstrun › AC-67: a card saved before a language was set fills in once a language is chosen | A seeded no-language card shows "Set language to translate"; choosing a language back-fills it and the background retry translates it (`[ru] …`). |
 
-### Story 2.5 / 6.3 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+### Story 6.4 — settings window — `settings-window.spec.ts`
+The redesign settings window (a centered in-page window over a dimmed backdrop) opened from the CardsPanel gear, wired to the real settings store.
+| Test | Verifies |
+|---|---|
+| settings-window › the cards-panel gear opens the settings window over a dimmed background (AC-37) | Panel gear → dialog "Settings" with the native-language row + the Pause-on-hover toggle. |
+| settings-window › choosing a language in the sub-screen applies + persists it (AC-38 / AC-39) | The "Your language" row opens the search sub-screen; picking a language shows it in native script + writes `local:settings.native_language`. |
+| settings-window › toggling Pause on hover applies + persists it | The switch flips + writes `local:settings.hover_to_pause`. |
+| settings-window › the language sub-screen lists only translatable languages (no fi/el/he/vi) | Searching "Finnish" → "Nothing found" (untranslatable, removed with DEFAULT_LANGUAGES); "German" still resolves. |
+| settings-window › the sub-screen back arrow returns to the main settings view | Back → the toggle is shown again and the search box is gone. |
+| settings-window › Esc closes the settings window | Escape (focus on the gear) closes the window (onEscape settingsWindowOpen branch). |
+| settings-window › opening settings while the first-run window is up shows only one dialog (mutual exclusion) | With the first-run window open, clicking the panel gear shows the settings dialog and hides "Choose your language" (no double-modal). |
+| settings-window › a registered user who is offline sees read-only controls + a "Not synced" note | `seedSignedIn` + `profileGet: unavailable` → dimmed/disabled controls + the "Not synced · Settings work when you're online" footer (Story 3.7 AC4, restyled). |
+
+### Story 2.5 / 6.3 / 6.4 — keyboard isolation for picker inputs — `keyboard.spec.ts`
 | Test | Verifies |
 |---|---|
 | keyboard › typing in the language picker does not leak keys to the page | Keys typed in the MVP sidebar picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
 | keyboard › typing in the first-run language window search does not leak keys to the page (6.3) | The redesign window is teleported OUT of the `.overlay` guard, so it isolates keys itself — `k`/`f` typed in its search never reach the page document. |
+| keyboard › typing in the settings window language search does not leak keys to the page (6.4) | Same isolation for the Story 6.4 settings window's language sub-screen search — `k`/`f` never reach the page document. |
 | keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
 ### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`

@@ -24,7 +24,10 @@
          sits ABOVE the native chrome (it's an interaction surface). Both capture paths —
          the native caption line AND the rolling strip — set `selectedPhrase`, so both
          open this same popup + the existing translate/save/replay pipeline. -->
-    <Teleport v-if="selectedPhrase && popupMountEl && !firstRunLanguageOpen" :to="popupMountEl">
+    <Teleport
+      v-if="selectedPhrase && popupMountEl && !firstRunLanguageOpen && !settingsWindowOpen"
+      :to="popupMountEl"
+    >
       <CapturePopup
         :phrase="selectedPhrase.text"
         :translation-state="captureTranslationState"
@@ -45,13 +48,35 @@
          popup (popupMountEl, z 9000) — no extra rAF loop. Close/Esc is not a trap: the
          window shuts and the popup returns with the "Choose language" chip so the user
          can still save. The chip re-opens this same window (onChooseLanguage), AC-66. -->
-    <Teleport v-if="popupMountEl && firstRunLanguageOpen" :to="popupMountEl">
+    <Teleport v-if="popupMountEl && firstRunLanguageOpen && !settingsWindowOpen" :to="popupMountEl">
       <FirstRunLanguageWindow
         :open="firstRunLanguageOpen"
         :languages="languageOptions"
         :selected-code="settingsStore.nativeLanguage"
         @select="onFirstRunLanguageSelect"
         @close="onFirstRunLanguageClose"
+      />
+    </Teleport>
+    <!-- Story 6.4 (AC-37): the redesign settings window — a centered in-page window over
+         a dimmed background, opened from the CardsPanel header gear. Shares the same
+         caption-layer host as the popup / first-run window (popupMountEl) — no extra rAF
+         loop; mutually exclusive with them: the popup Teleport is gated on
+         !settingsWindowOpen, and if the first-run window happened to be open (a
+         no-language capture) the gear takes priority — first-run yields via its own
+         !settingsWindowOpen gate and reappears when settings closes.
+         Native-language picker (sub-screen) + Pause-on-hover toggle,
+         both wired to the settings store so changes apply instantly (AC-38) and persist
+         (AC-39). Offline (registered) → read-only + "Not synced" footer (Story 3.7). -->
+    <Teleport v-if="popupMountEl && settingsWindowOpen" :to="popupMountEl">
+      <SettingsWindow
+        :open="settingsWindowOpen"
+        :native-language-code="settingsStore.nativeLanguage"
+        :hover-to-pause="settingsStore.hoverToPause"
+        :online="settingsStore.editable"
+        :languages="languageOptions"
+        @select-language="onSettingsSelectLanguage"
+        @toggle-hover="settingsStore.setHoverToPause"
+        @close="settingsWindowOpen = false"
       />
     </Teleport>
     <!-- Story 6.1: player notice banner — a quiet top-center notice INSIDE the player
@@ -143,6 +168,7 @@ import CapturePopup, {
 import FirstRunLanguageWindow, {
   type LanguageOption,
 } from '../../components/redesign/FirstRunLanguageWindow.vue'
+import SettingsWindow from '../../components/redesign/SettingsWindow.vue'
 import Sidebar from '../../components/Sidebar.vue'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
 import CardsPanel, {
@@ -182,6 +208,11 @@ const degraded = ref(false)
 // showFirstRun + FirstRunLanguagePrompt). Opened by the first no-language selection
 // (AC-48) and by the capture popup's "Choose language" chip (AC-66).
 const firstRunLanguageOpen = ref(false)
+// Story 6.4: the redesign settings window, opened by the CardsPanel header gear.
+// Ephemeral (opening settings is a transient gesture); persistence of the settings
+// VALUES is the settings store's job. Shares the caption-layer host with the popup /
+// first-run window and is mutually exclusive with them.
+const settingsWindowOpen = ref(false)
 // The full translatable list mapped to the window's {code, native, english} shape —
 // SUPPORTED_LANGUAGES is the single source (shared); the window filters it itself.
 const languageOptions = computed<LanguageOption[]>(() =>
@@ -525,12 +556,18 @@ function onCardsSignOut() {
   Promise.resolve(authStore.signOut()).catch((err) => console.error('[SayAgain] sign out failed', err))
 }
 
-// Story 6.4 gives the redesign its own Settings window; until then the gear reuses
-// the existing Sidebar settings view so it does something real (Variant A — both
-// surfaces coexist during the redesign).
+// Story 6.4 (AC-37): the CardsPanel gear opens the redesign settings window (the MVP
+// Sidebar + its own settings view stay available too — Variant A).
 function onCardsOpenSettings() {
-  if (!uiStore.sidebarOpen) uiStore.toggleSidebar()
-  if (!uiStore.settingsOpen) uiStore.toggleSettings()
+  settingsWindowOpen.value = true
+}
+
+// Settings window language pick (AC-38): apply instantly + persist via the store. This
+// also fires the Story 6.3 back-fill watcher, translating any "Set language to
+// translate" cards. The window keeps itself open (a settings surface), returning to its
+// main view. The code comes from SUPPORTED_LANGUAGES → a valid SupportedLanguageCode.
+function onSettingsSelectLanguage(code: string) {
+  settingsStore.setNativeLanguage(code)
 }
 
 watch(selectedPhrase, (newPhrase) => {
@@ -575,15 +612,17 @@ watch(
   { immediate: true },
 )
 
-// Re-hydrate settings whenever the settings panel is opened (Story 3.7 AC4
+// Re-hydrate settings whenever a settings surface is opened (Story 3.7 AC4
 // recovery): a registered user who went read-only while offline gets a fresh
 // GET /profile on reopen — when the backend is reachable again the controls
 // unlock, without a page reload. By design there is no profile poll/timer and no
-// navigator.onLine (unreliable); the panel-open gesture is the retry trigger.
+// navigator.onLine (unreliable); the open gesture is the retry trigger. Covers both
+// the MVP Sidebar settings and the Story 6.4 redesign settings window.
 watch(
-  () => uiStore.settingsOpen,
-  (open) => {
-    if (open) settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate on open failed', err))
+  [() => uiStore.settingsOpen, settingsWindowOpen],
+  ([sidebarSettings, windowOpen], [prevSidebar, prevWindow]) => {
+    if ((sidebarSettings && !prevSidebar) || (windowOpen && !prevWindow))
+      settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate on open failed', err))
   },
 )
 
@@ -799,6 +838,12 @@ function isolateKeys(e: KeyboardEvent) {
 
 function onEscape(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
+  // Story 6.4: Esc closes the settings window (its own modal handler only fires when
+  // focus is inside it; after clicking the gear focus is still on the gear).
+  if (settingsWindowOpen.value) {
+    settingsWindowOpen.value = false
+    return
+  }
   // Esc closes the first-run language window WITHOUT clearing the selection (AC-48 —
   // not trapped): the popup then returns with the chip. Only when the window is closed
   // does Esc dismiss the capture popup itself.

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { openSidebar, dragSelectCaption } from './helpers'
+import { openSidebar, dragSelectCaption, seedCards, makeCards } from './helpers'
 
 // Story 2.5 — keyboard-event isolation. Keystrokes typed inside a SayAgain input
 // (the language picker) must be stopped before they reach the page's document,
@@ -44,6 +44,25 @@ test.describe('keyboard isolation for picker inputs (2.5)', () => {
     await installKeyProbe(page)
     await page.keyboard.press('k') // YouTube: pause
     await page.keyboard.press('f') // YouTube: fullscreen
+
+    expect(await probedKeys(page)).toEqual([])
+  })
+
+  test('typing in the settings window language search does not leak keys to the page (6.4)', async ({ openWatch, context }) => {
+    // The settings window (like the first-run window) is teleported OUT of the main
+    // overlay guard, so its language-search box must isolate keys itself.
+    await seedCards(context, makeCards(2))
+    const page = await openWatch('youtube-watch-player-cards')
+    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.getByRole('button', { name: 'Cards' }).click()
+    await page.getByRole('button', { name: 'Settings' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await dialog.getByRole('button', { name: /Your language/ }).click()
+    await dialog.getByPlaceholder('Start typing a language…').click()
+
+    await installKeyProbe(page)
+    await page.keyboard.press('k')
+    await page.keyboard.press('f')
 
     expect(await probedKeys(page)).toEqual([])
   })

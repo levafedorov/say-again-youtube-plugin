@@ -14,17 +14,22 @@ export interface UiState {
   // opens the capture popup's quiet "Choose language" chip instead of the window
   // again. Persisted so a reload doesn't re-trigger the one-time window.
   first_run_language_prompted: boolean
+  // Redesign fix: the slide-in cards panel's open/closed state persists across the
+  // per-/watch re-mount, so navigating between videos keeps the deck open if it was
+  // open (and closed if it was closed).
+  cards_panel_open: boolean
 }
 
-export const UI_STATE_SCHEMA_VERSION = 3
+export const UI_STATE_SCHEMA_VERSION = 4
 
 // Panel starts collapsed (the toggle handle stays visible so it can be opened)
 // and shows all videos by default (UX-DR2). The first-capture hint has not been
 // dismissed yet, and the first-run language window has not been shown, on a fresh
-// install (Stories 6.2 / 6.3).
+// install (Stories 6.2 / 6.3). The cards panel starts closed.
 export const UI_STATE_DEFAULT: UiState = {
   sidebar_open: false,
   current_video_only: false,
   first_capture_hint_done: false,
   first_run_language_prompted: false,
+  cards_panel_open: false,
 }

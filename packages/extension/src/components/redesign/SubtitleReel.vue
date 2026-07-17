@@ -11,17 +11,16 @@
          is pointer-events:none so clicks on its empty areas (gaps between lines, side
          margins, the space above/below the text) fall through to the video — so
          click-to-pause and double-click-to-fullscreen keep working over the caption
-         area. Because only the .line text is hittable, moving the cursor across the
-         small gaps BETWEEN lines briefly leaves the reel; onReelLeave debounces the
-         "hover off" (see the script) so hover-to-pause doesn't stutter-resume the video
-         while gliding between lines. -->
+         area. Because only the .line text is hittable, moving the cursor across the small
+         gaps BETWEEN lines briefly leaves the reel — but hover-to-pause debounces the
+         RESUME (use-hover-to-pause), so the video doesn't stutter-resume while gliding. -->
     <div
       ref="reelEl"
       :class="[$style.reel, positioned ? undefined : $style.noAnim]"
       :style="{ transform: `translateY(${offsetY}px)` }"
       @wheel.prevent="onWheel"
-      @mouseenter="onReelEnter"
-      @mouseleave="onReelLeave"
+      @mouseenter="emit('update:hovered', true)"
+      @mouseleave="emit('update:hovered', false)"
     >
       <span
         v-for="(line, i) in lines"
@@ -149,30 +148,6 @@ function onLineClick(i: number) {
   nextTick(recenter)
 }
 
-// Hover-to-pause, debounced across the gaps between lines (finding #1 fix): only the
-// text lines are hittable, so gliding the cursor from one line to the next passes over
-// a pointer-events:none gap for a frame, firing mouseleave then mouseenter. Without the
-// debounce that would resume + re-pause the video (a visible stutter). A short delay on
-// "hover off", cancelled the instant the cursor lands on the next line, keeps the strip
-// treated as continuously hovered while browsing it; truly leaving it un-pauses ~80ms
-// later (imperceptible).
-const HOVER_OFF_DELAY_MS = 80
-let hoverOffTimer: ReturnType<typeof setTimeout> | null = null
-function onReelEnter() {
-  if (hoverOffTimer) {
-    clearTimeout(hoverOffTimer)
-    hoverOffTimer = null
-  }
-  emit('update:hovered', true)
-}
-function onReelLeave() {
-  if (hoverOffTimer) clearTimeout(hoverOffTimer)
-  hoverOffTimer = setTimeout(() => {
-    emit('update:hovered', false)
-    hoverOffTimer = null
-  }, HOVER_OFF_DELAY_MS)
-}
-
 // "Back to now": resume following and snap the view back to the (moving) live line.
 function backToNow() {
   following.value = true
@@ -221,10 +196,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   ro?.disconnect()
   ro = null
-  if (hoverOffTimer) {
-    clearTimeout(hoverOffTimer)
-    hoverOffTimer = null
-  }
 })
 </script>
 

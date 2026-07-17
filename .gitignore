@@ -11,6 +11,8 @@ packages/*/dist
 .env.*
 google-services-key-*.json
 !.env.example
+# E2E build env — committed on purpose (no secrets; deterministic harness build)
+!.env.e2e
 # Google Cloud service-account key files
 *gcp*.json
 *service-account*.json

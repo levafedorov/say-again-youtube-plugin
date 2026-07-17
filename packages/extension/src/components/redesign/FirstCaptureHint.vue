@@ -39,7 +39,10 @@ const emit = defineEmits<{
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 106px;
+  /* Sit ABOVE the rolling subtitle strip (its subzone is bottom:90 + height:124 → the
+     lines occupy ~90–214px, current line centred ~152px) so the pill points DOWN at the
+     line instead of covering it. Tunable. */
+  bottom: 200px;
   z-index: 6;
   display: flex;
   flex-direction: column;

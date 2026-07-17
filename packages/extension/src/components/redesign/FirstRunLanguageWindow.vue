@@ -41,13 +41,14 @@
           />
         </div>
 
-        <div :class="$style.list">
+        <div ref="listEl" :class="$style.list">
           <div
-            v-for="lang in filtered"
+            v-for="(lang, i) in filtered"
             :key="lang.code"
-            :class="$style.lrow"
+            :class="[$style.lrow, i === activeIndex && $style.lrowActive]"
             role="button"
             @click="emit('select', lang.code)"
+            @mousemove="activeIndex = i"
           >
             <span :class="$style.nat">{{ lang.native }}</span>
             <span :class="$style.lat">{{ lang.english }}</span>
@@ -96,17 +97,9 @@ const emit = defineEmits<{
 
 const searchTerm = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
-
-// Keyboard isolation (Story 2.5): this window is teleported OUT of the main
-// say-again-ui overlay (into the player's caption-layer host) to sit over the video,
-// so the overlay's global keydown guard doesn't cover it. Stop keystrokes typed in the
-// search box from reaching YouTube's document shortcuts (k=pause, f=fullscreen, digits
-// seek); still handle Esc here to close, since stopping propagation also hides it from
-// the app's document-level Escape handler.
-function onSearchKeydown(e: KeyboardEvent) {
-  e.stopPropagation()
-  if (e.key === 'Escape') emit('close')
-}
+const listEl = ref<HTMLElement | null>(null)
+// The keyboard-focused row (index into `filtered`). Arrow keys move it, Enter selects it.
+const activeIndex = ref(0)
 
 // Manual filtering by native OR English name (mockup parity).
 const filtered = computed(() => {
@@ -117,13 +110,59 @@ const filtered = computed(() => {
   )
 })
 
-// Reset the query and focus the search box each time the window opens.
+function scrollActiveIntoView() {
+  ;(listEl.value?.children[activeIndex.value] as HTMLElement | undefined)?.scrollIntoView({
+    block: 'nearest',
+  })
+}
+function moveActive(delta: number) {
+  const n = filtered.value.length
+  if (n === 0) return
+  activeIndex.value = Math.min(n - 1, Math.max(0, activeIndex.value + delta))
+  nextTick(scrollActiveIntoView)
+}
+
+// Keyboard isolation (Story 2.5): this window is teleported OUT of the main say-again-ui
+// overlay (into the player's caption-layer host), so the overlay's global keydown guard
+// doesn't cover it — stop keystrokes typed in the search box from reaching YouTube's
+// document shortcuts (k=pause, f=fullscreen, digit seek). Esc closes; the Arrow keys move
+// the keyboard focus through the list and Enter selects it (redesign fix — the list was
+// mouse-only), all while the cursor stays in the search box for filtering.
+function onSearchKeydown(e: KeyboardEvent) {
+  e.stopPropagation()
+  if (e.key === 'Escape') {
+    emit('close')
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    moveActive(1)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    moveActive(-1)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    const lang = filtered.value[activeIndex.value]
+    if (lang) emit('select', lang.code)
+  }
+}
+
+// New search results → reset the focus to the top of the list.
+watch(filtered, () => {
+  activeIndex.value = 0
+})
+
+// Reset the query + focus and place the keyboard focus on the currently-selected
+// language (or the top) each time the window opens.
 watch(
   () => props.open,
   (open) => {
     if (open) {
       searchTerm.value = ''
-      nextTick(() => inputEl.value?.focus())
+      const sel = props.languages.findIndex((l) => l.code === props.selectedCode)
+      activeIndex.value = sel >= 0 ? sel : 0
+      nextTick(() => {
+        inputEl.value?.focus()
+        scrollActiveIntoView()
+      })
     }
   },
 )
@@ -235,7 +274,8 @@ watch(
   font-size: 13px;
 }
 
-.lrow:hover {
+.lrow:hover,
+.lrowActive {
   background: #2a2a2a;
 }
 

@@ -251,10 +251,12 @@ test.describe('CardsPanel — layout & responsive (5.2 / 5.3)', () => {
     const page = await openWatch(FIXTURE)
     await waitForApp(page)
 
-    // Wide by default (854px): the host lives in the right-controls cluster.
+    // Wide by default (854px): the Cards button's host lives in the right-controls
+    // cluster. Target its labelled host specifically — the subtitle pill uses a second
+    // control-bar host (label "pill", floated to the opposite corner when narrow).
     await expect
       .poll(async () =>
-        page.evaluate(() => document.querySelector('[data-sayagain-ctrl-host]')?.parentElement?.className),
+        page.evaluate(() => document.querySelector('[data-sayagain-ctrl-host="cards"]')?.parentElement?.className),
       )
       .toContain('ytp-right-controls')
 
@@ -267,7 +269,7 @@ test.describe('CardsPanel — layout & responsive (5.2 / 5.3)', () => {
     await expect
       .poll(async () =>
         page.evaluate(() => {
-          const host = document.querySelector('[data-sayagain-ctrl-host]') as HTMLElement | null
+          const host = document.querySelector('[data-sayagain-ctrl-host="cards"]') as HTMLElement | null
           return {
             parentId: host?.parentElement?.id ?? null,
             top: host?.style.top ?? null,

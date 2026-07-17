@@ -3,12 +3,14 @@ import { effectScope } from 'vue'
 import { useLoop } from './use-loop'
 
 // A controllable rAF: each requestAnimationFrame stores its callback; runFrame() runs
-// the latest so we can step the loop deterministically without a real clock.
+// the latest so we can step the loop deterministically. Fake timers drive the silent
+// gap between repetitions.
 let rafCb: FrameRequestCallback | null = null
 let rafId = 0
 beforeEach(() => {
   rafId = 0
   rafCb = null
+  vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     rafCb = cb
     return ++rafId
@@ -17,7 +19,10 @@ beforeEach(() => {
     rafCb = null
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 function runFrame() {
   rafCb?.(0)
 }
@@ -30,6 +35,7 @@ function fakeAdapter() {
       t = s
       return true
     }),
+    pause: vi.fn((): boolean => true),
     setTime: (s: number) => {
       t = s
     },
@@ -37,41 +43,57 @@ function fakeAdapter() {
 }
 
 describe('useLoop', () => {
-  it('start() seeks to the loop start, marks looping, and re-seeks when the clock passes the end', () => {
+  it('at the segment end it pauses for the segment length, then replays from the start', () => {
     const adapter = fakeAdapter()
     const scope = effectScope()
     const loop = scope.run(() => useLoop(adapter))!
 
-    loop.start(2, 5)
+    loop.start(2, 5) // a 3-second segment
     expect(loop.looping.value).toBe(true)
     expect(adapter.seekTo).toHaveBeenLastCalledWith(2) // seekTo(start) also plays
 
-    // Clock inside the window → no re-seek.
+    // Clock inside the window → no pause, no re-seek.
     adapter.setTime(4)
     runFrame()
+    expect(adapter.pause).not.toHaveBeenCalled()
     expect(adapter.seekTo).toHaveBeenCalledTimes(1)
 
-    // Clock reaches the end → re-seek to the start.
+    // Clock reaches the end → PAUSE, and NOT yet re-seek (we're in the silent gap).
     adapter.setTime(5)
     runFrame()
+    expect(adapter.pause).toHaveBeenCalledTimes(1)
+    expect(adapter.seekTo).toHaveBeenCalledTimes(1)
+
+    // The rAF keeps running during the gap but doesn't re-pause.
+    runFrame()
+    expect(adapter.pause).toHaveBeenCalledTimes(1)
+
+    // Before the full gap (3s = 3000ms) elapses → still no replay.
+    vi.advanceTimersByTime(2999)
+    expect(adapter.seekTo).toHaveBeenCalledTimes(1)
+    // Gap elapsed → replay from the start.
+    vi.advanceTimersByTime(1)
     expect(adapter.seekTo).toHaveBeenCalledTimes(2)
     expect(adapter.seekTo).toHaveBeenLastCalledWith(2)
 
     scope.stop()
   })
 
-  it('stop() clears looping and the rAF stops re-seeking', () => {
+  it('stop() clears looping, the rAF, and any pending gap', () => {
     const adapter = fakeAdapter()
     const scope = effectScope()
     const loop = scope.run(() => useLoop(adapter))!
 
     loop.start(0, 3)
+    adapter.setTime(3)
+    runFrame() // enters the gap (pause scheduled)
     loop.stop()
     expect(loop.looping.value).toBe(false)
 
     const before = adapter.seekTo.mock.calls.length
+    vi.advanceTimersByTime(10_000) // the gap timer was cleared → no replay
     adapter.setTime(10)
-    runFrame() // the tick returns early once looping is false
+    runFrame()
     expect(adapter.seekTo.mock.calls.length).toBe(before)
 
     scope.stop()
@@ -90,16 +112,19 @@ describe('useLoop', () => {
     scope.stop()
   })
 
-  it('auto-stops on scope dispose (no leaked rAF re-seek)', () => {
+  it('auto-stops on scope dispose (no leaked rAF / gap replay)', () => {
     const adapter = fakeAdapter()
     const scope = effectScope()
     const loop = scope.run(() => useLoop(adapter))!
 
     loop.start(0, 2)
-    scope.stop() // onScopeDispose → stop()
+    adapter.setTime(2)
+    runFrame() // enters the gap
+    scope.stop() // onScopeDispose → stop() clears the gap timer
     expect(loop.looping.value).toBe(false)
 
     const before = adapter.seekTo.mock.calls.length
+    vi.advanceTimersByTime(10_000)
     adapter.setTime(9)
     runFrame()
     expect(adapter.seekTo.mock.calls.length).toBe(before)

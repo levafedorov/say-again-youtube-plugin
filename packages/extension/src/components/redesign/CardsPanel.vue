@@ -131,9 +131,11 @@
               </p>
             </template>
 
-            <!-- Long cards get a dedicated video-title meta line with a video icon. -->
+            <!-- Long cards get a dedicated video-title meta line with a video icon. The
+                 title WRAPS (up to 2 lines) rather than being cut mid-word with an
+                 ellipsis (redesign fix). -->
             <p v-if="isLong(card)" :class="$style.meta">
-              <IconVideo :size="10" />{{ card.video_title }}
+              <IconVideo :size="10" :class="$style.metaIcon" /><span :class="$style.metaTitle">{{ card.video_title }}</span>
             </p>
           </div>
 
@@ -261,10 +263,14 @@ const isEmpty = computed(() => props.cards.length === 0)
 // a 2-line clamp + a dedicated video-title meta line (matches the deck "long"
 // state); short text stays a compact one-liner.
 const LONG_THRESHOLD = 40
+// A long video title also switches to the "lots of text" layout (a dedicated video-title
+// line that wraps) so the title is never cut mid-word with an ellipsis (redesign fix).
+const TITLE_THRESHOLD = 28
 function isLong(card: CardsPanelCard): boolean {
   return (
     card.phrase_text.length > LONG_THRESHOLD ||
-    (card.translation !== null && card.translation.length > LONG_THRESHOLD)
+    (card.translation !== null && card.translation.length > LONG_THRESHOLD) ||
+    card.video_title.length > TITLE_THRESHOLD
   )
 }
 
@@ -569,12 +575,24 @@ onUnmounted(() => {
   margin: 3px 0 0;
   font-size: 10px;
   color: #6a6a6a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
+}
+
+.metaIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* The video title wraps up to 2 lines instead of a single-line mid-word ellipsis. */
+.metaTitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .nowrap {

@@ -19,7 +19,7 @@
     <button :class="$style.ib" aria-label="Play again" title="Play again" @click="emit('playAgain')">
       <IconRotate :size="17" /><span :class="$style.tip">Play again</span>
     </button>
-    <button :class="$style.ib" aria-label="Loop" title="Loop" @click="emit('loop')">
+    <button :class="[$style.ib, loopActive && $style.ibActive]" aria-label="Loop" title="Loop" @click="emit('loop')">
       <IconRepeat :size="17" /><span :class="$style.tip">Loop</span>
     </button>
   </span>
@@ -32,8 +32,10 @@ withDefaults(
   defineProps<{
     /** True once you've scrolled off the live line — "back to now" goes accent-blue. */
     backToNowActive?: boolean
+    /** True while the whole-line Loop is running — the Loop icon goes accent-blue. */
+    loopActive?: boolean
   }>(),
-  { backToNowActive: false },
+  { backToNowActive: false, loopActive: false },
 )
 
 const emit = defineEmits<{
@@ -91,6 +93,10 @@ const emit = defineEmits<{
   padding: 3px 8px;
   border-radius: 6px;
   white-space: nowrap;
+  /* Cap the height to the content: inside YouTube's control-bar host the tip was
+     getting stretched vertically into a tall box (over-constrained by the tall flex
+     host). fit-content forces content height regardless of the containing block. */
+  height: fit-content;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s;

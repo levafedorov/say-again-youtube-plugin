@@ -92,6 +92,10 @@ function setSelection(opts: { text: string; collapsed?: boolean; within?: boolea
   const range = {
     commonAncestorContainer: opts.within === false ? outside : inside,
     getBoundingClientRect: () => ({ left: 100, width: 40, top: 200 }),
+    // No text-node start/end containers → expandRangeToWords is a no-op here; the
+    // capture reads the phrase from range.toString() (the whole-word expansion itself
+    // is covered by expand-selection.test with a real DOM).
+    toString: () => opts.text,
   } as unknown as Range
   selection = {
     isCollapsed: opts.collapsed ?? false,

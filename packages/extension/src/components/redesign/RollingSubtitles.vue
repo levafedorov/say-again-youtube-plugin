@@ -58,6 +58,7 @@
   <Teleport v-if="ctrlMountEl && active && !captureOpen" :to="ctrlMountEl">
     <ControlBarPill
       :back-to-now-active="offLive"
+      :loop-active="lineLoop.looping.value"
       @back-to-now="onBackToNow"
       @play-again="onPlayAgainLine"
       @loop="onLoopLine"
@@ -72,6 +73,7 @@ import ControlBarPill from './ControlBarPill.vue'
 import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter'
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
+import { expandRangeToWords } from '../../lib/capture/expand-selection'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
@@ -119,7 +121,9 @@ let stripStyleEl: HTMLStyleElement | null = null
 // button uses (Story 5.2) — which handles the shadow host, copied CSS (with the #6
 // retry), synchronous re-attach, and responsive wide/narrow placement (top-left corner
 // on a narrow player). Replaces the bespoke ctrl host this component used to hand-roll.
-const { mountEl: ctrlMountEl } = useControlBarHost(props.adapter)
+// narrowCorner:'right' so the subtitle pill floats to the player's TOP-RIGHT on a narrow
+// player, opposite the Cards button (top-left) — otherwise the two hosts overlap.
+const { mountEl: ctrlMountEl } = useControlBarHost(props.adapter, { narrowCorner: 'right', label: 'pill' })
 
 // --- Responsive subtitle sizing (tunable) -------------------------------------
 // The current (live) line font grows with the PLAYER WIDTH, clamped so it is never
@@ -527,11 +531,14 @@ function onDocMouseUp() {
   if (!zone) return
   const sel = shadowSelectionOf(zone)
   if (!sel || sel.isCollapsed) return
-  const text = sel.toString().trim()
-  if (!text) return
   const range = sel.getRangeAt(0)
   // Only selections that actually live inside our strip become captures.
   if (!zone.contains(range.commonAncestorContainer)) return
+  // Snap a partial-word drag out to whole words (redesign fix), then read the expanded
+  // text + geometry.
+  expandRangeToWords(range)
+  const text = range.toString().trim()
+  if (!text) return
   const rect = range.getBoundingClientRect()
   emit('capture', {
     text,

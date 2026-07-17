@@ -8,7 +8,7 @@
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "e2e:build": "wxt build && playwright test -c e2e/playwright.config.ts",
+    "e2e:build": "wxt build --mode e2e && playwright test -c e2e/playwright.config.ts",
     "zip": "wxt zip"
   },
   "dependencies": {

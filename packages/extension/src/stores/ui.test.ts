@@ -26,6 +26,7 @@ describe('ui store', () => {
       current_video_only: true,
       first_capture_hint_done: true,
       first_run_language_prompted: true,
+      cards_panel_open: true,
     }
     vi.mocked(repo.getState).mockResolvedValue(persisted)
 
@@ -37,6 +38,7 @@ describe('ui store', () => {
     expect(store.currentVideoOnly).toBe(true)
     expect(store.firstCaptureHintDone).toBe(true)
     expect(store.firstRunLanguagePrompted).toBe(true)
+    expect(store.cardsPanelOpen).toBe(true)
   })
 
   it('toggleSidebar() flips sidebarOpen and persists the full state', () => {
@@ -49,6 +51,7 @@ describe('ui store', () => {
       current_video_only: false,
       first_capture_hint_done: false,
       first_run_language_prompted: false,
+      cards_panel_open: false,
     })
   })
 
@@ -62,6 +65,7 @@ describe('ui store', () => {
       current_video_only: true,
       first_capture_hint_done: false,
       first_run_language_prompted: false,
+      cards_panel_open: false,
     })
   })
 
@@ -76,6 +80,7 @@ describe('ui store', () => {
       current_video_only: false,
       first_capture_hint_done: true,
       first_run_language_prompted: false,
+      cards_panel_open: false,
     })
 
     // Idempotent: a second call is a no-op (no extra persist), so App.vue's count
@@ -96,6 +101,7 @@ describe('ui store', () => {
       current_video_only: false,
       first_capture_hint_done: false,
       first_run_language_prompted: true,
+      cards_panel_open: false,
     })
 
     // Idempotent: a second call is a no-op (the first-run window is shown once).

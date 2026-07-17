@@ -30,7 +30,19 @@ type Placement = 'wide' | 'narrow'
  */
 export function useControlBarHost(
   adapter: YouTubePlayerAdapter,
+  opts: {
+    // Which player corner to float into on a NARROW player (≤520px). Two control-bar
+    // hosts on the same player must pick DIFFERENT corners or they stack on top of each
+    // other (the Cards button + the subtitle pill). Default 'left'.
+    narrowCorner?: 'left' | 'right'
+    // Value stamped on the host's `data-sayagain-ctrl-host` attribute so the two hosts
+    // are individually addressable (e.g. 'cards' vs 'pill') — used by e2e and handy for
+    // debugging which host is which in the DOM. Default '' (presence-only).
+    label?: string
+  } = {},
 ): { mountEl: Ref<HTMLElement | null>; placement: Ref<Placement> } {
+  const narrowCorner = opts.narrowCorner ?? 'left'
+  const label = opts.label ?? ''
   const mountEl = ref<HTMLElement | null>(null)
   // Reactive placement so the Teleported control can flip position-dependent chrome
   // (e.g. a hover label goes ABOVE the button in the bottom control bar but BELOW it
@@ -59,7 +71,7 @@ export function useControlBarHost(
 
   function createHost(): void {
     hostEl = document.createElement('div')
-    hostEl.setAttribute('data-sayagain-ctrl-host', '')
+    hostEl.setAttribute('data-sayagain-ctrl-host', label)
     const sr = hostEl.attachShadow({ mode: 'open' })
     styleEl = document.createElement('style')
     styleEl.textContent = readMainShadowCss()
@@ -77,9 +89,11 @@ export function useControlBarHost(
       // pointer-events:auto — this IS an interactive control (unlike the strip host).
       hostEl.style.cssText = 'display:inline-flex;align-items:center;height:100%;pointer-events:auto;'
     } else {
-      // Floated to the player's top-left corner (the player is position:relative).
+      // Floated to a top corner of the player (the player is position:relative). Two
+      // hosts pick opposite corners so they never overlap on a narrow player.
+      const side = narrowCorner === 'right' ? 'right:10px' : 'left:10px'
       hostEl.style.cssText =
-        `position:absolute;top:10px;left:10px;z-index:${NARROW_HOST_Z};` +
+        `position:absolute;top:10px;${side};z-index:${NARROW_HOST_Z};` +
         'display:inline-flex;align-items:center;pointer-events:auto;'
     }
   }

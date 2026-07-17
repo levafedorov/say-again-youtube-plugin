@@ -21,6 +21,9 @@ let removed: string[]
 beforeEach(() => {
   listeners = {}
   removed = []
+  // Resume is DEBOUNCED (~140ms) to avoid a hover-flicker between subtitle lines, so the
+  // resume tests advance fake timers past the delay.
+  vi.useFakeTimers()
   ;(globalThis as { document?: unknown }).document = {
     addEventListener: (type: string, fn: Handler) => {
       listeners[type] = fn
@@ -35,8 +38,12 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   delete (globalThis as { document?: unknown }).document
 })
+
+// The resume is scheduled behind the debounce; run it.
+const flushResume = () => vi.advanceTimersByTime(200)
 
 // Opaque node stand-ins; the fake adapter decides which one counts as "within the
 // subtitle area" by identity, so the test never needs real DOM nodes.
@@ -75,6 +82,7 @@ describe('useHoverToPause', () => {
     expect(adapter.pause).toHaveBeenCalledOnce()
 
     listeners.mouseout(out(inside, outside))
+    flushResume()
     expect(adapter.play).toHaveBeenCalledOnce()
 
     unmount()
@@ -130,6 +138,7 @@ describe('useHoverToPause', () => {
     // watch(enabled) is what must resume the video here.
     enabled.value = false
     await nextTick()
+    flushResume()
     expect(adapter.play).toHaveBeenCalledOnce()
 
     unmount()
@@ -189,6 +198,7 @@ describe('useHoverToPause', () => {
 
     open.value = false
     await nextTick()
+    flushResume()
     expect(adapter.play).toHaveBeenCalledOnce()
 
     unmount()

@@ -58,8 +58,17 @@ test.describe('hover-to-pause behavior (1.6)', () => {
     await page.mouse.move(5, 5)
     await expect.poll(() => isPaused(page)).toBe(true)
 
-    // Closing the window resumes playback.
+    // Closing the window does NOT resume yet: the capture popup takes its place (the
+    // captured phrase is kept, AC-48), and an open capture card is itself a "keep
+    // paused" source (redesign fix #5 — a capture card open holds the pause regardless
+    // of hover). So the video stays paused with the popup showing.
     await page.getByRole('dialog', { name: 'Choose your language' }).getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('dialog', { name: 'Choose your language' })).toBeHidden()
+    await expect.poll(() => isPaused(page)).toBe(true)
+
+    // Dismissing the capture popup (Esc clears the selection) is what finally resumes —
+    // no capture surface open and the cursor is off the caption.
+    await page.keyboard.press('Escape')
     await expect.poll(() => isPaused(page)).toBe(false)
   })
 })

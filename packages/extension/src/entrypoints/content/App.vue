@@ -33,6 +33,7 @@
         :translation-state="captureTranslationState"
         :translation="captureTranslation"
         :limit="captureLimit"
+        :looping="loopActive"
         @play-again="onPlay"
         @loop="toggleLoop"
         @save="onSave"
@@ -349,25 +350,13 @@ function onBannerDismiss() {
   else if (bannerStatus.value === 'no-subtitles') noSubsDismissed.value = true
 }
 
-// Story 6.2 (AC-64): show the first-capture coach hint only before the user has ever
-// saved — gated on a live transcript (there must be a subtitle to point at and select)
-// and zero cards. `firstCaptureHintDone` is the permanent off-switch: it's set the
-// moment a card exists (the watcher below, covering both a fresh first save AND a
-// returning user whose cards just hydrated) or when the user dismisses the hint.
+// Story 6.2 (AC-64) + redesign fix: show the first-capture coach hint while there's a
+// live transcript to point at, until the user has engaged with capture once — NOT gated
+// on the card count (Lev's fix #12). `firstCaptureHintDone` (persisted in local:ui) is
+// the permanent off-switch, set on the FIRST save or on dismiss. Because it's a persisted
+// flag (not the live card count), deleting every card later never resurrects the hint.
 const firstCaptureHintVisible = computed(
-  () => !uiStore.firstCaptureHintDone && transcriptStore.captured && phrasesStore.count === 0,
-)
-
-// Once at least one card exists — whether from this session's first save or from a
-// returning user's hydrated cards — the gesture is learned: retire the hint for good so
-// it never reappears (e.g. if they later delete every card). immediate:true also covers
-// the hydrate that lands before this watcher is wired.
-watch(
-  () => phrasesStore.count,
-  (n) => {
-    if (n > 0) uiStore.markFirstCaptureHintDone()
-  },
-  { immediate: true },
+  () => !uiStore.firstCaptureHintDone && transcriptStore.captured,
 )
 
 // X on the hint → retire it permanently (AC-64), same off-switch as the first save.
@@ -419,18 +408,20 @@ function toggleLoop() {
   )
 }
 
-// Only the first-run language window counts as an interaction overlay (AC 7): while it
-// is open the video stays paused so the captured phrase isn't lost. The MVP settings
-// picker does NOT pause by itself — normal hover-out behavior applies.
-const interactionOpen = computed(() => firstRunLanguageOpen.value && !!selectedPhrase.value)
+// A modal capture surface being open forces the video paused REGARDLESS of the
+// hover-to-pause setting (redesign fix): the capture popup (selectedPhrase) so you can
+// read/decide on the frame you grabbed, and the first-run language window so the
+// captured phrase isn't lost while you pick a language. Play again / Loop still play.
+const captureSurfaceOpen = computed(() => !!selectedPhrase.value || firstRunLanguageOpen.value)
 // Step A: hovering our strip (or holding a strip capture popup open) pauses the
 // video too — the native line is hidden, so this is the redesign's default-ON
 // hover-to-pause, reusing the same composable/guard as the native path.
 useHoverToPause(
   adapter,
   () => settingsStore.hoverToPause,
-  () => interactionOpen.value,
+  () => false, // (the old interaction-overlay path is now covered by forcePause below)
   () => stripHovered.value || stripCaptureOpen.value,
+  () => captureSurfaceOpen.value,
 )
 
 // Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
@@ -785,6 +776,11 @@ async function onSave() {
     // that reset path, so — unlike the old "Saved." banner — it survives the flush and
     // paints, then PlayerBanner self-dismisses it ~2s later. (Fixes KI-1.)
     bannerSaved.value = true
+    // Flash the control-bar Cards button blue for the same ~2s (redesign fix) — a quick
+    // "it landed in the deck" confirmation next to the count.
+    uiStore.flashCardsSaved()
+    // The first save retires the first-capture hint for good (AC-64).
+    uiStore.markFirstCaptureHintDone()
     // Close the phrase-card popover once the card is persisted — including the
     // `pending` (translation-unavailable) path, which is still a successful save.
     // Without this the popover stays open and Save can be hit repeatedly, piling

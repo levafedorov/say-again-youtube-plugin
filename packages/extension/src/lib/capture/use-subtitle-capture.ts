@@ -1,6 +1,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 import type { CaptionTimingSource } from './timing-source'
+import { expandRangeToWords } from './expand-selection'
 
 export interface SelectedPhrase {
   text: string
@@ -46,10 +47,13 @@ export function useSubtitleCapture(
   function handleMouseUp() {
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed) return
-    const text = selection.toString().trim()
-    if (!text) return
     const range = selection.getRangeAt(0)
     if (!adapter.isWithinSubtitle(range.commonAncestorContainer)) return
+    // Snap a partial-word drag out to whole words (redesign fix), then read the text +
+    // geometry from the EXPANDED range so the saved phrase, rect, and timing all match.
+    expandRangeToWords(range)
+    const text = range.toString().trim()
+    if (!text) return
 
     const rect = range.getBoundingClientRect()
 

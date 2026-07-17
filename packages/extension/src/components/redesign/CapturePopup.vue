@@ -40,7 +40,7 @@
         <button :class="$style.ib" aria-label="Play again" title="Play again" @click="emit('playAgain')">
           <IconRotate :size="16" /><span :class="$style.tip">Play again</span>
         </button>
-        <button :class="$style.ib" aria-label="Loop" title="Loop" @click="emit('loop')">
+        <button :class="[$style.ib, looping && $style.ibActive]" aria-label="Loop" title="Loop" @click="emit('loop')">
           <IconRepeat :size="16" /><span :class="$style.tip">Loop</span>
         </button>
         <button
@@ -96,11 +96,14 @@ const props = withDefaults(
     /** Limit reached — Save is dimmed and a quiet Go Pro line appears. */
     limit?: boolean
     limitCount?: number
+    /** True while the Loop is running — the Loop icon goes accent-blue. */
+    looping?: boolean
   }>(),
   {
     translation: null,
     limit: false,
     limitCount: 100,
+    looping: false,
   },
 )
 
@@ -238,6 +241,11 @@ function onSave() {
   background: rgba(255, 255, 255, 0.14);
 }
 
+/* Loop running → accent-blue icon (same signal as the strip pill's back-to-now blue). */
+.ibActive {
+  color: var(--accent);
+}
+
 .ibMut {
   color: #7a7f86;
   padding: 4px;
@@ -264,6 +272,7 @@ function onSave() {
   padding: 3px 8px;
   border-radius: 6px;
   white-space: nowrap;
+  height: fit-content; /* cap height to content (never stretch in the player host) */
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s;

@@ -7,7 +7,7 @@ import { UI_STATE_DEFAULT, UI_STATE_SCHEMA_VERSION, type UiState } from './ui-st
 // so any future migration runs before the store reads (migrate-before-read, A-12).
 const uiItem = storage.defineItem<UiState>('local:ui', {
   fallback: UI_STATE_DEFAULT,
-  version: UI_STATE_SCHEMA_VERSION, // 3 — added first_run_language_prompted (Story 6.3)
+  version: UI_STATE_SCHEMA_VERSION, // 4 — added cards_panel_open (redesign persist fix)
   migrations: {
     // v2 (Story 6.2): add first_capture_hint_done. Existing installs default to
     // false; the store's mount-time watcher then marks it done immediately for any
@@ -17,6 +17,8 @@ const uiItem = storage.defineItem<UiState>('local:ui', {
     // false — the first-run language window shows on their next no-language selection
     // (harmless; it's the same one-time onboarding a fresh install gets).
     3: (old: Record<string, unknown>) => ({ ...old, first_run_language_prompted: false }),
+    // v4 (redesign): add cards_panel_open (persist the deck open/closed across nav).
+    4: (old: Record<string, unknown>) => ({ ...old, cards_panel_open: false }),
   },
 })
 

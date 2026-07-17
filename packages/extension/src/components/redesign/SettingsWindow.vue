@@ -98,13 +98,14 @@ export interface LanguageOption {
             />
           </div>
 
-          <div :class="$style.list">
+          <div ref="listEl" :class="$style.list">
             <div
-              v-for="lang in filtered"
+              v-for="(lang, i) in filtered"
               :key="lang.code"
-              :class="$style.lrow"
+              :class="[$style.lrow, i === activeIndex && $style.lrowActive]"
               role="button"
               @click="onSelect(lang.code)"
+              @mousemove="activeIndex = i"
             >
               <span :class="$style.nat">{{ lang.native }}</span>
               <span :class="$style.lat">{{ lang.english }}</span>
@@ -161,6 +162,9 @@ const emit = defineEmits<{
 const view = ref<'main' | 'lang'>('main')
 const searchTerm = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
+const listEl = ref<HTMLElement | null>(null)
+// The keyboard-focused row in the language sub-screen (index into `filtered`).
+const activeIndex = ref(0)
 
 const selectedLabel = computed<string | null>(() => {
   const match = props.languages.find((l) => l.code === props.nativeLanguageCode)
@@ -175,12 +179,33 @@ const filtered = computed(() => {
   )
 })
 
+function scrollActiveIntoView() {
+  ;(listEl.value?.children[activeIndex.value] as HTMLElement | undefined)?.scrollIntoView({
+    block: 'nearest',
+  })
+}
+function moveActive(delta: number) {
+  const n = filtered.value.length
+  if (n === 0) return
+  activeIndex.value = Math.min(n - 1, Math.max(0, activeIndex.value + delta))
+  nextTick(scrollActiveIntoView)
+}
+// New search results → reset the focus to the top.
+watch(filtered, () => {
+  activeIndex.value = 0
+})
+
 function openLang() {
   // Offline is inert (mockup: the row only opens the picker when online).
   if (!props.online) return
   searchTerm.value = ''
   view.value = 'lang'
-  nextTick(() => inputEl.value?.focus())
+  const sel = props.languages.findIndex((l) => l.code === props.nativeLanguageCode)
+  activeIndex.value = sel >= 0 ? sel : 0
+  nextTick(() => {
+    inputEl.value?.focus()
+    scrollActiveIntoView()
+  })
 }
 
 function closeLang() {
@@ -203,9 +228,23 @@ function onEsc() {
 // reaching YouTube's document shortcuts (k=pause, f=fullscreen, digits seek); Esc is
 // handled here (back out / close) since stopping propagation hides it from the app's
 // document-level Escape handler.
+// Arrow keys move the keyboard focus through the language list and Enter selects it
+// (redesign fix — the list was mouse-only); Esc backs out / closes.
 function onSearchKeydown(e: KeyboardEvent) {
   e.stopPropagation()
-  if (e.key === 'Escape') onEsc()
+  if (e.key === 'Escape') {
+    onEsc()
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    moveActive(1)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    moveActive(-1)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    const lang = filtered.value[activeIndex.value]
+    if (lang) onSelect(lang.code)
+  }
 }
 
 // Going offline forces us back to the main view (the picker is unavailable).
@@ -438,7 +477,8 @@ watch(
   font-size: 13px;
 }
 
-.lrow:hover {
+.lrow:hover,
+.lrowActive {
   background: #2a2a2a;
 }
 

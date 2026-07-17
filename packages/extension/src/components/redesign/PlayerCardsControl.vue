@@ -8,7 +8,7 @@
   <Teleport v-if="mountEl" :to="mountEl">
     <button
       type="button"
-      :class="$style.deckbtn"
+      :class="[$style.deckbtn, uiStore.cardsSavedFlash && $style.deckbtnSaved]"
       aria-label="Cards"
       title="Cards"
       :aria-pressed="uiStore.cardsPanelOpen"
@@ -34,7 +34,7 @@ import { useUiStore } from '../../stores/ui'
 
 const props = defineProps<{ adapter: YouTubePlayerAdapter }>()
 
-const { mountEl, placement } = useControlBarHost(props.adapter)
+const { mountEl, placement } = useControlBarHost(props.adapter, { label: 'cards' })
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 </script>
@@ -53,11 +53,18 @@ const uiStore = useUiStore()
   padding: 4px 6px;
   border-radius: 999px;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  transition: background 0.12s;
+  transition: background 0.15s, color 0.15s;
 }
 
 .deckbtn:hover {
   background: rgba(255, 255, 255, 0.14);
+}
+
+/* Redesign fix: a brief blue flash right after a save (~2s, same as the "Saved!"
+   banner) — a quick confirmation the card landed in the deck. */
+.deckbtnSaved {
+  color: #3ea6ff;
+  background: rgba(62, 166, 255, 0.18);
 }
 
 .badge {
@@ -78,6 +85,7 @@ const uiStore = useUiStore()
   padding: 3px 8px;
   border-radius: 6px;
   white-space: nowrap;
+  height: fit-content; /* cap height to content (never stretch in the control-bar host) */
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s;

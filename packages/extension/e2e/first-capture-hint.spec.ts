@@ -1,6 +1,22 @@
 import { test, expect } from './fixtures'
-import type { Page } from '@playwright/test'
-import { seedCards, makeCards, selectCaption, seedSettings } from './helpers'
+import type { BrowserContext, Page } from '@playwright/test'
+import { makeCards, selectCaption, seedCards, seedSettings, storageSet } from './helpers'
+
+// Mark the first-capture hint as already retired (dismissed/saved/first-session-done in a
+// prior session) by seeding the persisted local:ui flag. The redesign ties the hint to
+// the FIRST SESSION, not the card count, so this is how a "returning user" is set up.
+function seedHintDone(context: BrowserContext) {
+  return storageSet(context, {
+    ui: {
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: true,
+      first_run_language_prompted: false,
+      cards_panel_open: false,
+    },
+    ui$: { v: 4 },
+  })
+}
 
 // Story 6.2 — the one-time first-capture coach hint. A soft-blue pill
 // "Select a phrase to save it" is Teleported into the player's caption layer,
@@ -62,14 +78,14 @@ test.describe('first-capture hint (6.2)', () => {
     await expect(page2.getByText(HINT_TEXT)).toHaveCount(0)
   })
 
-  test('never shows for a returning user who already has saved cards', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(2)) // prior saves exist
+  test('never shows once retired in a prior session (persisted flag, not card count)', async ({ openWatch, context }) => {
+    await seedHintDone(context) // the hint was already dismissed/saved/seen before
     const page = await openWatch(FIXTURE)
     await waitForApp(page)
     await injectTranscript(page)
 
-    // Even with a live transcript, someone who already has cards has learned the
-    // gesture — the hint must not appear.
+    // Even with a live transcript, a returning user (first_capture_hint_done persisted)
+    // never sees the onboarding hint again — it's a first-session, one-time affordance.
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)
   })
 
@@ -98,15 +114,20 @@ test.describe('first-capture hint (6.2)', () => {
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)
   })
 
-  test('does not resurrect after the user deletes every card', async ({ openWatch, context }) => {
-    await seedCards(context, makeCards(1)) // a prior save → the hint is already retired
+  test('does not resurrect after the user deletes every card (retirement is not card-count based)', async ({
+    openWatch,
+    context,
+  }) => {
+    // A returning user (hint already retired) who happens to have one saved card.
+    await seedHintDone(context)
+    await seedCards(context, makeCards(1))
     const page = await openWatch(FIXTURE)
     await waitForApp(page)
     await injectTranscript(page)
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)
 
-    // Delete the only card via the panel → back to zero cards, but the retirement is
-    // permanent (the persisted flag), so the onboarding hint must NOT come back.
+    // Delete the only card via the panel → back to zero cards. Retirement is a persisted
+    // flag, NOT the live card count (Lev's fix #12), so the hint must stay gone.
     await page.getByRole('button', { name: 'Cards' }).click()
     await page.getByRole('button', { name: 'Delete card' }).first().click()
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)

@@ -109,6 +109,7 @@
          hides the native line only while it has data, otherwise renders nothing. -->
     <RollingSubtitles
       :adapter="adapter"
+      :capture-open="!!selectedPhrase"
       @capture="onStripCapture"
       @update:hovered="stripHovered = $event"
     />
@@ -182,6 +183,7 @@ import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
+import { useLoop } from '../../lib/player-ui/use-loop'
 import {
   createMainWorldBodyTimingSource,
   requestBufferedTranscript,
@@ -394,28 +396,12 @@ function onChooseLanguage() {
   firstRunLanguageOpen.value = true
 }
 
-// Loop (T-53 — a plain repeat, no auto-calibration): toggle replaying the captured
-// phrase between its start and the end of its transcript cue (or a fixed span when there
-// is no transcript). seekTo() also plays; a light rAF re-seeks at the cue end. Stops on
-// toggle-off, a new/cleared selection (watch below), or unmount — no listener leaks.
-const loopActive = ref(false)
-let loopRaf = 0
-let loopStartSec = 0
-let loopEndSec = 0
-
-function stopLoop() {
-  loopActive.value = false
-  if (loopRaf) {
-    cancelAnimationFrame(loopRaf)
-    loopRaf = 0
-  }
-}
-
-function loopTick() {
-  if (!loopActive.value) return
-  if (adapter.getCurrentTime() >= loopEndSec) adapter.seekTo(loopStartSec)
-  loopRaf = requestAnimationFrame(loopTick)
-}
+// Loop (T-53 — a plain repeat, no auto-calibration): replay the captured phrase between
+// its start and the end of its transcript cue (or a fixed span when there is no
+// transcript). Uses the shared useLoop composable (same mechanism as the strip's
+// control-bar pill). Stops on toggle-off, a new/cleared selection (watch below), or
+// unmount (onScopeDispose inside the composable).
+const { looping: loopActive, start: startLoop, stop: stopLoop } = useLoop(adapter)
 
 function toggleLoop() {
   if (loopActive.value) {
@@ -424,14 +410,13 @@ function toggleLoop() {
   }
   const phrase = selectedPhrase.value
   if (!phrase) return
-  loopStartSec = phrase.timestamp
-  loopEndSec = computeLoopEnd(
-    transcriptStore.cues.map((c) => c.startMs),
+  startLoop(
     phrase.timestamp,
+    computeLoopEnd(
+      transcriptStore.cues.map((c) => c.startMs),
+      phrase.timestamp,
+    ),
   )
-  loopActive.value = true
-  adapter.seekTo(loopStartSec)
-  loopRaf = requestAnimationFrame(loopTick)
 }
 
 // Only the first-run language window counts as an interaction overlay (AC 7): while it
@@ -856,14 +841,18 @@ function onEscape(e: KeyboardEvent) {
 
 function onOutsideClick(e: MouseEvent) {
   if (!selectedPhrase.value) return
-  // "Ours" = our main shadow host OR the capture-popup's own player-overlay host (the
-  // popup is Teleported OUT of say-again-ui into #movie_player, so a click on it would
-  // otherwise read as "outside" and dismiss the card the user is interacting with).
+  // "Ours" = our main shadow host OR ANY of our teleported player hosts — the capture
+  // popup (data-sayagain-popup), the rolling-subtitle strip (data-sayagain-strip), and
+  // the strip's "↓ Now" control (data-sayagain-ctrl). All are Teleported OUT of
+  // say-again-ui into the player, so a click on them would otherwise read as "outside"
+  // and dismiss the card the user is interacting with (5.1 review finding #4 — clicking
+  // the strip or ↓ Now while a capture card is open must NOT close it). Matching the
+  // `data-sayagain-*` prefix covers every current + future player host.
   const isInsideOurUi = e.composedPath().some((el) => {
     const node = el as Element
     return (
       node.tagName?.toLowerCase() === 'say-again-ui' ||
-      node.hasAttribute?.('data-sayagain-popup') === true
+      node.getAttributeNames?.().some((n) => n.startsWith('data-sayagain-')) === true
     )
   })
   if (!isInsideOurUi) clearSelection()

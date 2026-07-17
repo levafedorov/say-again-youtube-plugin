@@ -244,6 +244,18 @@ A one-time "Select a phrase to save it" pill in the player's caption layer, show
 | first-capture-hint › the first save retires the hint (AC-64) | On a caption fixture with a live transcript the hint shows; a real capture+Save (first card) retires it. |
 | first-capture-hint › does not resurrect after the user deletes every card | Seed one card (hint already retired), delete it via the panel back to zero cards → the persisted flag keeps the hint from returning. |
 
+### Epic 7 — rolling subtitle strip — `strip.spec.ts`
+OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
+| Test | Verifies |
+|---|---|
+| strip › renders our own strip with the transcript lines when a matching transcript is live (7.1) | No strip lines before a transcript; after posting a matching-videoId transcript the strip draws OUR line inside the player. |
+| strip › the strip stays off (native kept) when the transcript is for a different video (floor, 7.3) | A transcript posted with a mismatched videoId never draws (never-worse-than-native floor). |
+| strip › ASR captions get the warm-sand karaoke pill; it advances with the clock (7.2) | At t=0.6s the sand pill is on "charlie"; stepping to 0.9s moves it to "delta". |
+| strip › clicking a line seeks the player to that line's moment (7.4) | Clicking the second line (cue start 2000ms) seeks `video.currentTime` to ~2s. |
+| strip › the white control-bar pill offers whole-line controls while the strip is live (7.5) | While the strip draws, the ControlBarPill (Back to now / Play again / Loop) is Teleported into the control bar via the shared useControlBarHost. |
+| strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
+| strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |

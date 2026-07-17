@@ -1,0 +1,181 @@
+import { test, expect } from './fixtures'
+import type { Page } from '@playwright/test'
+import { seedSettings } from './helpers'
+
+// Epic 7 — the rolling subtitle strip. The strip renders OUR own lines in place of the
+// native caption line, driven by the transcript store (fed via the sniffer channel) +
+// the playback clock (video.currentTime). All against the local
+// `youtube-watch-player-cards` snapshot (sized player + <video> + caption anchor +
+// control bar), so the strip host, the clock, and the ↓ Now control all have anchors.
+const FIXTURE = 'youtube-watch-player-cards'
+const SAND = 'rgb(236, 199, 156)' // #ecc79c warm-sand karaoke pill
+
+// Per-word ASR body: 2 cues (a ≥700ms start-to-start gap after "kenobi" breaks the
+// line), 9 words → perWord true → karaoke. videoId MUST match the ?v= (SMOKE_TEST) or
+// the never-worse-than-native floor keeps the strip off.
+// Distinct words that do NOT appear in the fixture's native caption line ("Hello there
+// general Kenobi") so getByText matches only OUR strip, not the (hidden) native line.
+const LINE1 = 'alpha bravo charlie delta'
+const LINE2 = 'echo foxtrot golf hotel india'
+const ASR_BODY = {
+  events: [
+    {
+      tStartMs: 0,
+      segs: [
+        { utf8: 'alpha', tOffsetMs: 0 },
+        { utf8: 'bravo', tOffsetMs: 300 },
+        { utf8: 'charlie', tOffsetMs: 600 },
+        { utf8: 'delta', tOffsetMs: 900 },
+        { utf8: 'echo', tOffsetMs: 2000 },
+        { utf8: 'foxtrot', tOffsetMs: 2300 },
+        { utf8: 'golf', tOffsetMs: 2600 },
+        { utf8: 'hotel', tOffsetMs: 2900 },
+        { utf8: 'india', tOffsetMs: 3200 },
+      ],
+    },
+  ],
+}
+
+async function waitForApp(page: Page) {
+  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+}
+
+// Feed a transcript the way the main-world sniffer does — WITH videoId (the whole point
+// vs the other helpers): the floor needs store.videoId === the current ?v=.
+async function postStripTranscript(page: Page, body: unknown, videoId = 'SMOKE_TEST') {
+  await page.evaluate(
+    ({ body, videoId }) => {
+      window.postMessage(
+        { source: 'sayagain-sniffer', type: 'timedtext-body', videoId, body: JSON.stringify(body) },
+        '*',
+      )
+    },
+    { body, videoId },
+  )
+}
+
+// Move the playback clock; the strip reads video.currentTime every rAF.
+async function setClock(page: Page, seconds: number) {
+  await page.evaluate((s) => {
+    ;(document.querySelector('video') as HTMLVideoElement).currentTime = s
+  }, seconds)
+}
+
+const strip = (page: Page) => page.locator('[data-sayagain-strip]')
+
+test.describe('rolling subtitle strip (Epic 7)', () => {
+  test('renders our own strip with the transcript lines when a matching transcript is live (7.1)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+
+    // No strip lines before a transcript arrives (the host is click-through/empty).
+    await expect(page.getByText(LINE1)).toHaveCount(0)
+
+    await postStripTranscript(page, ASR_BODY)
+    // The strip draws OUR line inside the player (host shadow, pierced by Playwright).
+    await expect(page.getByText(LINE1)).toBeVisible()
+  })
+
+  test('the strip stays off (native kept) when the transcript is for a different video (floor, 7.3)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE) // ?v=SMOKE_TEST
+    await waitForApp(page)
+
+    await postStripTranscript(page, ASR_BODY, 'OTHER_VIDEO') // videoId mismatch
+    // Never-worse-than-native: the strip must not draw another video's lines.
+    await expect(page.getByText(LINE1)).toHaveCount(0)
+  })
+
+  test('ASR captions get the warm-sand karaoke pill; it advances with the clock (7.2)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // At 0.6s the spoken word is "charlie" → it wears the warm-sand pill.
+    await setClock(page, 0.6)
+    await expect
+      .poll(() => sandWordText(page))
+      .toBe('charlie')
+    // At 0.9s the highlight moves to "delta".
+    await setClock(page, 0.9)
+    await expect
+      .poll(() => sandWordText(page))
+      .toBe('delta')
+  })
+
+  test('clicking a line seeks the player to that line’s moment (7.4)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // Click the second line (cue start 2000ms) → seek to ~2s.
+    await page.getByText(LINE2).click()
+    await expect
+      .poll(() => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime))
+      .toBeGreaterThanOrEqual(1.9)
+  })
+
+  test('the white control-bar pill offers whole-line controls while the strip is live (7.5)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // The pill is Teleported into the control bar (no capture popup is open, so these
+    // buttons are the pill's own whole-line controls — Back to now / Play again / Loop).
+    await expect(page.getByRole('button', { name: 'Back to now' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Loop' })).toBeVisible()
+  })
+
+  test('Play again on the pill replays the current line from its start (7.5)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // Mid-way through line 1 (cue start 0ms); Play again seeks back to that line's start.
+    await setClock(page, 1.0)
+    await page.getByRole('button', { name: 'Play again' }).click()
+    await expect
+      .poll(() => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime))
+      .toBeLessThanOrEqual(0.1)
+  })
+
+  test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // The subzone band is pointer-events:none (clicks fall through to the video); only
+    // the .line text captures — so the video's click-to-pause/dblclick keep working.
+    const bandPE = await page.evaluate(() => {
+      const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
+      const zone = host?.shadowRoot?.querySelector('[class*="subzone"]')
+      return zone ? getComputedStyle(zone).pointerEvents : 'missing'
+    })
+    expect(bandPE).toBe('none')
+  })
+})
+
+// The text of the word currently wearing the warm-sand karaoke pill, or null if none.
+function sandWordText(page: Page): Promise<string | null> {
+  return page.evaluate((sand) => {
+    const host = document.querySelector('[data-sayagain-strip]') as HTMLElement | null
+    const root = host?.shadowRoot
+    if (!root) return null
+    for (const el of Array.from(root.querySelectorAll('span'))) {
+      if (getComputedStyle(el).backgroundColor === sand) return (el.textContent ?? '').trim()
+    }
+    return null
+  }, SAND)
+}

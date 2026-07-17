@@ -44,30 +44,49 @@
         :line-level="lineLevel"
         @update:off-live="offLive = $event"
         @update:hovered="emit('update:hovered', $event)"
+        @seek="onLineSeek"
       />
     </div>
   </Teleport>
-  <!-- "Back to now" is an INTERACTIVE control, so it must NOT live in the passive
-       caption layer (which sits UNDER YouTube's controls and would swallow its own
-       clicks). It is Teleported into YouTube's bottom control bar instead (see
-       ctrlMountEl / ensureCtrlButtonHost), as a sibling of the native buttons, so it
-       renders ABOVE the controls and is clickable, and follows the bar's auto-hide.
-       Shown only when the strip is live AND the viewer has scrolled off the live line;
-       clicking snaps the reel back to the live line. -->
-  <Teleport v-if="ctrlMountEl" :to="ctrlMountEl">
-    <button v-if="showBackToNow" :class="$style.ctrlBtn" @click="onBackToNow">↓ Now</button>
+  <!-- Story 7.5 / UX-DR-03: the white control-bar pill acts on the WHOLE current line
+       (distinct from the blue capture popup that acts on a picked fragment). These are
+       INTERACTIVE controls, so they can't live in the passive caption layer (which sits
+       UNDER YouTube's controls); they go in the bottom control bar via the shared
+       useControlBarHost, rendering above the controls and following the bar's auto-hide.
+       Shown while the strip is live; "back to now" goes accent-blue once the viewer has
+       scrolled off the live line. Play-again replays the current line; loop repeats it. -->
+  <Teleport v-if="ctrlMountEl && active && !captureOpen" :to="ctrlMountEl">
+    <ControlBarPill
+      :back-to-now-active="offLive"
+      @back-to-now="onBackToNow"
+      @play-again="onPlayAgainLine"
+      @loop="onLoopLine"
+    />
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SubtitleReel from './SubtitleReel.vue'
+import ControlBarPill from './ControlBarPill.vue'
 import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter'
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
+import { computeLoopEnd } from '../../lib/capture/loop-region'
+import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
+import { useLoop } from '../../lib/player-ui/use-loop'
 import type { SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 
-const props = defineProps<{ adapter: VideoPlayerAdapter }>()
+const props = withDefaults(
+  defineProps<{
+    adapter: VideoPlayerAdapter
+    // True while a capture popup is open over the video (App.vue selectedPhrase). The
+    // popup owns the interaction then — hide the whole-line control-bar pill and stop
+    // its loop so the two loops never fight over seekTo (7.5 review S-2).
+    captureOpen?: boolean
+  }>(),
+  { captureOpen: false },
+)
 const store = useTranscriptStore()
 
 // `capture` (Step A): a phrase the viewer drag-selected on the strip, already
@@ -90,17 +109,17 @@ const offLive = ref(false)
 const STRIP_CAPTION_Z = 20
 const mountEl = ref<HTMLElement | null>(null)
 let stripHostEl: HTMLDivElement | null = null
+let stripStyleEl: HTMLStyleElement | null = null
 
-// --- Control-bar button host (back-to-now, INSIDE YouTube's control row) --------
-// A SECOND shadow host, inserted into the bottom control bar's right cluster
-// (adapter.getControlBarAnchor()) as a sibling of the native buttons. It carries only
-// the interactive "back to now" pill. It lives here — not in the caption-layer strip
-// host — precisely because it must be CLICKABLE: the strip host sits UNDER the controls
-// (z-index 20), so a button inside it could never be clicked. In the control row the
-// pill renders among the native buttons (above the video controls) and inherits the
-// bar's auto-hide. Its own shadow is seeded with the same compiled CSS as the strip.
-const ctrlMountEl = ref<HTMLElement | null>(null)
-let ctrlHostEl: HTMLDivElement | null = null
+// --- Control-bar pill host (whole-line controls, INSIDE YouTube's control row) --
+// The white control-bar pill (back-to-now / play-again / loop, acting on the WHOLE
+// current line — Story 7.5, UX-DR-03) must be CLICKABLE, so it can't live in the
+// caption-layer strip host (which sits UNDER the controls at z 20). It goes in the
+// bottom control bar via the SHARED useControlBarHost — the same composable the Cards
+// button uses (Story 5.2) — which handles the shadow host, copied CSS (with the #6
+// retry), synchronous re-attach, and responsive wide/narrow placement (top-left corner
+// on a narrow player). Replaces the bespoke ctrl host this component used to hand-roll.
+const { mountEl: ctrlMountEl } = useControlBarHost(props.adapter)
 
 // --- Responsive subtitle sizing (tunable) -------------------------------------
 // The current (live) line font grows with the PLAYER WIDTH, clamped so it is never
@@ -148,13 +167,18 @@ function ensureStripHost() {
     // z-index sits in the caption-layer gap (over video, under controls/menus).
     stripHostEl.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:${STRIP_CAPTION_Z};`
     const sr = stripHostEl.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
-    style.textContent = readMainShadowCss()
-    sr.appendChild(style)
+    stripStyleEl = document.createElement('style')
+    stripStyleEl.textContent = readMainShadowCss()
+    sr.appendChild(stripStyleEl)
     const inner = document.createElement('div')
     sr.appendChild(inner)
     mountEl.value = inner
   }
+  // 5.1 review finding #6: if the host was created before WXT injected the say-again-ui
+  // <style> (readMainShadowCss returned ''), the strip would render unstyled until a
+  // full teardown. Re-copy the CSS the first frame it becomes available (idempotent,
+  // this runs every tick). Mirrors use-control-bar-host's retry guard.
+  if (stripStyleEl && !stripStyleEl.textContent) stripStyleEl.textContent = readMainShadowCss()
   attachStripHost(player)
   observePlayer(player)
   applyStripMetrics()
@@ -219,55 +243,6 @@ function applyStripMetrics() {
   stripHostEl.style.setProperty('--sa-strip-inset', fullscreen ? `${STRIP_FS_SIDE_INSET_PCT}%` : '0px')
 }
 
-// --- Control-bar button host (create + robust re-attach) ----------------------
-// Same pattern as the strip host, targeting the control bar instead: create the host
-// once (shadow + copied CSS + Teleport target), insert it into the right-controls
-// cluster as a sibling of the native buttons, and watch that cluster with a SYNCHRONOUS
-// MutationObserver so a YouTube control-bar re-render can't leave our pill behind.
-function ensureCtrlButtonHost() {
-  const anchor = props.adapter.getControlBarAnchor()
-  if (!anchor) return
-  if (!ctrlHostEl) {
-    ctrlHostEl = document.createElement('div')
-    ctrlHostEl.setAttribute('data-sayagain-ctrl', '')
-    // A flex item in the control row; full row height so align-items centres the pill.
-    // pointer-events:auto (unlike the click-through strip host) — this IS a control.
-    ctrlHostEl.style.cssText = 'display:inline-flex;align-items:center;height:100%;pointer-events:auto;'
-    const sr = ctrlHostEl.attachShadow({ mode: 'open' })
-    const style = document.createElement('style')
-    style.textContent = readMainShadowCss()
-    sr.appendChild(style)
-    const inner = document.createElement('div')
-    inner.style.cssText = 'display:inline-flex;align-items:center;'
-    sr.appendChild(inner)
-    ctrlMountEl.value = inner
-  }
-  attachCtrlButtonHost(anchor)
-  observeControls(anchor)
-}
-
-// Insert / re-insert our host as the FIRST child of the right-controls cluster (left
-// of the native buttons). Only acts when detached (first mount or a YouTube wipe),
-// so we don't fight YouTube over sibling order every mutation. Idempotent — safe from
-// the per-frame tick AND synchronously from the re-attach observer.
-function attachCtrlButtonHost(anchor: Element) {
-  if (!ctrlHostEl || ctrlHostEl.parentElement === anchor) return
-  anchor.prepend(ctrlHostEl)
-}
-
-// Synchronous re-attach for the control button, mirroring observePlayer: watch the
-// right-controls cluster's direct children and re-insert our host the instant YouTube
-// removes it (no flash). Re-pointed if YouTube swaps the cluster element.
-let ctrlReattachObs: MutationObserver | null = null
-let observedControls: Element | null = null
-function observeControls(anchor: Element) {
-  if (observedControls === anchor) return
-  observedControls = anchor
-  ctrlReattachObs?.disconnect()
-  ctrlReattachObs = new MutationObserver(() => attachCtrlButtonHost(anchor))
-  ctrlReattachObs.observe(anchor, { childList: true })
-}
-
 // --- Live playback clock + floor inputs (rAF) ---------------------------------
 // One rAF drives the karaoke clock and the floor's inputs (video id, native-caption
 // suppression, player presence) and keeps the strip host attached + observed. It NO
@@ -320,12 +295,10 @@ function tick() {
     const r = root.getBoundingClientRect()
     hasPlayer.value = r.width > 0 && r.height > 0
     if (hasPlayer.value) {
-      // Keep both hosts created + mounted + observed (each has its own synchronous
-      // re-attach observer; these per-frame calls are just an idempotent safety net):
-      //  • the caption-layer strip host, and
-      //  • the control-bar back-to-now button host.
+      // Keep the caption-layer strip host created + mounted + observed (it has its own
+      // synchronous re-attach observer; this per-frame call is an idempotent safety
+      // net). The control-bar pill host is owned by useControlBarHost (its own loop).
       ensureStripHost()
-      ensureCtrlButtonHost()
     }
   } else {
     hasPlayer.value = false
@@ -381,13 +354,6 @@ const active = computed(
     !live.value &&
     captionsOn.value,
 )
-
-// The back-to-now pill (control bar) shows ONLY while the strip is live (there IS a
-// live line to return to) AND the viewer has scrolled off it. Gating on `active` (not
-// just offLive) mirrors the old in-strip button, which unmounted with the strip — so
-// no dangling pill when the strip isn't drawn. It further follows the control bar's own
-// auto-hide for free, since the host lives inside the bar YouTube hides when idle.
-const showBackToNow = computed(() => active.value && offLive.value)
 
 // Per-word karaoke only exists for ASR captions; manual captions are line-level.
 const lineLevel = computed(() => !store.perWord)
@@ -481,6 +447,45 @@ function onBackToNow() {
   reelRef.value?.backToNow()
 }
 
+// Story 7.4: clicking a strip line seeks the player to that line's moment. The reel
+// emits the line index; map it to the cue's start time. seekTo() also resumes playback,
+// so the strip follows the live line from the clicked point.
+function onLineSeek(index: number) {
+  const startMs = cueStarts.value[index]
+  if (startMs !== undefined) props.adapter.seekTo(startMs / 1000)
+}
+
+// Story 7.5: the control-bar pill acts on the WHOLE current line. Its start is the live
+// cue's start; the end (for loop) is the next cue's start (computeLoopEnd), or a fixed
+// span at the last cue / captionless. Uses the SHARED useLoop composable (same as the
+// capture popup's fragment loop).
+const lineLoop = useLoop(props.adapter)
+function currentCueStartSec(): number | undefined {
+  const startMs = cueStarts.value[currentIndex.value]
+  return startMs === undefined ? undefined : startMs / 1000
+}
+function onPlayAgainLine() {
+  const s = currentCueStartSec()
+  if (s !== undefined) props.adapter.seekTo(s) // seekTo also plays
+}
+function onLoopLine() {
+  const s = currentCueStartSec()
+  if (s === undefined) return
+  lineLoop.toggle(s, computeLoopEnd(cueStarts.value, s))
+}
+
+// Stop the whole-line loop whenever the pill is no longer shown — the strip yields
+// (ad / miniplayer / live / captions off / video change → active false) or a capture
+// popup opens (captureOpen). Otherwise useLoop's rAF would keep re-seeking to the frozen
+// line start with no visible control to stop it (7.5 review S-1 + S-2). Mirrors App.vue's
+// stopLoop-on-selection-change guard for the fragment loop.
+watch(
+  () => active.value && !props.captureOpen,
+  (pillVisible) => {
+    if (!pillVisible) lineLoop.stop()
+  },
+)
+
 // --- Capture from OUR strip (Step A) ------------------------------------------
 // The strip replaces (and hides) YouTube's native caption line, so the MVP gesture
 // of selecting the native text can't reach it anymore. We reconnect capture to our
@@ -561,21 +566,17 @@ onBeforeUnmount(() => {
   ro?.disconnect()
   ro = null
   observedPlayer = null
-  ctrlReattachObs?.disconnect()
-  ctrlReattachObs = null
-  observedControls = null
   // Always restore the native line AND the skip-ahead pill on teardown (SPA nav /
   // unmount), so we never leave YouTube altered with no strip of ours in its place.
   props.adapter.setNativeCaptionsHidden(false)
   props.adapter.setSkipAheadHidden(false)
-  // Remove both hosts so they don't linger after the app unmounts (SPA nav re-mounts
-  // fresh ones): the caption-layer strip host and the control-bar button host.
+  // Remove the caption-layer strip host so it doesn't linger after unmount (SPA nav
+  // re-mounts a fresh one). The control-bar pill host is cleaned up by useControlBarHost
+  // (onScopeDispose).
   stripHostEl?.remove()
   stripHostEl = null
+  stripStyleEl = null
   mountEl.value = null
-  ctrlHostEl?.remove()
-  ctrlHostEl = null
-  ctrlMountEl.value = null
 })
 </script>
 
@@ -588,30 +589,5 @@ onBeforeUnmount(() => {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-}
-
-/* Back-to-now pill, styled to sit AMONG YouTube's native control-bar buttons. Not
-   absolutely positioned (the old in-strip button was) — it's an inline-flex item that
-   the host centres vertically in the control row. Compact pill matching the redesign
-   mockup's control-bar affordance; the accent blue is YouTube's own control accent. */
-.ctrlBtn {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  align-self: center;
-  margin: 0 6px;
-  padding: 0 12px;
-  pointer-events: auto;
-  font: 500 12px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  white-space: nowrap;
-  color: #fff;
-  background: #3ea6ff;
-  border: 0;
-  border-radius: 14px;
-  cursor: pointer;
-}
-
-.ctrlBtn:hover {
-  background: #5cb3ff;
 }
 </style>

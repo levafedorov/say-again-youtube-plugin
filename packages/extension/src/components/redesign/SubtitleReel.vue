@@ -5,17 +5,23 @@
        clock through the RollingSubtitles container; the dev Preview page feeds
        the same props from a fake loop. This component owns only the LOOK and the
        scroll/click/back-to-now interaction. -->
-  <div
-    ref="zoneEl"
-    :class="$style.subzone"
-    @wheel.prevent="onWheel"
-    @mouseenter="emit('update:hovered', true)"
-    @mouseleave="emit('update:hovered', false)"
-  >
+  <div ref="zoneEl" :class="$style.subzone">
+    <!-- 5.1 review finding #1: interaction (wheel-scroll, hover-to-pause, select/click)
+         lives on the reel + its text lines, NOT the whole subzone band. The band itself
+         is pointer-events:none so clicks on its empty areas (gaps between lines, side
+         margins, the space above/below the text) fall through to the video — so
+         click-to-pause and double-click-to-fullscreen keep working over the caption
+         area. Because only the .line text is hittable, moving the cursor across the
+         small gaps BETWEEN lines briefly leaves the reel; onReelLeave debounces the
+         "hover off" (see the script) so hover-to-pause doesn't stutter-resume the video
+         while gliding between lines. -->
     <div
       ref="reelEl"
       :class="[$style.reel, positioned ? undefined : $style.noAnim]"
       :style="{ transform: `translateY(${offsetY}px)` }"
+      @wheel.prevent="onWheel"
+      @mouseenter="onReelEnter"
+      @mouseleave="onReelLeave"
     >
       <span
         v-for="(line, i) in lines"
@@ -71,7 +77,9 @@ const props = withDefaults(
 // `update:offLive` → a "back to now" affordance can light up (UX risk 2.2).
 // `update:hovered` (Step A) → the parent pauses the video while the cursor is over
 // the strip, so the line holds still long enough to drag-select a phrase.
-const emit = defineEmits<{ 'update:offLive': [boolean]; 'update:hovered': [boolean] }>()
+// `seek` (Story 7.4): clicking a line asks the parent to seek the player to that
+// line's moment (the parent owns the adapter + the cue start times).
+const emit = defineEmits<{ 'update:offLive': [boolean]; 'update:hovered': [boolean]; seek: [index: number] }>()
 
 // Are we tracking the live line? True = the view auto-follows playback; false =
 // the viewer has scrolled/clicked away and is browsing history/upcoming lines.
@@ -131,9 +139,38 @@ function onWheel(e: WheelEvent) {
   view.value = clampIndex(view.value + (e.deltaY > 0 ? 1 : -1))
 }
 
+// Story 7.4: clicking a line SEEKS the player to that line's moment and resumes
+// following the live line from there (a plain click, not a drag-select capture — the
+// browser suppresses the click that follows a drag, so the two never both fire).
 function onLineClick(i: number) {
-  following.value = false
+  emit('seek', i)
+  following.value = true
   view.value = clampIndex(i)
+  nextTick(recenter)
+}
+
+// Hover-to-pause, debounced across the gaps between lines (finding #1 fix): only the
+// text lines are hittable, so gliding the cursor from one line to the next passes over
+// a pointer-events:none gap for a frame, firing mouseleave then mouseenter. Without the
+// debounce that would resume + re-pause the video (a visible stutter). A short delay on
+// "hover off", cancelled the instant the cursor lands on the next line, keeps the strip
+// treated as continuously hovered while browsing it; truly leaving it un-pauses ~80ms
+// later (imperceptible).
+const HOVER_OFF_DELAY_MS = 80
+let hoverOffTimer: ReturnType<typeof setTimeout> | null = null
+function onReelEnter() {
+  if (hoverOffTimer) {
+    clearTimeout(hoverOffTimer)
+    hoverOffTimer = null
+  }
+  emit('update:hovered', true)
+}
+function onReelLeave() {
+  if (hoverOffTimer) clearTimeout(hoverOffTimer)
+  hoverOffTimer = setTimeout(() => {
+    emit('update:hovered', false)
+    hoverOffTimer = null
+  }, HOVER_OFF_DELAY_MS)
 }
 
 // "Back to now": resume following and snap the view back to the (moving) live line.
@@ -184,6 +221,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   ro?.disconnect()
   ro = null
+  if (hoverOffTimer) {
+    clearTimeout(hoverOffTimer)
+    hoverOffTimer = null
+  }
 })
 </script>
 
@@ -206,8 +247,10 @@ onBeforeUnmount(() => {
   bottom: 90px;
   height: 124px;
   overflow: hidden;
-  /* Capture wheel/click over the caption zone (we replace the native line here). */
-  pointer-events: auto;
+  /* Finding #1: the band is click-through; only the reel + its text lines capture
+     pointer events (see the template comment), so the video's click-to-pause /
+     dblclick-fullscreen still work on the empty parts of the caption area. */
+  pointer-events: none;
   /* Soft fade toward the top/bottom edges so history dissolves out of view. */
   -webkit-mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent);
   mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent);
@@ -235,6 +278,9 @@ onBeforeUnmount(() => {
 
 .line {
   cursor: pointer;
+  /* Finding #1: only the text lines capture pointer events; the band around them is
+     click-through so the video's click-to-pause / dblclick-fullscreen still work. */
+  pointer-events: auto;
   /* Step A: the strip is where phrases are captured now (it hides the native
      caption line), so its text must be drag-selectable. A plain click still
      browses/seeks (collapsed selection → no capture); a drag selects a phrase. */
@@ -242,9 +288,12 @@ onBeforeUnmount(() => {
   user-select: text;
   max-width: 84%;
   text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Finding #5: WRAP long lines instead of nowrap + ellipsis-truncation. Selection
+     returns the full DOM text, so a truncated line would let a drag capture words the
+     user can't see. Wrapping keeps visible text == selectable text. Segmented ASR lines
+     are short (≤12 words), so wrapping is rare in practice. */
+  white-space: normal;
+  overflow-wrap: break-word;
   border-radius: 6px;
   line-height: 1.3;
   color: #fff;

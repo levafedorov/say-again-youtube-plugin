@@ -18,6 +18,18 @@ import type { TranscriptWord, TranscriptCue } from '../lib/capture/timedtext'
 // for the Option-A floor — the strip may hide the native caption line ONLY while
 // this store holds words for the video on screen NOW, never the previous video's
 // text lingering across an SPA navigation (feasibility §2 / §4.8).
+// Story 7.2 (history-buffer cap / ≤50 MB NFR): a defensive upper bound on how much
+// transcript we hold for one video. A normal video is far under these — a 1-hour ASR
+// track is ~8-10k words / ~800 cues (a few hundred KB), so the FULL transcript + full
+// scroll-back are kept untouched. The cap only trims a pathological multi-hour single
+// transcript, keeping the FIRST N (the start, where playback begins), so memory stays
+// bounded (~a few MB at the cap) regardless of length. The live strip's DOM cost is
+// bounded separately by the deferred strip-virtualization (considerations.md) — this
+// store cap bounds the DATA. MAX_WORDS is deliberately >> MAX_CUES (~8×) so the
+// `perWord` discriminator (words > cues) can never be flipped by the caps themselves.
+const MAX_CUES = 5000
+const MAX_WORDS = 40000
+
 export const useTranscriptStore = defineStore('transcript', () => {
   const words = ref<TranscriptWord[]>([])
   const cues = ref<TranscriptCue[]>([])
@@ -35,8 +47,10 @@ export const useTranscriptStore = defineStore('transcript', () => {
 
   function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {
     videoId.value = next.videoId
-    words.value = next.words
-    cues.value = next.cues
+    // Cap defensively (7.2): a normal video is under the limit so this is a no-op and
+    // the full transcript is kept; only a pathological multi-hour track is trimmed.
+    words.value = next.words.length > MAX_WORDS ? next.words.slice(0, MAX_WORDS) : next.words
+    cues.value = next.cues.length > MAX_CUES ? next.cues.slice(0, MAX_CUES) : next.cues
   }
 
   // Drop the previous video's data. `nextVideoId` marks which video we are now

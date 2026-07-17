@@ -179,7 +179,7 @@ Source of truth: SRS §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13 and §6 (AC-4
 
 - DD-14: Cards panel is a slide-in overlay (inline, `position: fixed`, no teleport per DD-03), reserves no permanent layout space, opened from a control-bar Cards button with a count badge. No data-model / storage change.
 - DD-15: **RESOLVED (Story 5.5) → option (b), inline, no portal.** The control-bar hover label is rendered **above** the button (`bottom: 100%`) instead of below-and-overflowing the player edge, so it stays within the player clip while DD-03's no-portal rule stays fully intact — no controlled-portal relaxation was needed. Applied to the live control-bar Cards button (`PlayerCardsControl`) and the control-bar pill component (`ControlBarPill`, wired in Epic 7); mid-player surfaces (the capture popup) keep the label **below** the button since they have room. The label is style-self-contained in the shadow host, non-interactive (`pointer-events: none`), and carries no focus / outside-click / cross-boundary aria — nothing that DD-03 guards against. *(The mockup literally drew the label spilling through the player's bottom edge like a portaled tooltip; the shipped inline-above reading is a small visual deviation for the product owner to confirm.)*
-- DD-16: Rolling strip — the **layered fallback floor is load-bearing and fixed**: json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions (never blank/frozen); the native line is hidden **only while the strip has live data**. The exact strip anchoring/scroll mechanism (under the header, scroll with the player, survival across seek / ads / fullscreen-theater-resize / live streams / auto-translated tracks / SPA nav) is **finalized from the subtitle spike outcome**; only the requirements-level behavior + fallback floor are fixed here. The spike outcome: render in our own overlay, hide native captions ONLY while our strip shows, go under the masthead via z-index — do NOT inject into the player DOM.
+- DD-16: Rolling strip — the **layered fallback floor is load-bearing and fixed**: json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions (never blank/frozen); the native line is hidden **only while the strip has live data**. *(Shipped: layers 1 + 3; the middle DOM source is deferred (T-55) — the never-worse-than-native floor holds without it, json3 falls straight through to native. It's an enhancement, not a safety layer.)* The exact strip anchoring/scroll mechanism (under the header, scroll with the player, survival across seek / ads / fullscreen-theater-resize / live streams / auto-translated tracks / SPA nav) is **finalized from the subtitle spike outcome**; only the requirements-level behavior + fallback floor are fixed here. The spike outcome: render in our own overlay, hide native captions ONLY while our strip shows, go under the masthead via z-index — do NOT inject into the player DOM.
 
 ### Redesign-new / changed acceptance criteria (SRS §6)
 
@@ -1370,7 +1370,7 @@ So that I can follow along and pick any phrase from it.
 **Then** the plugin shows its **own rolling strip** — the current line sharp, neighbor lines dimmed — and the native caption line is hidden **only while the strip has live data**.
 
 **Given** the strip,
-**Then** it renders in the **plugin's own overlay** (it is **not injected into the player DOM**) and sits **under the YouTube masthead via z-index**, per the finalized spike outcome (DD-16).
+**Then** it renders in the **plugin's own shadow-root overlay host** — inserted as a child of `#movie_player` in the caption layer but **never mutating YouTube's own nodes** (our host + shadow only), which is what "not injected into the player DOM" means per the endorsed spike outcome — and sits **under the YouTube masthead via z-index** (caption-layer z-index 20: over the video, under the chrome/menus), per DD-16. *(Implemented: the host rides the player into fullscreen and scrolls under the masthead natively because it lives inside the player.)*
 
 **Given** lifecycle/layout events — seek, ads, fullscreen / theater / resize, live streams, auto-translated tracks, and SPA navigation,
 **When** any of them occur,
@@ -1414,7 +1414,7 @@ So that a missing or unusual caption track never gives me a blank or frozen stri
 
 **Given** the layered floor **json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions**,
 **When** the strip initializes,
-**Then** the highest available layer is used.
+**Then** the highest available layer is used. *(Implemented: Layer 1 (json3) and Layer 3 (native) ship; the middle **Layer 2 (DOM caption-appearance-time source) is deferred — T-55**. The never-worse-than-native guarantee is fully intact without it: without json3 the floor falls straight through to native, so the strip simply doesn't draw and the viewer keeps YouTube's own captions. Layer 2 is an enhancement — our line-level strip on non-json3 tracks — not a safety layer.)*
 
 **Given** a miss — the caption track was not observed, is not json3, or the video has no captions,
 **When** the strip cannot get live data,

@@ -24,6 +24,7 @@ export function usePlayerOverlayHost(
 ): { mountEl: Ref<HTMLElement | null> } {
   const mountEl = ref<HTMLElement | null>(null)
   let hostEl: HTMLDivElement | null = null
+  let styleEl: HTMLStyleElement | null = null
   let raf = 0
   let reattachObs: MutationObserver | null = null
   let observedPlayer: Element | null = null
@@ -50,13 +51,18 @@ export function usePlayerOverlayHost(
       hostEl.setAttribute(opts.attr, '')
       hostEl.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:${opts.zIndex};`
       const sr = hostEl.attachShadow({ mode: 'open' })
-      const style = document.createElement('style')
-      style.textContent = readMainShadowCss()
-      sr.appendChild(style)
+      styleEl = document.createElement('style')
+      styleEl.textContent = readMainShadowCss()
+      sr.appendChild(styleEl)
       const inner = document.createElement('div')
       sr.appendChild(inner)
       mountEl.value = inner
     }
+    // 5.1 review finding #6: if the host was created before WXT injected the
+    // say-again-ui <style> (readMainShadowCss returned ''), re-copy the CSS the first
+    // frame it's available so the teleported content is never left unstyled. Mirrors
+    // use-control-bar-host's retry guard.
+    if (styleEl && !styleEl.textContent) styleEl.textContent = readMainShadowCss()
     attach(player)
     observe(player)
   }
@@ -76,6 +82,7 @@ export function usePlayerOverlayHost(
     reattachObs = null
     hostEl?.remove()
     hostEl = null
+    styleEl = null
     mountEl.value = null
     observedPlayer = null
   })

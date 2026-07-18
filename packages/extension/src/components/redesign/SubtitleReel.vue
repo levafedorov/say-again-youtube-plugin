@@ -22,28 +22,27 @@
       @mouseenter="emit('update:hovered', true)"
       @mouseleave="emit('update:hovered', false)"
     >
-      <span
-        v-for="(line, i) in lines"
-        :key="i"
+      <!-- A REAL space text node ({{ ' ' }}) follows each LINE span too, so a
+           drag-selection that spans two lines keeps a space at the line boundary —
+           shadow getSelection().toString() concatenates text nodes verbatim, so
+           without it the last word of one line glues to the first of the next
+           ("coupleof"), corrupting the saved phrase, the translation, AND the
+           per-word timing match. The reel is display:flex column, and a
+           whitespace-only run between flex items generates NO flex item, so this
+           adds nothing visible. -->
+      <template v-for="(line, i) in lines" :key="i"><span
         :class="[$style.line, i === currentIndex ? $style.cur : $style.other]"
         :style="i === currentIndex ? undefined : { opacity: dimOpacity(i) }"
         @click="onLineClick(i)"
-      >
-        <!-- Live line: per-word karaoke when we have real per-word times (ASR);
-             otherwise the whole line is simply the sharp current line.
-             A REAL space text node ({{ ' ' }}) follows each word pill so a
-             drag-selection across words keeps the spaces — window/shadow
-             getSelection().toString() concatenates text nodes verbatim, so without
-             this the words would glue ("helloworld") and both the saved phrase and
-             findSelectionStartMs's tokenization would be wrong. The visible pill gap
-             is still the pills' own padding; the space is collapsed against it. -->
-        <template v-if="i === currentIndex && !lineLevel">
-          <template v-for="(word, wi) in currentWords" :key="wi"><span
+      ><!-- Live line: per-word karaoke when we have real per-word times (ASR);
+             otherwise the whole line is simply the sharp current line. A REAL space
+             text node ({{ ' ' }}) follows each word pill so a drag-selection across
+             words keeps the spaces (same reason as the per-line space above). The
+             visible pill gap is still the pills' own padding; the space collapses. --><template
+          v-if="i === currentIndex && !lineLevel"
+        ><template v-for="(word, wi) in currentWords" :key="wi"><span
             :class="[$style.kw, wi === karaokeIndex ? $style.on : undefined]"
-          >{{ word }}</span>{{ ' ' }}</template>
-        </template>
-        <template v-else>{{ line }}</template>
-      </span>
+          >{{ word }}</span>{{ ' ' }}</template></template><template v-else>{{ line }}</template></span>{{ ' ' }}</template>
     </div>
   </div>
 </template>

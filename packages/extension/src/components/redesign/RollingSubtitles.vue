@@ -585,9 +585,11 @@ function onDocMouseUp() {
   // Only selections that actually live inside our strip become captures.
   if (!zone.contains(range.commonAncestorContainer)) return
   // Snap a partial-word drag out to whole words (redesign fix), then read the expanded
-  // text + geometry.
+  // text + geometry. Collapse any run of whitespace (incl. the line-boundary space and
+  // newlines from a two-line selection) to single spaces so the phrase, translation and
+  // per-word timing match are clean.
   expandRangeToWords(range)
-  const text = range.toString().trim()
+  const text = range.toString().replace(/\s+/g, ' ').trim()
   if (!text) return
   const rect = range.getBoundingClientRect()
   // A capture happened → swallow the stray click's seek that a short drag may still fire.
@@ -598,6 +600,12 @@ function onDocMouseUp() {
     x: rect.left + rect.width / 2,
     y: rect.top,
   })
+  // CLEAR the native selection now the phrase is captured into the card. Otherwise the
+  // highlight lingers in the strip and, as the strip re-renders during playback (Play
+  // again / karaoke advancing), the live selection drifts onto other words AND the next
+  // document mouseup (e.g. clicking Play again) re-reads it and re-captures the wrong line
+  // (redesign selection-glitch fix). The card itself now shows what was captured.
+  sel.removeAllRanges()
 }
 
 // Recompute font/inset on fullscreen enter/exit. (The ResizeObserver on the player

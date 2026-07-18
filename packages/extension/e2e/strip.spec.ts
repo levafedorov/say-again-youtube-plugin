@@ -265,6 +265,46 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await expect.poll(paused).toBe(true)
   })
 
+  test('a selection spanning two lines keeps the boundary space and clears after capture', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // Line 1 is live (cue 0); line 2 ("echo …") is the next line. Drag from "delta" (end
+    // of line 1) down into "echo" (start of line 2) → a two-line selection.
+    await setClock(page, 0.3)
+    const delta = page.getByText(LINE1).locator('span', { hasText: 'delta' }).first()
+    const line2 = page.getByText(LINE2)
+    const d = await delta.boundingBox()
+    const l2 = await line2.boundingBox()
+    expect(d).not.toBeNull()
+    expect(l2).not.toBeNull()
+    await page.mouse.move(d!.x + 2, d!.y + d!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(l2!.x + 12, l2!.y + l2!.height / 2, { steps: 6 })
+    await page.mouse.up()
+
+    // The captured phrase keeps the space at the line boundary ("delta echo", NOT
+    // "deltaecho") — the card shows exactly that text.
+    await expect(page.getByText('delta echo', { exact: false })).toBeVisible()
+    await expect(page.getByText('deltaecho')).toHaveCount(0)
+
+    // And the native selection is cleared, so a later click (Play again) can't re-read a
+    // stale/drifted selection and re-capture the wrong line.
+    const selectionEmpty = await page.evaluate(() => {
+      const host = document.querySelector('[data-sayagain-strip]') as HTMLElement | null
+      const root = host?.shadowRoot as (ShadowRoot & { getSelection?: () => Selection | null }) | undefined
+      const sel = root?.getSelection ? root.getSelection() : window.getSelection()
+      return !sel || sel.rangeCount === 0 || sel.isCollapsed
+    })
+    expect(selectionEmpty).toBe(true)
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

@@ -44,13 +44,15 @@
           <IconRepeat :size="16" /><span :class="$style.tip">Loop</span>
         </button>
         <button
-          :class="[$style.ib, limit && $style.ibDisabled]"
-          :aria-label="limit ? 'Limit reached' : 'Save'"
-          :title="limit ? 'Limit reached' : 'Save'"
+          :class="[$style.ib, saved && $style.ibSaved, limit && $style.ibDisabled]"
+          :aria-label="saved ? 'Saved' : limit ? 'Limit reached' : 'Save'"
+          :title="saved ? 'Saved' : limit ? 'Limit reached' : 'Save'"
           :disabled="limit"
           @click="onSave"
         >
-          <IconBookmark :size="16" /><span :class="$style.tip">{{ limit ? 'Limit reached' : 'Save' }}</span>
+          <IconCircleCheck v-if="saved" :size="16" /><IconBookmark v-else :size="16" /><span :class="$style.tip">{{
+            saved ? 'Saved' : limit ? 'Limit reached' : 'Save'
+          }}</span>
         </button>
       </span>
       <span :class="$style.spacer" />
@@ -79,6 +81,7 @@ import {
   IconRotate,
   IconRepeat,
   IconBookmark,
+  IconCircleCheck,
   IconBookmarkOff,
   IconX,
   IconRocket,
@@ -98,12 +101,15 @@ const props = withDefaults(
     limitCount?: number
     /** True while the Loop is running — the Loop icon goes accent-blue. */
     looping?: boolean
+    /** True once the phrase is saved — Save turns into a green check (card stays open). */
+    saved?: boolean
   }>(),
   {
     translation: null,
     limit: false,
     limitCount: 100,
     looping: false,
+    saved: false,
   },
 )
 
@@ -117,7 +123,9 @@ const emit = defineEmits<{
 }>()
 
 function onSave() {
-  if (!props.limit) emit('save')
+  // Guard `saved` too: after a save the card stays open showing the green check, so a
+  // second click must not pile up a duplicate.
+  if (!props.limit && !props.saved) emit('save')
 }
 </script>
 
@@ -244,6 +252,14 @@ function onSave() {
 /* Loop running → accent-blue icon (same signal as the strip pill's back-to-now blue). */
 .ibActive {
   color: var(--accent);
+}
+
+/* Saved → the Save icon becomes a green check (the card stays open, redesign fix). */
+.ibSaved {
+  color: #3fb950;
+}
+.ibSaved:hover {
+  background: transparent;
 }
 
 .ibMut {

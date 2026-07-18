@@ -89,9 +89,9 @@ test.describe('first-capture hint (6.2)', () => {
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)
   })
 
-  test('the first save retires the hint (AC-64)', async ({ openWatch, context }) => {
-    // A caption-bearing fixture (so a real capture+save is possible) + a native
-    // language pre-set (so the first-run backdrop never blocks the Save click).
+  test('opening the capture card retires the hint (AC-64) — before any save', async ({ openWatch, context }) => {
+    // A caption-bearing fixture (so a real capture is possible) + a native language pre-set
+    // (so the first-run backdrop never blocks the capture popup).
     await seedSettings(context, { hover_to_pause: true, native_language: 'en' })
     const page = await openWatch('youtube-watch-player')
     await waitForApp(page)
@@ -108,9 +108,9 @@ test.describe('first-capture hint (6.2)', () => {
     })
     await expect(page.getByText(HINT_TEXT)).toBeVisible()
 
-    // Capture a phrase and Save it — the first card retires the hint for good.
+    // Just selecting a phrase (opening the capture card) means the gesture is learned, so
+    // the hint retires immediately — no Save needed (redesign fix).
     await selectCaption(page)
-    await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText(HINT_TEXT)).toHaveCount(0)
   })
 

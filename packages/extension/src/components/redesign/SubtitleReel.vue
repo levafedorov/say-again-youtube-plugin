@@ -243,6 +243,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* The reel (its lines AND the small gaps between them) is ONE interactive zone: wheel
+     scrolls the strip and hover holds the pause across the whole reel, so moving the cursor
+     between lines never leaves the hover area (no play-blip) and a scroll in a gap moves the
+     subs, not the page. The surrounding subzone band stays pointer-events:none (video
+     click-through); only the tight reel rectangle captures. */
+  pointer-events: auto;
   /* Line-gap scales with the responsive strip font (7px at the 17px default) so the
      whole block grows/shrinks together. --sa-strip-font is set on the strip host by
      RollingSubtitles from the player width; 17px fallback if unset. */

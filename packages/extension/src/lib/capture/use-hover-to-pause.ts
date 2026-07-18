@@ -55,46 +55,25 @@ export function useHoverToPause(
     return forcePause() || (enabled() && (insideSubtitle || interactionOpen() || extraInside()))
   }
 
-  // Debounce the RESUME (redesign fix for the hover-flicker): moving the cursor from one
-  // subtitle line to the next crosses a tiny non-hover gap for a frame, which would
-  // resume-then-re-pause the video (a visible blip). We hold the pause for a short beat
-  // before resuming; if the hover condition becomes true again in that window (the
-  // cursor landed on the next line) the resume is cancelled and the video never blips.
-  const RESUME_DELAY_MS = 140
-  let resumeTimer: ReturnType<typeof setTimeout> | null = null
-  function cancelResume() {
-    if (resumeTimer) {
-      clearTimeout(resumeTimer)
-      resumeTimer = null
-    }
-  }
-
-  // Single point that brings the player in line with shouldHoldPaused(), keeping
-  // the AC-6 guard: only resume what WE paused (pausedByHover), never the user's pause.
+  // Single point that brings the player in line with shouldHoldPaused(), keeping the AC-6
+  // guard: only resume what WE paused (pausedByHover), never the user's pause. Resume is
+  // IMMEDIATE — no debounce: moving the cursor between subtitle lines no longer crosses a
+  // non-hover gap, because the strip's reel (lines + the gaps between them) is one hover
+  // zone now (SubtitleReel `.reel` pointer-events:auto), so `extraInside` stays true across
+  // the whole strip and there's nothing to bridge.
   function reconcile() {
     if (shouldHoldPaused()) {
-      cancelResume()
       if (!pausedByHover && !adapter.isPaused()) {
         if (adapter.pause()) pausedByHover = true
       }
-    } else if (playbackActive()) {
-      // A loop/replay now OWNS the player — drop our hover-pause claim IMMEDIATELY and
-      // WITHOUT resuming: the loop/replay drives play/pause itself, and its end state
-      // (replay → paused) must stand. Clearing the flag now (rather than via the delayed
-      // resume below) means a replay that finishes inside the debounce window can't leave a
-      // stale pausedByHover that later resumes the video on its own.
-      cancelResume()
+      return
+    }
+    // Not holding. If WE paused it, hand it back — EXCEPT when a loop/replay owns playback
+    // (shouldHoldPaused already returned false for it): then just drop our claim without
+    // playing, since the loop/replay drives play/pause itself and its end state must stand.
+    if (pausedByHover) {
+      if (!playbackActive()) adapter.play()
       pausedByHover = false
-    } else if (pausedByHover && !resumeTimer) {
-      resumeTimer = setTimeout(() => {
-        resumeTimer = null
-        // Re-check at fire time: only resume if we still shouldn't hold (the cursor
-        // didn't return to a line) and we're still the ones who paused.
-        if (!shouldHoldPaused() && pausedByHover) {
-          adapter.play()
-          pausedByHover = false
-        }
-      }, RESUME_DELAY_MS)
     }
   }
 
@@ -133,7 +112,6 @@ export function useHoverToPause(
   onUnmounted(() => {
     document.removeEventListener('mouseover', handleMouseOver)
     document.removeEventListener('mouseout', handleMouseOut)
-    cancelResume()
     stopWatch()
   })
 }

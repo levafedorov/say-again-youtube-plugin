@@ -28,6 +28,7 @@
         :translation="captureTranslation"
         :limit="captureLimit"
         :looping="loopActive"
+        :saved="cardSaved"
         @play-again="onPlay"
         @loop="toggleLoop"
         @save="onSave"
@@ -582,11 +583,16 @@ watch(selectedPhrase, (newPhrase) => {
   clearSaveFeedback()
   resetTranslation()
   firstRunLanguageOpen.value = false
+  // New/cleared selection → this phrase is no longer "saved" (reset the green-check state).
+  cardSaved.value = false
   // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
   // strip capture. A new native capture leaves this false (only onStripCapture
   // sets it), so the native path's hover behavior is unchanged.
   if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
+  // Opening the capture card means the user has learned the select-to-save gesture, so
+  // retire the first-capture coach hint right here — not only on the first save (redesign fix).
+  uiStore.markFirstCaptureHintDone()
   if (settingsStore.nativeLanguage) {
     // AC 8: language already set — translate immediately, no window
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
@@ -788,9 +794,12 @@ function onPlay() {
 }
 
 let saving = false
+// True once THIS captured phrase is saved — the card stays open and its Save icon turns
+// into a green check (redesign fix). Reset when the selection changes (watcher below).
+const cardSaved = ref(false)
 
 async function onSave() {
-  if (!selectedPhrase.value || saving) return
+  if (!selectedPhrase.value || saving || cardSaved.value) return
   // At the cap: no write. The PlayerBanner 'limit' state (driven by atLimit) already
   // carries the "You've saved 100 cards" notice, and the popup itself shows it too.
   if (phrasesStore.atLimit) return
@@ -813,13 +822,10 @@ async function onSave() {
     // Flash the control-bar Cards button blue for the same ~2s (redesign fix) — a quick
     // "it landed in the deck" confirmation next to the count.
     uiStore.flashCardsSaved()
-    // The first save retires the first-capture hint for good (AC-64).
-    uiStore.markFirstCaptureHintDone()
-    // Close the phrase-card popover once the card is persisted — including the
-    // `pending` (translation-unavailable) path, which is still a successful save.
-    // Without this the popover stays open and Save can be hit repeatedly, piling
-    // up duplicate cards. The saved translation still surfaces live in the sidebar.
-    clearSelection()
+    // KEEP the card open (redesign fix): instead of closing on save, the Save icon becomes
+    // a green check so the user can still Play again / Loop / read the translation. The
+    // duplicate-save guard is `cardSaved` (checked above + in the popup's own onSave).
+    cardSaved.value = true
   } catch (e) {
     // A limit hit here means atLimit is now true → the PlayerBanner 'limit' state covers
     // it; only a genuine write failure needs the transient error toast.

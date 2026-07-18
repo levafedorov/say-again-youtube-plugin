@@ -410,6 +410,56 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(pe).toBe('none')
   })
 
+  test('saving from the capture card keeps it open and turns Save into a green check (redesign)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+    await setClock(page, 0.3)
+
+    // Drag-capture a phrase → the capture card opens.
+    const alpha = await page.getByText(LINE1).locator('span', { hasText: 'alpha' }).first().boundingBox()
+    const bravo = await page.getByText(LINE1).locator('span', { hasText: 'bravo' }).first().boundingBox()
+    await page.mouse.move(alpha!.x + 2, alpha!.y + alpha!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bravo!.x + bravo!.width - 2, bravo!.y + bravo!.height / 2, { steps: 6 })
+    await page.mouse.up()
+
+    const card = page.getByRole('dialog', { name: 'Saved phrase' })
+    await expect(card).toBeVisible()
+    await page.getByRole('button', { name: 'Save' }).click()
+
+    // The card STAYS open and the Save button becomes the green "Saved" check (redesign
+    // fix — no auto-close), so the user can still Play again / Loop.
+    await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible()
+    await expect(card).toBeVisible()
+  })
+
+  test('the reel and the gaps between its lines are one interactive zone (pointer-events:auto)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // The reel captures pointer events over its whole rectangle — lines AND the gaps
+    // between them — so a scroll in a gap moves the subs (not the page) and moving the
+    // cursor between lines never leaves the hover-pause zone.
+    const pe = await page.evaluate(() => {
+      const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
+      const reel = host.shadowRoot!.querySelector('[class*="reel"]') as HTMLElement | null
+      return reel ? getComputedStyle(reel).pointerEvents : 'missing'
+    })
+    expect(pe).toBe('auto')
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

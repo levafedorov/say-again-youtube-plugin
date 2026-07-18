@@ -243,16 +243,13 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* The reel (its lines AND the small gaps between them) is ONE interactive zone: wheel
-     scrolls the strip and hover holds the pause across the whole reel, so moving the cursor
-     between lines never leaves the hover area (no play-blip) and a scroll in a gap moves the
-     subs, not the page. The surrounding subzone band stays pointer-events:none (video
-     click-through); only the tight reel rectangle captures. */
-  pointer-events: auto;
-  /* Line-gap scales with the responsive strip font (7px at the 17px default) so the
-     whole block grows/shrinks together. --sa-strip-font is set on the strip host by
-     RollingSubtitles from the player width; 17px fallback if unset. */
-  gap: calc(var(--sa-strip-font, 17px) * 0.41);
+  /* No flex gap: the inter-line spacing comes from each line's TRANSPARENT vertical border
+     (see .line), so the gap between lines is HITTABLE — and only as wide as the TEXT, not
+     the whole band. The reel itself stays pointer-events:none (inherited from .subzone): the
+     empty areas LEFT/RIGHT of the centred text fall through to the video, and only the text
+     plus the gaps directly above/below it capture hover/scroll. A wheel over a line still
+     bubbles up to this reel's @wheel handler even though the reel is click-through. */
+  gap: 0;
   transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -282,6 +279,14 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   line-height: 1.3;
   color: #fff;
+  /* TRANSPARENT vertical border = a hittable half-gap above and below each line (two of
+     them meet to form the full inter-line gap). It extends the line's hit box into the gap
+     so the cursor moving between lines never leaves the hover zone — but ONLY over the
+     text's own width (a border adds no horizontal extent), so the empty band left/right of
+     the text stays click-through. The plate background is clipped to the padding box (.cur /
+     .other) so this border stays invisible. */
+  border-top: calc(var(--sa-strip-font, 17px) * 0.205) solid transparent;
+  border-bottom: calc(var(--sa-strip-font, 17px) * 0.205) solid transparent;
 }
 
 /* Current (live) line: responsive font from the player width (via --sa-strip-font,
@@ -294,6 +299,8 @@ onBeforeUnmount(() => {
   opacity: 1;
   padding: 0.3em 0.7em;
   background: rgba(0, 0, 0, 0.95);
+  /* Keep the plate around the text only — not under the transparent hit border (.line). */
+  background-clip: padding-box;
 }
 
 /* Neighbour lines: ~0.72× the current-line size; padding again in `em`. */
@@ -302,6 +309,7 @@ onBeforeUnmount(() => {
   font-weight: 400;
   padding: 0.15em 0.77em;
   background: rgba(8, 8, 8, 0.5);
+  background-clip: padding-box;
 }
 
 .kw {

@@ -439,7 +439,7 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await expect(card).toBeVisible()
   })
 
-  test('the reel and the gaps between its lines are one interactive zone (pointer-events:auto)', async ({
+  test('only the text (+ the gap right above/below it) captures — the band beside the text falls through', async ({
     openWatch,
     context,
   }) => {
@@ -448,16 +448,30 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await waitForApp(page)
     await postStripTranscript(page, ASR_BODY)
     await expect(strip(page)).toHaveCount(1)
-
-    // The reel captures pointer events over its whole rectangle — lines AND the gaps
-    // between them — so a scroll in a gap moves the subs (not the page) and moving the
-    // cursor between lines never leaves the hover-pause zone.
-    const pe = await page.evaluate(() => {
-      const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
-      const reel = host.shadowRoot!.querySelector('[class*="reel"]') as HTMLElement | null
-      return reel ? getComputedStyle(reel).pointerEvents : 'missing'
+    await setClock(page, 0.3)
+    // Wide player → clear empty band left/right of the centred text.
+    await page.evaluate(() => {
+      ;(document.getElementById('movie_player') as HTMLElement).style.width = '1400px'
     })
-    expect(pe).toBe('auto')
+    await page.waitForTimeout(200)
+
+    const line = await page.getByText(LINE1).boundingBox()
+    // A strip text hit = the line span OR one of its karaoke word spans.
+    const isStripText = (x: number, y: number) =>
+      page.evaluate(
+        ({ x, y }) => {
+          const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
+          const el = host.shadowRoot!.elementFromPoint(x, y) as HTMLElement | null
+          const cls = el && typeof el.className === 'string' ? el.className : ''
+          return cls.includes('_line_') || cls.includes('_kw_')
+        },
+        { x, y },
+      )
+    const cy = line!.y + line!.height / 2
+    // ON the text → the strip captures.
+    expect(await isStripText(line!.x + line!.width / 2, cy)).toBe(true)
+    // Far to the RIGHT of the text (empty band) → NOT the strip; it falls through to the video.
+    expect(await isStripText(line!.x + line!.width + 200, cy)).toBe(false)
   })
 
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {

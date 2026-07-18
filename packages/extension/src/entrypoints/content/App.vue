@@ -113,6 +113,7 @@
       :capture-open="!!selectedPhrase"
       @capture="onStripCapture"
       @update:hovered="stripHovered = $event"
+      @update:playback-active="stripPlaybackActive = $event"
     />
     <!-- Rolling-subtitles prototype Step 1: dev-only instrumentation overlay.
          Additive — renders no strip and never touches the native caption line.
@@ -299,6 +300,10 @@ const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSou
 // watcher below (translate / first-run) and the PhraseCard + onSave/onPlay pipeline
 // handle it unchanged — nothing about storage or translation is reimplemented.
 const stripHovered = ref(false)
+// True while the strip's whole-line pill is replaying or looping — folded into the
+// hover-to-pause suppression so an active strip loop/replay isn't interrupted by hovering
+// the subs (redesign #1). Fed up from RollingSubtitles via update:playbackActive.
+const stripPlaybackActive = ref(false)
 // True while a phrase captured FROM THE STRIP has its popup open — keeps the video
 // paused through the whole hover → select → Save/close interaction even after the
 // cursor leaves the strip. Scoped to strip captures, so native-line behavior is
@@ -385,27 +390,32 @@ function onChooseLanguage() {
   firstRunLanguageOpen.value = true
 }
 
-// Loop (T-53 — a plain repeat, no auto-calibration): replay the captured phrase between
-// its start and the end of its transcript cue (or a fixed span when there is no
-// transcript). Uses the shared useLoop composable (same mechanism as the strip's
-// control-bar pill). Stops on toggle-off, a new/cleared selection (watch below), or
-// unmount (onScopeDispose inside the composable).
-const { looping: loopActive, start: startLoop, stop: stopLoop } = useLoop(adapter)
+// Loop / replay of the captured phrase between its start and the end of its transcript
+// cue (or a fixed span when there is no transcript). Uses the shared useLoop composable
+// (same mechanism as the strip's control-bar pill). `fragmentPlaybackActive` is true while
+// the fragment is replaying or looping — folded into the hover-to-pause suppression below.
+// Stops on a new/cleared selection (watch below) or unmount (onScopeDispose in the composable).
+const {
+  active: fragmentPlaybackActive,
+  looping: loopActive,
+  replay: replayFragment,
+  toggleLoop: toggleFragmentLoop,
+  stop: stopLoop,
+} = useLoop(adapter)
 
+function fragmentEnd(startSec: number): number {
+  return computeLoopEnd(
+    transcriptStore.cues.map((c) => c.startMs),
+    startSec,
+  )
+}
+
+// Loop button on the capture popup: toggle the continuous loop (a second press stops it
+// and resumes playback).
 function toggleLoop() {
-  if (loopActive.value) {
-    stopLoop()
-    return
-  }
   const phrase = selectedPhrase.value
   if (!phrase) return
-  startLoop(
-    phrase.timestamp,
-    computeLoopEnd(
-      transcriptStore.cues.map((c) => c.startMs),
-      phrase.timestamp,
-    ),
-  )
+  toggleFragmentLoop(phrase.timestamp, fragmentEnd(phrase.timestamp))
 }
 
 // A modal capture surface being open forces the video paused REGARDLESS of the
@@ -422,6 +432,8 @@ useHoverToPause(
   () => false, // (the old interaction-overlay path is now covered by forcePause below)
   () => stripHovered.value || stripCaptureOpen.value,
   () => captureSurfaceOpen.value,
+  // An active loop/replay (fragment popup OR strip pill) owns playback → suppress hover.
+  () => fragmentPlaybackActive.value || stripPlaybackActive.value,
 )
 
 // Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
@@ -497,7 +509,11 @@ function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    if (!adapter.seekTo(card.timestamp_seconds)) uiStore.flash("Couldn't replay — player not found.")
+    // Same video: replay the saved fragment ONCE, then leave it paused at the end
+    // (redesign #2 — the user resumes). No player video → the same non-blocking notice.
+    if (!replayFragment(card.timestamp_seconds, fragmentEnd(card.timestamp_seconds))) {
+      uiStore.flash("Couldn't replay — player not found.")
+    }
   } else {
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
   }
@@ -742,10 +758,15 @@ function flashSaveError() {
   saveFeedbackTimer = setTimeout(clearSaveFeedback, 3000)
 }
 
+// Play again on the capture popup: replay the captured phrase ONCE, then leave the video
+// paused at its end (the user resumes when they want — redesign #2). A replay drives the
+// player through the shared composable, which seeks to the start; if there's no player the
+// composable can't help, so surface the same non-blocking replay error as before.
 function onPlay() {
   if (!selectedPhrase.value) return
-  const ok = adapter.seekTo(selectedPhrase.value.timestamp)
-  if (!ok) {
+  // replayFragment returns false when the player video is missing → same non-blocking
+  // replay error as before (the card stays open so the user can retry).
+  if (!replayFragment(selectedPhrase.value.timestamp, fragmentEnd(selectedPhrase.value.timestamp))) {
     clearSaveFeedback()
     clearReplayError()
     replayError.value = true

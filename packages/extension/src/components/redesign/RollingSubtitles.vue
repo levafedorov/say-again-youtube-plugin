@@ -95,7 +95,12 @@ const store = useTranscriptStore()
 //   shaped like the MVP's SelectedPhrase — App.vue feeds it into the SAME
 //   phrase-card / translate / save pipeline the native path uses.
 // `update:hovered`: cursor entered/left the strip → App.vue pauses the video.
-const emit = defineEmits<{ capture: [SelectedPhrase]; 'update:hovered': [boolean] }>()
+const emit = defineEmits<{
+  capture: [SelectedPhrase]
+  'update:hovered': [boolean]
+  // A whole-line loop/replay is running → App suppresses hover-to-pause (redesign #1).
+  'update:playbackActive': [boolean]
+}>()
 
 const reelRef = ref<InstanceType<typeof SubtitleReel> | null>(null)
 const offLive = ref(false)
@@ -464,9 +469,9 @@ function onBackToNow() {
 // mouseup, so a genuine plain-click seek is never blocked.
 let captureSuppressedSeek = false
 
-// Story 7.4: clicking a strip line seeks the player to that line's moment. The reel
-// emits the line index; map it to the cue's start time. seekTo() also resumes playback,
-// so the strip follows the live line from the clicked point.
+// Story 7.4 + redesign #4: clicking a strip line REPLAYS that line once, then leaves the
+// video paused at its end — the user decides when to continue or what to apply to the
+// now-current line. The reel emits the line index; map it to the cue's start time.
 function onLineSeek(index: number) {
   if (captureSuppressedSeek) {
     // This click is the tail of a drag-capture — don't seek/play; the card just opened.
@@ -474,39 +479,47 @@ function onLineSeek(index: number) {
     return
   }
   const startMs = cueStarts.value[index]
-  if (startMs !== undefined) props.adapter.seekTo(startMs / 1000)
+  if (startMs === undefined) return
+  loopLineIndex.value = null // a replay is not a loop — release any loop display pin
+  const s = startMs / 1000
+  lineLoop.replay(s, computeLoopEnd(cueStarts.value, s))
 }
 
 // Story 7.5: the control-bar pill acts on the WHOLE current line. Its start is the live
-// cue's start; the end (for loop) is the next cue's start (computeLoopEnd), or a fixed
-// span at the last cue / captionless. Uses the SHARED useLoop composable (same as the
-// capture popup's fragment loop).
+// cue's start; the end is the next cue's start (computeLoopEnd), or a fixed span at the
+// last cue / captionless. Uses the SHARED useLoop composable (same as the capture popup's
+// fragment loop). Play again = replay-once-then-pause (#2); Loop = continuous repeat.
 const lineLoop = useLoop(props.adapter)
-// While the whole-line loop runs we PIN the displayed line to the looped cue (see
+// While the whole-line LOOP runs we PIN the displayed line to the looped cue (see
 // currentIndex): a loop's end is the NEXT cue's start, so at the last tick the clock has
 // already crossed into the next line — without the pin the strip would visibly jump to
 // that next line before the silent gap, instead of holding the looped line with its last
-// word highlighted. Null when no line loop is active.
+// word highlighted. Null when no line loop is active (replays need no pin — they stop
+// inside the line via END_GUARD). Emitted up so App can suppress hover during playback.
 const loopLineIndex = ref<number | null>(null)
+watch(lineLoop.active, (on) => emit('update:playbackActive', on))
 function currentCueStartSec(): number | undefined {
   const startMs = cueStarts.value[currentIndex.value]
   return startMs === undefined ? undefined : startMs / 1000
 }
 function onPlayAgainLine() {
   const s = currentCueStartSec()
-  if (s !== undefined) props.adapter.seekTo(s) // seekTo also plays
+  if (s === undefined) return
+  loopLineIndex.value = null // replay, not loop
+  lineLoop.replay(s, computeLoopEnd(cueStarts.value, s))
 }
 function onLoopLine() {
   const s = currentCueStartSec()
   if (s === undefined) return
   if (lineLoop.looping.value) {
-    lineLoop.stop()
+    // Turning the loop off resumes playback so the video continues (redesign #3).
+    lineLoop.stop({ resume: true })
     loopLineIndex.value = null
   } else {
     // Pin the display to this line for the whole loop, so the karaoke animates within it
     // and rests on its last word during the gap — no jump to the next line.
     loopLineIndex.value = currentIndex.value
-    lineLoop.start(s, computeLoopEnd(cueStarts.value, s))
+    lineLoop.loop(s, computeLoopEnd(cueStarts.value, s))
   }
 }
 

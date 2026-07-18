@@ -216,6 +216,35 @@ describe('useHoverToPause', () => {
     unmount()
   })
 
+  // Redesign #1: an active loop/replay OWNS playback — hovering the subs must not pause it.
+  it('does not pause on hover while a loop/replay is active (playback has priority)', () => {
+    const playbackActive = ref(true)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() =>
+      useHoverToPause(adapter, () => true, () => false, () => false, () => false, () => playbackActive.value),
+    )
+
+    // Hovering the subtitle would normally pause — but the active loop/replay suppresses it.
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('an active loop/replay overrides even a forced pause source (capture surface)', () => {
+    const playbackActive = ref(true)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() =>
+      // forcePause() is true (a capture card is open) but a loop/replay is running…
+      useHoverToPause(adapter, () => true, () => false, () => false, () => true, () => playbackActive.value),
+    )
+    // …so nothing is held — the loop/replay drives the player.
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
   it('never calls play on a user-paused video across overlay open/close (AC 6)', async () => {
     const open = ref(false)
     const adapter = makeAdapter({ paused: true })

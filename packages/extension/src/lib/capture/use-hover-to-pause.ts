@@ -30,12 +30,17 @@ import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 // when one is open the frame must hold so the user can read/decide, whether or not
 // hover-to-pause is on. Play again / Loop still play, because they don't re-trigger a
 // reconcile (once we've paused, reconcile won't re-pause while pausedByHover is set).
+// `playbackActive` (redesign): a loop or a replay is running, so playback is OWNED by
+// that feature — hovering the subs must NOT pause it (active functionality has priority
+// over hover-to-pause). While it's true we hold nothing; the loop/replay drives the
+// player itself, and its own end state (replay → paused, loop-off → resumed) stands.
 export function useHoverToPause(
   adapter: VideoPlayerAdapter,
   enabled: () => boolean,
   interactionOpen: () => boolean = () => false,
   extraInside: () => boolean = () => false,
   forcePause: () => boolean = () => false,
+  playbackActive: () => boolean = () => false,
 ): void {
   let insideSubtitle = false
   let pausedByHover = false
@@ -43,8 +48,10 @@ export function useHoverToPause(
   // The video must be held paused while `forcePause` is true (a modal capture surface is
   // open — regardless of the setting), OR hover is ON and EITHER the cursor is in the
   // subtitle area OR a SayAgain interaction overlay is open (Story 2.6) OR the cursor is
-  // over our rolling strip / its capture popup (Step A).
+  // over our rolling strip / its capture popup (Step A). BUT an active loop/replay wins
+  // over all of that — it owns playback, so we hold nothing while it runs.
   function shouldHoldPaused() {
+    if (playbackActive()) return false
     return forcePause() || (enabled() && (insideSubtitle || interactionOpen() || extraInside()))
   }
 
@@ -108,7 +115,7 @@ export function useHoverToPause(
   //   ON→OFF while hover-paused (existing AC 5),
   //   overlay open while playing (Story 2.6 AC 2),
   //   overlay close while cursor off subtitle (Story 2.6 AC 3).
-  const stopWatch = watch([enabled, interactionOpen, extraInside, forcePause], reconcile)
+  const stopWatch = watch([enabled, interactionOpen, extraInside, forcePause, playbackActive], reconcile)
 
   onMounted(() => {
     document.addEventListener('mouseover', handleMouseOver)

@@ -203,6 +203,31 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await expect.poll(() => sandWordText(page)).toBe('delta')
   })
 
+  test('Play again replays the line then PAUSES at its end — the user resumes (redesign #2)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    const paused = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).paused)
+
+    // On line 1 (cue 0 → 2.0). Play again replays it from the start (seek to 0 → plays).
+    await setClock(page, 0.3)
+    await page.getByRole('button', { name: 'Play again' }).click()
+    await expect.poll(paused).toBe(false)
+
+    // Advance the clock to the line's end — the replay stops there, leaving the video
+    // PAUSED (a single play-through, not a loop). It must not resume on its own.
+    await setClock(page, 1.95)
+    await expect.poll(paused).toBe(true)
+    await page.waitForTimeout(300)
+    expect(await paused()).toBe(true)
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

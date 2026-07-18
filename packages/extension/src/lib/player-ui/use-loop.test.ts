@@ -36,6 +36,7 @@ function fakeAdapter() {
       return true
     }),
     pause: vi.fn((): boolean => true),
+    play: vi.fn((): boolean => true),
     setTime: (s: number) => {
       t = s
     },
@@ -43,73 +44,132 @@ function fakeAdapter() {
 }
 
 describe('useLoop', () => {
-  it('at the segment end it pauses for the segment length, then replays from the start', () => {
-    const adapter = fakeAdapter()
-    const scope = effectScope()
-    const loop = scope.run(() => useLoop(adapter))!
+  describe('loop()', () => {
+    it('at the segment end it pauses for the segment length, then replays from the start', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
 
-    loop.start(2, 5) // a 3-second segment
-    expect(loop.looping.value).toBe(true)
-    expect(adapter.seekTo).toHaveBeenLastCalledWith(2) // seekTo(start) also plays
+      loop.loop(2, 5) // a 3-second segment
+      expect(loop.looping.value).toBe(true)
+      expect(loop.active.value).toBe(true)
+      expect(adapter.seekTo).toHaveBeenLastCalledWith(2) // seekTo(start) also plays
 
-    // Clock inside the window → no pause, no re-seek.
-    adapter.setTime(4)
-    runFrame()
-    expect(adapter.pause).not.toHaveBeenCalled()
-    expect(adapter.seekTo).toHaveBeenCalledTimes(1)
+      // Clock inside the window → no pause, no re-seek.
+      adapter.setTime(4)
+      runFrame()
+      expect(adapter.pause).not.toHaveBeenCalled()
+      expect(adapter.seekTo).toHaveBeenCalledTimes(1)
 
-    // Clock reaches the end → PAUSE, and NOT yet re-seek (we're in the silent gap).
-    adapter.setTime(5)
-    runFrame()
-    expect(adapter.pause).toHaveBeenCalledTimes(1)
-    expect(adapter.seekTo).toHaveBeenCalledTimes(1)
+      // Clock reaches the end → PAUSE, and NOT yet re-seek (we're in the silent gap).
+      adapter.setTime(5)
+      runFrame()
+      expect(adapter.pause).toHaveBeenCalledTimes(1)
+      expect(adapter.seekTo).toHaveBeenCalledTimes(1)
 
-    // The rAF keeps running during the gap but doesn't re-pause.
-    runFrame()
-    expect(adapter.pause).toHaveBeenCalledTimes(1)
+      // The rAF keeps running during the gap but doesn't re-pause.
+      runFrame()
+      expect(adapter.pause).toHaveBeenCalledTimes(1)
 
-    // Before the full gap (3s = 3000ms) elapses → still no replay.
-    vi.advanceTimersByTime(2999)
-    expect(adapter.seekTo).toHaveBeenCalledTimes(1)
-    // Gap elapsed → replay from the start.
-    vi.advanceTimersByTime(1)
-    expect(adapter.seekTo).toHaveBeenCalledTimes(2)
-    expect(adapter.seekTo).toHaveBeenLastCalledWith(2)
+      // Before the full gap (3s = 3000ms) elapses → still no replay.
+      vi.advanceTimersByTime(2999)
+      expect(adapter.seekTo).toHaveBeenCalledTimes(1)
+      // Gap elapsed → replay from the start; still looping.
+      vi.advanceTimersByTime(1)
+      expect(adapter.seekTo).toHaveBeenCalledTimes(2)
+      expect(adapter.seekTo).toHaveBeenLastCalledWith(2)
+      expect(loop.looping.value).toBe(true)
 
-    scope.stop()
+      scope.stop()
+    })
   })
 
-  it('stop() clears looping, the rAF, and any pending gap', () => {
-    const adapter = fakeAdapter()
-    const scope = effectScope()
-    const loop = scope.run(() => useLoop(adapter))!
+  describe('replay()', () => {
+    it('plays once then pauses just before the end and STOPS — no gap, no repeat', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
 
-    loop.start(0, 3)
-    adapter.setTime(3)
-    runFrame() // enters the gap (pause scheduled)
-    loop.stop()
-    expect(loop.looping.value).toBe(false)
+      loop.replay(2, 5) // play [2, 5) once
+      expect(loop.active.value).toBe(true)
+      expect(loop.looping.value).toBe(false) // a replay is not a loop
+      expect(adapter.seekTo).toHaveBeenLastCalledWith(2)
 
-    const before = adapter.seekTo.mock.calls.length
-    vi.advanceTimersByTime(10_000) // the gap timer was cleared → no replay
-    adapter.setTime(10)
-    runFrame()
-    expect(adapter.seekTo.mock.calls.length).toBe(before)
+      // Still short of the guarded end (5 - 0.06 = 4.94) → keep playing.
+      adapter.setTime(4.9)
+      runFrame()
+      expect(adapter.pause).not.toHaveBeenCalled()
 
-    scope.stop()
+      // Reaches the guarded end → PAUSE once, mark inactive, and stop stepping.
+      adapter.setTime(4.95)
+      runFrame()
+      expect(adapter.pause).toHaveBeenCalledTimes(1)
+      expect(loop.active.value).toBe(false)
+
+      // No gap timer, no re-seek — it does not repeat.
+      const seeks = adapter.seekTo.mock.calls.length
+      vi.advanceTimersByTime(10_000)
+      adapter.setTime(10)
+      runFrame()
+      expect(adapter.seekTo.mock.calls.length).toBe(seeks)
+      expect(adapter.pause).toHaveBeenCalledTimes(1)
+
+      scope.stop()
+    })
   })
 
-  it('toggle() starts when idle and stops when looping', () => {
-    const adapter = fakeAdapter()
-    const scope = effectScope()
-    const loop = scope.run(() => useLoop(adapter))!
+  describe('stop()', () => {
+    it('clears looping/active, the rAF, and any pending gap; does NOT resume by default', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
 
-    loop.toggle(1, 4)
-    expect(loop.looping.value).toBe(true)
-    loop.toggle(1, 4)
-    expect(loop.looping.value).toBe(false)
+      loop.loop(0, 3)
+      adapter.setTime(3)
+      runFrame() // enters the gap (pause scheduled)
+      loop.stop()
+      expect(loop.looping.value).toBe(false)
+      expect(loop.active.value).toBe(false)
+      expect(adapter.play).not.toHaveBeenCalled() // no resume unless asked
 
-    scope.stop()
+      const before = adapter.seekTo.mock.calls.length
+      vi.advanceTimersByTime(10_000) // the gap timer was cleared → no replay
+      adapter.setTime(10)
+      runFrame()
+      expect(adapter.seekTo.mock.calls.length).toBe(before)
+
+      scope.stop()
+    })
+
+    it('stop({ resume: true }) resumes playback (turning a loop off continues the video)', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
+
+      loop.loop(0, 3)
+      adapter.setTime(3)
+      runFrame() // paused in the gap
+      loop.stop({ resume: true })
+      expect(adapter.play).toHaveBeenCalledTimes(1)
+
+      scope.stop()
+    })
+  })
+
+  describe('toggleLoop()', () => {
+    it('starts a loop when idle and stops+resumes when looping', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
+
+      loop.toggleLoop(1, 4)
+      expect(loop.looping.value).toBe(true)
+      loop.toggleLoop(1, 4)
+      expect(loop.looping.value).toBe(false)
+      expect(adapter.play).toHaveBeenCalledTimes(1) // toggling off resumes
+
+      scope.stop()
+    })
   })
 
   it('auto-stops on scope dispose (no leaked rAF / gap replay)', () => {
@@ -117,7 +177,7 @@ describe('useLoop', () => {
     const scope = effectScope()
     const loop = scope.run(() => useLoop(adapter))!
 
-    loop.start(0, 2)
+    loop.loop(0, 2)
     adapter.setTime(2)
     runFrame() // enters the gap
     scope.stop() // onScopeDispose → stop() clears the gap timer

@@ -17,6 +17,18 @@ const SAND = 'rgb(236, 199, 156)' // #ecc79c warm-sand karaoke pill
 // general Kenobi") so getByText matches only OUR strip, not the (hidden) native line.
 const LINE1 = 'alpha bravo charlie delta'
 const LINE2 = 'echo foxtrot golf hotel india'
+
+// A WHOLE-BLOCK (line-level) track: each json3 event is one seg holding a whole phrase at a
+// single tStartMs — NO per-word tOffsetMs — the way manual / incognito captions arrive. All
+// words in a block share one start time, so it must read as line-level (no karaoke pill).
+const BLOCK_LINE1 = 'kilo lima mike november oscar'
+const BLOCK_LINE2 = 'papa quebec romeo sierra tango'
+const BLOCK_BODY = {
+  events: [
+    { tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: BLOCK_LINE1 }] },
+    { tStartMs: 2000, dDurationMs: 2000, segs: [{ utf8: BLOCK_LINE2 }] },
+  ],
+}
 const ASR_BODY = {
   events: [
     {
@@ -472,6 +484,36 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(await isStripText(line!.x + line!.width / 2, cy)).toBe(true)
     // Far to the RIGHT of the text (empty band) → NOT the strip; it falls through to the video.
     expect(await isStripText(line!.x + line!.width + 200, cy)).toBe(false)
+  })
+
+  test('whole-block (line-level) captions: no karaoke pill, and the capture card offers only Save', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, BLOCK_BODY)
+    await expect(strip(page)).toHaveCount(1)
+    await expect(page.getByText(BLOCK_LINE1)).toBeVisible()
+
+    // Sit inside block 1. It's line-level (words share one start time), so there is NO
+    // warm-sand karaoke pill — the whole block is drawn plainly.
+    await setClock(page, 0.5)
+    await page.waitForTimeout(200)
+    expect(await sandWordText(page)).toBeNull()
+
+    // Drag-capture part of the block → the card offers ONLY Save (no per-word timing means
+    // Play again / Loop aren't meaningful, so they're hidden).
+    const box = await page.getByText(BLOCK_LINE1).boundingBox()
+    await page.mouse.move(box!.x + 10, box!.y + box!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + box!.width * 0.5, box!.y + box!.height / 2, { steps: 6 })
+    await page.mouse.up()
+
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Play again' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Loop' })).toHaveCount(0)
   })
 
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {

@@ -92,14 +92,14 @@ export async function dragSelectCaption(page: Page): Promise<void> {
     .toBe(expected)
 }
 
-// Select the caption line and wait for the redesign capture popup (Story 5.4).
-// "Play again" is present in every popup state — including at the card limit, where
-// "Save" is relabelled "Limit reached" and disabled — so it's the stable readiness
-// signal. Requires a native language to be set (else the first no-language selection
-// opens the first-run language window instead of the popup — Story 6.3).
+// Select the caption line and wait for the redesign capture popup (Story 5.4). Wait for the
+// popup dialog itself (present in EVERY state — including line-level captions, where Play
+// again / Loop are hidden and only Save is offered, and the card limit). Requires a native
+// language to be set (else the first no-language selection opens the first-run language
+// window instead of the popup — Story 6.3).
 export async function selectCaption(page: Page): Promise<void> {
   await dragSelectCaption(page)
-  await page.getByRole('button', { name: 'Play again' }).waitFor()
+  await page.getByRole('dialog', { name: 'Saved phrase' }).waitFor()
 }
 
 // A StoredCard shaped exactly like src/lib/storage/card.ts. Kept local to the

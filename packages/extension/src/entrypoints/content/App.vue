@@ -29,6 +29,7 @@
         :limit="captureLimit"
         :looping="loopActive"
         :saved="cardSaved"
+        :precise-timing="capturePreciseTiming"
         @play-again="onPlay"
         @loop="toggleLoop"
         @save="onSave"
@@ -391,6 +392,11 @@ const captureTranslation = computed(() =>
   translationState.value.status === 'done' ? translationState.value.text : null,
 )
 const captureLimit = computed(() => phrasesStore.atLimit)
+// Play again / Loop are meaningful only with per-word timing. Hide them ONLY when we KNOW
+// the transcript is line-level (a whole-block / manual json3 track — captured but not
+// per-word); with no transcript at all the native capture still has a usable fallback
+// timestamp, so keep them (redesign fix for whole-sentence-block captions).
+const capturePreciseTiming = computed(() => !transcriptStore.captured || transcriptStore.perWord)
 
 function onChooseLanguage() {
   // AC-66: the popup's "Choose language" chip re-opens the same first-run window.

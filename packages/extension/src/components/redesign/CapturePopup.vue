@@ -37,10 +37,24 @@
          (same text) is kept as the accessibility baseline. -->
     <div :class="$style.actions">
       <span :class="$style.pill">
-        <button :class="$style.ib" aria-label="Play again" title="Play again" @click="emit('playAgain')">
+        <!-- Play again / Loop need per-word timing to be meaningful; hidden for manual /
+             whole-block captions (only Save is offered there). -->
+        <button
+          v-if="preciseTiming"
+          :class="$style.ib"
+          aria-label="Play again"
+          title="Play again"
+          @click="emit('playAgain')"
+        >
           <IconRotate :size="16" /><span :class="$style.tip">Play again</span>
         </button>
-        <button :class="[$style.ib, looping && $style.ibActive]" aria-label="Loop" title="Loop" @click="emit('loop')">
+        <button
+          v-if="preciseTiming"
+          :class="[$style.ib, looping && $style.ibActive]"
+          aria-label="Loop"
+          title="Loop"
+          @click="emit('loop')"
+        >
           <IconRepeat :size="16" /><span :class="$style.tip">Loop</span>
         </button>
         <button
@@ -103,6 +117,9 @@ const props = withDefaults(
     looping?: boolean
     /** True once the phrase is saved — Save turns into a green check (card stays open). */
     saved?: boolean
+    /** Per-word timing available (ASR). When false (manual / whole-block captions) the
+     *  phrase has no precise sub-timing, so Play again / Loop are hidden — only Save. */
+    preciseTiming?: boolean
   }>(),
   {
     translation: null,
@@ -110,6 +127,7 @@ const props = withDefaults(
     limitCount: 100,
     looping: false,
     saved: false,
+    preciseTiming: true,
   },
 )
 

@@ -62,8 +62,20 @@ test.describe('replay from the phrase card (1.3)', () => {
         {
           source: 'sayagain-sniffer',
           type: 'timedtext-body',
+          // PER-WORD (each word its own tOffsetMs) so the popup keeps Play again — the
+          // first word "Hello" is spoken at 5000 ms, which is what the replay seeks to.
           body: JSON.stringify({
-            events: [{ tStartMs: 5000, segs: [{ utf8: 'Hello there general Kenobi' }] }],
+            events: [
+              {
+                tStartMs: 5000,
+                segs: [
+                  { utf8: 'Hello', tOffsetMs: 0 },
+                  { utf8: 'there', tOffsetMs: 300 },
+                  { utf8: 'general', tOffsetMs: 600 },
+                  { utf8: 'Kenobi', tOffsetMs: 900 },
+                ],
+              },
+            ],
           }),
         },
         '*',

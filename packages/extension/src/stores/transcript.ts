@@ -39,11 +39,19 @@ export const useTranscriptStore = defineStore('transcript', () => {
   const captured = computed(() => words.value.length > 0)
   const wordCount = computed(() => words.value.length)
   const lineCount = computed(() => cues.value.length)
-  // True per-word times only exist for ASR; manual captions share a cue start, so
-  // more cues-than-words-ish density hints at line-level-only data (see feasibility §1.1).
-  const perWord = computed(
-    () => words.value.length > 0 && cues.value.length > 0 && words.value.length > cues.value.length,
-  )
+  // True per-word times only exist for ASR — each word carries its OWN spoken start. Manual
+  // / whole-sentence captions put a phrase in ONE json3 seg at ONE tStartMs (no per-word
+  // tOffsetMs), so a whole run of words shares a single start time. (A plain "words > cues"
+  // test wrongly reads a multi-word block as per-word.) So count DISTINCT word start times:
+  // a per-word track has roughly one per word; a block track has far fewer (one per block).
+  // Require most words to carry a distinct time — otherwise it's line-level, and the strip
+  // draws the block plainly with NO karaoke pill.
+  const perWord = computed(() => {
+    const w = words.value
+    if (w.length === 0 || cues.value.length === 0) return false
+    const distinctStarts = new Set(w.map((x) => x.startMs)).size
+    return distinctStarts >= w.length * 0.5
+  })
 
   function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {
     videoId.value = next.videoId

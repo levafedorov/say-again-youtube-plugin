@@ -74,6 +74,7 @@ import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
+import { useSelectionHighlight } from '../../lib/capture/use-selection-highlight'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
@@ -104,6 +105,11 @@ const emit = defineEmits<{
 
 const reelRef = ref<InstanceType<typeof SubtitleReel> | null>(null)
 const offLive = ref(false)
+
+// Draw our own soft-blue rounded highlight behind a drag-selection (the strip CSS makes the
+// native ::selection transparent). Self-contained — see use-selection-highlight; anchored to
+// the reel's selectable zone.
+useSelectionHighlight(() => reelRef.value?.zoneEl)
 
 // --- Strip host (SPIKE — mounted into the player's CAPTION LAYER) --------------
 // A shadow host that carries the strip, inserted INSIDE #movie_player as a sibling

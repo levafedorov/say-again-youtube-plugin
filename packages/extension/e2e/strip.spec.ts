@@ -305,6 +305,41 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(selectionEmpty).toBe(true)
   })
 
+  test('a drag-selection shows the custom soft-blue rounded highlight plaque', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    await setClock(page, 0.3)
+    const alpha = page.getByText(LINE1).locator('span', { hasText: 'alpha' }).first()
+    const bravo = page.getByText(LINE1).locator('span', { hasText: 'bravo' }).first()
+    const a = await alpha.boundingBox()
+    const b = await bravo.boundingBox()
+    expect(a).not.toBeNull()
+    expect(b).not.toBeNull()
+
+    // Hold a drag across "alpha bravo" — the custom highlight (soft-blue plaques drawn by
+    // useSelectionHighlight, NOT the native ::selection) appears while the selection is live.
+    await page.mouse.move(a!.x + 2, a!.y + a!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b!.x + b!.width - 2, b!.y + b!.height / 2, { steps: 6 })
+
+    const softBluePlaques = () =>
+      page.evaluate(() => {
+        const host = document.querySelector('[data-sayagain-strip]') as HTMLElement | null
+        const root = host?.shadowRoot
+        if (!root) return 0
+        return Array.from(root.querySelectorAll('div')).filter((d) =>
+          (d.style.background || '').includes('126, 178, 255'),
+        ).length
+      })
+    await expect.poll(softBluePlaques).toBeGreaterThan(0)
+
+    await page.mouse.up()
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

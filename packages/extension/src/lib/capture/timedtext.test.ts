@@ -182,6 +182,14 @@ describe('findSelectionEndMs', () => {
     expect(findSelectionEndMs(words, 'cat ran', 5500)).toBe(5600)
   })
 
+  it('returns undefined for a multi-word phrase that does NOT match consecutively (no first-word guess)', () => {
+    // "cat sprinted" isn't a run here; findSelectionStartMs guesses the first word ("cat"),
+    // but the END can't be trusted (would be ~one word past start), so it reports undefined
+    // and the caller falls back to the cue boundary — a saved card doesn't shrink to a word.
+    expect(findSelectionStartMs(words, 'cat sprinted', 4200)).toBe(4000)
+    expect(findSelectionEndMs(words, 'cat sprinted', 4200)).toBeUndefined()
+  })
+
   it('returns undefined for an empty selection, no match, or no words', () => {
     expect(findSelectionEndMs(words, '', 1000)).toBeUndefined()
     expect(findSelectionEndMs(words, 'dog', 1000)).toBeUndefined()

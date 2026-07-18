@@ -77,6 +77,14 @@ export function useHoverToPause(
       if (!pausedByHover && !adapter.isPaused()) {
         if (adapter.pause()) pausedByHover = true
       }
+    } else if (playbackActive()) {
+      // A loop/replay now OWNS the player — drop our hover-pause claim IMMEDIATELY and
+      // WITHOUT resuming: the loop/replay drives play/pause itself, and its end state
+      // (replay → paused) must stand. Clearing the flag now (rather than via the delayed
+      // resume below) means a replay that finishes inside the debounce window can't leave a
+      // stale pausedByHover that later resumes the video on its own.
+      cancelResume()
+      pausedByHover = false
     } else if (pausedByHover && !resumeTimer) {
       resumeTimer = setTimeout(() => {
         resumeTimer = null

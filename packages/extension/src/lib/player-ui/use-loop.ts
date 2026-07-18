@@ -15,6 +15,15 @@ import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 // `looping` is true only in loop mode (drives the Loop button's lit state). Both auto-stop
 // on scope dispose so neither the rAF nor the gap timer leaks.
 const END_GUARD_SEC = 0.06
+// A segment must play at least this long before the guarded pause point — otherwise a very
+// short selection (a word whose next word starts < END_GUARD later) would pause on frame 1
+// and play nothing.
+const MIN_PLAY_SEC = 0.15
+// Wall-clock ceiling on ONE play pass, beyond its expected length: if the clock never
+// reaches the pause point within this window the video ended, stalled, or the user paused
+// it — release ownership so it can't strand `active` (and thus the hover-to-pause
+// suppression) true forever.
+const SAFETY_SLACK_MS = 1500
 
 export function useLoop(
   adapter: Pick<VideoPlayerAdapter, 'getCurrentTime' | 'seekTo' | 'pause' | 'play'>,
@@ -34,10 +43,16 @@ export function useLoop(
   let raf = 0
   let startSec = 0
   let endSec = 0
+  // The clock point (sec) at which the current pass pauses — guarded a hair before the end
+  // but never before MIN_PLAY_SEC of playback.
+  let pausePoint = 0
   // While `inGap` (loop only) we're in the silent pause between repetitions — the rAF
   // keeps running but doesn't re-trigger the pause; the gap timer resumes playback.
   let inGap = false
   let gapTimer: ReturnType<typeof setTimeout> | null = null
+  // Bounds a single play pass (see SAFETY_SLACK_MS); armed when a pass starts, cleared when
+  // it reaches the pause point, re-armed each loop repetition.
+  let safetyTimer: ReturnType<typeof setTimeout> | null = null
 
   function clearGap() {
     if (gapTimer) {
@@ -45,6 +60,27 @@ export function useLoop(
       gapTimer = null
     }
     inGap = false
+  }
+
+  function clearSafety() {
+    if (safetyTimer) {
+      clearTimeout(safetyTimer)
+      safetyTimer = null
+    }
+  }
+
+  function armSafety() {
+    clearSafety()
+    safetyTimer = setTimeout(
+      () => {
+        safetyTimer = null
+        // The clock never reached the pause point in time — the video ended/stalled or the
+        // user paused it themselves. Give up ownership (don't resume: if the user paused,
+        // leave it paused; if it ended, there's nothing to resume).
+        if (active.value && !inGap) stop()
+      },
+      Math.max(0, (endSec - startSec) * 1000) + SAFETY_SLACK_MS,
+    )
   }
 
   function cancelRaf() {
@@ -56,11 +92,12 @@ export function useLoop(
 
   function tick() {
     if (!active.value) return
-    // Stop a touch before the boundary (both modes) so the clock — and thus the strip's
-    // live line + karaoke — stays inside the segment, resting on its LAST word rather than
-    // ticking onto the first word of what follows.
-    if (!inGap && adapter.getCurrentTime() >= endSec - END_GUARD_SEC) {
+    // Pause at `pausePoint` — a hair before the boundary (both modes) so the clock, and
+    // thus the strip's live line + karaoke, stays inside the segment, resting on its LAST
+    // word rather than ticking onto the first word of what follows.
+    if (!inGap && adapter.getCurrentTime() >= pausePoint) {
       adapter.pause()
+      clearSafety() // reached the end cleanly — this pass no longer needs the safety net
       if (mode === 'replay') {
         // Play once → stop, leaving the video PAUSED at the segment end (the user resumes).
         active.value = false
@@ -74,7 +111,10 @@ export function useLoop(
         () => {
           gapTimer = null
           inGap = false
-          if (active.value) adapter.seekTo(startSec) // seekTo also plays
+          if (active.value) {
+            adapter.seekTo(startSec) // seekTo also plays
+            armSafety() // a fresh play pass
+          }
         },
         Math.max(0, (endSec - startSec) * 1000),
       )
@@ -84,15 +124,20 @@ export function useLoop(
 
   function begin(s: number, e: number, m: 'replay' | 'loop'): boolean {
     clearGap()
+    clearSafety()
     cancelRaf()
     // Seek FIRST: a false return means there's no player video, so don't enter the active
     // state — let the caller show the replay error (parity with the old direct seek).
     if (!adapter.seekTo(s)) return false // seekTo also plays
     startSec = s
     endSec = e
+    // Never pause before MIN_PLAY_SEC of playback, so a segment shorter than END_GUARD
+    // still plays instead of pausing on frame 1.
+    pausePoint = Math.max(s + MIN_PLAY_SEC, e - END_GUARD_SEC)
     mode = m
     active.value = true
     looping.value = m === 'loop'
+    armSafety()
     raf = requestAnimationFrame(tick)
     return true
   }
@@ -118,6 +163,7 @@ export function useLoop(
     looping.value = false
     mode = null
     clearGap()
+    clearSafety()
     cancelRaf()
     // Resume only when asked (the user turned a loop off) — programmatic stops (selection
     // change, strip yielding, unmount) must leave the paused/playing state as-is.

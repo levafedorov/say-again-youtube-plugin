@@ -491,11 +491,12 @@ function onLineSeek(index: number) {
 // fragment loop). Play again = replay-once-then-pause (#2); Loop = continuous repeat.
 const lineLoop = useLoop(props.adapter)
 // While the whole-line LOOP runs we PIN the displayed line to the looped cue (see
-// currentIndex): a loop's end is the NEXT cue's start, so at the last tick the clock has
-// already crossed into the next line — without the pin the strip would visibly jump to
-// that next line before the silent gap, instead of holding the looped line with its last
-// word highlighted. Null when no line loop is active (replays need no pin — they stop
-// inside the line via END_GUARD). Emitted up so App can suppress hover during playback.
+// currentIndex). useLoop's END_GUARD already stops the clock just before the next cue
+// start, so in normal playback the derived line stays put on its own; the pin is belt-
+// and-suspenders against a dropped-frame rAF overshoot (the clock sailing past the guard
+// for a frame before tick fires), which would otherwise flash the next line mid-loop. Null
+// when no line loop is active (replays need no pin — they stop inside the line via the
+// guard). Playback state is emitted up (below) so App can suppress hover during a loop/replay.
 const loopLineIndex = ref<number | null>(null)
 watch(lineLoop.active, (on) => emit('update:playbackActive', on))
 function currentCueStartSec(): number | undefined {

@@ -12,12 +12,6 @@
          actions (e.g. a failed "Manage subscription" click) via uiStore.flash().
          Same transient banner as the save/limit feedback; self-clears after 3s. -->
     <p v-else-if="uiStore.flashNotice" :class="$style.degraded">{{ uiStore.flashNotice }}</p>
-    <!-- AC 3: card is built and shown (phrase visible); translation stays idle until
-         language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host.
-         BOTH capture paths (native caption line AND our rolling strip) use this same
-         MVP PhraseCard — the redesign pill popup was mis-scoped and is no longer
-         wired here. `stripPopupHolder` only re-styles the card's z-index so the strip
-         can't overlap it (bug 1); positioning still comes from x/y like always. -->
     <!-- Story 5.4: the redesign blue capture popup replaces the MVP PhraseCard. It is
          Teleported INTO a caption-layer host inside #movie_player (usePlayerOverlayHost)
          so it centres over the video above the subtitle, follows fullscreen/scroll, and
@@ -890,17 +884,6 @@ function onOutsideClick(e: MouseEvent) {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-}
-
-/* Bug 1: a strip-capture PhraseCard must sit ABOVE the rolling strip. PhraseCard's
-   own `.card` is z-index: 1 — the SAME as RollingSubtitles' strip host, which is a
-   sibling in this .overlay stacking context that paints LATER in DOM order, so the
-   strip would cover the card. This override (only applied for strip captures) lifts
-   the card above the strip. `!important` so it wins over `.card`'s z-index regardless
-   of CSS-module bundle order; everything else (fixed position, transform) stays from
-   `.card`. Native-line captures never get this class (the strip isn't drawn then). */
-.stripPopupHolder {
-  z-index: 10 !important;
 }
 
 .degraded {

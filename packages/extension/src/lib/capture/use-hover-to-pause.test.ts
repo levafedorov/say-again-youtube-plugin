@@ -231,6 +231,46 @@ describe('useHoverToPause', () => {
     unmount()
   })
 
+  it('after a loop/replay takes over and leaves the video paused, cursor-leave does not resume it', async () => {
+    const playbackActive = ref(false)
+    let paused = false
+    const adapter = Object.assign(makeAdapter(), {
+      isPaused: () => paused,
+      pause: vi.fn(() => {
+        paused = true
+        return true
+      }),
+      play: vi.fn(() => {
+        paused = false
+        return true
+      }),
+    })
+    const unmount = mountComposable(() =>
+      useHoverToPause(adapter, () => true, () => false, () => false, () => false, () => playbackActive.value),
+    )
+
+    // Hover pauses the playing video.
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).toHaveBeenCalledOnce()
+    expect(paused).toBe(true)
+
+    // A replay takes over (playback owns the player), then finishes — leaving the video
+    // paused at the segment end (its own pause).
+    playbackActive.value = true
+    await nextTick()
+    playbackActive.value = false
+    await nextTick()
+
+    // Cursor leaves the subtitle. The replay's "stays paused" must stand — no hover resume
+    // (previously a short replay left a stale pausedByHover that resumed here).
+    listeners.mouseout(out(inside, outside))
+    flushResume()
+    expect(adapter.play).not.toHaveBeenCalled()
+    expect(paused).toBe(true)
+
+    unmount()
+  })
+
   it('an active loop/replay overrides even a forced pause source (capture surface)', () => {
     const playbackActive = ref(true)
     const adapter = makeAdapter()

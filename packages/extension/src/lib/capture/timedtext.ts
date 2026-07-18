@@ -194,7 +194,7 @@ function chooseSelectionMatch(
   words: TranscriptWord[],
   selectedText: string,
   currentTimeMs: number,
-): { index: number; length: number } | undefined {
+): { index: number; length: number; full: boolean } | undefined {
   const sel = tokenize(selectedText)
   if (!sel.length || !words.length) return undefined
 
@@ -210,12 +210,14 @@ function chooseSelectionMatch(
     if (ok) candidates.push(i)
   }
   let matchLength = sel.length
+  let full = true
   if (!candidates.length) {
-    // Fall back to matching just the first word (span then unknown → length 1).
+    // Fall back to matching just the first word (the run wasn't found; span then unknown).
     for (let i = 0; i < words.length; i++) {
       if (words[i].w === sel[0]) candidates.push(i)
     }
     matchLength = 1
+    full = false
   }
   if (!candidates.length) return undefined
 
@@ -230,7 +232,7 @@ function chooseSelectionMatch(
       chosen = i
     }
   }
-  return { index: chosen, length: matchLength }
+  return { index: chosen, length: matchLength, full }
 }
 
 /**
@@ -261,7 +263,11 @@ export function findSelectionEndMs(
   currentTimeMs: number,
 ): number | undefined {
   const m = chooseSelectionMatch(words, selectedText, currentTimeMs)
-  if (!m) return undefined
+  // Only trust the end when the WHOLE phrase matched as a consecutive run. On a first-word
+  // fallback (a multi-word phrase not found — e.g. a saved card replayed against a
+  // re-generated / manual transcript) the "end" would be ~one word past the start, so
+  // report undefined and let the caller fall back to the cue boundary.
+  if (!m || !m.full) return undefined
   const lastIdx = Math.min(m.index + m.length - 1, words.length - 1)
   const after = words[lastIdx + 1]
   return after ? after.startMs : words[lastIdx].startMs + DEFAULT_LAST_WORD_MS

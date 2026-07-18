@@ -118,6 +118,48 @@ describe('useLoop', () => {
     })
   })
 
+  describe('safety net', () => {
+    it('releases active if the clock never reaches the end (video ended / user paused)', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
+
+      loop.replay(2, 5)
+      expect(loop.active.value).toBe(true)
+
+      // Clock stalls below the pause point (4.94) — the video ended or the user paused it.
+      adapter.setTime(3)
+      runFrame()
+      expect(loop.active.value).toBe(true) // still waiting, no premature stop
+
+      // After the safety window ((5-2)*1000 + 1500 slack) ownership is released, so it can't
+      // strand `active` (and the hover-to-pause suppression) true forever.
+      vi.advanceTimersByTime(3000 + 1500)
+      expect(loop.active.value).toBe(false)
+
+      scope.stop()
+    })
+  })
+
+  describe('short segment', () => {
+    it('a segment shorter than the end-guard still plays at least MIN_PLAY_SEC (no frame-1 pause)', () => {
+      const adapter = fakeAdapter()
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
+
+      loop.replay(1.0, 1.045) // 45 ms segment — shorter than END_GUARD (60 ms)
+      adapter.setTime(1.0)
+      runFrame()
+      expect(adapter.pause).not.toHaveBeenCalled() // pause point floored to 1.0 + 0.15
+
+      adapter.setTime(1.15)
+      runFrame()
+      expect(adapter.pause).toHaveBeenCalledTimes(1)
+
+      scope.stop()
+    })
+  })
+
   describe('stop()', () => {
     it('clears looping/active, the rAF, and any pending gap; does NOT resume by default', () => {
       const adapter = fakeAdapter()

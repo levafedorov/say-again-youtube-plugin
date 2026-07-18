@@ -185,6 +185,7 @@ import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
+import { findSelectionEndMs } from '../../lib/capture/timedtext'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import {
   createMainWorldBodyTimingSource,
@@ -403,7 +404,14 @@ const {
   stop: stopLoop,
 } = useLoop(adapter)
 
-function fragmentEnd(startSec: number): number {
+// End (sec) of a captured PHRASE for loop/replay: the spoken end of the phrase's LAST
+// word (per-word timing), NOT the enclosing cue's boundary — so a sub-phrase stops at the
+// phrase instead of running into the next line, and a phrase spanning two lines plays
+// through to its real end on the second line (redesign phrase-loop fix). Falls back to the
+// cue boundary / fixed span when there's no per-word timing (manual captions / no transcript).
+function fragmentEndSec(text: string, startSec: number): number {
+  const endMs = findSelectionEndMs(transcriptStore.words, text, startSec * 1000)
+  if (endMs !== undefined && endMs / 1000 > startSec) return endMs / 1000
   return computeLoopEnd(
     transcriptStore.cues.map((c) => c.startMs),
     startSec,
@@ -415,7 +423,7 @@ function fragmentEnd(startSec: number): number {
 function toggleLoop() {
   const phrase = selectedPhrase.value
   if (!phrase) return
-  toggleFragmentLoop(phrase.timestamp, fragmentEnd(phrase.timestamp))
+  toggleFragmentLoop(phrase.timestamp, fragmentEndSec(phrase.text, phrase.timestamp))
 }
 
 // A modal capture surface being open forces the video paused REGARDLESS of the
@@ -511,7 +519,7 @@ function onCardsPlay(id: string) {
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
     // Same video: replay the saved fragment ONCE, then leave it paused at the end
     // (redesign #2 — the user resumes). No player video → the same non-blocking notice.
-    if (!replayFragment(card.timestamp_seconds, fragmentEnd(card.timestamp_seconds))) {
+    if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
       uiStore.flash("Couldn't replay — player not found.")
     }
   } else {
@@ -766,7 +774,7 @@ function onPlay() {
   if (!selectedPhrase.value) return
   // replayFragment returns false when the player video is missing → same non-blocking
   // replay error as before (the card stays open so the user can retry).
-  if (!replayFragment(selectedPhrase.value.timestamp, fragmentEnd(selectedPhrase.value.timestamp))) {
+  if (!replayFragment(selectedPhrase.value.timestamp, fragmentEndSec(selectedPhrase.value.text, selectedPhrase.value.timestamp))) {
     clearSaveFeedback()
     clearReplayError()
     replayError.value = true

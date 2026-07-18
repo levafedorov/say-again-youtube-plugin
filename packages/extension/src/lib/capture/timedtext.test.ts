@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseJson3, parseJson3Cues, findSelectionStartMs } from './timedtext'
+import { parseJson3, parseJson3Cues, findSelectionStartMs, findSelectionEndMs } from './timedtext'
 
 describe('parseJson3', () => {
   it('flattens events/segs into ordered words with real spoken times', () => {
@@ -147,5 +147,44 @@ describe('findSelectionStartMs', () => {
     expect(findSelectionStartMs(words, '', 1000)).toBeUndefined()
     expect(findSelectionStartMs(words, 'dog', 1000)).toBeUndefined()
     expect(findSelectionStartMs([], 'cat', 1000)).toBeUndefined()
+  })
+})
+
+describe('findSelectionEndMs', () => {
+  const words = [
+    { w: 'the', startMs: 0 },
+    { w: 'cat', startMs: 1000 },
+    { w: 'sat', startMs: 2000 },
+    { w: 'the', startMs: 3000 },
+    { w: 'cat', startMs: 4000 },
+    { w: 'ran', startMs: 5000 },
+  ]
+
+  it('ends a single-word selection at the start of the NEXT word (its spoken span)', () => {
+    // "sat" [2000] → ends where "the" [3000] begins.
+    expect(findSelectionEndMs(words, 'sat', 2500)).toBe(3000)
+  })
+
+  it('ends a multi-word phrase after its LAST word — beyond the phrase-start cue', () => {
+    // "the cat" chosen at 3000 (disambiguated toward 4200) → last word "cat" [4000],
+    // next word "ran" [5000] → end 5000 (proves the end follows the phrase, not the line).
+    expect(findSelectionEndMs(words, 'the cat', 4200)).toBe(5000)
+    expect(findSelectionEndMs(words, 'the cat', 1200)).toBe(2000)
+  })
+
+  it('spans across a boundary: a phrase that ends past its first word runs to its real end', () => {
+    // "sat the" [2000..3000] → last word "the" [3000], next word "cat" [4000] → end 4000.
+    expect(findSelectionEndMs(words, 'sat the', 2500)).toBe(4000)
+  })
+
+  it('falls back to a nominal word length when the selection ends at the last word', () => {
+    // "cat ran" → last word "ran" [5000] is final → 5000 + 600 (DEFAULT_LAST_WORD_MS).
+    expect(findSelectionEndMs(words, 'cat ran', 5500)).toBe(5600)
+  })
+
+  it('returns undefined for an empty selection, no match, or no words', () => {
+    expect(findSelectionEndMs(words, '', 1000)).toBeUndefined()
+    expect(findSelectionEndMs(words, 'dog', 1000)).toBeUndefined()
+    expect(findSelectionEndMs([], 'cat', 1000)).toBeUndefined()
   })
 })

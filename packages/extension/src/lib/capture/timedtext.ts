@@ -179,17 +179,22 @@ export function parseJson3Cues(json: unknown): TranscriptCue[] {
   return out
 }
 
+// Nominal spoken length (ms) of a word when the selection ends at the very last
+// transcript word (no "next word start" to bound it) — see findSelectionEndMs.
+const DEFAULT_LAST_WORD_MS = 600
+
 /**
- * Find the spoken start time (ms) of the first word of `selectedText` within the
- * transcript. Disambiguates repeated phrases by preferring the occurrence whose
- * start is at/just before the current playback time (the on-screen caption was
- * spoken slightly earlier than now).
+ * Locate the occurrence of `selectedText` in the transcript, returning the START INDEX of
+ * its first word and how many words matched. Disambiguates repeated phrases by preferring
+ * the occurrence whose start is at/just before the current playback time (the on-screen
+ * caption was spoken slightly earlier than now). Falls back to the first word alone (match
+ * length 1) when the full phrase isn't found as a consecutive run.
  */
-export function findSelectionStartMs(
+function chooseSelectionMatch(
   words: TranscriptWord[],
   selectedText: string,
   currentTimeMs: number,
-): number | undefined {
+): { index: number; length: number } | undefined {
   const sel = tokenize(selectedText)
   if (!sel.length || !words.length) return undefined
 
@@ -204,11 +209,13 @@ export function findSelectionStartMs(
     }
     if (ok) candidates.push(i)
   }
+  let matchLength = sel.length
   if (!candidates.length) {
-    // Fall back to matching just the first word.
+    // Fall back to matching just the first word (span then unknown → length 1).
     for (let i = 0; i < words.length; i++) {
       if (words[i].w === sel[0]) candidates.push(i)
     }
+    matchLength = 1
   }
   if (!candidates.length) return undefined
 
@@ -223,5 +230,39 @@ export function findSelectionStartMs(
       chosen = i
     }
   }
-  return words[chosen].startMs
+  return { index: chosen, length: matchLength }
+}
+
+/**
+ * Find the spoken start time (ms) of the first word of `selectedText` within the
+ * transcript, or undefined if not found.
+ */
+export function findSelectionStartMs(
+  words: TranscriptWord[],
+  selectedText: string,
+  currentTimeMs: number,
+): number | undefined {
+  const m = chooseSelectionMatch(words, selectedText, currentTimeMs)
+  return m ? words[m.index].startMs : undefined
+}
+
+/**
+ * Find the spoken END time (ms) of `selectedText` — the start of the word AFTER its last
+ * word (words carry only start times, so start-to-start spacing IS a word's span). This
+ * is the true end of the SELECTED PHRASE, which a loop/replay must use instead of the
+ * enclosing cue's boundary: a sub-phrase must stop at the phrase (not run to the next
+ * line), and a phrase spanning two lines must play through to its real end on the second
+ * line. When the selection ends at the very last transcript word, fall back to a nominal
+ * word length. Undefined if the phrase isn't found (caller falls back to the cue boundary).
+ */
+export function findSelectionEndMs(
+  words: TranscriptWord[],
+  selectedText: string,
+  currentTimeMs: number,
+): number | undefined {
+  const m = chooseSelectionMatch(words, selectedText, currentTimeMs)
+  if (!m) return undefined
+  const lastIdx = Math.min(m.index + m.length - 1, words.length - 1)
+  const after = words[lastIdx + 1]
+  return after ? after.startMs : words[lastIdx].startMs + DEFAULT_LAST_WORD_MS
 }

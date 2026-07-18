@@ -228,6 +228,43 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(await paused()).toBe(true)
   })
 
+  test('looping a SUB-phrase stops at the phrase end, not the line/next line (redesign phrase loop)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    const paused = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).paused)
+
+    // Drag-select "alpha bravo" — a SUBSET of line 1 ("alpha bravo charlie delta"). Its
+    // spoken end is where "charlie" begins (0.6s), well before the line's end / line 2.
+    await setClock(page, 0.3)
+    const alpha = page.getByText(LINE1).locator('span', { hasText: 'alpha' }).first()
+    const bravo = page.getByText(LINE1).locator('span', { hasText: 'bravo' }).first()
+    const a = await alpha.boundingBox()
+    const b = await bravo.boundingBox()
+    expect(a).not.toBeNull()
+    expect(b).not.toBeNull()
+    await page.mouse.move(a!.x + 2, a!.y + a!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b!.x + b!.width - 2, b!.y + b!.height / 2, { steps: 6 })
+    await page.mouse.up()
+
+    // The capture card opened; loop the captured sub-phrase.
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    await page.getByRole('button', { name: 'Loop' }).click()
+
+    // Move the clock just PAST the sub-phrase end (0.6s) but still inside line 1. The loop
+    // must have already paused there — with the old cue-boundary end it would still be
+    // playing until line 2 (2.0s), so this pins the fix to the phrase, not the line.
+    await setClock(page, 0.7)
+    await expect.poll(paused).toBe(true)
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

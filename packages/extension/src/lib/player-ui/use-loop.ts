@@ -56,11 +56,10 @@ export function useLoop(
 
   function tick() {
     if (!active.value) return
-    // Replay stops a touch before the boundary so the clock (and thus the strip's live
-    // line + karaoke) stays inside the segment; a loop plays to the boundary and its
-    // caller pins the display, so it needs no guard.
-    const guard = mode === 'replay' ? END_GUARD_SEC : 0
-    if (!inGap && adapter.getCurrentTime() >= endSec - guard) {
+    // Stop a touch before the boundary (both modes) so the clock — and thus the strip's
+    // live line + karaoke — stays inside the segment, resting on its LAST word rather than
+    // ticking onto the first word of what follows.
+    if (!inGap && adapter.getCurrentTime() >= endSec - END_GUARD_SEC) {
       adapter.pause()
       if (mode === 'replay') {
         // Play once → stop, leaving the video PAUSED at the segment end (the user resumes).

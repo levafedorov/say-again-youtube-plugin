@@ -18,7 +18,7 @@
       ref="reelEl"
       :class="[$style.reel, positioned ? undefined : $style.noAnim]"
       :style="{ transform: `translateY(${offsetY}px)` }"
-      @wheel.prevent="onWheel"
+      @wheel.prevent.stop="onWheel"
       @mouseenter="emit('update:hovered', true)"
       @mouseleave="emit('update:hovered', false)"
     >

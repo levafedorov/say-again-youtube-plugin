@@ -149,6 +149,60 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
       .toBeLessThanOrEqual(0.1)
   })
 
+  test('drag-capturing a phrase from a line opens the card WITHOUT seeking/playing (redesign #3)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // Sit mid-line-1 (cue start 0ms). A drag-select that grabs part of a word can be
+    // short enough that the browser still fires a click after it — which used to seek the
+    // player to the line start (0s) and RESUME playback the instant the card appeared
+    // (the "video starts when the card opens" bug). The capture must NOT seek.
+    await setClock(page, 1.0)
+
+    // Real drag across "alpha" on line 1 → a non-empty strip selection → capture.
+    const word = page.getByText(LINE1).locator('span', { hasText: 'alpha' }).first()
+    const box = await word.boundingBox()
+    expect(box).not.toBeNull()
+    await page.mouse.move(box!.x + 2, box!.y + box!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + box!.width - 2, box!.y + box!.height / 2, { steps: 4 })
+    await page.mouse.up()
+
+    // The capture card opened (its Save button is unique to the popup, not the pill).
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    // …and the clock did NOT jump back to the line start — no stray seek fired.
+    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
+    expect(t).toBeGreaterThan(0.5)
+  })
+
+  test('looping a line holds that line (karaoke on its last word), never jumping to the next (redesign #2)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+
+    // On line 1 (cue start 0). Start the whole-line loop for line 1.
+    await setClock(page, 0.3)
+    await page.getByRole('button', { name: 'Loop' }).click()
+
+    // Advance the clock PAST line 2's start (2.0s) — the point where, before the fix, the
+    // strip jumped to line 2 at the end of the iteration. With the display pinned to the
+    // looped line, the strip stays on line 1 and the karaoke rests on its LAST word
+    // ("delta"), not a line-2 word ("echo"/"foxtrot").
+    await setClock(page, 2.5)
+    await expect.poll(() => sandWordText(page)).toBe('delta')
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

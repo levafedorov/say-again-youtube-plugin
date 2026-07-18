@@ -385,8 +385,12 @@ function lastStartLE(starts: number[], t: number): number {
 
 // The live line: the cue whose time range contains the playback clock. Clamp to 0
 // so before the first cue starts we simply sit on line 0 (no negative index).
+// While a whole-line loop runs, PIN to the looped cue (loopLineIndex) so the strip holds
+// that line — karaoke animating within it and resting on its last word during the gap —
+// instead of jumping to the next line the instant the clock reaches the loop's end.
 const currentIndex = computed(() => {
   if (!store.cues.length) return 0
+  if (loopLineIndex.value !== null) return loopLineIndex.value
   return Math.max(0, lastStartLE(cueStarts.value, tMs.value))
 })
 
@@ -451,10 +455,24 @@ function onBackToNow() {
   reelRef.value?.backToNow()
 }
 
+// A drag-select short enough to grab only part of a word can be BELOW the browser's
+// drag threshold, so the browser still fires a `click` after it (the "suppress the click
+// after a drag" heuristic only kicks in past a few pixels). That stray click would
+// seek+play the video the instant the capture card opens — the #3 "video starts when the
+// card appears" bug. So a mouseup that produced a capture arms this flag, and the seek
+// from the click that immediately follows is swallowed. It's reset at the top of every
+// mouseup, so a genuine plain-click seek is never blocked.
+let captureSuppressedSeek = false
+
 // Story 7.4: clicking a strip line seeks the player to that line's moment. The reel
 // emits the line index; map it to the cue's start time. seekTo() also resumes playback,
 // so the strip follows the live line from the clicked point.
 function onLineSeek(index: number) {
+  if (captureSuppressedSeek) {
+    // This click is the tail of a drag-capture — don't seek/play; the card just opened.
+    captureSuppressedSeek = false
+    return
+  }
   const startMs = cueStarts.value[index]
   if (startMs !== undefined) props.adapter.seekTo(startMs / 1000)
 }
@@ -464,6 +482,12 @@ function onLineSeek(index: number) {
 // span at the last cue / captionless. Uses the SHARED useLoop composable (same as the
 // capture popup's fragment loop).
 const lineLoop = useLoop(props.adapter)
+// While the whole-line loop runs we PIN the displayed line to the looped cue (see
+// currentIndex): a loop's end is the NEXT cue's start, so at the last tick the clock has
+// already crossed into the next line — without the pin the strip would visibly jump to
+// that next line before the silent gap, instead of holding the looped line with its last
+// word highlighted. Null when no line loop is active.
+const loopLineIndex = ref<number | null>(null)
 function currentCueStartSec(): number | undefined {
   const startMs = cueStarts.value[currentIndex.value]
   return startMs === undefined ? undefined : startMs / 1000
@@ -475,7 +499,15 @@ function onPlayAgainLine() {
 function onLoopLine() {
   const s = currentCueStartSec()
   if (s === undefined) return
-  lineLoop.toggle(s, computeLoopEnd(cueStarts.value, s))
+  if (lineLoop.looping.value) {
+    lineLoop.stop()
+    loopLineIndex.value = null
+  } else {
+    // Pin the display to this line for the whole loop, so the karaoke animates within it
+    // and rests on its last word during the gap — no jump to the next line.
+    loopLineIndex.value = currentIndex.value
+    lineLoop.start(s, computeLoopEnd(cueStarts.value, s))
+  }
 }
 
 // Stop the whole-line loop whenever the pill is no longer shown — the strip yields
@@ -486,7 +518,10 @@ function onLoopLine() {
 watch(
   () => active.value && !props.captureOpen,
   (pillVisible) => {
-    if (!pillVisible) lineLoop.stop()
+    if (!pillVisible) {
+      lineLoop.stop()
+      loopLineIndex.value = null // release the display pin (see currentIndex)
+    }
   },
 )
 
@@ -527,6 +562,8 @@ function selectedTimestampSec(text: string): number {
 }
 
 function onDocMouseUp() {
+  // Fresh mouseup: assume a plain click (which SHOULD seek) until we learn otherwise.
+  captureSuppressedSeek = false
   const zone = reelRef.value?.zoneEl as HTMLElement | null | undefined
   if (!zone) return
   const sel = shadowSelectionOf(zone)
@@ -540,6 +577,8 @@ function onDocMouseUp() {
   const text = range.toString().trim()
   if (!text) return
   const rect = range.getBoundingClientRect()
+  // A capture happened → swallow the stray click's seek that a short drag may still fire.
+  captureSuppressedSeek = true
   emit('capture', {
     text,
     timestamp: selectedTimestampSec(text),

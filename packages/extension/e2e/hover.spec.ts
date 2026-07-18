@@ -71,4 +71,27 @@ test.describe('hover-to-pause behavior (1.6)', () => {
     await page.keyboard.press('Escape')
     await expect.poll(() => isPaused(page)).toBe(false)
   })
+
+  // Redesign fix #3: opening a capture card PAUSES the video regardless of the
+  // pause-on-hover setting. With hover OFF the video plays through the selection, but
+  // the moment the capture popup appears it must stop (so you can read the grabbed
+  // frame), and resume only when the popup is dismissed.
+  test('opening the capture card pauses the video even when pause-on-hover is OFF', async ({ openWatch, context }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch('youtube-watch-player-playing')
+    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+
+    // Playing, and hover does NOT pause (toggle off).
+    await expect.poll(() => isPaused(page)).toBe(false)
+
+    // Select a caption phrase → the capture popup opens. Even with hover off, the open
+    // card forces the pause.
+    await dragSelectCaption(page)
+    await expect.poll(() => isPaused(page)).toBe(true)
+
+    // Dismiss the card → resumes (nothing else is holding the pause).
+    await page.mouse.move(5, 5)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => isPaused(page)).toBe(false)
+  })
 })

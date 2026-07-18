@@ -340,6 +340,40 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await page.mouse.up()
   })
 
+  test('a wide player keeps the current line selectable just past the visible text (hit buffer)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await expect(strip(page)).toHaveCount(1)
+    await setClock(page, 0.3)
+    // Wide player: the current-line pill is a small island with lots of empty video beside
+    // it, so a selection drag easily overshoots the visible text.
+    await page.evaluate(() => {
+      ;(document.getElementById('movie_player') as HTMLElement).style.width = '1400px'
+    })
+    await page.waitForTimeout(200)
+
+    // Just past the last visible word, the topmost element must still be the selectable
+    // line (its transparent hit buffer) with a pointer cursor — NOT the video, which would
+    // flip the cursor to a text caret and drop the selection mid-drag.
+    const wordBox = await page.getByText(LINE1).locator('span', { hasText: 'delta' }).first().boundingBox()
+    const probe = await page.evaluate(
+      ({ x, y }) => {
+        const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
+        const el = host.shadowRoot!.elementFromPoint(x, y) as HTMLElement | null
+        const cs = el ? getComputedStyle(el) : null
+        return { isLine: !!el && el.className.includes('_line_'), cursor: cs?.cursor }
+      },
+      { x: wordBox!.x + wordBox!.width + 20, y: wordBox!.y + wordBox!.height / 2 },
+    )
+    expect(probe.isLine).toBe(true)
+    expect(probe.cursor).toBe('pointer')
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

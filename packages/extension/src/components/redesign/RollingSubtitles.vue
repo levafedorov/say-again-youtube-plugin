@@ -144,7 +144,11 @@ const { mountEl: ctrlMountEl } = useControlBarHost(props.adapter, { narrowCorner
 // current line, neighbours, padding, gap and word-pill spacing from it, so the whole
 // strip scales as one block. All the knobs live here:
 const STRIP_FONT_MIN_PX = 14 // floor: small / narrow player never goes below this
-const STRIP_FONT_MAX_PX = 30 // ceiling: wide player / fullscreen never exceeds this
+// Ceiling set to the standard (default, non-theater) 854px player's size (854 × 0.022 ≈
+// 18.8) so WIDE (theater) and FULLSCREEN don't blow the subtitles up — they render at the
+// same size as the normal player instead of growing to fill the extra width. Narrow players
+// still scale down toward the floor.
+const STRIP_FONT_MAX_PX = 19
 const STRIP_FONT_WIDTH_RATIO = 0.022 // current-line px per px of player width
 function currentLineFontPx(playerWidth: number): number {
   return Math.max(STRIP_FONT_MIN_PX, Math.min(STRIP_FONT_MAX_PX, playerWidth * STRIP_FONT_WIDTH_RATIO))

@@ -276,14 +276,6 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   line-height: 1.3;
   color: #fff;
-  /* Transparent horizontal hit buffer: a drag that overshoots the (small, centred) text
-     pill — very easy on a wide/fullscreen player, where the pill is a little island in a
-     big video — stays on the SELECTABLE line (pointer cursor, selection holds to the last
-     word) instead of falling through to the video, which would flip the cursor to a text
-     caret and drop the selection. The plate's background is clipped to the padding box
-     (below) so this border stays invisible. */
-  border-left: 2.5em solid transparent;
-  border-right: 2.5em solid transparent;
 }
 
 /* Current (live) line: responsive font from the player width (via --sa-strip-font,
@@ -296,8 +288,6 @@ onBeforeUnmount(() => {
   opacity: 1;
   padding: 0.3em 0.7em;
   background: rgba(0, 0, 0, 0.95);
-  /* Keep the black plate around the text only — not under the transparent hit border. */
-  background-clip: padding-box;
 }
 
 /* Neighbour lines: ~0.72× the current-line size; padding again in `em`. */
@@ -306,7 +296,6 @@ onBeforeUnmount(() => {
   font-weight: 400;
   padding: 0.15em 0.77em;
   background: rgba(8, 8, 8, 0.5);
-  background-clip: padding-box;
 }
 
 .kw {

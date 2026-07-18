@@ -340,7 +340,7 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     await page.mouse.up()
   })
 
-  test('a wide player keeps the current line selectable just past the visible text (hit buffer)', async ({
+  test('while selecting on a wide player, an overshoot past the pill stays on the strip (pointer, not video)', async ({
     openWatch,
     context,
   }) => {
@@ -357,21 +357,37 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     })
     await page.waitForTimeout(200)
 
-    // Just past the last visible word, the topmost element must still be the selectable
-    // line (its transparent hit buffer) with a pointer cursor — NOT the video, which would
-    // flip the cursor to a text caret and drop the selection mid-drag.
-    const wordBox = await page.getByText(LINE1).locator('span', { hasText: 'delta' }).first().boundingBox()
+    const alpha = await page.getByText(LINE1).locator('span', { hasText: 'alpha' }).first().boundingBox()
+    const delta = await page.getByText(LINE1).locator('span', { hasText: 'delta' }).first().boundingBox()
+    const cy = alpha!.y + alpha!.height / 2
+
+    // Start a real selection drag on the current line…
+    await page.mouse.move(alpha!.x + 4, cy)
+    await page.mouse.down()
+    await page.mouse.move(delta!.x + delta!.width, cy, { steps: 6 })
+
+    // …then, while it's live, a point WELL PAST the pill (100px into the empty video area)
+    // must land on the strip (pointer-active during a selection), NOT the video — which
+    // mid-drag would flip the cursor to a text caret and drop the selection.
+    const overshootX = delta!.x + delta!.width + 100
     const probe = await page.evaluate(
       ({ x, y }) => {
         const host = document.querySelector('[data-sayagain-strip]') as HTMLElement
         const el = host.shadowRoot!.elementFromPoint(x, y) as HTMLElement | null
         const cs = el ? getComputedStyle(el) : null
-        return { isLine: !!el && el.className.includes('_line_'), cursor: cs?.cursor }
+        return {
+          zonePE: (host.shadowRoot!.querySelector('[class*="subzone"]') as HTMLElement)?.style.pointerEvents,
+          onVideo: !!el && el.className.includes('html5-video-player'),
+          cursor: cs?.cursor,
+        }
       },
-      { x: wordBox!.x + wordBox!.width + 20, y: wordBox!.y + wordBox!.height / 2 },
+      { x: overshootX, y: cy },
     )
-    expect(probe.isLine).toBe(true)
-    expect(probe.cursor).toBe('pointer')
+    await page.mouse.up()
+
+    expect(probe.zonePE).toBe('auto') // strip band held pointer-active during the selection
+    expect(probe.onVideo).toBe(false) // the overshoot did not fall through to the video
+    expect(probe.cursor).toBe('pointer') // …and shows the pointer, not a text caret
   })
 
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {

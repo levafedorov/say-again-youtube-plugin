@@ -1,15 +1,23 @@
 import { onScopeDispose } from 'vue'
 
-// A custom, rounded, soft-blue highlight drawn behind the CURRENTLY-SELECTED strip text
-// while the user drags to pick a phrase — replacing the browser's square, hard-blue
-// ::selection (which the strip CSS sets transparent). The native ::selection can't be
-// rounded or padded (only its colour is stylable), so we render our own.
+// Presentation + UX for a drag-selection on the strip. Two things, both driven by one
+// `selectionchange` listener and only while a selection lives INSIDE the given host:
+//   1. A custom, rounded, soft-blue highlight drawn on top of the selected text, replacing
+//      the browser's square, hard-blue ::selection (which the strip CSS sets transparent) —
+//      ::selection can't be rounded/padded (only its colour is stylable), so we render ours.
+//   2. While the selection is live, the host is made pointer-active (pointer-events:auto +
+//      cursor:pointer). The current-line pill is a small centred island in a big player
+//      (especially theater/fullscreen), so a selecting drag easily overshoots it; without
+//      this the drag falls through to the video, which mid-drag flips the cursor to a text
+//      caret and drops the selection. Holding the whole strip band pointer-active keeps an
+//      overshoot ON the strip — pointer cursor, selection held to the nearest text — at any
+//      player size. Reverted the instant the selection clears, so the band's normal
+//      click-through (finding #1) is untouched except during an active selection.
 //
-// DELIBERATELY self-contained: it owns exactly ONE overlay layer inside the host it's given
-// and ONE `selectionchange` listener, reads geometry only, and touches nothing else — no
-// capture, hover, loop, or store state. It only ever draws into (and clears) its own layer,
-// and only for selections that live inside that host, so it can't affect selections or
-// behaviour anywhere else on the page. Auto-cleans on scope dispose.
+// DELIBERATELY self-contained: it owns exactly ONE overlay layer inside the host, ONE
+// `selectionchange` listener, and only ever toggles that host's own pe/cursor — no capture,
+// hover, loop, or store state, and only for selections inside the host. Auto-cleans on
+// scope dispose.
 //
 // The look: one merged plaque per visual row (so a multi-word selection reads as one
 // continuous band, not per-word boxes), softly padded and rounded — as light as the strip's
@@ -52,6 +60,8 @@ function mergeRowRects(rects: DOMRect[]): Plaque[] {
 
 export function useSelectionHighlight(getHost: () => HTMLElement | null | undefined): void {
   let layer: HTMLDivElement | null = null
+  // The host whose pe/cursor we overrode while a selection was live, so we can revert it.
+  let heldHost: HTMLElement | null = null
 
   function ensureLayer(host: HTMLElement): HTMLDivElement {
     if (layer && layer.parentElement === host) return layer
@@ -65,8 +75,25 @@ export function useSelectionHighlight(getHost: () => HTMLElement | null | undefi
     return layer
   }
 
+  // Hold the strip band pointer-active so an overshooting selection drag stays on the strip
+  // (pointer cursor, selection held) instead of falling onto the video (which flips to a
+  // text caret). Only the empty band is affected — the text lines are already pe:auto.
+  function holdHost(host: HTMLElement): void {
+    host.style.pointerEvents = 'auto'
+    host.style.cursor = 'pointer'
+    heldHost = host
+  }
+
+  function releaseHost(): void {
+    if (!heldHost) return
+    heldHost.style.pointerEvents = ''
+    heldHost.style.cursor = ''
+    heldHost = null
+  }
+
   function clear(): void {
     layer?.replaceChildren()
+    releaseHost()
   }
 
   function selectionOf(host: HTMLElement): Selection | null {
@@ -88,6 +115,7 @@ export function useSelectionHighlight(getHost: () => HTMLElement | null | undefi
       clear()
       return
     }
+    holdHost(host)
     const el = ensureLayer(host)
     const origin = el.getBoundingClientRect()
     const plaques = mergeRowRects(Array.from(range.getClientRects()))
@@ -108,6 +136,7 @@ export function useSelectionHighlight(getHost: () => HTMLElement | null | undefi
   document.addEventListener('selectionchange', update)
   onScopeDispose(() => {
     document.removeEventListener('selectionchange', update)
+    releaseHost()
     layer?.remove()
     layer = null
   })

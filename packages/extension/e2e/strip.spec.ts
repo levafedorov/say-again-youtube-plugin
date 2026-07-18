@@ -390,6 +390,26 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(probe.cursor).toBe('pointer') // …and shows the pointer, not a text caret
   })
 
+  test('while the strip is live, the hidden native caption line is click-through (no caret over the strip)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY) // strip active → native captions hidden
+    await expect(strip(page)).toHaveCount(1)
+
+    // The native caption windows carry cursor:text and stay hit-testable at opacity 0, so
+    // in fullscreen (where YouTube lays them over our strip) they'd intercept the pointer
+    // and show a text caret on our selectable line. Hiding them must ALSO make them
+    // click-through so the pointer reaches our strip beneath.
+    const pe = await page.evaluate(
+      () => getComputedStyle(document.querySelector('.caption-window') as HTMLElement).pointerEvents,
+    )
+    expect(pe).toBe('none')
+  })
+
   test('the caption band is click-through except on the text lines (finding #1)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

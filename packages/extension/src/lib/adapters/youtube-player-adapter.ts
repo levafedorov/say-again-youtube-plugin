@@ -191,12 +191,18 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     // suppressing its own line — so `nativeCaptionsSuppressed()` below can read
     // the container's YouTube-owned style while our override only dims the
     // windows inside it. (feasibility §3, fullscreen/layout row.)
+    //
+    // Also `pointer-events: none`: the native caption windows carry `cursor: text`
+    // (getSubtitleSelectableCss) and stay hit-testable at opacity 0, so — especially in
+    // FULLSCREEN, where YouTube lays them right over our strip — they'd intercept the
+    // pointer and flip the cursor to a text caret on top of our (selectable) strip line.
+    // Making the hidden windows click-through hands the pointer to our strip beneath them.
     const existing = document.getElementById(HIDE_CAPTIONS_STYLE_ID)
     if (hidden) {
       if (existing) return
       const style = document.createElement('style')
       style.id = HIDE_CAPTIONS_STYLE_ID
-      style.textContent = `${CAPTION_CONTAINER_SELECTOR} > * { opacity: 0 !important; }`
+      style.textContent = `${CAPTION_CONTAINER_SELECTOR} > * { opacity: 0 !important; pointer-events: none !important; }`
       document.head.appendChild(style)
     } else {
       existing?.remove()

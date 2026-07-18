@@ -13,8 +13,11 @@ import { onScopeDispose } from 'vue'
 //
 // The look: one merged plaque per visual row (so a multi-word selection reads as one
 // continuous band, not per-word boxes), softly padded and rounded — as light as the strip's
-// warm-sand current-word pill, but blue.
-const HIGHLIGHT_BG = 'rgba(126, 178, 255, 0.35)'
+// warm-sand current-word pill, but blue. Drawn as a TRANSLUCENT wash ON TOP of the text
+// (not behind it): the current line sits on a near-opaque black plate, so a plaque behind
+// the reel would be hidden there — an on-top translucent plaque stays visible on every line
+// while the text still reads through it.
+const HIGHLIGHT_BG = 'rgba(126, 178, 255, 0.4)'
 const RADIUS_PX = 6
 const PAD_X_PX = 4
 const PAD_Y_PX = 1
@@ -54,9 +57,11 @@ export function useSelectionHighlight(getHost: () => HTMLElement | null | undefi
     if (layer && layer.parentElement === host) return layer
     layer?.remove()
     layer = document.createElement('div')
-    // Fills the host, ignores pointer events, sits BEHIND the text (inserted first).
-    layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:0;'
-    host.insertBefore(layer, host.firstChild)
+    // Fills the host, ignores pointer events, and sits ON TOP of the text (appended last +
+    // a high z-index) so it shows over the current line's opaque black plate; the plaque's
+    // translucency keeps the text readable through it.
+    layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5;'
+    host.appendChild(layer)
     return layer
   }
 

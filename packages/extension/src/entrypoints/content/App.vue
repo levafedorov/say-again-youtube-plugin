@@ -187,8 +187,7 @@ import PlayerBanner, { type BannerStatus } from '../../components/redesign/Playe
 import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
-import { computeLoopEnd } from '../../lib/capture/loop-region'
-import { findSelectionEndMs } from '../../lib/capture/timedtext'
+import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import {
   createMainWorldBodyTimingSource,
@@ -423,12 +422,12 @@ const {
 // through to its real end on the second line (redesign phrase-loop fix). Falls back to the
 // cue boundary / fixed span when there's no per-word timing (manual captions / no transcript).
 function fragmentEndSec(text: string, startSec: number): number {
-  const endMs = findSelectionEndMs(transcriptStore.words, text, startSec * 1000)
-  if (endMs !== undefined && endMs / 1000 > startSec) return endMs / 1000
-  return computeLoopEnd(
-    transcriptStore.cues.map((c) => c.startMs),
+  return resolveLoopEnd({
+    cueStartsMs: transcriptStore.cues.map((c) => c.startMs),
     startSec,
-  )
+    words: transcriptStore.words,
+    phraseText: text,
+  })
 }
 
 // Loop button on the capture popup: toggle the continuous loop (a second press stops it

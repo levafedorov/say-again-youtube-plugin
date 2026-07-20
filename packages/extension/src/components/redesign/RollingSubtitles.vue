@@ -75,7 +75,7 @@ import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
 import { useSelectionOverlay } from '../../lib/capture/use-selection-overlay'
-import { computeLoopEnd } from '../../lib/capture/loop-region'
+import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
@@ -400,9 +400,11 @@ function lastStartLE(starts: number[], t: number): number {
 
 // The live line: the cue whose time range contains the playback clock. Clamp to 0
 // so before the first cue starts we simply sit on line 0 (no negative index).
-// While a whole-line loop runs, PIN to the looped cue (loopLineIndex) so the strip holds
-// that line — karaoke animating within it and resting on its last word during the gap —
-// instead of jumping to the next line the instant the clock reaches the loop's end.
+// While a whole-line loop OR replay runs, PIN to the played cue (loopLineIndex) so the
+// strip holds that line — karaoke animating within it and resting on its last word during
+// the gap — instead of jumping to the next line the instant the clock reaches the segment
+// end. Set on every line loop/replay start, released the moment playback ends (see the
+// lineLoop.active watch below).
 const currentIndex = computed(() => {
   if (!store.cues.length) return 0
   if (loopLineIndex.value !== null) return loopLineIndex.value
@@ -494,47 +496,68 @@ function onLineSeek(index: number) {
   }
   const startMs = cueStarts.value[index]
   if (startMs === undefined) return
-  loopLineIndex.value = null // a replay is not a loop — release any loop display pin
   const s = startMs / 1000
-  lineLoop.replay(s, computeLoopEnd(cueStarts.value, s))
+  // Pin the display to the line we're replaying (released when the replay ends). Only on a
+  // successful start — a failed seek (no video) leaves nothing playing, so leave no pin.
+  if (lineLoop.replay(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
+    loopLineIndex.value = index
+  } else {
+    loopLineIndex.value = null
+  }
 }
 
 // Story 7.5: the control-bar pill acts on the WHOLE current line. Its start is the live
-// cue's start; the end is the next cue's start (computeLoopEnd), or a fixed span at the
-// last cue / captionless. Uses the SHARED useLoop composable (same as the capture popup's
-// fragment loop). Play again = replay-once-then-pause (#2); Loop = continuous repeat.
+// cue's start; the end is the next cue's start (resolveLoopEnd, whole-line mode), or a fixed
+// span at the last cue / captionless. Uses the SHARED useLoop composable (same as the capture
+// popup's fragment loop). Play again = replay-once-then-pause (#2); Loop = continuous repeat.
 const lineLoop = useLoop(props.adapter)
-// While the whole-line LOOP runs we PIN the displayed line to the looped cue (see
-// currentIndex). useLoop's END_GUARD already stops the clock just before the next cue
-// start, so in normal playback the derived line stays put on its own; the pin is belt-
-// and-suspenders against a dropped-frame rAF overshoot (the clock sailing past the guard
-// for a frame before tick fires), which would otherwise flash the next line mid-loop. Null
-// when no line loop is active (replays need no pin — they stop inside the line via the
-// guard). Playback state is emitted up (below) so App can suppress hover during a loop/replay.
+// While a whole-line LOOP or REPLAY runs we PIN the displayed line to the played cue (see
+// currentIndex). useLoop's END_GUARD already stops the clock just before the next cue start,
+// so in normal playback the derived line stays put on its own; the pin is belt-and-suspenders
+// against a dropped-frame rAF overshoot (the clock sailing past the guard for a frame before
+// tick fires), which would otherwise flash the next line. It is applied UNIFORMLY to loops
+// and replays (not loops only) so both get the same protection — a replay is just as exposed
+// to a one-frame overshoot as a loop. Null when nothing is playing; the single point of
+// RELEASE is the active watch below (fires when replay ends / loop stops / strip yields).
 const loopLineIndex = ref<number | null>(null)
-watch(lineLoop.active, (on) => emit('update:playbackActive', on))
+watch(lineLoop.active, (on) => {
+  emit('update:playbackActive', on)
+  // Playback ended (replay finished, loop stopped, or the strip yielded → stop()) — drop the
+  // display pin so the live line follows the clock again. Every pin release funnels here.
+  if (!on) loopLineIndex.value = null
+})
 function currentCueStartSec(): number | undefined {
   const startMs = cueStarts.value[currentIndex.value]
   return startMs === undefined ? undefined : startMs / 1000
 }
 function onPlayAgainLine() {
+  const idx = currentIndex.value
   const s = currentCueStartSec()
   if (s === undefined) return
-  loopLineIndex.value = null // replay, not loop
-  lineLoop.replay(s, computeLoopEnd(cueStarts.value, s))
+  // Pin the display to the current line for the replay (released when it ends via the active
+  // watch); only on a successful start.
+  if (lineLoop.replay(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
+    loopLineIndex.value = idx
+  } else {
+    loopLineIndex.value = null
+  }
 }
 function onLoopLine() {
+  const idx = currentIndex.value
   const s = currentCueStartSec()
   if (s === undefined) return
   if (lineLoop.looping.value) {
-    // Turning the loop off resumes playback so the video continues (redesign #3).
+    // Turning the loop off resumes playback so the video continues (redesign #3). The active
+    // watch releases the pin.
     lineLoop.stop({ resume: true })
-    loopLineIndex.value = null
   } else {
     // Pin the display to this line for the whole loop, so the karaoke animates within it
     // and rests on its last word during the gap — no jump to the next line.
-    loopLineIndex.value = currentIndex.value
-    lineLoop.loop(s, computeLoopEnd(cueStarts.value, s))
+    if (lineLoop.loop(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
+      loopLineIndex.value = idx
+    } else {
+      loopLineIndex.value = null
+    }
   }
 }
 
@@ -546,10 +569,9 @@ function onLoopLine() {
 watch(
   () => active.value && !props.captureOpen,
   (pillVisible) => {
-    if (!pillVisible) {
-      lineLoop.stop()
-      loopLineIndex.value = null // release the display pin (see currentIndex)
-    }
+    // stop() drops lineLoop.active, and the active watch releases the display pin — no need
+    // to null it here too (single release point, see currentIndex).
+    if (!pillVisible) lineLoop.stop()
   },
 )
 

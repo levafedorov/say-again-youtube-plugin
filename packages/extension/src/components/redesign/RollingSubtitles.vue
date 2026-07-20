@@ -77,6 +77,7 @@ import { expandRangeToWords } from '../../lib/capture/expand-selection'
 import { useSelectionOverlay } from '../../lib/capture/use-selection-overlay'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
+import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 
@@ -120,9 +121,17 @@ useSelectionOverlay(() => reelRef.value?.zoneEl)
 // caption line — and rides the player into fullscreen because the layer is INSIDE it.
 // The main say-again-ui host (popup / sidebar) stays body-level at 9997, unchanged.
 const STRIP_CAPTION_Z = 20
-const mountEl = ref<HTMLElement | null>(null)
-let stripHostEl: HTMLDivElement | null = null
-let stripStyleEl: HTMLStyleElement | null = null
+// The caption-layer host that carries the strip (created inside #movie_player, kept attached
+// across YouTube's re-renders, torn down on unmount) is owned by the SHARED useCaptionLayerHost
+// — the capture popup / banner (App.vue) use the very same composable. We insert AFTER the
+// native caption container (getCaptionLayerAnchor) so the strip mirrors the native caption
+// layer. `stripHostRef` is the host element; the responsive font/inset metrics are published
+// on it below (applyStripMetrics).
+const { mountEl, hostEl: stripHostRef } = useCaptionLayerHost(props.adapter, {
+  zIndex: STRIP_CAPTION_Z,
+  attr: 'data-sayagain-strip',
+  anchor: () => props.adapter.getCaptionLayerAnchor(),
+})
 
 // --- Control-bar pill host (whole-line controls, INSIDE YouTube's control row) --
 // The white control-bar pill (back-to-now / play-again / loop, acting on the WHOLE
@@ -162,79 +171,16 @@ function currentLineFontPx(playerWidth: number): number {
 // width). Published as `--sa-strip-inset` on the strip host; the subzone reads it.
 const STRIP_FS_SIDE_INSET_PCT = 20 // 20% per side → middle 60% in fullscreen
 
-// The compiled component CSS lives in our main shadow root (WXT injects it there as
-// a <style>). The strip is Teleported OUT of that shadow into our own host, so we
-// copy the same CSS into the host's shadow to keep the strip styled — self-served
-// from the live DOM, no cross-module plumbing.
-function readMainShadowCss(): string {
-  const root = document.querySelector('say-again-ui')?.shadowRoot
-  if (!root) return ''
-  return Array.from(root.querySelectorAll('style'))
-    .map((s) => s.textContent ?? '')
-    .join('\n')
-}
-
-function ensureStripHost() {
-  const player = props.adapter.getPlayerRoot()
-  if (!player) return
-  if (!stripHostEl) {
-    stripHostEl = document.createElement('div')
-    stripHostEl.setAttribute('data-sayagain-strip', '')
-    // Fill the player box like the native caption container (the player is
-    // position:relative, so inset:0 = the player rect). No document coordinates, no
-    // absolute/fixed switch: the host moves/scrolls/enters-fullscreen WITH the player.
-    // z-index sits in the caption-layer gap (over video, under controls/menus).
-    stripHostEl.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:${STRIP_CAPTION_Z};`
-    const sr = stripHostEl.attachShadow({ mode: 'open' })
-    stripStyleEl = document.createElement('style')
-    stripStyleEl.textContent = readMainShadowCss()
-    sr.appendChild(stripStyleEl)
-    const inner = document.createElement('div')
-    sr.appendChild(inner)
-    mountEl.value = inner
-  }
-  // 5.1 review finding #6: if the host was created before WXT injected the say-again-ui
-  // <style> (readMainShadowCss returned ''), the strip would render unstyled until a
-  // full teardown. Re-copy the CSS the first frame it becomes available (idempotent,
-  // this runs every tick). Mirrors use-control-bar-host's retry guard.
-  if (stripStyleEl && !stripStyleEl.textContent) stripStyleEl.textContent = readMainShadowCss()
-  attachStripHost(player)
-  observePlayer(player)
-  applyStripMetrics()
-}
-
-// Insert / re-insert the host into the player's caption layer. We only act when the
-// host is NOT currently a child of the player (first mount, or YouTube wiped/reparented
-// it) — otherwise we leave it alone, because the z-index (not the exact sibling order)
-// is what stacks the strip over the video and under the UI, so there's no need to fight
-// YouTube over position on every mutation. On (re)insert we place it right AFTER the
-// native caption container (the anchor) so it mirrors the native caption layer; if
-// YouTube hasn't created that container yet (captions never shown), we fall back to
-// appending to the player root — the z-index makes it stack the same. Idempotent, so
-// it's safe to call every frame AND synchronously from the re-attach observer.
-function attachStripHost(player: Element) {
-  if (!stripHostEl || stripHostEl.parentElement === player) return
-  const anchor = props.adapter.getCaptionLayerAnchor()
-  if (anchor && anchor.parentElement === player) anchor.after(stripHostEl)
-  else player.appendChild(stripHostEl)
-}
-
-// --- Synchronous re-attach (no flash) -----------------------------------------
-// YouTube re-renders the player and occasionally wipes foreign children (verified
-// live: one detach on an ad→content swap). A MutationObserver on the player's direct
-// children fires SYNCHRONOUSLY when our host is removed; we re-insert it in the same
-// task, before the browser paints — so the strip never disappears for a frame (the
-// failure mode of the old per-frame rAF re-attach). We watch only the player's own
-// childList (not subtree), so the constant caption-window churn INSIDE the container
-// never triggers it — cheap. Re-pointed if YouTube swaps the player element.
-let reattachObs: MutationObserver | null = null
-let observedPlayer: Element | null = null
-function observePlayer(player: Element) {
-  if (observedPlayer === player) return
-  observedPlayer = player
-  reattachObs?.disconnect()
-  reattachObs = new MutationObserver(() => attachStripHost(player))
-  reattachObs.observe(player, { childList: true })
+// --- Metrics ResizeObserver ---------------------------------------------------
+// The host lifecycle (create / re-attach / teardown) is owned by useCaptionLayerHost. Here
+// we only keep a ResizeObserver pointed at the CURRENT player so the strip's responsive
+// metrics (font + fullscreen inset) recompute when the player resizes (window / theater /
+// fullscreen / video swap). Re-pointed if YouTube swaps the player element.
+let ro: ResizeObserver | null = null
+let metricsPlayer: Element | null = null
+function observeMetrics(player: Element) {
+  if (metricsPlayer === player) return
+  metricsPlayer = player
   ro?.disconnect()
   ro = new ResizeObserver(() => applyStripMetrics())
   ro.observe(player)
@@ -245,10 +191,10 @@ function observePlayer(player: Element) {
 // responsive current-line font (from player width) and the fullscreen side inset.
 // Both are published as CSS custom properties on the host and consumed by the reel.
 // Called on player resize (ResizeObserver: window resize / theater / fullscreen /
-// video swap) and on fullscreenchange — never per frame.
-let ro: ResizeObserver | null = null
+// video swap), on fullscreenchange, and from the clock tick while a player is present.
 function applyStripMetrics() {
-  if (!stripHostEl) return
+  const host = stripHostRef.value
+  if (!host) return
   const player = props.adapter.getPlayerRoot()
   if (!player) return
   const width = player.getBoundingClientRect().width
@@ -256,17 +202,17 @@ function applyStripMetrics() {
   const fullscreen = !!document.fullscreenElement
   // Responsive text: size the whole strip from the player width. SubtitleReel reads
   // --sa-strip-font (current line, neighbours, gaps, pill padding all derive from it).
-  stripHostEl.style.setProperty('--sa-strip-font', `${currentLineFontPx(width)}px`)
+  host.style.setProperty('--sa-strip-font', `${currentLineFontPx(width)}px`)
   // Fullscreen: inset the subzone symmetrically so it narrows + centres, clearing the
   // fullscreen side controls (like/dislike/comment/share). Windowed: 0 (full width).
-  stripHostEl.style.setProperty('--sa-strip-inset', fullscreen ? `${STRIP_FS_SIDE_INSET_PCT}%` : '0px')
+  host.style.setProperty('--sa-strip-inset', fullscreen ? `${STRIP_FS_SIDE_INSET_PCT}%` : '0px')
 }
 
 // --- Live playback clock + floor inputs (rAF) ---------------------------------
 // One rAF drives the karaoke clock and the floor's inputs (video id, native-caption
-// suppression, player presence) and keeps the strip host attached + observed. It NO
-// LONGER positions the strip — that is event-driven (resize / RO / fullscreenchange),
-// so scrolling repositions natively with zero per-frame JS.
+// suppression, player presence) and refreshes the strip's responsive metrics. It NO LONGER
+// positions the strip (event-driven: resize / RO / fullscreenchange) NOR keeps the host
+// attached (useCaptionLayerHost owns that on its own rAF + MutationObserver).
 const tMs = ref(0)
 const hasPlayer = ref(false)
 // The video on screen RIGHT NOW (cheap URL parse via the adapter). Read every
@@ -314,10 +260,11 @@ function tick() {
     const r = root.getBoundingClientRect()
     hasPlayer.value = r.width > 0 && r.height > 0
     if (hasPlayer.value) {
-      // Keep the caption-layer strip host created + mounted + observed (it has its own
-      // synchronous re-attach observer; this per-frame call is an idempotent safety
-      // net). The control-bar pill host is owned by useControlBarHost (its own loop).
-      ensureStripHost()
+      // The strip host itself is created + kept attached by useCaptionLayerHost. Here we
+      // only keep the metrics ResizeObserver on the current player and refresh the strip's
+      // responsive font/inset. The control-bar pill host is owned by useControlBarHost.
+      observeMetrics(root)
+      applyStripMetrics()
     }
   } else {
     hasPlayer.value = false
@@ -665,24 +612,17 @@ onBeforeUnmount(() => {
   document.removeEventListener('mouseup', onDocMouseUp)
   document.removeEventListener('fullscreenchange', onRelayout)
   if (raf) cancelAnimationFrame(raf)
-  reattachObs?.disconnect()
-  reattachObs = null
   ro?.disconnect()
   ro = null
-  observedPlayer = null
+  metricsPlayer = null
   // Drop any lingering hover claim so an unmount-while-hovered can't strand the video paused.
   emit('update:hovered', false)
   // Always restore the native line AND the skip-ahead pill on teardown (SPA nav /
   // unmount), so we never leave YouTube altered with no strip of ours in its place.
   props.adapter.setNativeCaptionsHidden(false)
   props.adapter.setSkipAheadHidden(false)
-  // Remove the caption-layer strip host so it doesn't linger after unmount (SPA nav
-  // re-mounts a fresh one). The control-bar pill host is cleaned up by useControlBarHost
-  // (onScopeDispose).
-  stripHostEl?.remove()
-  stripHostEl = null
-  stripStyleEl = null
-  mountEl.value = null
+  // The caption-layer strip host is removed by useCaptionLayerHost (onScopeDispose), as is
+  // the control-bar pill host by useControlBarHost — nothing to tear down here.
 })
 </script>
 

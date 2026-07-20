@@ -13,7 +13,7 @@
          Same transient banner as the save/limit feedback; self-clears after 3s. -->
     <p v-else-if="uiStore.flashNotice" :class="$style.degraded">{{ uiStore.flashNotice }}</p>
     <!-- Story 5.4: the redesign blue capture popup replaces the MVP PhraseCard. It is
-         Teleported INTO a caption-layer host inside #movie_player (usePlayerOverlayHost)
+         Teleported INTO a caption-layer host inside #movie_player (useCaptionLayerHost)
          so it centres over the video above the subtitle, follows fullscreen/scroll, and
          sits ABOVE the native chrome (it's an interaction surface). Both capture paths —
          the native caption line AND the rolling strip — set `selectedPhrase`, so both
@@ -186,7 +186,7 @@ import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue
 import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
 import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
-import { usePlayerOverlayHost } from '../../lib/player-ui/use-player-overlay-host'
+import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import {
@@ -326,7 +326,7 @@ function onStripCapture(phrase: SelectedPhrase) {
 // The popup lives in a caption-layer host inside #movie_player so it centres over the
 // video and follows fullscreen; z 9000 keeps it above the strip and the native chrome
 // (it's an interaction surface, unlike the under-chrome strip).
-const { mountEl: popupMountEl } = usePlayerOverlayHost(adapter, {
+const { mountEl: popupMountEl } = useCaptionLayerHost(adapter, {
   zIndex: 9000,
   attr: 'data-sayagain-popup',
 })
@@ -335,7 +335,7 @@ const { mountEl: popupMountEl } = usePlayerOverlayHost(adapter, {
 // popup host so the top-center notice and the centred capture popup never share a node
 // or fight for z-order. Under the popup (8500 < 9000): the popup is the interaction
 // surface, the banner is just a notice.
-const { mountEl: bannerMountEl } = usePlayerOverlayHost(adapter, {
+const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
   zIndex: 8500,
   attr: 'data-sayagain-banner',
 })

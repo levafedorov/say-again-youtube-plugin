@@ -86,6 +86,7 @@
               :value="otp[idx]"
               @input="onOtpInput($event, idx)"
               @keydown="onOtpKeydown($event, idx)"
+              @paste="onOtpPaste"
             />
           </div>
           <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('confirmCode')">
@@ -120,6 +121,7 @@
               :value="otp[idx]"
               @input="onOtpInput($event, idx)"
               @keydown="onOtpKeydown($event, idx)"
+              @paste="onOtpPaste"
             />
           </div>
           <div :class="$style.fldwrap">
@@ -292,6 +294,21 @@ function onOtpKeydown(e: KeyboardEvent, idx: number) {
   if (e.key === 'Backspace' && !otp.value[idx] && idx > 0) {
     siblingInput(e.target as HTMLElement, idx - 1)?.focus()
   }
+}
+// Paste the WHOLE code at once (the user copies "123456" and pastes into any box). Pull the
+// digits out of the pasted text and spread them across the boxes from the first one, instead
+// of the browser's default that would drop only a single digit into the one box. Prevent the
+// default so no stray `input` event double-handles it.
+function onOtpPaste(e: ClipboardEvent) {
+  e.preventDefault()
+  const digits = (e.clipboardData?.getData('text') ?? '').replace(/\D/g, '').slice(0, otp.value.length)
+  if (!digits) return
+  const next = ['', '', '', '', '', '']
+  for (let i = 0; i < digits.length; i++) next[i] = digits[i]
+  otp.value = next
+  code.value = otp.value.join('') // expose the joined code to the parent's v-model
+  // Move focus to the last filled box (or the last box when the code is complete).
+  siblingInput(e.target as HTMLElement, Math.min(digits.length, otp.value.length) - 1)?.focus()
 }
 
 // Reset the OTP whenever we leave/enter a code screen so switching states in the

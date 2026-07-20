@@ -61,6 +61,10 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     return this.getVideo()?.currentTime ?? 0
   }
 
+  getPlaybackRate(): number {
+    return this.getVideo()?.playbackRate ?? 1
+  }
+
   seekTo(timestamp: number): boolean {
     try {
       const v = this.getVideo()

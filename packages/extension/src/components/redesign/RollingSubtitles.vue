@@ -445,6 +445,10 @@ watch(
   (on) => {
     props.adapter.setNativeCaptionsHidden(on)
     if (on) strippedThisVideo.value = true
+    // When the strip stops drawing (ad / CC off / recs panel / video swap) while the cursor
+    // was over it, Vue removes the reel WITHOUT firing mouseleave — so the parent's
+    // `stripHovered` would stay true and hold the video paused forever. Clear it explicitly.
+    if (!on) emit('update:hovered', false)
   },
   { immediate: false },
 )
@@ -644,6 +648,8 @@ onBeforeUnmount(() => {
   ro?.disconnect()
   ro = null
   observedPlayer = null
+  // Drop any lingering hover claim so an unmount-while-hovered can't strand the video paused.
+  emit('update:hovered', false)
   // Always restore the native line AND the skip-ahead pill on teardown (SPA nav /
   // unmount), so we never leave YouTube altered with no strip of ours in its place.
   props.adapter.setNativeCaptionsHidden(false)

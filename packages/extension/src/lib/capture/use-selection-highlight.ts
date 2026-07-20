@@ -103,7 +103,12 @@ export function useSelectionHighlight(getHost: () => HTMLElement | null | undefi
 
   function update(): void {
     const host = getHost()
-    if (!host) return
+    // Host gone (strip yielded mid-selection) → drop any held pe:auto/cursor + plaques so
+    // nothing is left in a dirty state if that host ever returns.
+    if (!host) {
+      clear()
+      return
+    }
     const sel = selectionOf(host)
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       clear()

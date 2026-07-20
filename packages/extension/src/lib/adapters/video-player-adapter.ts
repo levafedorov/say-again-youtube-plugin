@@ -7,6 +7,9 @@ export interface VideoInfo {
 
 export interface VideoPlayerAdapter {
   getCurrentTime(): number
+  /** The video's current playback rate (1 = normal). Loop/replay divide the nominal segment
+   *  length by this to get real wall-clock time (getCurrentTime advances at the rate). */
+  getPlaybackRate(): number
   seekTo(timestamp: number): boolean
   getCurrentVideoInfo(): VideoInfo
   navigateTo(url: string, timestamp: number): void

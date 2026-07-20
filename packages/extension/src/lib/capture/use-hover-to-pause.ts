@@ -57,10 +57,10 @@ export function useHoverToPause(
 
   // Single point that brings the player in line with shouldHoldPaused(), keeping the AC-6
   // guard: only resume what WE paused (pausedByHover), never the user's pause. Resume is
-  // IMMEDIATE — no debounce: moving the cursor between subtitle lines no longer crosses a
-  // non-hover gap, because the strip's reel (lines + the gaps between them) is one hover
-  // zone now (SubtitleReel `.reel` pointer-events:auto), so `extraInside` stays true across
-  // the whole strip and there's nothing to bridge.
+  // IMMEDIATE — no debounce. Each strip line carries a transparent vertical border
+  // (SubtitleReel `.line`) that makes the gap ABOVE/BELOW the text hittable, so a cursor
+  // moving between lines over the text keeps `extraInside` true. (Off to the side of the
+  // text the band is click-through by design, so hover ends there — that's intended.)
   function reconcile() {
     if (shouldHoldPaused()) {
       if (!pausedByHover && !adapter.isPaused()) {

@@ -29,8 +29,10 @@ function runFrame() {
 
 function fakeAdapter() {
   let t = 0
+  let rate = 1
   return {
     getCurrentTime: () => t,
+    getPlaybackRate: () => rate,
     seekTo: vi.fn((s: number): boolean => {
       t = s
       return true
@@ -39,6 +41,9 @@ function fakeAdapter() {
     play: vi.fn((): boolean => true),
     setTime: (s: number) => {
       t = s
+    },
+    setRate: (r: number) => {
+      rate = r
     },
   }
 }
@@ -135,6 +140,28 @@ describe('useLoop', () => {
       // After the safety window ((5-2)*1000 + 1500 slack) ownership is released, so it can't
       // strand `active` (and the hover-to-pause suppression) true forever.
       vi.advanceTimersByTime(3000 + 1500)
+      expect(loop.active.value).toBe(false)
+
+      scope.stop()
+    })
+
+    it('scales the safety window by the playback rate (slow speed does not trip it mid-segment)', () => {
+      const adapter = fakeAdapter()
+      adapter.setRate(0.5) // half speed → a 3s segment takes 6s of real time
+      const scope = effectScope()
+      const loop = scope.run(() => useLoop(adapter))!
+
+      loop.replay(2, 5)
+      adapter.setTime(3)
+      runFrame()
+
+      // At the rate-1 window (4500ms) it must NOT have stopped yet — the segment is only
+      // half-played in real time.
+      vi.advanceTimersByTime(4500)
+      expect(loop.active.value).toBe(true)
+
+      // Past the real window ((5-2)*1000 / 0.5 + 1500 = 7500ms) it releases.
+      vi.advanceTimersByTime(7500 - 4500 + 1)
       expect(loop.active.value).toBe(false)
 
       scope.stop()

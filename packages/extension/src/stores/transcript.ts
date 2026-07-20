@@ -44,13 +44,16 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // tOffsetMs), so a whole run of words shares a single start time. (A plain "words > cues"
   // test wrongly reads a multi-word block as per-word.) So count DISTINCT word start times:
   // a per-word track has roughly one per word; a block track has far fewer (one per block).
-  // Require most words to carry a distinct time — otherwise it's line-level, and the strip
-  // draws the block plainly with NO karaoke pill.
+  // Require the VAST majority of words to carry a distinct time — real ASR is ~1.0 distinct
+  // per word, whereas any block/manual track is well below. The bar is 0.8 (not 0.5): a
+  // manual track with 2 words per seg would sit at exactly 0.5, so 0.5 misread it as
+  // per-word (karaoke pill on a shared time). Otherwise it's line-level — the strip draws
+  // the block plainly with NO karaoke pill.
   const perWord = computed(() => {
     const w = words.value
     if (w.length === 0 || cues.value.length === 0) return false
     const distinctStarts = new Set(w.map((x) => x.startMs)).size
-    return distinctStarts >= w.length * 0.5
+    return distinctStarts >= w.length * 0.8
   })
 
   function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {

@@ -27,6 +27,7 @@
         :translation-state="captureTranslationState"
         :translation="captureTranslation"
         :limit="captureLimit"
+        :limit-count="FREE_CARD_LIMIT"
         :looping="loopActive"
         :saved="cardSaved"
         :precise-timing="capturePreciseTiming"
@@ -809,6 +810,9 @@ async function onSave() {
   // At the cap: no write. The PlayerBanner 'limit' state (driven by atLimit) already
   // carries the "You've saved 100 cards" notice, and the popup itself shows it too.
   if (phrasesStore.atLimit) return
+  // Bind the result to THIS phrase: if the user captures a new phrase during the save
+  // `await`, the completing save must not mark the (different) current card as saved.
+  const target = selectedPhrase.value
   saving = true
   try {
     // Build snapshot from the current translation state at save time (AC 3 + 4).
@@ -819,7 +823,10 @@ async function onSave() {
       status: tState.status === 'done' ? 'done' : 'pending',
       lang: settingsStore.nativeLanguage,
     }
-    await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo(), snapshot)
+    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot)
+    // The selection moved on during the await → the saved card is gone; don't touch the new
+    // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
+    if (selectedPhrase.value !== target) return
     // Success → raise the 'saved' banner. Set BEFORE clearSelection() (which fires the
     // selectedPhrase watcher → clearSaveFeedback); bannerSaved is intentionally outside
     // that reset path, so — unlike the old "Saved." banner — it survives the flush and

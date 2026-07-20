@@ -26,7 +26,7 @@ const MIN_PLAY_SEC = 0.15
 const SAFETY_SLACK_MS = 1500
 
 export function useLoop(
-  adapter: Pick<VideoPlayerAdapter, 'getCurrentTime' | 'seekTo' | 'pause' | 'play'>,
+  adapter: Pick<VideoPlayerAdapter, 'getCurrentTime' | 'seekTo' | 'pause' | 'play' | 'getPlaybackRate'>,
 ): {
   active: Ref<boolean>
   looping: Ref<boolean>
@@ -69,6 +69,15 @@ export function useLoop(
     }
   }
 
+  // Real (wall-clock) ms to play the segment at the CURRENT playback rate: getCurrentTime()
+  // advances at the rate, so a 3s segment at 0.5× takes 6s of real time. Timers are
+  // real-time, so any real-time budget (the safety net, the loop's silent gap) must divide
+  // the nominal length by the rate — otherwise slow playback trips the safety mid-segment.
+  function segmentRealMs(): number {
+    const rate = adapter.getPlaybackRate() || 1
+    return Math.max(0, (endSec - startSec) * 1000) / rate
+  }
+
   function armSafety() {
     clearSafety()
     safetyTimer = setTimeout(
@@ -79,7 +88,7 @@ export function useLoop(
         // leave it paused; if it ended, there's nothing to resume).
         if (active.value && !inGap) stop()
       },
-      Math.max(0, (endSec - startSec) * 1000) + SAFETY_SLACK_MS,
+      segmentRealMs() + SAFETY_SLACK_MS,
     )
   }
 
@@ -105,7 +114,8 @@ export function useLoop(
         cancelRaf()
         return
       }
-      // Loop: hold a silent gap the same length as the segment, then replay from the start.
+      // Loop: hold a silent gap the same REAL length as the segment took to play (rate-
+      // scaled), then replay from the start.
       inGap = true
       gapTimer = setTimeout(
         () => {
@@ -116,7 +126,7 @@ export function useLoop(
             armSafety() // a fresh play pass
           }
         },
-        Math.max(0, (endSec - startSec) * 1000),
+        segmentRealMs(),
       )
     }
     raf = requestAnimationFrame(tick)

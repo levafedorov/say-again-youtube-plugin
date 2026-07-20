@@ -130,6 +130,25 @@ export default defineContentScript({
     // timedtext fetch (see the off→on toggle below). One tick is enough for YouTube
     // to treat it as a genuine track change and re-request the body.
     const AUTO_CAPTIONS_TOGGLE_MS = 60
+
+    // While a YouTube ad is on screen the player's caption state — its tracklist, its
+    // current track, and the CC button — belongs to the AD, not the real video. Touching
+    // captions now would (1) select the AD's language track, which then lingers on the real
+    // video once the ad ends (e.g. a Czech ad on an English video → subtitles stuck Czech),
+    // and (2) flip the CC button off→on repeatedly, because the real video's timedtext body
+    // never lands during the ad so the self-verifying toggle keeps retrying — a visible
+    // flicker. So auto-enable HOLDS OFF until the ad ends. YouTube stamps these classes on
+    // #movie_player for the whole ad (pre/mid/post-roll); mirror the isolated adapter's
+    // isAdPlaying signal here in the MAIN world.
+    const AD_PLAYER_CLASSES = ['ad-showing', 'ad-interrupting']
+    const adShowing = (): boolean => {
+      const el = document.getElementById('movie_player')
+      return !!el && AD_PLAYER_CLASSES.some((c) => el.classList.contains(c))
+    }
+    // Ad breaks can be long (a 15-30s pre-roll, or back-to-back mid-rolls), so the ad-wait
+    // gets its OWN generous budget, kept SEPARATE from the tracklist-retry tries below so a
+    // long ad never exhausts them: ~120s (480 × AUTO_CAPTIONS_RETRY_MS) before we give up.
+    const AUTO_CAPTIONS_MAX_AD_WAITS = 480
     // Videos with a force-fetch toggle currently in progress (retry loop polling for
     // the player, or the off→on gap pending). SHORT in-flight guard only: it stops a
     // duplicate `request-auto-captions` within the SAME mount from starting a second
@@ -223,11 +242,22 @@ export default defineContentScript({
       }, AUTO_CAPTIONS_TOGGLE_MS)
     }
 
-    const autoEnableCaptions = (videoId: string, tries: number): void => {
+    const autoEnableCaptions = (videoId: string, tries: number, adWaits = 0): void => {
       // The user navigated away mid-retry — abandon this loop; the new video's mount
       // will issue its own request.
       if (videoId && pageVideoId() !== videoId) {
         autoEnableInFlight.delete(videoId)
+        return
+      }
+      // Hold off entirely while an ad is playing — act only on the REAL video's caption
+      // state (see AD_PLAYER_CLASSES). Poll on the SEPARATE ad-wait budget so a long ad
+      // break doesn't burn the tracklist-retry tries; give up if the ad flag never clears.
+      if (adShowing()) {
+        if (adWaits + 1 < AUTO_CAPTIONS_MAX_AD_WAITS) {
+          setTimeout(() => autoEnableCaptions(videoId, tries, adWaits + 1), AUTO_CAPTIONS_RETRY_MS)
+        } else {
+          autoEnableInFlight.delete(videoId)
+        }
         return
       }
       const retry = (): void => {

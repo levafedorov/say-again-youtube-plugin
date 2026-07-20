@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
   mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent);
 }
 
-/* Hide the browser's hard-blue selection INSIDE the strip only — useSelectionHighlight
+/* Hide the browser's hard-blue selection INSIDE the strip only — useSelectionOverlay
    draws its own soft, rounded blue plaque instead (::selection can't be rounded/padded).
    Scoped to .subzone so it never touches selections in the sidebar / capture card / rest of
    the page. `color: inherit` keeps the text colour unchanged under the selection. */

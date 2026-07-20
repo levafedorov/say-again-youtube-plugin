@@ -74,11 +74,11 @@ import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
-import { useSelectionHighlight } from '../../lib/capture/use-selection-highlight'
+import { useSelectionOverlay } from '../../lib/capture/use-selection-overlay'
 import { computeLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
-import type { SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
+import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 
 const props = withDefaults(
   defineProps<{
@@ -106,10 +106,10 @@ const emit = defineEmits<{
 const reelRef = ref<InstanceType<typeof SubtitleReel> | null>(null)
 const offLive = ref(false)
 
-// Draw our own soft-blue rounded highlight behind a drag-selection (the strip CSS makes the
-// native ::selection transparent). Self-contained — see use-selection-highlight; anchored to
-// the reel's selectable zone.
-useSelectionHighlight(() => reelRef.value?.zoneEl)
+// Draw our own soft-blue rounded highlight over a drag-selection (the strip CSS makes the
+// native ::selection transparent) AND hold the strip pointer-active while the selection is
+// live. Self-contained — see use-selection-overlay; anchored to the reel's selectable zone.
+useSelectionOverlay(() => reelRef.value?.zoneEl)
 
 // --- Strip host (SPIKE — mounted into the player's CAPTION LAYER) --------------
 // A shadow host that carries the strip, inserted INSIDE #movie_player as a sibling
@@ -586,7 +586,7 @@ function selectedTimestampSec(text: string): number {
   if (ms !== undefined) return ms / 1000
   const cueStart = cueStarts.value[currentIndex.value]
   if (cueStart !== undefined) return cueStart / 1000
-  return Math.max(0, props.adapter.getCurrentTime() - 0.75)
+  return Math.max(0, props.adapter.getCurrentTime() - FALLBACK_HEAD_START_SEC)
 }
 
 function onDocMouseUp() {

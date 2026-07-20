@@ -333,7 +333,7 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
     expect(b).not.toBeNull()
 
     // Hold a drag across "alpha bravo" — the custom highlight (soft-blue plaques drawn by
-    // useSelectionHighlight, NOT the native ::selection) appears while the selection is live.
+    // useSelectionOverlay, NOT the native ::selection) appears while the selection is live.
     await page.mouse.move(a!.x + 2, a!.y + a!.height / 2)
     await page.mouse.down()
     await page.mouse.move(b!.x + b!.width - 2, b!.y + b!.height / 2, { steps: 6 })

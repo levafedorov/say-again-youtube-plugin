@@ -892,7 +892,7 @@ function onOutsideClick(e: MouseEvent) {
   if (!selectedPhrase.value) return
   // "Ours" = our main shadow host OR ANY of our teleported player hosts — the capture
   // popup (data-sayagain-popup), the rolling-subtitle strip (data-sayagain-strip), and
-  // the strip's "↓ Now" control (data-sayagain-ctrl). All are Teleported OUT of
+  // the strip's "↓ Now" control (data-sayagain-ctrl-host). All are Teleported OUT of
   // say-again-ui into the player, so a click on them would otherwise read as "outside"
   // and dismiss the card the user is interacting with (5.1 review finding #4 — clicking
   // the strip or ↓ Now while a capture card is open must NOT close it). Matching the

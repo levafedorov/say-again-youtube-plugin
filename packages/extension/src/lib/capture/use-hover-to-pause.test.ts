@@ -55,9 +55,6 @@ function makeAdapter(opts: { paused?: boolean } = {}) {
     getCurrentVideoInfo: () => ({ platform: 'youtube', videoId: '', videoTitle: '', videoUrl: '' }),
     navigateTo: () => {},
     getPlayerRoot: () => null,
-    getCaptionSegment: () => null,
-    isCaptionSegment: () => false,
-    findCaptionSegments: () => [],
     getSubtitleSelectableCss: () => '',
   }
   return adapter as typeof adapter & VideoPlayerAdapter

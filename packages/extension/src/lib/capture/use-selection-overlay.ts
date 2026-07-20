@@ -58,7 +58,7 @@ function mergeRowRects(rects: DOMRect[]): Plaque[] {
   return rows
 }
 
-export function useSelectionHighlight(getHost: () => HTMLElement | null | undefined): void {
+export function useSelectionOverlay(getHost: () => HTMLElement | null | undefined): void {
   let layer: HTMLDivElement | null = null
   // The host whose pe/cursor we overrode while a selection was live, so we can revert it.
   let heldHost: HTMLElement | null = null

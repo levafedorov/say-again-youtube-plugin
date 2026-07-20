@@ -313,18 +313,6 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     return !!elementFor(node)?.closest(CAPTION_CONTAINER_SELECTOR)
   }
 
-  getCaptionSegment(node: Node | null): Element | null {
-    return elementFor(node)?.closest(CAPTION_SEGMENT_SELECTOR) ?? null
-  }
-
-  isCaptionSegment(node: Node): boolean {
-    return node instanceof Element && node.classList.contains(CAPTION_SEGMENT_CLASS)
-  }
-
-  findCaptionSegments(root: ParentNode): Element[] {
-    return Array.from(root.querySelectorAll(CAPTION_SEGMENT_SELECTOR))
-  }
-
   getSubtitleSelectableCss(): string {
     return `
     ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }

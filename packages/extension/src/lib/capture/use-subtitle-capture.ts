@@ -11,8 +11,10 @@ export interface SelectedPhrase {
 }
 
 // Used only when the timing source has no answer (transcript not yet loaded,
-// word not indexed). currentTime − this lands roughly near the phrase.
-const FALLBACK_HEAD_START_SEC = 0.75
+// word not indexed). currentTime − this lands roughly near the phrase. Exported so the
+// rolling strip's own last-resort replay time (RollingSubtitles) uses the SAME head-start
+// instead of a second hardcoded 0.75.
+export const FALLBACK_HEAD_START_SEC = 0.75
 
 export function useSubtitleCapture(
   adapter: VideoPlayerAdapter,

@@ -76,6 +76,22 @@ test.describe('player notice banner (6.1)', () => {
     await expect(page.getByText('saved on your device')).toBeVisible()
   })
 
+  test('an anonymous user whose translate fails offline sees a plain "Offline" notice', async ({ openWatch, context, request }) => {
+    // Anonymous (no session). A native language is set so a selection translates instead
+    // of opening the first-run window; the backend 503s so the translate fails offline.
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await configureBackend(request, { translate: { mode: 'unavailable' } })
+    const page = await openWatch('youtube-watch-player')
+    await postTranscript(page) // suppress the higher-priority no-subtitles notice
+
+    await selectCaption(page)
+
+    // Plain "Offline" — NOT the signed-in "saved on your device" cloud framing (an anon
+    // never syncs to the cloud, online or off).
+    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    await expect(page.getByText('saved on your device')).toHaveCount(0)
+  })
+
   test('a video with no transcript shows the "no-subtitles" notice, dismissible', async ({ openWatch }) => {
     // A player with a <video> but no captions and no timedtext body → captured stays
     // false; after the settle delay the notice appears.

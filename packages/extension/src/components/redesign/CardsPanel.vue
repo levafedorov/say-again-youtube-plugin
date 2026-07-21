@@ -197,6 +197,10 @@
           <span :class="$style.spacer" />
           <span :class="$style.footNote"><IconCloudOff :size="13" />Not synced</span>
         </template>
+        <template v-else-if="footerStatus === 'offline-anon'">
+          <span :class="$style.spacer" />
+          <span :class="$style.footNote"><IconCloudOff :size="13" />Offline</span>
+        </template>
         <template v-else-if="!isEmpty && !pro">
           <span :class="$style.spacer" />
           <button type="button" :class="$style.goPro" @click="emit('goPro')">
@@ -247,7 +251,7 @@ export interface CardsPanelCard {
   failed?: boolean
 }
 
-export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline'
+export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline' | 'offline-anon'
 export type EmptyReason = 'onboarding' | 'inVideo'
 // 'loading' = the session/profile is still resolving (initial pull or a post-upgrade
 // activation) — show a spinner instead of flashing Sign in → profile.

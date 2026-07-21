@@ -243,6 +243,7 @@ states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-
 | 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. |
 | 5.3 › footer limit: "You've saved 100 cards" even with a transcript | 100 cards + a transcript → the `limit` status beats `auto`; footer shows the limit line. |
 | 5.3 › footer offline: signed-in + unreachable profile → "Not synced" | Signed-in user, `GET /profile` 503 (read-only), transcript present, under limit → footer shows "Not synced". |
+| 5.3 › footer offline: anonymous + failed translate → plain "Offline" | Anonymous user, `translate: unavailable` (503), a selection translates and fails, transcript present, under limit → footer shows a plain "Offline" (NOT "Not synced" — an anon never syncs). |
 | 5.3 › empty + filter ON → "No cards from this video" | No cards + the filter on → the "none in this video" empty hint. |
 | 5.3 › empty + filter OFF → "Your saved cards will be here" | No cards + the filter off → the onboarding empty hint. |
 | 5.2/5.3 › many cards: footer stays on screen and the list scrolls | 30 cards → the footer stays within the viewport (not pushed off-screen) and the card list is the scroll container. |
@@ -255,6 +256,7 @@ One notice at a time inside the player, chosen by fixed priority: saved → limi
 | player-banner › a Save raises the "Saved!" notice, which auto-hides (~2s) | After a real Save the PlayerBanner 'saved' notice paints, then self-dismisses. |
 | player-banner › at the 100-card cap the "limit" notice offers Go Pro | Seeding 100 cards (`atLimit`) → "You've saved 100 cards" + a Go Pro button. |
 | player-banner › a signed-in user whose profile is unreachable sees the "offline" notice | `seedSignedIn` + `profileGet: unavailable` (read-only) + a posted transcript (suppresses no-subtitles) → "…saved on your device". |
+| player-banner › an anonymous user whose translate fails offline sees a plain "Offline" notice | Anonymous + `translate: unavailable` (503) + a native language → a selection translates and fails → a plain "Offline" banner (NOT the signed-in "saved on your device" — an anon never syncs). |
 | player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
 
 ### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`

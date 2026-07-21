@@ -49,10 +49,17 @@
           </span>
         </template>
 
-        <!-- offline: passive info, nothing broken. -->
+        <!-- offline (signed-in): passive info, nothing broken; cards sync when back online. -->
         <template v-else-if="status === 'offline'">
           <IconCloudOff :size="16" :class="$style.gray" />
           <span :class="$style.txt">Offline — saved on your device</span>
+        </template>
+
+        <!-- offline-anon: an anonymous user never syncs to the cloud, so their offline
+             notice is a plain "Offline" (no cloud "saved on your device" framing). -->
+        <template v-else-if="status === 'offline-anon'">
+          <IconCloudOff :size="16" :class="$style.gray" />
+          <span :class="$style.txt">Offline</span>
         </template>
 
         <!-- saved: success, auto-hides after ~2s. -->
@@ -83,6 +90,7 @@ export type BannerStatus =
   | 'no-subtitles'
   | 'limit'
   | 'offline'
+  | 'offline-anon'
   | 'saved'
   | 'activating-pro'
   | 'session-lost'

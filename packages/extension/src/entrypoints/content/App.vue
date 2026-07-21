@@ -378,6 +378,25 @@ const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
 //   offline       — a signed-in user whose profile is unreachable (read-only)
 // null → nothing renders. Each condition auto-clears when its underlying state flips,
 // so the banner follows real store state with no manual teardown.
+// Offline signal, unified across both audiences (offline-plan #4). A signed-in user's
+// offline state comes from settingsStore.editable (GET /profile unreachable). An
+// anonymous user has no profile, so their only backend touchpoint is /translate — a
+// translate that fails because the backend is unreachable (network error / 503) marks
+// them offline, surfacing the SAME "Offline — saved on your device" banner + "Not
+// synced" footer a signed-in user gets. Cleared on the next successful translate.
+const translateOffline = ref(false)
+watch(
+  () => translationState.value,
+  (st) => {
+    if (st.status === 'done') translateOffline.value = false
+    else if (st.status === 'error' && (st.code === 'network_error' || st.code === 'service_unavailable'))
+      translateOffline.value = true
+  },
+)
+const isOffline = computed(() =>
+  authStore.signedIn ? !settingsStore.editable : translateOffline.value,
+)
+
 const bannerStatus = computed<BannerStatus | null>(() => {
   if (bannerSaved.value) return 'saved'
   // An involuntary sign-out (dead refresh token) — the app can't recover on its own, so
@@ -388,7 +407,9 @@ const bannerStatus = computed<BannerStatus | null>(() => {
   if (activatingPro.value) return 'activating-pro'
   if (phrasesStore.atLimit) return 'limit'
   if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
-  if (authStore.signedIn && !settingsStore.editable) return 'offline'
+  // Anonymous users never sync to the cloud, so their offline notice is a plain
+  // "Offline" (no "saved on your device" cloud framing — that's the signed-in variant).
+  if (isOffline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
   return null
 })
 
@@ -560,7 +581,9 @@ const cardsAvatarLabel = computed(() =>
 const cardsFooterStatus = computed<FooterStatus>(() => {
   if (phrasesStore.atLimit) return 'limit'
   if (!transcriptStore.captured) return 'subtitles'
-  if (authStore.signedIn && !settingsStore.editable) return 'offline'
+  // Signed-in offline → "Not synced" (cards will sync when back online); anonymous
+  // offline → a plain "Offline" (an anon never syncs, so "Not synced" would mislead).
+  if (isOffline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
   return 'auto'
 })
 

@@ -46,6 +46,7 @@
           <button class="btn" :class="{ active: footer === 'limit' }" @click="footer = 'limit'">limit</button>
           <button class="btn" :class="{ active: footer === 'subtitles' }" @click="footer = 'subtitles'">subtitles</button>
           <button class="btn" :class="{ active: footer === 'offline' }" @click="footer = 'offline'">offline</button>
+          <button class="btn" :class="{ active: footer === 'offline-anon' }" @click="footer = 'offline-anon'">offline-anon</button>
         </div>
         <div class="rowctl">
           <span class="lbl">plan:</span>
@@ -162,6 +163,7 @@
           <button class="btn" :class="{ active: banner === 'limit' }" @click="setBanner('limit')">limit</button>
           <button class="btn" :class="{ active: banner === 'activating-pro' }" @click="setBanner('activating-pro')">activating</button>
           <button class="btn" :class="{ active: banner === 'offline' }" @click="setBanner('offline')">offline</button>
+          <button class="btn" :class="{ active: banner === 'offline-anon' }" @click="setBanner('offline-anon')">offline-anon</button>
           <button class="btn" :class="{ active: banner === 'session-lost' }" @click="setBanner('session-lost')">session-lost</button>
           <button class="btn" :class="{ active: banner === 'saved' }" @click="setBanner('saved')">saved</button>
           <button class="btn" :class="{ active: banner === null }" @click="setBanner(null)">hide</button>
@@ -579,7 +581,8 @@ const cardsDescription = computed(() => {
     auto: 'count + Go Pro',
     limit: "you've saved 100 + Go Pro",
     subtitles: 'no subtitles here',
-    offline: 'offline',
+    offline: 'not synced (signed-in)',
+    'offline-anon': 'offline (anonymous)',
   }
   return `Account: ${who} · cards: ${cardTxt[cardMode.value]} · footer: ${st[footer.value]}.`
 })
@@ -611,7 +614,8 @@ const bannerDescription = computed(() => {
     'no-subtitles': 'No subtitles (amber = attention) — the main blocker; without CC you can\'t capture.',
     limit: 'Limit (amber + a blue Go Pro action) — same wording as the panel footer.',
     'activating-pro': 'Activating (blue spinner) — a Go Pro checkout is being confirmed; the poll waits for the webhook to flip the account to Pro.',
-    offline: 'Offline (gray = passive info) — nothing broken, sync catches up.',
+    offline: 'Offline — signed-in (gray = passive info) — "saved on your device", cards sync when back online.',
+    'offline-anon': 'Offline — anonymous (gray) — a plain "Offline" (an anon never syncs to the cloud, so no "saved on your device" framing).',
     'session-lost': 'Session lost (amber + a blue Sign in action + dismiss) — an involuntary sign-out (dead refresh token); the one case the app can\'t recover from on its own.',
     saved: 'Saved (green = success) — a short confirmation.',
   }

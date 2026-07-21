@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { seedCards, makeCards, makeCard, seedSignedIn, configureBackend, readCards } from './helpers'
+import { seedCards, makeCards, makeCard, seedSignedIn, seedSettings, configureBackend, readCards, dragSelectCaption } from './helpers'
 
 // Stories 5.2 / 5.3 — the redesign's control-bar "Cards" button + the slide-in
 // CardsPanel it toggles. The button is Teleported into YouTube's player chrome by
@@ -196,6 +196,25 @@ test.describe('CardsPanel — footer states (5.3)', () => {
     await openPanel(page)
 
     await expect(page.getByText('Not synced')).toBeVisible()
+  })
+
+  test('offline: an anonymous user whose translate fails sees a plain "Offline" footer', async ({ openWatch, context, request }) => {
+    // Anonymous (no session): the offline signal comes from a failed /translate, not a
+    // profile pull. A native language is set so a selection translates; the backend 503s.
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await configureBackend(request, { translate: { mode: 'unavailable' } })
+    await seedCards(context, makeCards(3)) // under the limit
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await injectTranscript(page) // captured → true, so 'offline' isn't masked by 'no subtitles'
+    await dragSelectCaption(page) // translate fires → 503 → anonymous offline
+    await openPanel(page)
+
+    // Plain "Offline" in the FOOTER — NOT "Not synced" (an anon never syncs). Scope to the
+    // panel host: the player banner (in #movie_player) also reads "Offline" here, which is
+    // correct — both surfaces reflect the same offline state — but would trip strict mode.
+    await expect(page.locator('say-again-ui').getByText('Offline', { exact: true })).toBeVisible()
+    await expect(page.getByText('Not synced')).toHaveCount(0)
   })
 })
 

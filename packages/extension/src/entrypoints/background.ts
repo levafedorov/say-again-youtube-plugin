@@ -124,33 +124,39 @@ async function runSync() {
   }
 }
 
-// First-sign-in merge (Story 3.5): bulk-upload the anonymous local cards and
-// non-destructively fill the cloud profile settings, exactly once per account.
-// Runs on session-established BEFORE steady-state runSync so the once-guard is
-// set and the bulk lands before hydrate. Errors never break sign-in — a failed
-// merge stays un-marked (retries next time) and the SyncEngine outbox flush
-// still uploads the cards idempotently (AC13). Reads local cards/settings
-// directly (not secret, T-26); the token stays inside the worker (NFR13).
-async function runMergeOnce() {
+// Sign-in merge (Story 3.5 + 2026-07-21 data-loss fix): bulk-upload the local cards
+// and (on the first merge only) non-destructively fill the cloud profile settings.
+// Runs BEFORE steady-state runSync so the bulk lands before hydrate. `reuploadIfMerged`
+// is true only on an actual sign-in — there the cards are re-uploaded every time so
+// signed-out / bulk-imported cards reach the cloud before the authoritative hydrate
+// (align-on-403) can wipe them; on a worker revival it's the old cheap no-op once
+// merged. Errors never break sign-in — a failed merge stays un-marked (retries next
+// time) and the SyncEngine outbox flush still uploads the cards idempotently (AC13).
+// Reads local cards/settings directly (not secret, T-26); the token stays inside the
+// worker (NFR13).
+async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
   try {
-    const result = await runMerge({
-      getSession: () => authSessionRepo.getSession(),
-      hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
-      markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
-      getLocalCards: () => cardsRepo.getAll(),
-      getLocalSettings: () => settingsRepo.getSettings(),
-      // Route the merge's authenticated calls through the same refresh wrapper
-      // (AC12) — the "NO token refresh — Story 3.6" note in merge-api is now here.
-      bulkUploadCards: (_token, cards) =>
-        runAuthorized(authedRequestDeps, (token) => bulkUploadCards(apiDeps, token, cards)),
-      mergeProfileSettings: (_token, settings) =>
-        runAuthorized(authedRequestDeps, (token) => mergeProfileSettings(apiDeps, token, settings)),
-    })
+    const result = await runMerge(
+      {
+        getSession: () => authSessionRepo.getSession(),
+        hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
+        markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
+        getLocalCards: () => cardsRepo.getAll(),
+        getLocalSettings: () => settingsRepo.getSettings(),
+        // Route the merge's authenticated calls through the same refresh wrapper
+        // (AC12) — the "NO token refresh — Story 3.6" note in merge-api is now here.
+        bulkUploadCards: (_token, cards) =>
+          runAuthorized(authedRequestDeps, (token) => bulkUploadCards(apiDeps, token, cards)),
+        mergeProfileSettings: (_token, settings) =>
+          runAuthorized(authedRequestDeps, (token) => mergeProfileSettings(apiDeps, token, settings)),
+      },
+      opts,
+    )
     if (result.status === 'failed') {
-      console.warn('[SayAgain] first-sign-in merge failed; will retry on next sign-in')
+      console.warn('[SayAgain] sign-in merge failed; will retry on next sign-in')
     }
   } catch (err) {
-    console.error('[SayAgain] first-sign-in merge threw', err)
+    console.error('[SayAgain] sign-in merge threw', err)
   }
 }
 
@@ -313,9 +319,11 @@ export default defineBackground(() => {
           broadcastSessionChanged().catch((err) =>
             console.error('[SayAgain] failed to broadcast sign-in', err),
           )
-          // First-sign-in merge runs once per account BEFORE steady-state sync
-          // so the once-guard is set and the bulk upload lands before hydrate.
-          await runMergeOnce()
+          // Sign-in merge runs BEFORE steady-state sync so the bulk upload lands
+          // before hydrate. reuploadIfMerged: this is an ACTUAL sign-in, so re-upload
+          // local cards even for an already-merged account — otherwise cards saved
+          // while signed-out (or bulk-imported) would be wiped by the hydrate below.
+          await runMergeOnce({ reuploadIfMerged: true })
           // Down-sync the profile AFTER the merge fills the cloud from local, so
           // the cache holds the merged settings + real subscription (AC1/AC9).
           await fetchAndCacheProfile()

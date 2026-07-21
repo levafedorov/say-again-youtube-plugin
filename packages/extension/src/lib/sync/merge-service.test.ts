@@ -50,10 +50,41 @@ describe('runMerge', () => {
     expect(deps.markMerged).not.toHaveBeenCalled()
   })
 
-  it('short-circuits when the account already merged (AC6)', async () => {
+  it('short-circuits when the account already merged and not a re-upload pass (AC6)', async () => {
     const deps = makeDeps({ hasMerged: vi.fn(async () => true) })
     expect(await runMerge(deps)).toEqual({ status: 'already-merged' })
     expect(deps.bulkUploadCards).not.toHaveBeenCalled()
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+
+  it('re-upload pass (sign-in): re-uploads cards even when already merged, but skips settings + mark', async () => {
+    // The data-loss fix: on an actual sign-in the cards are re-uploaded so signed-out /
+    // bulk-imported cards reach the cloud before hydrate — but the one-shot settings
+    // merge and the merged mark are NOT touched (would clobber newer cloud settings).
+    const deps = makeDeps({ hasMerged: vi.fn(async () => true) })
+    const result = await runMerge(deps, { reuploadIfMerged: true })
+    expect(result).toEqual({ status: 'merged' })
+    expect(deps.bulkUploadCards).toHaveBeenCalledWith('access-tok', [makeCard(1), makeCard(2)])
+    expect(deps.mergeProfileSettings).not.toHaveBeenCalled()
+    expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+
+  it('re-upload pass on a NOT-yet-merged account still does the full first merge', async () => {
+    const deps = makeDeps() // hasMerged: false
+    const result = await runMerge(deps, { reuploadIfMerged: true })
+    expect(result).toEqual({ status: 'merged' })
+    expect(deps.bulkUploadCards).toHaveBeenCalledWith('access-tok', [makeCard(1), makeCard(2)])
+    expect(deps.mergeProfileSettings).toHaveBeenCalledWith('access-tok', SETTINGS)
+    expect(deps.markMerged).toHaveBeenCalledWith('user-123')
+  })
+
+  it('re-upload pass: a bulk failure on an already-merged account → failed, mark untouched', async () => {
+    const deps = makeDeps({
+      hasMerged: vi.fn(async () => true),
+      bulkUploadCards: vi.fn(async () => ({ ok: false, code: 'service_unavailable' }) as const),
+    })
+    expect(await runMerge(deps, { reuploadIfMerged: true })).toEqual({ status: 'failed' })
+    expect(deps.mergeProfileSettings).not.toHaveBeenCalled()
     expect(deps.markMerged).not.toHaveBeenCalled()
   })
 

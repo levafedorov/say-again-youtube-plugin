@@ -52,8 +52,12 @@ export const usePhrasesStore = defineStore('phrases', () => {
     const card = buildCard(phrase, info, new Date(), snapshot)
     await repo.add(card)
     // Fire-and-forget outbox enqueue (T-26: local write first, cloud sync after).
-    // coalescing happens inside outbox.enqueue — no need to check here.
-    outbox.enqueue({ kind: 'create', card }).catch(() => {})
+    // coalescing happens inside outbox.enqueue — no need to check here. A failure here
+    // means the card may not reach the cloud; log it (the card is safe locally, and the
+    // next sync pass re-derives the outbox from storage) instead of swallowing silently.
+    outbox
+      .enqueue({ kind: 'create', card })
+      .catch((err) => console.warn('[SayAgain] outbox enqueue (create) failed', err))
     // storage.watch in App.vue may have already prepended the card; only update
     // if it hasn't (prevents the duplicate that arises when the watch fires
     // before this line in the same tick).
@@ -64,8 +68,11 @@ export const usePhrasesStore = defineStore('phrases', () => {
 
   async function remove(id: string) {
     await repo.remove(id)
-    // Fire-and-forget outbox enqueue for the delete op.
-    outbox.enqueue({ kind: 'delete', id }).catch(() => {})
+    // Fire-and-forget outbox enqueue for the delete op. Log a failure rather than
+    // swallow it — the local delete already happened; only the cloud sync is at risk.
+    outbox
+      .enqueue({ kind: 'delete', id })
+      .catch((err) => console.warn('[SayAgain] outbox enqueue (delete) failed', err))
     cards.value = cards.value.filter((c) => c.id !== id)
   }
 
@@ -90,7 +97,9 @@ export const usePhrasesStore = defineStore('phrases', () => {
     const stamped = await repo.stampLanguageOnPending(lang)
     for (const card of stamped) {
       // Fire-and-forget, coalesced in the outbox (replaces any pending create(null)).
-      outbox.enqueue({ kind: 'create', card }).catch(() => {})
+      outbox
+        .enqueue({ kind: 'create', card })
+        .catch((err) => console.warn('[SayAgain] outbox enqueue (adopt-language) failed', err))
     }
   }
 

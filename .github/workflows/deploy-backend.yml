@@ -1,0 +1,50 @@
+# Manual backend deploy to Cloud Run (docs/temp/cicd-delivery-plan.md §5.3).
+# Triggered ONLY by the "Run workflow" button in the Actions tab — the button is
+# the prod approval gate. Runtime env vars live on the Cloud Run service and are
+# preserved across deploys; this workflow only swaps the image.
+#
+# One-time setup before the first run (plan §5.2, rollout phase 4):
+#   Repository secret:   GCP_SA_KEY          — deployer service-account key JSON
+#   Repository variables: GCP_PROJECT_ID     — GCP project id
+#                         GCP_REGION         — e.g. europe-west1
+#                         GCP_AR_REPO        — Artifact Registry docker repo name
+#                         CLOUD_RUN_SERVICE  — Cloud Run service name
+name: Deploy backend
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPO }}/backend:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+
+      - name: Push image
+        run: docker push "$IMAGE"
+
+      - name: Deploy to Cloud Run
+        run: >
+          gcloud run deploy ${{ vars.CLOUD_RUN_SERVICE }}
+          --image "$IMAGE"
+          --region ${{ vars.GCP_REGION }}
+          --project ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Smoke test /health
+        run: |
+          URL=$(gcloud run services describe ${{ vars.CLOUD_RUN_SERVICE }} --region ${{ vars.GCP_REGION }} --project ${{ vars.GCP_PROJECT_ID }} --format 'value(status.url)')
+          curl --fail --silent --show-error "$URL/health"

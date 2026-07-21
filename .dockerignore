@@ -1,0 +1,22 @@
+# Secrets must never enter the build context (docs/temp/cicd-delivery-plan.md §3).
+**/.env
+**/.env.*
+!**/.env.example
+*gcp*.json
+*credentials*.json
+google-services-key-*.json
+
+# Build outputs are produced inside the container, never taken from the host.
+node_modules
+**/node_modules
+**/dist
+**/.output
+**/.wxt
+
+# Irrelevant to the backend image.
+.git
+.github
+.claude
+.playwright-mcp
+docs
+packages/extension/e2e

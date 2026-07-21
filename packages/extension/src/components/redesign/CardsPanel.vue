@@ -64,7 +64,9 @@
         </button>
         <div v-if="menuOpen" :class="$style.menu" role="menu">
           <div :class="$style.menuEmail">{{ email }}</div>
-          <!-- Go Pro is hidden for a Pro account — nothing left to upgrade to. -->
+          <!-- Go Pro is hidden for a Pro account — nothing left to upgrade to. For a
+               Pro account we instead offer "Manage subscription" (opens the Stripe
+               Customer Portal in a new tab, where the user can cancel). -->
           <template v-if="!pro">
             <div :class="$style.msep" />
             <button
@@ -74,6 +76,17 @@
               @click="onGoPro"
             >
               <IconRocket :size="16" />Go Pro
+            </button>
+          </template>
+          <template v-else>
+            <div :class="$style.msep" />
+            <button
+              type="button"
+              :class="$style.mi"
+              role="menuitem"
+              @click="onManageSubscription"
+            >
+              <IconExternalLink :size="16" />Manage subscription
             </button>
           </template>
           <div :class="$style.msep" />
@@ -211,6 +224,7 @@ import {
   IconVideo,
   IconVideoOff,
   IconLogout,
+  IconExternalLink,
 } from '@tabler/icons-vue'
 
 // Mock card shape — mirrors the fields of the real shared `Card` that matter for
@@ -268,6 +282,7 @@ const emit = defineEmits<{
   close: []
   signIn: []
   goPro: []
+  manageSubscription: []
   signOut: []
 }>()
 
@@ -340,6 +355,10 @@ watch(menuOpen, (open) => {
 function onGoPro() {
   menuOpen.value = false
   emit('goPro')
+}
+function onManageSubscription() {
+  menuOpen.value = false
+  emit('manageSubscription')
 }
 function onSignOut() {
   menuOpen.value = false

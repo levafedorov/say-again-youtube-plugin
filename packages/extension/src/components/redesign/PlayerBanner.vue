@@ -34,6 +34,21 @@
           <span :class="$style.txt">Activating your subscription…</span>
         </template>
 
+        <!-- session-lost: an involuntary sign-out — the refresh token is dead, the ONE
+             case the app can't recover from on its own (a plain network outage does NOT
+             trigger this), so it must ask the user to sign in again. Amber = attention;
+             dismissible — the user can keep watching, cards still save locally. -->
+        <template v-else-if="status === 'session-lost'">
+          <IconLogout :size="16" :class="$style.amber" />
+          <span :class="$style.txt">Your session ended — sign in again</span>
+          <span :class="$style.act" role="button" aria-label="Sign in" @click="emit('signIn')">
+            <IconLogin :size="13" />Sign in
+          </span>
+          <span :class="$style.x" role="button" aria-label="Dismiss" @click="emit('dismiss')">
+            <IconX :size="15" />
+          </span>
+        </template>
+
         <!-- offline: passive info, nothing broken. -->
         <template v-else-if="status === 'offline'">
           <IconCloudOff :size="16" :class="$style.gray" />
@@ -60,9 +75,17 @@ import {
   IconRocket,
   IconLoader2,
   IconX,
+  IconLogout,
+  IconLogin,
 } from '@tabler/icons-vue'
 
-export type BannerStatus = 'no-subtitles' | 'limit' | 'offline' | 'saved' | 'activating-pro'
+export type BannerStatus =
+  | 'no-subtitles'
+  | 'limit'
+  | 'offline'
+  | 'saved'
+  | 'activating-pro'
+  | 'session-lost'
 
 const props = withDefaults(
   defineProps<{
@@ -81,6 +104,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   dismiss: []
   goPro: []
+  signIn: []
 }>()
 
 // The success banner is self-dismissing (mockup: ~2s). The timer only fires for

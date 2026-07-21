@@ -88,6 +88,7 @@
         :limit-count="FREE_CARD_LIMIT"
         @dismiss="onBannerDismiss"
         @go-pro="onCardsUpgrade"
+        @sign-in="openCardsAuth"
       />
     </Teleport>
     <!-- Story 6.2 (AC-64): one-time first-capture coach hint, pinned bottom-center just
@@ -158,6 +159,7 @@
           @close="uiStore.setCardsPanelOpen(false)"
           @sign-in="openCardsAuth"
           @go-pro="onCardsUpgrade"
+          @manage-subscription="onCardsManageSubscription"
           @sign-out="onCardsSignOut"
         />
       </div>
@@ -208,7 +210,7 @@ import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
-import { startUpgrade, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
+import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
 import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
 import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
 import { useUpgradeActivationPoll } from '../../lib/profile/use-upgrade-activation-poll'
@@ -354,6 +356,11 @@ const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
 // so the banner follows real store state with no manual teardown.
 const bannerStatus = computed<BannerStatus | null>(() => {
   if (bannerSaved.value) return 'saved'
+  // An involuntary sign-out (dead refresh token) — the app can't recover on its own, so
+  // it must prompt to sign in again. Ranked right after the transient 'saved' so it isn't
+  // buried under the passive info states. (Its own condition, sessionLostPrompt, is only
+  // set on an 'expired' session-changed push and auto-clears once a session is re-established.)
+  if (authStore.sessionLostPrompt) return 'session-lost'
   if (activatingPro.value) return 'activating-pro'
   if (phrasesStore.atLimit) return 'limit'
   if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
@@ -367,6 +374,10 @@ const bannerStatus = computed<BannerStatus | null>(() => {
 function onBannerDismiss() {
   if (bannerStatus.value === 'saved') bannerSaved.value = false
   else if (bannerStatus.value === 'no-subtitles') noSubsDismissed.value = true
+  // session-lost: the user dismissed the "sign in again" notice — keep watching with
+  // local-only cards. dismissPrompt() clears the flag; it re-appears on the next
+  // involuntary sign-out, and a real sign-in clears it automatically (auth.ts).
+  else if (bannerStatus.value === 'session-lost') authStore.dismissPrompt()
 }
 
 // Story 6.2 (AC-64) + redesign fix: show the first-capture coach hint while there's a
@@ -591,6 +602,28 @@ async function onCardsUpgrade() {
   } catch (err) {
     console.error('[SayAgain] start upgrade failed', err)
     uiStore.flash("Couldn't start the upgrade — try again.")
+  }
+}
+
+// Pro-only: open the Stripe Customer Portal (where the user can cancel). The worker
+// mints the one-time portal URL and opens it in a new tab (billing/manage). On failure
+// surface a non-blocking notice — never leave the click silently dead. Copy matches
+// the legacy SidebarAccount so the two account surfaces speak one language: a transient
+// 503/network says "try again in a moment", everything else (incl. a 404 from data
+// drift / a cancel racing the click) shares the generic retry notice.
+async function onCardsManageSubscription() {
+  try {
+    const res = await manageSubscription()
+    if (res.ok) return // the portal tab opened — nothing to show inline.
+    console.error('[SayAgain] manage subscription did not open a tab:', res.reason)
+    uiStore.flash(
+      res.reason === 'unavailable'
+        ? 'Subscription management is temporarily unavailable — try again in a moment.'
+        : "Couldn't open subscription management — try again.",
+    )
+  } catch (err) {
+    console.error('[SayAgain] manage subscription failed', err)
+    uiStore.flash("Couldn't open subscription management — try again.")
   }
 }
 

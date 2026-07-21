@@ -78,6 +78,7 @@
         @close="log('close')"
         @sign-in="log('signIn')"
         @go-pro="log('goPro')"
+        @manage-subscription="log('manageSubscription')"
         @sign-out="log('signOut')"
       />
       <p class="note">{{ cardsDescription }}</p>
@@ -136,6 +137,7 @@
           @close="deckOpen = false"
           @sign-in="log('deck:signIn')"
           @go-pro="log('deck:goPro')"
+          @manage-subscription="log('deck:manageSubscription')"
           @sign-out="log('deck:signOut')"
         />
       </div>
@@ -158,6 +160,7 @@
           <button class="btn" :class="{ active: banner === 'limit' }" @click="setBanner('limit')">limit</button>
           <button class="btn" :class="{ active: banner === 'activating-pro' }" @click="setBanner('activating-pro')">activating</button>
           <button class="btn" :class="{ active: banner === 'offline' }" @click="setBanner('offline')">offline</button>
+          <button class="btn" :class="{ active: banner === 'session-lost' }" @click="setBanner('session-lost')">session-lost</button>
           <button class="btn" :class="{ active: banner === 'saved' }" @click="setBanner('saved')">saved</button>
           <button class="btn" :class="{ active: banner === null }" @click="setBanner(null)">hide</button>
         </div>
@@ -165,7 +168,7 @@
 
       <div class="stage-wrap">
         <div class="stage">
-          <PlayerBanner :status="banner" @dismiss="onBannerDismiss" @go-pro="log('goPro')" />
+          <PlayerBanner :status="banner" @dismiss="onBannerDismiss" @go-pro="log('goPro')" @sign-in="log('signIn')" />
           <div class="subline-wrap"><span class="subline">My 51st day and I'm taking a zero in Leadville</span></div>
           <div class="track"><i /></div>
         </div>
@@ -604,6 +607,7 @@ const bannerDescription = computed(() => {
     limit: 'Limit (amber + a blue Go Pro action) — same wording as the panel footer.',
     'activating-pro': 'Activating (blue spinner) — a Go Pro checkout is being confirmed; the poll waits for the webhook to flip the account to Pro.',
     offline: 'Offline (gray = passive info) — nothing broken, sync catches up.',
+    'session-lost': 'Session lost (amber + a blue Sign in action + dismiss) — an involuntary sign-out (dead refresh token); the one case the app can\'t recover from on its own.',
     saved: 'Saved (green = success) — a short confirmation.',
   }
   return banner.value ? map[banner.value] : 'Banner hidden — nothing at rest.'

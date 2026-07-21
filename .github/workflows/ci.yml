@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, mvp-code-qa]
   pull_request:
-    branches: [main]
+    branches: [main, mvp-code-qa]
 
 jobs:
   ci:
@@ -13,8 +13,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -41,3 +39,65 @@ jobs:
 
       - name: Run tests
         run: pnpm --filter '*' test
+
+  # Playwright suite against the BUILT extension in real Chromium. Fully
+  # self-contained (local YouTube snapshots + fake backend on :3000 started by
+  # Playwright itself) — needs no secrets and touches no real services.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared
+        run: pnpm --filter shared build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter extension exec playwright install chromium --with-deps
+
+      - name: Build extension and run e2e
+        run: pnpm --filter extension e2e:build
+
+  # Prod-mode store zip: canary for prod-build breakage and the exact artifact
+  # Lev uploads to the Chrome Web Store (docs/temp/cicd-delivery-plan.md §4/§6).
+  # Until the real prod secrets exist the backend URL falls back to a syntactically
+  # valid placeholder, so the job stays green and still exercises the T-32
+  # host_permissions derivation.
+  extension-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared
+        run: pnpm --filter shared build
+
+      - name: Build store zip
+        env:
+          WXT_BACKEND_URL: ${{ secrets.PROD_WXT_BACKEND_URL || 'https://prod-backend-not-configured.invalid' }}
+          WXT_STRIPE_PAYMENT_LINK: ${{ secrets.PROD_WXT_STRIPE_PAYMENT_LINK }}
+        run: pnpm --filter extension zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-store-zip
+          path: packages/extension/.output/*.zip
+          if-no-files-found: error

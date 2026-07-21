@@ -200,6 +200,29 @@ the fake backend, now against the redesign AuthPage DOM (placeholders +
 | billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
 | billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
 
+### Redesign surfaces — Manage subscription, session-lost banner, Retry — `redesign-cards-panel.spec.ts`
+Covers the flows that ONLY the shipping redesign exposes: the legacy MVP sidebar carried
+them before, but it's hidden outside `--mode e2e`, so these drive the control-bar Cards
+button → `CardsPanel` account menu and the `PlayerBanner`. The account button is
+`aria-label="Account"` (use `exact` — "Pro account menu" contains "account").
+| Test | Verifies |
+|---|---|
+| redesign › a pro user opens the Stripe billing portal from the cards-panel account menu (4.3) | Pro session (cloud profile active) → panel account menu → "Manage subscription" → `POST /billing/portal` → a new tab at the returned URL. |
+| redesign › a free user sees Go Pro, not Manage subscription | Free session → the account menu shows "Go Pro" and NO "Manage subscription". |
+| redesign › a portal failure shows a non-blocking notice and opens no tab | Portal 503 → "Subscription management is temporarily unavailable — try again in a moment." + no portal tab (`uiStore.flash`, matching the legacy copy). |
+| redesign › an involuntary sign-out shows the "session ended" banner; dismiss clears it (AC15) | Sign in cleanly, flip auth to `reject-always` + `refreshMode: unauthenticated`, then a `window.focus` re-pull → the profile 401 → refresh 401 → involuntary sign-out → broadcast('expired') → the player banner "Your session ended — sign in again"; its X clears it. Triggered on a foreground return (not the mount pull) so the content listener is registered before the broadcast. |
+| redesign › the banner Sign in action opens the auth page in a new tab | The banner's "Sign in" → the worker opens `auth.html` in a new tab (reuses `openCardsAuth`). |
+| redesign › a card at the retry cap shows "Translation failed" + Retry, and Retry re-translates it | Seed a pending card AND its `translation-retry` entry at `attempts: 6` in ONE atomic write (a later write races the worker's watch-triggered pass) → the panel shows "Translation failed" + Retry; Retry → `translate/retry` → the worker clears the entry + runs a pass → `[es] …` fills in. |
+
+### Story 3.5 — sign-in merge, no data loss — `merge.spec.ts`
+The sign-in merge re-uploads local cards on EVERY actual sign-in (not one-shot), so
+signed-out / bulk-imported cards reach the cloud before the sign-in hydrate can wipe them.
+Drives a REAL sign-in through the auth page. (This bulk fires synchronously on
+`session-established`, so — unlike the alarm-driven steady-state sync — it IS observable.)
+| Test | Verifies |
+|---|---|
+| merge › an already-merged account re-uploads its local cards on sign-in | Seed `merged-user-ids: ['user-1']` (so the OLD one-shot merge would skip) + local cards with NO outbox ops → a real sign-in → the fake backend's `received.bulk` contains all the seeded card ids (the re-runnable merge carried them up despite the account already being merged). |
+
 ### Stories 5.2 / 5.3 — control-bar Cards button & slide-in panel — `cards-panel.spec.ts`
 The redesign's Cards button is Teleported into the player's control bar by
 `useControlBarHost` (open shadow DOM → Playwright pierces it). The `CardsPanel` it
@@ -276,10 +299,11 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their
   value IS the live integration; the fake backend only proves the client reacts
   correctly to a given response.
-- **Background SyncEngine timing** — the signed-in cloud card UPLOAD / HYDRATE
-  (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously on
-  save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
-  tests. (The anonymous local-only path IS covered above.)
+- **Background SyncEngine timing** — the signed-in steady-state cloud card UPLOAD /
+  HYDRATE (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously
+  on save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
+  tests. (The anonymous local-only path IS covered above, and the SIGN-IN merge bulk —
+  which fires synchronously on `session-established` — is covered by `merge.spec.ts`.)
 - **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
   over minutes; unit-tested (`retry-pending`).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.

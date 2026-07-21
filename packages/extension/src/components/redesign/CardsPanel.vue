@@ -133,8 +133,12 @@
               {{ card.phrase_text }}
             </p>
 
-            <!-- Second line: loading spinner / set-language / translation. -->
-            <p v-if="stateOf(card) === 'loading'" :class="$style.pending">
+            <!-- Second line: failed / loading spinner / set-language / translation. -->
+            <p v-if="stateOf(card) === 'failed'" :class="$style.failed">
+              <IconAlertTriangle :size="11" /><span>Translation failed</span>
+              <button type="button" :class="$style.retry" @click.stop="emit('retry', card.id)">Retry</button>
+            </p>
+            <p v-else-if="stateOf(card) === 'loading'" :class="$style.pending">
               <IconLoader2 :size="11" :class="$style.spin" /><span>Translating…</span>
             </p>
             <p
@@ -225,6 +229,7 @@ import {
   IconVideoOff,
   IconLogout,
   IconExternalLink,
+  IconAlertTriangle,
 } from '@tabler/icons-vue'
 
 // Mock card shape — mirrors the fields of the real shared `Card` that matter for
@@ -237,6 +242,9 @@ export interface CardsPanelCard {
   translation_lang: string | null
   translation_status: 'pending' | 'done'
   video_title: string
+  /** The background translation exhausted its automatic retries — show a
+      "Translation failed" state with a Retry action instead of "Translating…". */
+  failed?: boolean
 }
 
 export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline'
@@ -277,6 +285,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   play: [id: string]
   delete: [id: string]
+  retry: [id: string]
   toggleFilter: []
   openSettings: []
   close: []
@@ -306,7 +315,10 @@ function isLong(card: CardsPanelCard): boolean {
 // Second-line state, derived from the card fields (mirrors Sidebar.vue's rules):
 // pending+lang → still translating; no translation AND no language → the
 // "Set language to translate" affordance (UX risk 1.3); otherwise show the text.
-function stateOf(card: CardsPanelCard): 'loading' | 'nolang' | 'done' {
+function stateOf(card: CardsPanelCard): 'failed' | 'loading' | 'nolang' | 'done' {
+  // Exhausted retries win over 'loading' — the card is technically still `pending`
+  // but will never fill in on its own, so we stop pretending it's translating.
+  if (card.failed) return 'failed'
   if (card.translation_status === 'pending' && card.translation_lang !== null) return 'loading'
   if (card.translation === null && card.translation_lang === null) return 'nolang'
   return 'done'
@@ -684,6 +696,30 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   cursor: pointer;
+}
+
+/* Exhausted-retry state: amber "Translation failed" + an inline Retry action. */
+.failed {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #e0a030;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.retry {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 0;
+  margin-left: 2px;
+}
+
+.retry:hover {
+  text-decoration: underline;
 }
 
 .cardDelete {

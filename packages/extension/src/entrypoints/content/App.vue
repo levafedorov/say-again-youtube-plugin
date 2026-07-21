@@ -154,6 +154,7 @@
           :pro="authStore.isPro"
           @play="onCardsPlay"
           @delete="onCardsDelete"
+          @retry="onCardsRetry"
           @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
           @open-settings="onCardsOpenSettings"
           @close="uiStore.setCardsPanelOpen(false)"
@@ -203,6 +204,13 @@ import { useSubtitleCapture, type SelectedPhrase } from '../../lib/capture/use-s
 import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
 import { usePhrasesStore, CardLimitReachedError, FREE_CARD_LIMIT } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
+import {
+  getRetryState,
+  watchRetryState,
+  type TranslationRetryState,
+} from '../../lib/storage/translation-retry-repository'
+import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
@@ -249,6 +257,22 @@ const noSubsSettled = ref(false)
 const noSubsDismissed = ref(false)
 let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 let unwatchCards: (() => void) | null = null
+let unwatchRetry: (() => void) | null = null
+
+// Cards whose background translation has exhausted its automatic retries
+// (attempts >= MAX_ATTEMPTS) — they stay translation_status='pending' forever, so
+// without this they'd render "Translating…" indefinitely. Derived reactively from the
+// worker-owned local:translation-retry map; feeds the CardsPanel "Translation failed"
+// state so the user can manually Retry. Only pending cards can be "failed" (done cards
+// dropped their entry).
+const stalledIds = ref<Set<string>>(new Set())
+function applyRetryState(state: TranslationRetryState) {
+  const next = new Set<string>()
+  for (const [id, entry] of Object.entries(state)) {
+    if (entry.attempts >= MAX_ATTEMPTS) next.add(id)
+  }
+  stalledIds.value = next
+}
 const adapter = new YouTubePlayerAdapter()
 // Show the legacy MVP sidebar ONLY in the e2e build (`wxt build --mode e2e`), where the
 // existing MVP specs still drive it. Shipping/dev builds hide it — the redesign CardsPanel
@@ -559,8 +583,20 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() => {
     translation_lang: c.translation_lang,
     translation_status: c.translation_status,
     video_title: c.video_title,
+    // A pending card whose retries are exhausted → surface a "Translation failed"
+    // state with a Retry action instead of a perpetual "Translating…".
+    failed: c.translation_status === 'pending' && stalledIds.value.has(c.id),
   }))
 })
+
+// Manual "Retry" for a stalled card (redesign): ask the worker to reset the backoff and
+// run an immediate pass. Fire-and-forget — the card drops out of `stalledIds` reactively
+// (via the retry-state watcher) the moment the worker clears the entry, so it flips back
+// to "Translating…" on its own; no local optimistic state needed.
+function onCardsRetry(id: string) {
+  const msg: TranslateRetryMessage = { type: 'translate/retry', id }
+  browser.runtime.sendMessage(msg).catch((err) => console.error('[SayAgain] retry translation failed', err))
+}
 
 // Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
@@ -753,6 +789,13 @@ onMounted(() => {
   // translation resolves → watch fires here → store updates → sidebar re-renders
   // reactively without a reload (AC 3, AC 6). Unwatch in onUnmounted.
   unwatchCards = cardsRepo.watch((cards) => phrasesStore.setCards(cards))
+  // Track exhausted-retry cards so the panel can show "Translation failed" + Retry
+  // instead of a stuck "Translating…". Prime from storage, then watch for changes
+  // (the worker writes local:translation-retry as passes run). Unwatch in onUnmounted.
+  getRetryState()
+    .then(applyRetryState)
+    .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
+  unwatchRetry = watchRetryState(applyRetryState)
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   // Pull the auth session on open (DD-09 "pull on open"). Re-pulls after sign-out
@@ -815,6 +858,8 @@ onUnmounted(() => {
   }
   unwatchCards?.()
   unwatchCards = null
+  unwatchRetry?.()
+  unwatchRetry = null
   timingSource.disconnect()
   if (noSubsTimer !== null) {
     clearTimeout(noSubsTimer)

@@ -73,6 +73,7 @@
         :empty-reason="cardMode === 'emptyv' ? 'inVideo' : 'onboarding'"
         @play="log('play', $event)"
         @delete="onDelete"
+        @retry="log('retry', $event)"
         @toggle-filter="filtered = !filtered"
         @open-settings="log('openSettings')"
         @close="log('close')"
@@ -132,6 +133,7 @@
           footer-status="auto"
           @play="log('deck:play', $event)"
           @delete="onDelete"
+          @retry="log('deck:retry', $event)"
           @toggle-filter="deckFiltered = !deckFiltered"
           @open-settings="log('deck:openSettings')"
           @close="deckOpen = false"
@@ -494,6 +496,9 @@ const filledCards = ref<CardsPanelCard[]>([
 const loadingCards = ref<CardsPanelCard[]>([
   { id: 'l1', phrase_text: 'My 51st day on the CDT', translation: null, translation_lang: 'es', translation_status: 'pending', video_title: 'CDT Day 51' },
   { id: 'l2', phrase_text: 'taking a zero', translation: null, translation_lang: 'es', translation_status: 'pending', video_title: 'CDT Day 51' },
+  // Exhausted-retry: still `pending` but the automatic retries gave up → "Translation
+  // failed" + Retry instead of a perpetual spinner.
+  { id: 'l4', phrase_text: 'idly stand by', translation: null, translation_lang: 'es', translation_status: 'pending', video_title: 'Warn You', failed: true },
   done({ id: 'l3', phrase_text: 'the sound of the eighties', translation: 'el sonido de los ochenta', video_title: 'Flash FM' }),
 ])
 

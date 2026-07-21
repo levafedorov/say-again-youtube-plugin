@@ -10,7 +10,7 @@ import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-reques
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
 import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
-import type { TranslateMessage } from '../lib/messaging/translate-message'
+import type { TranslateMessage, TranslateRetryMessage, TranslateRetryResponse } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import type { UpgradeMessage, UpgradeStartResponse } from '../lib/messaging/upgrade-message'
@@ -23,7 +23,7 @@ import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
 import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
-import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
+import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
@@ -273,13 +273,32 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage | BillingMessage
+    const msg = message as
+      | TranslateMessage
+      | TranslateRetryMessage
+      | AuthMessage
+      | ProfileMessage
+      | UpgradeMessage
+      | BillingMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
         { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
         { text: msg.text, targetLang: msg.targetLang },
       ).then(sendResponse)
+    } else if (msg?.type === 'translate/retry') {
+      // Manual retry (redesign): a card exhausted its automatic retries and is stuck
+      // on "Translating…". Reset its backoff entry, then run an immediate pass — the
+      // card is still `pending`, so runPass picks it up. The content sidebar reflects
+      // the change reactively (the card drops out of the "failed" set on reset, then
+      // fills in or re-fails via the normal path).
+      clearRetryEntry(msg.id)
+        .then(() => runPass())
+        .then(() => sendResponse({ ok: true } satisfies TranslateRetryResponse))
+        .catch((err) => {
+          console.error('[SayAgain] translate/retry failed', err)
+          sendResponse({ ok: false } satisfies TranslateRetryResponse)
+        })
     } else if (msg?.type === 'auth/session-established') {
       // Worker is the sole owner of the session token (NFR13, DD §4.1, §8).
       authSessionRepo

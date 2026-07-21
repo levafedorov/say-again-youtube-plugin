@@ -14,12 +14,15 @@
 // an unused var); it is now required because the portal endpoint consumes it.
 // Its VALUE is a deploy decision (a public https:// URL — Stripe rejects non-http
 // and a chrome-extension:// page can't be used); the repo carries only the name.
+// CI/CD plan P3: GOOGLE_APPLICATION_CREDENTIALS is deliberately NOT required (and
+// not carried in the config) — no backend code reads it. The Google client resolves
+// credentials itself via ADC: from that env var when set (local dev, key file) or
+// from the attached service account on Cloud Run, where the var is absent.
 
 export interface BackendConfig {
   supabaseUrl: string
   supabaseSecretKey: string
   supabaseJwksUrl: string
-  googleApplicationCredentials: string
   gcpProjectId: string
   stripeSecretKey: string
   stripeWebhookSecret: string
@@ -31,7 +34,6 @@ const REQUIRED_VARS = [
   'SUPABASE_URL',
   'SUPABASE_SECRET_KEY',
   'SUPABASE_JWKS_URL',
-  'GOOGLE_APPLICATION_CREDENTIALS',
   'GCP_PROJECT_ID',
   'STRIPE_SECRET_KEY',
   'STRIPE_WEBHOOK_SECRET',
@@ -99,7 +101,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     supabaseUrl: source.SUPABASE_URL!,
     supabaseSecretKey: source.SUPABASE_SECRET_KEY!,
     supabaseJwksUrl: source.SUPABASE_JWKS_URL!,
-    googleApplicationCredentials: source.GOOGLE_APPLICATION_CREDENTIALS!,
     gcpProjectId: source.GCP_PROJECT_ID!,
     stripeSecretKey: source.STRIPE_SECRET_KEY!,
     stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET!,

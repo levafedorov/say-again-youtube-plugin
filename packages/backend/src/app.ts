@@ -11,6 +11,7 @@ import { createCardsRoute } from './http/routes/cards.js'
 import { createProfileRoute } from './http/routes/profile.js'
 import { createBillingRoute } from './http/routes/billing.js'
 import { createStripeWebhookRoute } from './http/routes/webhooks-stripe.js'
+import { createHealthRoute } from './http/routes/health.js'
 import { validationFailed } from './services/errors.js'
 import type { TranslationService } from './services/translation-service.js'
 import type { IdentityProvider } from './providers/identity-provider.js'
@@ -70,6 +71,7 @@ export function createApp(deps: AppDeps): Hono {
     if (c.req.path === '/webhooks/stripe') return next()
     return globalBodyLimit(c, next)
   })
+  app.route('/health', createHealthRoute())
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))

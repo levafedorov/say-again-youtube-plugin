@@ -38,9 +38,13 @@
         <span :class="$style.tip">Settings</span>
       </button>
 
-      <!-- Account: guest → "Sign in" link; signed in → avatar → dropdown. -->
+      <!-- Account: loading → spinner (session/profile resolving, avoids the Sign in →
+           profile flash); guest → "Sign in" link; signed in → avatar → dropdown. -->
+      <span v-if="account === 'loading'" :class="$style.acctLoading" aria-label="Loading account" role="status">
+        <IconLoader2 :size="16" :class="$style.spin" />
+      </span>
       <button
-        v-if="account === 'guest'"
+        v-else-if="account === 'guest'"
         type="button"
         :class="$style.guest"
         @click="emit('signIn')"
@@ -60,15 +64,18 @@
         </button>
         <div v-if="menuOpen" :class="$style.menu" role="menu">
           <div :class="$style.menuEmail">{{ email }}</div>
-          <div :class="$style.msep" />
-          <button
-            type="button"
-            :class="[$style.mi, $style.miAccent]"
-            role="menuitem"
-            @click="onGoPro"
-          >
-            <IconRocket :size="16" />Go Pro
-          </button>
+          <!-- Go Pro is hidden for a Pro account — nothing left to upgrade to. -->
+          <template v-if="!pro">
+            <div :class="$style.msep" />
+            <button
+              type="button"
+              :class="[$style.mi, $style.miAccent]"
+              role="menuitem"
+              @click="onGoPro"
+            >
+              <IconRocket :size="16" />Go Pro
+            </button>
+          </template>
           <div :class="$style.msep" />
           <button type="button" :class="$style.mi" role="menuitem" @click="onSignOut">
             <IconLogout :size="16" />Sign out
@@ -173,7 +180,7 @@
           <span :class="$style.spacer" />
           <span :class="$style.footNote"><IconCloudOff :size="13" />Not synced</span>
         </template>
-        <template v-else-if="!isEmpty">
+        <template v-else-if="!isEmpty && !pro">
           <span :class="$style.spacer" />
           <button type="button" :class="$style.goPro" @click="emit('goPro')">
             <IconRocket :size="13" />Go Pro
@@ -220,10 +227,13 @@ export interface CardsPanelCard {
 
 export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline'
 export type EmptyReason = 'onboarding' | 'inVideo'
+// 'loading' = the session/profile is still resolving (initial pull or a post-upgrade
+// activation) — show a spinner instead of flashing Sign in → profile.
+export type AccountState = 'loading' | 'guest' | 'signedIn'
 
 const props = withDefaults(
   defineProps<{
-    account: 'guest' | 'signedIn'
+    account: AccountState
     cards: CardsPanelCard[]
     filtered: boolean
     footerStatus: FooterStatus
@@ -235,6 +245,9 @@ const props = withDefaults(
     savedCount?: number
     limitCount?: number
     inVideoCount?: number
+    /** Pro (unlimited) account — hides every Go Pro affordance and drops the "/limit"
+        from the card count (there is no cap to count toward). */
+    pro?: boolean
   }>(),
   {
     emptyReason: 'onboarding',
@@ -243,6 +256,7 @@ const props = withDefaults(
     savedCount: 14,
     limitCount: 100,
     inVideoCount: 8,
+    pro: false,
   },
 )
 
@@ -286,14 +300,16 @@ function stateOf(card: CardsPanelCard): 'loading' | 'nolang' | 'done' {
 // Footer count text — same logic as the mockup, but parameterised by props.
 const countText = computed(() => {
   const total = props.savedCount
+  // Pro is unlimited, so drop the "/limit" — a Pro user has no cap to count toward.
+  const cardsLabel = (n: number) => (props.pro ? `${n} cards` : `${n}/${props.limitCount} cards`)
   if (isEmpty.value) {
     return props.emptyReason === 'inVideo'
       ? `0 in this video · ${total} total`
-      : `0/${props.limitCount} cards`
+      : cardsLabel(0)
   }
   return props.filtered
     ? `${props.inVideoCount} in this video · ${total} total`
-    : `${props.savedCount}/${props.limitCount} cards`
+    : cardsLabel(props.savedCount)
 })
 
 // ---------- account dropdown (plain positioned menu, mirroring SidebarAccount) ----------
@@ -462,6 +478,17 @@ onUnmounted(() => {
   justify-content: center;
   color: #fff;
   font-size: 11px;
+}
+
+/* Account-slot loader — occupies the same 24px box as the avatar / Sign in so the
+   header doesn't shift when the session resolves. */
+.acctLoading {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9a9a9a;
 }
 
 .menu {

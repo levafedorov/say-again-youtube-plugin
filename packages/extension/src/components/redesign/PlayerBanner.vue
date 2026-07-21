@@ -27,6 +27,13 @@
           </span>
         </template>
 
+        <!-- activating-pro: a Go Pro checkout is being confirmed; the poll is waiting
+             for the webhook to flip the account to Pro. Blue = action in progress. -->
+        <template v-else-if="status === 'activating-pro'">
+          <IconLoader2 :size="16" :class="[$style.action, $style.spin]" />
+          <span :class="$style.txt">Activating your subscription…</span>
+        </template>
+
         <!-- offline: passive info, nothing broken. -->
         <template v-else-if="status === 'offline'">
           <IconCloudOff :size="16" :class="$style.gray" />
@@ -51,10 +58,11 @@ import {
   IconCloudOff,
   IconCircleCheck,
   IconRocket,
+  IconLoader2,
   IconX,
 } from '@tabler/icons-vue'
 
-export type BannerStatus = 'no-subtitles' | 'limit' | 'offline' | 'saved'
+export type BannerStatus = 'no-subtitles' | 'limit' | 'offline' | 'saved' | 'activating-pro'
 
 const props = withDefaults(
   defineProps<{
@@ -162,6 +170,20 @@ onUnmounted(clearHideTimer)
 
 .gray {
   color: var(--gray);
+}
+
+.action {
+  color: var(--action);
+}
+
+.spin {
+  animation: sayagain-banner-spin 0.8s linear infinite;
+}
+
+@keyframes sayagain-banner-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .green {

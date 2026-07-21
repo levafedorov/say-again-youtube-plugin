@@ -150,6 +150,7 @@
           :in-video-count="cardsInVideoCount"
           :email="cardsEmail"
           :avatar-label="cardsAvatarLabel"
+          :pro="authStore.isPro"
           @play="onCardsPlay"
           @delete="onCardsDelete"
           @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
@@ -181,6 +182,7 @@ import CardsPanel, {
   type CardsPanelCard,
   type FooterStatus,
   type EmptyReason,
+  type AccountState,
 } from '../../components/redesign/CardsPanel.vue'
 import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
 import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
@@ -209,6 +211,7 @@ import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { startUpgrade, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
 import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
 import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
+import { useUpgradeActivationPoll } from '../../lib/profile/use-upgrade-activation-poll'
 
 const degraded = ref(false)
 // Story 6.3: whether the redesign first-run language window is open (replaces the MVP
@@ -341,14 +344,17 @@ const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
 })
 
 // The one notice on screen, chosen by FIXED priority (highest first):
-//   saved       — a just-completed save (transient, self-hides ~2s)
-//   limit       — the free card cap is reached (persistent until a card is deleted)
-//   no-subtitles— this video has no transcript, gated by a settle delay (see above)
-//   offline     — a signed-in user whose profile is unreachable (read-only)
+//   saved         — a just-completed save (transient, self-hides ~2s)
+//   activating-pro— a Go Pro checkout is being confirmed (poll running); outranks
+//                   'limit' so the cap notice doesn't flicker while we wait for Pro
+//   limit         — the free card cap is reached (persistent until a card is deleted)
+//   no-subtitles  — this video has no transcript, gated by a settle delay (see above)
+//   offline       — a signed-in user whose profile is unreachable (read-only)
 // null → nothing renders. Each condition auto-clears when its underlying state flips,
 // so the banner follows real store state with no manual teardown.
 const bannerStatus = computed<BannerStatus | null>(() => {
   if (bannerSaved.value) return 'saved'
+  if (activatingPro.value) return 'activating-pro'
   if (phrasesStore.atLimit) return 'limit'
   if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
   if (authStore.signedIn && !settingsStore.editable) return 'offline'
@@ -456,12 +462,29 @@ useHoverToPause(
   () => fragmentPlaybackActive.value || stripPlaybackActive.value,
 )
 
+// Post-upgrade activation poll (Story 4.3): a webhook writes subscription_status=active
+// seconds-to-tens-of-seconds after checkout, with no push to the extension. Arming this
+// on Go Pro re-pulls the profile on a bounded schedule until the account reads Pro, so a
+// paid user flips to Pro on their own without a manual reload (fixes the single-pull race
+// the foreground refresh alone loses). `activatingPro` drives the banner notice.
+const { activating: activatingPro, arm: armProActivation, poke: pokeProActivation } =
+  useUpgradeActivationPoll({
+    refresh: () => authStore.refresh(),
+    isActive: () => authStore.isPro,
+  })
+
 // Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
 // paying in the Stripe tab, switching back to YouTube reflects pro without a manual
 // reload. The trigger lives entirely in the composable (the single seam) — see its
 // architecture note; this call only says WHAT to do on foreground. refresh()
 // short-circuits for a signed-out user, so this is a cheap no-op when anonymous.
+// While a post-upgrade activation poll is running, `poke()` it instead so the return
+// runs one immediate re-pull (and doesn't double up with the poll's own refresh).
 useForegroundRefresh(() => {
+  if (activatingPro.value) {
+    pokeProActivation()
+    return
+  }
   authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
 })
 
@@ -473,9 +496,14 @@ useForegroundRefresh(() => {
 // auto-update without a reload (mirrors Sidebar).
 const currentVideoId = adapter.getCurrentVideoInfo().videoId
 
-const cardsAccount = computed<'guest' | 'signedIn'>(() =>
-  authStore.signedIn ? 'signedIn' : 'guest',
-)
+// 'loading' while the first session/profile pull is still resolving (avoids the cold-load
+// "Sign in" → profile flash) OR while a post-upgrade activation is confirming the plan —
+// both are moments the account state is genuinely unknown, so show a spinner not a stale
+// affordance. Once ready and not activating, it's the real guest/signed-in state.
+const cardsAccount = computed<AccountState>(() => {
+  if (!authStore.ready || activatingPro.value) return 'loading'
+  return authStore.signedIn ? 'signedIn' : 'guest'
+})
 
 // Real footer + account-menu data (code-review 5.2 #1): without these the panel falls
 // back to CardsPanel's mockup defaults ("14/100", the sample email) and shows the user
@@ -552,7 +580,11 @@ function openCardsAuth() {
 async function onCardsUpgrade() {
   try {
     const res = await startUpgrade()
-    if (res.ok) return
+    if (res.ok) {
+      // Checkout tab opened — start watching for the webhook to activate the account.
+      armProActivation()
+      return
+    }
     if (res.reason === 'signed-out') setPendingUpgrade()
     else if (res.reason === 'unavailable') uiStore.flash('Upgrade is temporarily unavailable.')
     else uiStore.flash("Couldn't start the upgrade — try again.")
@@ -709,7 +741,11 @@ onMounted(() => {
         .refresh()
         .then(() => {
           if (consumePendingUpgrade() && authStore.signedIn) {
-            startUpgrade().catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
+            startUpgrade()
+              .then((res) => {
+                if (res.ok) armProActivation() // checkout tab opened → watch for activation
+              })
+              .catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
           }
         })
         .catch((err) => console.error('[SayAgain] auth re-pull failed', err))

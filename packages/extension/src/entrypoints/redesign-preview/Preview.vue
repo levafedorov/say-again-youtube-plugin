@@ -27,6 +27,7 @@
       <div class="ctlwrap">
         <div class="rowctl">
           <span class="lbl">account:</span>
+          <button class="btn" :class="{ active: account === 'loading' }" @click="account = 'loading'">loading</button>
           <button class="btn" :class="{ active: account === 'guest' }" @click="account = 'guest'">guest</button>
           <button class="btn" :class="{ active: account === 'signedIn' }" @click="account = 'signedIn'">signed in</button>
         </div>
@@ -47,6 +48,12 @@
           <button class="btn" :class="{ active: footer === 'offline' }" @click="footer = 'offline'">offline</button>
         </div>
         <div class="rowctl">
+          <span class="lbl">plan:</span>
+          <button class="btn" :class="{ active: pro }" @click="pro = !pro">
+            Pro (unlimited): {{ pro ? 'on' : 'off' }}
+          </button>
+        </div>
+        <div class="rowctl">
           <span class="lbl">filter:</span>
           <button class="btn" :class="{ active: filtered }" @click="filtered = !filtered">
             This video only: {{ filtered ? 'on' : 'off' }}
@@ -62,6 +69,7 @@
         :cards="cards"
         :filtered="effectiveFiltered"
         :footer-status="footer"
+        :pro="pro"
         :empty-reason="cardMode === 'emptyv' ? 'inVideo' : 'onboarding'"
         @play="log('play', $event)"
         @delete="onDelete"
@@ -148,6 +156,7 @@
           <span class="lbl">banner:</span>
           <button class="btn" :class="{ active: banner === 'no-subtitles' }" @click="setBanner('no-subtitles')">subtitles</button>
           <button class="btn" :class="{ active: banner === 'limit' }" @click="setBanner('limit')">limit</button>
+          <button class="btn" :class="{ active: banner === 'activating-pro' }" @click="setBanner('activating-pro')">activating</button>
           <button class="btn" :class="{ active: banner === 'offline' }" @click="setBanner('offline')">offline</button>
           <button class="btn" :class="{ active: banner === 'saved' }" @click="setBanner('saved')">saved</button>
           <button class="btn" :class="{ active: banner === null }" @click="setBanner(null)">hide</button>
@@ -411,6 +420,7 @@ import { computed, ref } from 'vue'
 import CardsPanel, {
   type CardsPanelCard,
   type FooterStatus,
+  type AccountState,
 } from '../../components/redesign/CardsPanel.vue'
 import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
 import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
@@ -454,9 +464,10 @@ function log(name: string, id?: string) {
 }
 
 // ---------------- Cards panel ----------------
-const account = ref<'guest' | 'signedIn'>('signedIn')
+const account = ref<AccountState>('signedIn')
 const cardMode = ref<CardMode>('filled')
 const footer = ref<FooterStatus>('auto')
+const pro = ref(false)
 const filtered = ref(false)
 
 const effectiveFiltered = computed(() => filtered.value || cardMode.value === 'emptyv')
@@ -543,7 +554,11 @@ function onDelete(id: string) {
 
 const cardsDescription = computed(() => {
   const who =
-    account.value === 'signedIn' ? 'signed in (avatar → Go Pro / Sign out)' : 'guest ("Sign in")'
+    account.value === 'loading'
+      ? 'loading (spinner — session/profile resolving)'
+      : account.value === 'signedIn'
+        ? 'signed in (avatar → Go Pro / Sign out)'
+        : 'guest ("Sign in")'
   const cardTxt: Record<CardMode, string> = {
     filled: 'normal cards',
     loading: 'translation loading (spinner → text)',
@@ -587,6 +602,7 @@ const bannerDescription = computed(() => {
   const map: Record<BannerStatus, string> = {
     'no-subtitles': 'No subtitles (amber = attention) — the main blocker; without CC you can\'t capture.',
     limit: 'Limit (amber + a blue Go Pro action) — same wording as the panel footer.',
+    'activating-pro': 'Activating (blue spinner) — a Go Pro checkout is being confirmed; the poll waits for the webhook to flip the account to Pro.',
     offline: 'Offline (gray = passive info) — nothing broken, sync catches up.',
     saved: 'Saved (green = success) — a short confirmation.',
   }

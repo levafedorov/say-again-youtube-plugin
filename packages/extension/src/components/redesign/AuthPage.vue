@@ -135,6 +135,9 @@
           <button :class="$style.pbtn" :disabled="busy || !canSubmit" @click="emit('savePassword')">
             <IconCheck :size="16" />{{ busy ? 'Saving…' : 'Save password' }}
           </button>
+          <p :class="$style.foot">
+            No code, or it stopped working? <span :class="$style.link" @click="emit('sendResetCode')">Send again</span>
+          </p>
         </template>
 
         <!-- ===== success ===== -->
@@ -320,6 +323,16 @@ watch(
     code.value = ''
   },
 )
+
+// Keep the visual OTP boxes in sync when the PARENT clears the joined code without a
+// state change — e.g. after a used/expired code, the parent resets `code` so the dead
+// code can't be re-submitted (Variant C). Without this the boxes would still show the
+// stale digits. Guarded to the empty transition so typing (child → code) never loops.
+watch(code, (val) => {
+  if (val === '' && otp.value.some((d) => d !== '')) {
+    otp.value = ['', '', '', '', '', '']
+  }
+})
 </script>
 
 <style module>

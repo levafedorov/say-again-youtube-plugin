@@ -33,12 +33,12 @@ export function canSubmitPasswordUpdate(code: string, newPassword: string): bool
 export function mapApiError(body: ApiError): string {
   switch (body.error.code) {
     case 'unauthenticated':
-      return 'Неверный код, email или пароль.'
+      return 'Invalid code, email, or password.'
     case 'validation_failed':
-      return 'Проверьте введённые данные.'
+      return 'Please check the details you entered.'
     case 'service_unavailable':
-      return 'Сервис временно недоступен. Попробуйте позже.'
+      return 'The service is temporarily unavailable. Please try again later.'
     default:
-      return body.error.message || 'Что-то пошло не так. Попробуйте ещё раз.'
+      return body.error.message || 'Something went wrong. Please try again.'
   }
 }

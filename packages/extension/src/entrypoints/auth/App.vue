@@ -61,6 +61,26 @@ const code = ref('') // the joined 6-digit OTP (email-code + reset-password scre
 const error = ref<string | null>(null)
 const submitting = ref(false)
 
+// A one-time code (email confirmation / password reset) becomes invalid the moment it
+// is used, and Supabase returns the SAME `unauthenticated` "expired or invalid" response
+// whether the code was already used or truly timed out. Instead of the generic
+// "invalid code" line, tell the user both possibilities and point them at a fresh code —
+// the code screens carry a "Send again" action. See the auth logs analysis (2026-07-21):
+// users read the repeated "expired" on a re-submitted used code as "the code lives 2 min".
+const CODE_INVALID_MESSAGE =
+  'This code is no longer valid — it may have already been used or expired. Request a new code below.'
+
+// On a definitively-bad code (unauthenticated), clear the code so the same dead code
+// can't be re-submitted (the Save/Confirm button disables until a fresh 6-digit code is
+// entered) and show the clearer message. Returns true if it handled the error.
+function handleCodeError(e: unknown): boolean {
+  const apiError = (e as ApiError).error ? (e as ApiError) : null
+  if (apiError?.error.code !== 'unauthenticated') return false
+  code.value = ''
+  error.value = CODE_INVALID_MESSAGE
+  return true
+}
+
 // Disabled-until-valid gating for the current screen's primary submit button —
 // restores the Epic 3 client-side guard the MVP page had (a valid email, an
 // 8+-char password, a 6-digit code) so empty/malformed input never round-trips to
@@ -138,7 +158,7 @@ async function handleSignUp() {
   // The "Confirm password" box must match before we create the account — otherwise a
   // typo in either field would silently lock in a password the user didn't intend.
   if (password.value !== confirmPassword.value) {
-    error.value = 'Пароли не совпадают.'
+    error.value = 'Passwords do not match.'
     return
   }
   submitting.value = true
@@ -178,7 +198,7 @@ async function handleConfirmEmail() {
     successVariant.value = 'signup'
     state.value = 'success'
   } catch (e) {
-    showError(e)
+    if (!handleCodeError(e)) showError(e)
   } finally {
     submitting.value = false
   }
@@ -191,7 +211,7 @@ async function handleGoogle() {
     const redirectTo = browser.identity.getRedirectURL()
     const { url } = await callBackend<{ url: string }>('/auth/oauth/google', { redirectTo })
     const redirect = await browser.identity.launchWebAuthFlow({ url, interactive: true })
-    if (!redirect) throw new OAuthError('access_denied', 'Вы отменили вход через Google.')
+    if (!redirect) throw new OAuthError('access_denied', 'Google sign-in was cancelled.')
     const session = parseOAuthCallback(redirect)
     await forwardSession(session)
     successVariant.value = 'signin'
@@ -201,12 +221,12 @@ async function handleGoogle() {
     if (e instanceof OAuthError) {
       error.value =
         e.code === 'access_denied'
-          ? 'Вы отменили вход через Google.'
-          : `Ошибка входа через Google: ${e.message}`
+          ? 'Google sign-in was cancelled.'
+          : `Google sign-in failed: ${e.message}`
     } else if ((e as ApiError).error) {
       error.value = mapApiError(e as ApiError)
     } else {
-      error.value = 'Что-то пошло не так. Попробуйте ещё раз.'
+      error.value = 'Something went wrong. Please try again.'
     }
   } finally {
     submitting.value = false
@@ -234,7 +254,7 @@ async function handlePasswordUpdate() {
   // "Repeat new password" must match — this is the security-sensitive reset flow, so a
   // mismatch (a typo in either box) must NOT go through and set an unintended password.
   if (newPassword.value !== repeatPassword.value) {
-    error.value = 'Пароли не совпадают.'
+    error.value = 'Passwords do not match.'
     return
   }
   submitting.value = true
@@ -251,13 +271,17 @@ async function handlePasswordUpdate() {
     successVariant.value = 'password'
     state.value = 'success'
   } catch (e) {
+    // A used/expired recovery code comes back as `unauthenticated`: clear the dead code
+    // and show the "request a new code" message (handleCodeError) instead of the generic
+    // "invalid code, email, or password" line.
+    if (handleCodeError(e)) return
     const apiError = (e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } }
     // validation_failed here can only be same_password — length/format is guarded
     // client-side before the call (the Save button is disabled until canSubmit, i.e.
     // a 6-digit code + an 8+-char new password).
     error.value =
       apiError.error.code === 'validation_failed'
-        ? 'Введите пароль, отличный от текущего.'
+        ? 'Enter a password different from your current one.'
         : mapApiError(apiError)
   } finally {
     submitting.value = false

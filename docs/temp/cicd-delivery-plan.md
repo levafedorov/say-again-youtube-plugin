@@ -54,7 +54,7 @@ same services with its own keys and addresses.
 | Plane | dev (today) | prod (new) |
 |---|---|---|
 | Supabase project | current free project | **new second free project** (free tier allows two) |
-| Supabase DB schema | migrations applied manually | same SQL files applied on bootstrap (§5.5) |
+| Supabase DB schema | applied manually (historical) | `supabase db push` inside the deploy button (§5.5) |
 | Auth emails | Supabase built-in sender | same (built-in sender has low rate limits — accepted MVP risk; custom SMTP is the upgrade path) |
 | Auth redirect URLs / Google OAuth | dev extension ID: `https://<dev-id>.chromiumapp.org/` | prod extension ID — **known only after first CWS publish** (§6.5); Google OAuth client must list both |
 | Stripe mode | test mode: test keys, test Payment Link, `stripe listen` forwards webhooks to localhost | **live mode**: live keys, live Payment Link, dashboard webhook endpoint → Cloud Run URL; separate `STRIPE_WEBHOOK_SECRET` |
@@ -82,6 +82,7 @@ environment; the repo carries only names (`.env.example`), never values.
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to local key file | — | **absent** — attached service account provides credentials automatically (ADC); requires prereq P3 |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_SA_KEY` (deployer key JSON) | — | ✔ (used only by the deploy workflow) | — |
+| `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod) + `SUPABASE_PROJECT_REF` variable | — | ✔ (used only by the migration step of the deploy workflow) | — |
 | `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | ✔ prod values (used by the extension prod build) | — |
 
 Notes:
@@ -151,9 +152,11 @@ Multi-stage build at repo root:
 ### 5.3 Deploy workflow (`deploy-backend.yml`)
 
 `workflow_dispatch` only (the manual button in the Actions tab). Steps:
-authenticate (`google-github-actions/auth@v2` with `credentials_json`) →
+apply pending DB migrations to prod (`supabase link` + `supabase db push`) →
+authenticate to GCP (`google-github-actions/auth@v2` with `credentials_json`) →
 `docker build` → push to Artifact Registry → `gcloud run deploy --image …`.
-Env vars on the service are preserved across deploys — CD only swaps the image.
+Migrations run FIRST so new code never meets an old schema. Env vars on the
+service are preserved across deploys — CD only swaps the image.
 
 ### 5.4 Runtime configuration
 
@@ -162,19 +165,26 @@ Set once in the Cloud Run console from the §2/§3 matrices: min instances 0
 attach the runtime service account, allow unauthenticated ingress (the
 extension calls it directly with its own JWT auth).
 
-### 5.5 Prod DB migrations — manual checklist
+### 5.5 Prod DB migrations — automated in the deploy button
 
-No migration runner exists; keep manual SQL for MVP (three files, one person,
-low change rate):
+Decision revised 2026-07-22 (Lev: recurring delivery must be one button, no
+manual SQL steps). Migrations follow the official Supabase multi-environment
+flow (docs: Deployment → Managing Environments):
 
-- Bootstrap: apply `packages/backend/migrations/001_translations.sql`,
-  `002_profiles.sql`, `005_profiles_stripe_customer_idx.sql` **in order** via
-  the prod project's Supabase SQL editor (numbering gap 003/004 is historical —
-  those numbers were never used).
-- Per release rule: if the release adds a migration file, apply it to prod
-  **before** pressing the deploy button.
-- Future work item: `migrations/README.md` ledger (which file, which env,
-  when). Upgrade path: Supabase CLI migrations once cadence increases.
+- Migration files live in `supabase/migrations/<timestamp>_<name>.sql`
+  (moved from `packages/backend/migrations/001|002|005_*.sql`; content
+  unchanged, timestamps preserve the original order).
+- The deploy workflow runs `supabase link --project-ref <prod>` +
+  `supabase db push` **before** building/deploying the image: one button
+  ships schema + code, and new code never meets an old schema. `db push`
+  applies only migrations the prod DB hasn't seen yet (tracked in the
+  project's migration history table), so pressing the button with no new
+  migrations is a no-op for the DB — including the very first press, which
+  bootstraps the empty prod DB with all three files.
+- Per release rule collapses to: merge the migration file, press the button.
+- Caveat: the DEV project got its schema manually before this tooling; if we
+  ever point the CLI at dev, mark existing files as applied first
+  (`supabase migration repair`) instead of re-running them.
 
 ## 6. CD extension: Chrome Web Store
 
@@ -219,9 +229,11 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 
 1. Prereq code changes P1–P6 — **agent**.
 2. CI hardening: `e2e` job + `extension-build` artifact job — **agent**.
-3. Prod Supabase project: create — **manual (Lev)**; apply migrations + auth
-   settings (email templates with `{{ .Token }}`, redirect list) — **manual
-   (Lev)**, agent supplies exact SQL and settings.
+3. Prod Supabase project: create + one-time auth settings (email templates
+   with `{{ .Token }}`, redirect list, Google OAuth) — **manual (Lev)**, agent
+   supplies exact settings. Schema arrives via the deploy button (§5.5), not
+   by hand; Lev additionally creates the CLI access token and stores it +
+   the DB password + project ref in GitHub (phase 4 alongside GCP secrets).
 4. One-time GCP setup (§5.2) — **manual (Lev)**, agent supplies commands.
 5. Dockerfile + local `docker build` / `docker run` smoke test — **agent**.
 6. `deploy-backend.yml` — **agent** writes; Lev sets Cloud Run env vars and
@@ -233,17 +245,19 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 9. Post-publish: prod extension ID → OAuth/redirect updates → full prod pass —
    mixed.
 10. Deferred backlog: lint, Workload Identity Federation, Secret Manager,
-    Supabase CLI migrations, CWS publish automation, custom SMTP sender.
+    CWS publish automation, custom SMTP sender.
 
 ## 9. Verification per phase
 
 - **Phase 2:** CI green including e2e; the zip artifact downloads and loads
   via `chrome://extensions` → "Load unpacked"/drag-and-drop.
-- **Phase 3:** tables visible in the prod Supabase dashboard; a test signup
-  email arrives with an OTP code.
+- **Phase 3:** a test signup email arrives with an OTP code (tables appear
+  later — the first deploy-button press applies the migrations, phase 6).
 - **Phase 5:** `docker run` locally with dev env vars + `curl
   localhost:3000/health` → 200.
-- **Phase 6:** `curl https://<cloud-run-url>/health` → 200; a translate call
+- **Phase 6:** deploy-button run green including the migration step (all three
+  tables now visible in the prod Supabase dashboard);
+  `curl https://<cloud-run-url>/health` → 200; a translate call
   through the deployed backend succeeds (proves ADC/Translate access).
 - **Phase 7:** Stripe dashboard "send test event" to the prod webhook → 2xx;
   portal open/close round-trip returns to `https://www.youtube.com`.

@@ -1,83 +1,83 @@
-# SayAgain — Prototype 1
+# SayAgain
 
-Browser extension for language learners. Select a subtitle phrase on YouTube → play it back → save it to a sidebar. Saved phrases survive in-tab navigation and can replay across videos.
+Browser extension for language learners. On a YouTube video, select a phrase from
+the subtitles → replay or loop it → save it as a card. Cards are stored locally and,
+once you sign in, synced to the cloud so they follow you across devices. Each card
+can carry a translation into your native language.
 
-## Tech stack
+- **Capture** — a rolling subtitle strip renders under YouTube's own controls; drag to
+  select a phrase (or a whole line) and a capture card appears.
+- **Replay / loop** — play the phrase again, or loop it, without losing your place.
+- **Save & translate** — saved cards live in a slide-in panel opened from a control-bar
+  **Cards** button; each card shows its translation (fetched in the background).
+- **Accounts & sync** — sign in with email or Google; local cards merge to the cloud on
+  first sign-in and stay in sync afterwards.
+- **Free vs Pro** — the free tier is capped at 100 cards; a Pro subscription (via Stripe)
+  is unlimited. Subscription management is delegated to the Stripe Customer Portal.
 
-- [WXT](https://wxt.dev) — Manifest V3 extension builder
-- Vue 3 — UI components
-- Pinia — in-memory state (persists for the tab session)
+## Architecture
+
+pnpm monorepo with three packages:
+
+| Package | What it is |
+|---|---|
+| `packages/extension` | The WXT (Manifest V3) extension — Vue 3 + Pinia, CSS Modules inside shadow roots. The background service worker owns auth tokens and all network calls. |
+| `packages/backend` | A Hono service — the single boundary in front of Supabase (auth + Postgres), Google Cloud Translation, and Stripe. The extension never calls those directly. |
+| `packages/shared` | Cross-package contracts (Zod schemas + types) consumed by both, built to `dist/`. |
+
+Design docs live in `docs/` (`docs/mvp/dd.md`, `docs/mvp/considerations.md` for the
+accepted trade-offs). The e2e harness is documented in `packages/extension/e2e/README.md`.
 
 ## Run locally
 
 ### Prerequisites
 
-- Node.js 18+
-- Google Chrome or Chromium-based browser
+- Node.js 18+ and `pnpm`
+- A Chromium-based browser (Chrome / Edge / Brave). Firefox is a supported target via
+  WXT but the primary manual flow is Chromium.
+- Backend secrets (Supabase / Google / Stripe) in `packages/backend/.env`, and the
+  extension build vars (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`) — see
+  `packages/extension/.env.example`. Without a backend the capture/replay UI still works;
+  translation, auth, sync, and billing need it.
 
-### Install and build
-
-```bash
-npm install
-npm run build
-```
-
-The output lands in `.output/chrome-mv3/`.
-
-### Load into Chrome
-
-1. Open Chrome and go to `chrome://extensions`
-2. Enable **Developer mode** (toggle in the top-right corner)
-3. Click **Load unpacked**
-4. Select the `.output/chrome-mv3` folder
-
-The extension is now active.
-
-## Test on YouTube
-
-### Flow 1 — Capture and replay on the same video
-
-1. Open any YouTube video that has **subtitles** (CC button visible).
-2. Turn subtitles on.
-3. While the video plays, **click and drag to select** text inside the subtitle block at the bottom of the player.
-4. A dark phrase card appears above your selection with three buttons:
-   - **▶ Play** — seeks the video back to the moment of the phrase and plays it
-   - **Save** — saves the phrase to the sidebar and closes the card
-   - **✕** — dismisses the card without saving
-5. Click **▶ Play** to confirm the timestamp is correct.
-6. Click **Save**.
-7. The phrase appears in the **SayAgain sidebar** on the right side of the screen.
-8. Click **▶ Play** inside the sidebar card — the video seeks back and plays from that timestamp.
-
-### Flow 2 — Cross-video replay
-
-1. Save a phrase from one video (Flow 1 above).
-2. Navigate to a **different YouTube video** (the sidebar persists — it's a content script overlay).
-3. Find the saved phrase in the sidebar and click **▶ Play**.
-4. The extension redirects you back to the original video at the saved timestamp and plays it.
-
-### Flow 3 — Sidebar collapse
-
-1. Click the **▶** toggle button in the sidebar header to collapse it.
-2. Click **◀** to expand it again.
-3. Saved phrases are still there.
-
-### Flow 4 — Remove a phrase
-
-1. Click **✕** on any phrase in the sidebar.
-2. The phrase is removed immediately.
-
-## Notes
-
-- **State is in-memory**: closing or refreshing the tab resets all saved phrases. This is intentional for the prototype.
-- **Subtitles must be on**: selection only registers inside `.ytp-caption-window-container`. Auto-generated subtitles work the same as manual ones.
-- **Works in Chrome / Edge / Brave** (any Chromium-based browser with extension developer mode).
-- Firefox requires a separate MV2 build and is out of scope for this prototype.
-
-## Development mode (hot reload)
+### Build the extension
 
 ```bash
-npm run dev
+pnpm install
+pnpm --filter @say-again/shared build      # shared/ is consumed as compiled dist
+pnpm --filter @say-again/extension build   # → .output/chrome-mv3
 ```
 
-WXT watches for file changes and rebuilds automatically. Reload the extension in `chrome://extensions` after each rebuild to pick up changes.
+Then load it: open `chrome://extensions`, enable **Developer mode**, click **Load
+unpacked**, and select `.output/chrome-mv3`.
+
+### Run the backend (for translation / auth / sync / billing)
+
+```bash
+pnpm --filter @say-again/backend dev       # tsx watch on :3000
+```
+
+### Hot reload (extension dev server)
+
+```bash
+pnpm --filter @say-again/extension dev      # WXT dev server (HMR) on :3001
+```
+
+## Persistence
+
+Cards persist to `chrome.storage.local` and survive tab reloads and cross-video
+navigation. When signed in, they sync to the cloud (upload on save, cloud-authoritative
+hydrate); signing out clears the local card cache for privacy on shared browsers.
+
+## Tests
+
+```bash
+pnpm --filter @say-again/backend test               # backend unit tests (Vitest)
+pnpm --filter @say-again/extension test             # extension unit tests (Vitest)
+pnpm --filter @say-again/extension e2e:build        # build + run the Playwright e2e suite
+```
+
+The e2e suite drives the **built** extension in a real Chromium against local YouTube
+snapshots and a fake backend — fully isolated from a running dev backend (fake backend on
+`:3100`, its build in `.output/chrome-mv3-e2e`). See `packages/extension/e2e/README.md`
+and `packages/extension/e2e/COVERAGE.md`.

@@ -95,6 +95,17 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
 | hover › an open first-run language window keeps the video paused after the cursor leaves the caption (2.6 / 6.3) | The open first-run language window is a second "keep paused" source; closing it resumes playback. |
 
+### Story 1.7 — card limit & remaining counter — `limit.spec.ts`
+Note: these drive the legacy MVP sidebar (kept e2e-visible per T-56); the redesign's
+subscription-aware counter/limit footer is covered by `cards-panel.spec.ts`.
+| Test | Verifies |
+|---|---|
+| limit › the counter shows remaining below the cap | Under the cap, the sidebar shows the "N of 100 cards remaining" counter. |
+| limit › the counter updates immediately on delete | Deleting a card increments the remaining count on the spot (no reload). |
+| limit › at 100 cards the limit notice replaces the counter | At exactly 100, the counter is replaced by the "Limit reached" notice. |
+| limit › Save is blocked at 100 cards — no new write | At the cap, Save does not add a 101st card (client pre-check). |
+| limit › deleting one card re-enables Save | Dropping below the cap re-enables Save so a new card can be added. |
+
 ## Notes on media
 
 `hover.spec.ts` and the two replay-seek tests use real media behavior:
@@ -290,11 +301,14 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 |---|---|
 | `GET /__test/health` | Readiness probe (Playwright waits on it). |
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
-| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`. |
+| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
+| `GET /__test/state` | Read `{ counts, received, cardIds }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
 | `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503; `delay` → wait then ok. |
-
-Add endpoints here as more Epic 2–4 flows get covered (profile, cards, auth
-refresh, billing).
+| `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
+| `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
+| `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
+| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
+| `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
 ## Not automatable here (by design)
 

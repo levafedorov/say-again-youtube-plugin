@@ -71,16 +71,20 @@ mapped to the MVP story, plus the helper/fixture reference.
 
 ## Not yet covered (next steps)
 
-- More Epic 2–4 client flows against the fake backend (pending-translation retry,
-  token refresh on 401, offline outbox, cloud settings sync, upgrade/portal tabs)
-  — see the coverage map artifact. Each adds an endpoint to `fake-backend/server.mjs`.
+- The two remaining client flows that stay genuinely uncovered here: the
+  **pending-translation retry backoff** (alarm-driven over minutes) and the
+  **steady-state SyncEngine** offline-outbox upload / cloud hydrate (also
+  alarm-driven, so not observable in an e2e window) — both unit-tested instead.
+  (Token refresh on 401, cloud settings sync, and upgrade/portal tabs are already
+  covered — `refresh.spec.ts`, `signed-in.spec.ts`, `billing.spec.ts`.)
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —
   their failure means YouTube changed its markup, not that the build broke.
 - Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
 
-Epic 1's client-side scenarios are covered (including replay seek and
-hover-to-pause behavior — see `COVERAGE.md` → "Notes on media"), plus Story 2.2
-translation against the fake backend.
+Coverage now spans Epics 1–7 client flows (capture/replay/hover, translation, the
+auth page, signed-in account + cloud settings, token refresh, cloud cards + sign-in
+merge + the free-limit backstop, upgrade/billing, the redesign CardsPanel/strip, and
+offline/session-lost signals) — see `COVERAGE.md` for the full per-spec map.
 
 ## Known issue found here — RESOLVED (Story 6.1)
 

@@ -307,6 +307,19 @@ function closeTab() {
 }
 </script>
 
+<!-- Global (unscoped) document reset. The layout below is scoped to
+     `.auth-page-wrap`, so it never reaches <body> — and the browser's default 8px
+     body margin then shows as white strips around the dark full-viewport page.
+     Zero the margin and paint the document background dark so no white edge (or
+     scroll overscroll area) shows through. -->
+<style>
+html,
+body {
+  margin: 0;
+  background: #0a0a0a;
+}
+</style>
+
 <style scoped>
 .auth-page-wrap {
   display: flex;

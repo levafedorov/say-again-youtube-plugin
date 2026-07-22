@@ -1,12 +1,14 @@
 # CI/CD and Production Delivery Plan
 
-**Updated:** 2026-07-21
+**Updated:** 2026-07-22
 
 Plan only — nothing in this document is implemented yet. It defines the target
 delivery setup for SayAgain: how code gets verified (CI), how the backend and
 the extension reach real users (CD), and how the dev and prod environments are
 kept fully separate. Companion reading: T-32 in `docs/mvp/considerations.md`
-(extension backend-URL injection), DD §5.5 (env-var contract).
+(extension backend-URL injection), DD §5.5 (env-var contract). Visual overview
+of every process and where things end up: `cicd-delivery-map.drawio` (same
+folder; styled for the dark drawio theme).
 
 Decisions fixed by Lev (2026-07-21): backend prod host = **Google Cloud Run**;
 **two environments** (dev = everything that exists today, prod = new set);

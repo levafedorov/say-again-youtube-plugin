@@ -264,3 +264,39 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 - **Phases 8–9:** install the store build; full user journey against prod:
   sign in (email + Google) → capture → translate → pay (smallest live charge,
   then refund) → manage subscription → cancel → limit returns to 100.
+
+## 10. AI-agent automation beyond CI/CD
+
+Added 2026-07-22. Pipelines cover the repeating code path; the remaining
+"manual (Lev)" steps split into *authority* (accounts, money, consent — always
+Lev) and *hands* (clicking dashboards) — and the hands part is automatable by
+the coding agent, because every dashboard involved has an API and the agent
+already has the tooling for them. Ground rules: live-service actions run only
+on Lev's explicit go-ahead in-session; keys live in vaults (GitHub secrets,
+local gcloud auth), never in chat; no irreversible deletions; money and
+terms-of-service acceptance stay human.
+
+**Bootstrap (one-time), agent-executed after Lev grants access:**
+- GCP phase-4 setup via `gcloud` CLI after a single `gcloud auth login` by
+  Lev (enable APIs, Artifact Registry, service accounts, roles).
+- Supabase auth configuration (email templates with `{{ .Token }}`, redirect
+  allow-list) via the Management API using the same access token created for
+  migrations; Lev only creates the project and reviews the result.
+- Stripe live storefront as an idempotent script via the Stripe API with a
+  **restricted** live key: product, price, Payment Link, webhook endpoint →
+  Cloud Run URL, portal configuration. Reproducible in test mode 1:1.
+- Privacy policy page authored by the agent, hosted on GitHub Pages.
+- Chrome Web Store zip upload + publish via the CWS API (after Lev's one-time
+  registration); listing texts/screenshots remain Lev-approved.
+
+**Recurring, agent-operated:**
+- Post-deploy verification beyond `/health`: real scenarios against prod
+  (translate, sign-in, webhook test event) + log sweep (Cloud Run via gcloud,
+  Supabase via MCP `get_logs`/`get_advisors`) for new error patterns.
+- Scheduled routines (weekly): Supabase security/performance advisors, failed
+  Stripe webhook deliveries, dependency updates — delivered as a report.
+- Release captain: bump extension version, changelog from commits, attach the
+  CI zip, draft the store listing update — from a single "prepare release".
+
+Not delegated, ever: card/payments, ToS acceptance, store review timing,
+destructive operations without a rollback path.

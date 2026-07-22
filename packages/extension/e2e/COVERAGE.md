@@ -222,6 +222,7 @@ Drives a REAL sign-in through the auth page. (This bulk fires synchronously on
 | Test | Verifies |
 |---|---|
 | merge › an already-merged account re-uploads its local cards on sign-in | Seed `merged-user-ids: ['user-1']` (so the OLD one-shot merge would skip) + local cards with NO outbox ops → a real sign-in → the fake backend's `received.bulk` contains all the seeded card ids (the re-runnable merge carried them up despite the account already being merged). |
+| merge › cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped | 2026-07-22 free-account limit fix: seed 60 cloud cards (older) + 60 local (newer) → a real sign-in → after merge + hydrate, local converges to EXACTLY 100 (60 cloud kept + newest 40 local), and the 20 oldest local cards are dropped. The fake backend mirrors the real server's keep-newest-within-limit bulk backstop. |
 
 ### Stories 5.2 / 5.3 — control-bar Cards button & slide-in panel — `cards-panel.spec.ts`
 The redesign's Cards button is Teleported into the player's control bar by

@@ -18,10 +18,13 @@ import type { Card } from '@say-again/shared'
 import type { Settings } from '../storage/settings'
 import type { CardApiResult } from './cards-api'
 
-// Local free-card cap (Story 1.7). Locally there can never be more than this
-// because saves are capped, but we slice defensively so an over-cap payload is
-// never sent (AC1).
-const FREE_CARD_LIMIT = 100
+// Transport cap for one bulk upload: BulkCardsRequestSchema rejects a payload of more
+// than 100 cards (validation_failed), so we never ship more than this in one call.
+// Normal saves are already capped locally, but a bulk import can exceed it — when it
+// does, send the NEWEST 100 by created_at. The server's bulk backstop keeps the newest
+// incoming cards that fit the account's remaining free slots, so shipping the newest
+// here keeps that "keep newest on overflow" policy consistent end-to-end.
+const BULK_PAYLOAD_CAP = 100
 
 export interface MergeDeps {
   getSession(): Promise<AuthSession | null>
@@ -62,9 +65,13 @@ export async function runMerge(deps: MergeDeps, opts: MergeOptions = {}): Promis
 
   const token = session.accessToken
 
-  // Cap defensively — never send an over-cap payload (AC1).
+  // Cap the payload to the transport limit, keeping the NEWEST cards (by created_at) so
+  // when the local set is over-cap the most recent captures are the ones that reach the
+  // cloud — matching the server's keep-newest-on-overflow backstop.
   const localCards = await deps.getLocalCards()
-  const cards = localCards.slice(0, FREE_CARD_LIMIT)
+  const cards = [...localCards]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, BULK_PAYLOAD_CAP)
 
   const bulkResult = await deps.bulkUploadCards(token, cards)
   if (!bulkResult.ok) return { status: 'failed' }

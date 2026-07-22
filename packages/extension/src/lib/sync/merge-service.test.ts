@@ -113,6 +113,23 @@ describe('runMerge', () => {
     expect(sent).toHaveLength(100)
   })
 
+  it('over the cap: sends the NEWEST 100 by created_at (matches the server keep-newest policy)', async () => {
+    // 120 local cards with strictly-increasing created_at (higher i = newer).
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      ...makeCard(i),
+      created_at: `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+    }))
+    const deps = makeDeps({ getLocalCards: vi.fn(async () => many) })
+    await runMerge(deps)
+    const sent = (deps.bulkUploadCards as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    expect(sent).toHaveLength(100)
+    const sentIds = new Set(sent.map((c) => c.id))
+    expect(sentIds.has(makeCard(119).id)).toBe(true) // newest kept
+    expect(sentIds.has(makeCard(20).id)).toBe(true) // boundary kept (top 100 = i=20..119)
+    expect(sentIds.has(makeCard(19).id)).toBe(false) // just past the cap, dropped
+    expect(sentIds.has(makeCard(0).id)).toBe(false) // oldest dropped
+  })
+
   it('bulk failure → failed WITHOUT marking merged (AC12)', async () => {
     const deps = makeDeps({
       bulkUploadCards: vi.fn(async () => ({ ok: false, code: 'service_unavailable' }) as const),

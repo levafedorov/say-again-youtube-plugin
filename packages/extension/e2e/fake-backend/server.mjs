@@ -192,8 +192,28 @@ const server = createServer(async (req, res) => {
   if (pathname === '/cards/bulk' && method === 'POST') {
     const arr = await readBody(req)
     if (Array.isArray(arr)) {
+      // Record everything received (assertions), then mirror the REAL backend's
+      // free/anon limit backstop: keep existing cloud cards, fill the remaining free
+      // slots with the NEWEST incoming (by created_at), drop the rest. card_limit null
+      // = unlimited (pro). Keeps the fake a faithful stand-in for the 2026-07-22 fix.
       state.received.bulk.push(...arr)
-      for (const card of arr) if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+      const limit = state.profile.card_limit
+      const naturalKey = (c) => `${c.platform}:${c.video_id}:${c.timestamp_seconds}:${c.phrase_text}`
+      let toInsert = arr
+      if (limit !== null && limit !== undefined) {
+        const remaining = Math.max(0, limit - state.cards.length)
+        const existingKeys = new Set(state.cards.map(naturalKey))
+        const newByKey = new Map()
+        for (const card of arr) {
+          const key = naturalKey(card)
+          if (existingKeys.has(key)) continue
+          if (!newByKey.has(key)) newByKey.set(key, card)
+        }
+        toInsert = [...newByKey.values()]
+          .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+          .slice(0, remaining)
+      }
+      for (const card of toInsert) if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
     }
     return sendJson(res, 200, { ok: true })
   }

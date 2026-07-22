@@ -1,5 +1,13 @@
 import { test, expect } from './fixtures'
-import { seedCards, makeCards, storageSet, backendState } from './helpers'
+import {
+  seedCards,
+  makeCard,
+  makeCards,
+  storageSet,
+  backendState,
+  configureBackend,
+  readCards,
+} from './helpers'
 
 // Story 3.5 data-loss fix (2026-07-21): the sign-in merge re-uploads local cards on
 // EVERY actual sign-in, not just the first. Without it, cards saved while signed-out —
@@ -26,5 +34,59 @@ test.describe('sign-in merge — no data loss (3.5 fix)', () => {
     await expect
       .poll(async () => (await backendState(request)).received.bulk.map((c) => (c as { id: string }).id).sort())
       .toEqual(['seed-0001', 'seed-0002', 'seed-0003'])
+  })
+})
+
+// 2026-07-22 fix: a free account must never exceed its 100-card limit after a sign-in
+// merge. Before the fix, the bulk-upload path ignored the limit, so "cards already in
+// the cloud" + "incoming local cards" could push a free account past 100. Now the
+// server (mirrored here by the fake backend) keeps existing cloud cards and fills only
+// the remaining free slots with the NEWEST incoming local cards.
+test.describe('sign-in merge — free-account card limit (100)', () => {
+  test('cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    // 60 cards already in the cloud (as if synced from another device), older timestamps.
+    const cloud = Array.from({ length: 60 }, (_, i) =>
+      makeCard(i + 1, {
+        id: `cloud-${String(i + 1).padStart(4, '0')}`,
+        video_id: 'CLOUD',
+        video_title: 'Cloud Video',
+        video_url: 'https://www.youtube.com/watch?v=CLOUD',
+        phrase_text: `cloud phrase ${i + 1}`,
+        created_at: new Date(Date.UTC(2025, 0, 1, 0, 0, i + 1)).toISOString(),
+        translation: 'x',
+        translation_status: 'done',
+        translation_lang: 'es',
+      }),
+    )
+    await configureBackend(request, { cards: cloud })
+
+    // 60 local cards (newer timestamps than the cloud set): seed-0001..seed-0060.
+    await seedCards(context, makeCards(60, { translation: 'x', translation_status: 'done', translation_lang: 'es' }))
+
+    const page = await context.newPage()
+    await page.goto(`chrome-extension://${extensionId}/auth.html`)
+    await page.getByPlaceholder('name@email.com').fill('user@example.com')
+    await page.getByPlaceholder('Password').fill('password123')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByRole('heading', { name: "You're in" })).toBeVisible()
+
+    // After the merge + cloud-authoritative hydrate, local converges to EXACTLY 100 —
+    // the 60 cloud cards plus 40 free slots filled with the newest local cards.
+    await expect.poll(async () => (await readCards(context)).length).toBe(100)
+
+    const ids = new Set((await readCards(context)).map((c) => c.id))
+    // All 60 pre-existing cloud cards are kept.
+    expect(ids.has('cloud-0001')).toBe(true)
+    expect(ids.has('cloud-0060')).toBe(true)
+    // The 40 free slots go to the NEWEST local cards (seed-0021..seed-0060).
+    expect(ids.has('seed-0060')).toBe(true) // newest local kept
+    expect(ids.has('seed-0021')).toBe(true) // boundary kept
+    // The 20 oldest local cards did not fit and were dropped (not synced).
+    expect(ids.has('seed-0020')).toBe(false)
+    expect(ids.has('seed-0001')).toBe(false)
   })
 })

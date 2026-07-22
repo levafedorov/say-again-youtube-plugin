@@ -49,7 +49,7 @@ const ASR_BODY = {
 }
 
 async function waitForApp(page: Page) {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
 }
 
 // Feed a transcript the way the main-world sniffer does — WITH videoId (the whole point

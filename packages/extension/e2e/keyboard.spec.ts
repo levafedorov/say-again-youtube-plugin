@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { openSidebar, dragSelectCaption, seedCards, makeCards } from './helpers'
+import { dragSelectCaption, seedCards, makeCards } from './helpers'
 
 // Story 2.5 — keyboard-event isolation. Keystrokes typed inside a SayAgain input
 // (the language picker) must be stopped before they reach the page's document,
@@ -17,20 +17,6 @@ const probedKeys = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { __keys: string[] }).__keys)
 
 test.describe('keyboard isolation for picker inputs (2.5)', () => {
-  test('typing in the language picker does not leak keys to the page', async ({ openWatch }) => {
-    const page = await openWatch('youtube-watch-player')
-    await openSidebar(page)
-    await page.getByRole('button', { name: 'Open settings' }).click()
-    await page.getByRole('combobox').click() // focus the picker <input>
-
-    await installKeyProbe(page)
-    await page.keyboard.press('k')
-    await page.keyboard.press('f')
-
-    // Isolated at the .overlay guard → nothing reached the page document.
-    expect(await probedKeys(page)).toEqual([])
-  })
-
   test('typing in the first-run language window search does not leak keys to the page (6.3)', async ({ openWatch }) => {
     // No language seeded → the first capture opens the language window, which is
     // teleported OUT of the main overlay guard, so it isolates keys on its own.
@@ -53,7 +39,7 @@ test.describe('keyboard isolation for picker inputs (2.5)', () => {
     // overlay guard, so its language-search box must isolate keys itself.
     await seedCards(context, makeCards(2))
     const page = await openWatch('youtube-watch-player-cards')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
     await page.getByRole('button', { name: 'Cards' }).click()
     await page.getByRole('button', { name: 'Settings' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
@@ -69,7 +55,7 @@ test.describe('keyboard isolation for picker inputs (2.5)', () => {
 
   test('keys typed outside a SayAgain input do reach the page', async ({ openWatch }) => {
     const page = await openWatch('youtube-watch-player')
-    await openSidebar(page) // ensures the app has mounted
+    await page.locator('say-again-ui').waitFor({ state: 'attached' }) // ensures the app has mounted
 
     await installKeyProbe(page)
     await page.locator('#movie_player').click() // focus a non-editable page element

@@ -22,7 +22,7 @@ const CAPTION = 'Hello there general Kenobi'
 // replay.spec uses. This flips `captured` true, which SUPPRESSES the no-subtitles notice
 // so a lower-priority notice (offline) can surface, and keeps the saved test focused.
 async function postTranscript(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
   await page.evaluate((text) => {
     window.postMessage(
       {
@@ -54,7 +54,7 @@ test.describe('player notice banner (6.1)', () => {
   test('at the 100-card cap the "limit" notice offers Go Pro', async ({ openWatch, context }) => {
     await seedCards(context, makeCards(100))
     const page = await openWatch('youtube-watch-player')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
 
     // The banner carries the same wording as the popup/panel footer.
     await expect(page.getByText("You've saved 100 cards")).toBeVisible()
@@ -120,7 +120,7 @@ test.describe('player notice banner (6.1)', () => {
     // A player with a <video> but no captions and no timedtext body → captured stays
     // false; after the settle delay the notice appears.
     const page = await openWatch('youtube-watch-player-nosubs')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
 
     const notice = page.getByText('No subtitles here')
     await expect(notice).toBeVisible({ timeout: 8000 }) // settle delay is ~4s

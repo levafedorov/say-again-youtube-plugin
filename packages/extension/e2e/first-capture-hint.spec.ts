@@ -29,7 +29,7 @@ const FIXTURE = 'youtube-watch-player-cards'
 const HINT_TEXT = 'Select a phrase to save it'
 
 async function waitForApp(page: Page) {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
 }
 
 // Flip transcriptStore.captured → true the way the main-world sniffer does, so the

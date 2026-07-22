@@ -25,8 +25,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
-| `openSidebar` | Open the sidebar (idempotent — already-open after a reload is fine). |
-| `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. |
+| `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
 | `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
 
 ## Fixtures (`pages/`)
@@ -71,40 +70,32 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 |---|---|
 | save › Save writes a full card record | Persisted `local:cards` record has phrase/platform/video_id/title/url/id/created_at. |
 | save › Save shows a brief on-screen confirmation | **KI-1 FIXED (Story 6.1)**: the PlayerBanner 'saved' notice ("Saved!") paints after a Save — the `bannerSaved` flag lives outside the clearSelection reset that used to swallow it. |
-| save › a saved card survives a page reload | Card still in storage + sidebar after reload. |
+| save › a saved card survives a page reload | The persisted count survives the reload (durability); the card's re-render is covered by cards-panel.spec. |
 | save › a card saved on another video records that video id | Two saves on different `?v=` → two distinct `video_id`s. |
-| save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored exactly; rendered as literal text in the sidebar. |
+| save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored EXACTLY (verbatim). The literal-text render is covered by cards-panel.spec "dangerous characters … render as literal text". |
 
-### Story 1.5 — sidebar list & interactions — `sidebar.spec.ts`
+### Story 1.5 — card list & interactions — `cards-panel.spec.ts`
+The legacy `sidebar.spec.ts` was **retired with the sidebar (T-56, 2026-07-22)**; its
+list/empty/delete/filter/cross-video-nav/open-state-persist/XSS-render coverage now lives
+in `cards-panel.spec.ts` (see "Stories 5.2 / 5.3" below).
+
+### Story 1.6 — settings & hover behavior — `settings-window.spec.ts`, `hover.spec.ts`
+The legacy `settings.spec.ts` was retired with the sidebar; the fresh-install hover-ON
+default + toggle-OFF-persist-across-reload coverage moved to `settings-window.spec.ts`.
 | Test | Verifies |
 |---|---|
-| sidebar › shows saved cards newest-first | Seeded cards render in reverse-chronological order. |
-| sidebar › empty-state message when there are no cards | "Select a subtitle phrase to save it here." |
-| sidebar › deleting a card removes it from the list and storage | Delete button removes the card from the DOM and `local:cards`. |
-| sidebar › current-video-only filter shows only this video’s cards and persists | Filter narrows the list to the current `?v=`; `local:ui.current_video_only` persisted. |
-| sidebar › sidebar open state is restored after a reload | `local:ui.sidebar_open` persisted; sidebar re-opens on reload. |
-| sidebar › Play on a card from another video navigates to that video | Cross-video Play → full navigation to that video's URL. |
-| sidebar › dangerous characters in a card render as literal text | Seeded `< > & "` renders as text in the sidebar. |
-
-### Story 1.6 — settings panel & hover behavior — `settings.spec.ts`, `hover.spec.ts`
-| Test | Verifies |
-|---|---|
-| settings › opens with hover-to-pause ON by default (6.2 AC-63) | Settings panel shows "Hover to pause"; the Reka switch is **checked** — Story 6.2 flipped the fresh-install default from Off to On. |
-| settings › toggling hover-to-pause OFF persists and survives reload | Starts ON (6.2 default); toggle → switch unchecked + `local:settings.hover_to_pause = false`; restored OFF after reload. |
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
 | hover › an open first-run language window keeps the video paused after the cursor leaves the caption (2.6 / 6.3) | The open first-run language window is a second "keep paused" source; closing it resumes playback. |
 
-### Story 1.7 — card limit & remaining counter — `limit.spec.ts`
-Note: these drive the legacy MVP sidebar (kept e2e-visible per T-56); the redesign's
-subscription-aware counter/limit footer is covered by `cards-panel.spec.ts`.
+### Story 1.7 — card limit & enforcement — `limit.spec.ts`
+Retired the legacy sidebar coupling (T-56): the steady-state footer count/limit wording is
+covered by `cards-panel.spec.ts`; here are the reactive-on-delete + capture-popup paths.
 | Test | Verifies |
 |---|---|
-| limit › the counter shows remaining below the cap | Under the cap, the sidebar shows the "N of 100 cards remaining" counter. |
-| limit › the counter updates immediately on delete | Deleting a card increments the remaining count on the spot (no reload). |
-| limit › at 100 cards the limit notice replaces the counter | At exactly 100, the counter is replaced by the "Limit reached" notice. |
-| limit › Save is blocked at 100 cards — no new write | At the cap, Save does not add a 101st card (client pre-check). |
-| limit › deleting one card re-enables Save | Dropping below the cap re-enables Save so a new card can be added. |
+| limit › the footer count updates immediately on delete | Open the panel + inject a transcript → footer "3/100 cards"; delete a card → "2/100 cards" on the spot. |
+| limit › Save is blocked at 100 cards — no new write | At the cap the capture popup relabels Save "Limit reached" (disabled) + "You've saved 100 cards"; Play again stays enabled; no 101st card written. |
+| limit › deleting one card re-enables Save | Delete a card via the panel (→ 99), then a fresh capture + Save brings it back to 100. |
 
 ## Notes on media
 
@@ -152,6 +143,8 @@ The redesign settings window (a centered in-page window over a dimmed backdrop) 
 | settings-window › the cards-panel gear opens the settings window over a dimmed background (AC-37) | Panel gear → dialog "Settings" with the native-language row + the Pause-on-hover toggle. |
 | settings-window › choosing a language in the sub-screen applies + persists it (AC-38 / AC-39) | The "Your language" row opens the search sub-screen; picking a language shows it in native script + writes `local:settings.native_language`. |
 | settings-window › toggling Pause on hover applies + persists it | The switch flips + writes `local:settings.hover_to_pause`. |
+| settings-window › opens with Pause on hover ON by default; toggling OFF persists across a reload (6.2 AC-63) | Fresh install → the switch is checked (6.2 default ON); toggle OFF → `hover_to_pause=false`; after reload the switch is restored OFF. (Migrated from the retired settings.spec — note the panel re-opens from persisted state, so Settings is opened directly after reload.) |
+| settings-window › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language `ru` + hover ON → the settings window shows the switch checked + the language row "Русский" (Story 3.7 down-sync; migrated from signed-in.spec). |
 | settings-window › the language sub-screen lists only translatable languages (no fi/el/he/vi) | Searching "Finnish" → "Nothing found" (untranslatable, removed with DEFAULT_LANGUAGES); "German" still resolves. |
 | settings-window › the sub-screen back arrow returns to the main settings view | Back → the toggle is shown again and the search box is gone. |
 | settings-window › Esc closes the settings window | Escape (focus on the gear) closes the window (onEscape settingsWindowOpen branch). |
@@ -161,29 +154,29 @@ The redesign settings window (a centered in-page window over a dimmed backdrop) 
 ### Story 2.5 / 6.3 / 6.4 — keyboard isolation for picker inputs — `keyboard.spec.ts`
 | Test | Verifies |
 |---|---|
-| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the MVP sidebar picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
-| keyboard › typing in the first-run language window search does not leak keys to the page (6.3) | The redesign window is teleported OUT of the `.overlay` guard, so it isolates keys itself — `k`/`f` typed in its search never reach the page document. |
+| keyboard › typing in the first-run language window search does not leak keys to the page (6.3) | The redesign window is teleported OUT of the `.overlay` guard, so it isolates keys itself — `k`/`f` typed in its search never reach the page document. (The retired sidebar picker's `.overlay`-guard test was removed with the sidebar; this + the settings-window test cover the same "search doesn't leak keys" behavior.) |
 | keyboard › typing in the settings window language search does not leak keys to the page (6.4) | Same isolation for the Story 6.4 settings window's language sub-screen search — `k`/`f` never reach the page document. |
 | keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
-### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`
-A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+### Stories 3.6 / 3.7 / 4.x — signed-in account menu — `signed-in.spec.ts`
+On the redesign CardsPanel account menu (the sidebar's SidebarAccount was retired,
+T-56). A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+The cloud-settings down-sync + read-only offline coverage moved to `settings-window.spec.ts`.
 | Test | Verifies |
 |---|---|
-| signed-in › signed out shows the Sign in / Sign up entry | Anonymous → the sidebar header shows the sign-in entry. |
-| signed-in › a free account shows the menu with Go Pro and Sign out | Free session → "Account menu" → email + "Go Pro" + "Sign out", no "Manage subscription". |
-| signed-in › a pro account shows Manage subscription (not Go Pro) and the PRO badge | Pro session (cloud profile active) → "Pro account menu" → "Manage subscription", no "Go Pro". |
-| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → header reverts to sign-in and `local:cards` is emptied (DD-09). |
-| signed-in › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language + hover-to-pause → the settings panel reflects them. |
-| signed-in › settings go read-only when the profile is unreachable (offline) | `GET /profile` 503 → "Settings are read-only while offline." + disabled switch. |
+| signed-in › signed out shows a Sign in entry | Anonymous → the CardsPanel guest state shows the "Sign in" button. |
+| signed-in › a free account menu shows the email, Go Pro and Sign out (no Manage subscription) | Free session → the "Account" button → email + "Go Pro" + "Sign out", no "Manage subscription". |
+| signed-in › a pro account menu shows Manage subscription, not Go Pro | Pro session (cloud profile active) → the "Account" menu → "Manage subscription", no "Go Pro". (The redesign account menu has no PRO badge — dropped with the sidebar's.) |
+| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → the guest "Sign in" returns and `local:cards` is emptied (DD-09). |
 
 ### Story 3.6 — token refresh on 401 — `refresh.spec.ts`
-The fake backend rejects the seeded token until a refresh happens.
+The fake backend rejects the seeded token until a refresh happens; the signed-in vs
+signed-out signal is the CardsPanel account surface ("Account" vs guest "Sign in").
 | Test | Verifies |
 |---|---|
-| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → user stays signed in, no prompt. |
-| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out (header reverts). |
-| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, keeps working on cache. |
+| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → the "Account" button stays (signed in), no second refresh. |
+| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out → the guest "Sign in" (scoped to `say-again-ui` so it doesn't collide with the session-lost banner's Sign in). |
+| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, the "Account" button stays. |
 | refresh › a retry still 401 after a successful refresh signs out with no second refresh | Retry still 401 → sign-out; exactly one refresh (loop guard). |
 
 ### Story 3.4 — cloud card sync — `cards.spec.ts`
@@ -207,17 +200,17 @@ the fake backend, now against the redesign AuthPage DOM (placeholders +
 | auth › the sign-in button is disabled until the form is valid | Empty / short-password form keeps Sign in disabled; a valid email + 8+-char password enables it (Epic 3 client gating restored). |
 
 ### Stories 4.2 / 4.3 — upgrade & subscription management — `billing.spec.ts`
+The happy-path "pro opens the portal" lives in redesign-cards-panel.spec (below); these
+are the two failure branches, on the redesign surfaces (the sidebar was retired).
 | Test | Verifies |
 |---|---|
-| billing › a pro user opens the Stripe billing portal in a new tab | "Manage subscription" → `POST /billing/portal` → a new tab opens at the returned URL. |
-| billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
-| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
+| billing › a 404 from the portal shows the generic "try again" notice and opens no tab | Pro account menu → "Manage subscription" with `billing.mode: not_found` → "Couldn't open subscription management — try again."; no portal tab. |
+| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | No `WXT_STRIPE_PAYMENT_LINK` in the build; anonymous at the 100-card cap → the player banner's Go Pro → "Upgrade is temporarily unavailable." |
 
 ### Redesign surfaces — Manage subscription, session-lost banner, Retry — `redesign-cards-panel.spec.ts`
-Covers the flows that ONLY the shipping redesign exposes: the legacy MVP sidebar carried
-them before, but it's hidden outside `--mode e2e`, so these drive the control-bar Cards
-button → `CardsPanel` account menu and the `PlayerBanner`. The account button is
-`aria-label="Account"` (use `exact` — "Pro account menu" contains "account").
+Flows the shipping redesign exposes (the legacy MVP sidebar carried them before it was
+retired, T-56): the control-bar Cards button → `CardsPanel` account menu + the
+`PlayerBanner`. The account button is `aria-label="Account"` (use `exact`).
 | Test | Verifies |
 |---|---|
 | redesign › a pro user opens the Stripe billing portal from the cards-panel account menu (4.3) | Pro session (cloud profile active) → panel account menu → "Manage subscription" → `POST /billing/portal` → a new tab at the returned URL. |

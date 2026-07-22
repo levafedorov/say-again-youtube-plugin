@@ -56,7 +56,7 @@ test.describe('replay from the phrase card (1.3)', () => {
     const page = await openWatch('youtube-watch-player')
     // Wait for the app (the timing source registers its window 'message' listener
     // in onMounted) before posting the sniffer's transcript body.
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
     await page.evaluate(() => {
       window.postMessage(
         {

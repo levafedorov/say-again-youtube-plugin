@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { openSidebar, readCards, selectCaption, seedSettings } from './helpers'
+import { readCards, selectCaption, seedSettings } from './helpers'
 
 const CAPTION = 'Hello there general Kenobi'
 
@@ -57,10 +57,8 @@ test.describe('save a phrase to local storage (1.4)', () => {
     await expectCardCount(context, 1)
 
     await page.reload()
-    await openSidebar(page)
-    // Scope to the sidebar card's phrase line; `exact` avoids also matching the
-    // translation line ("[en] <phrase>") the fake backend fills in.
-    await expect(page.getByRole('listitem').getByText(CAPTION, { exact: true })).toBeVisible()
+    // The persisted count surviving the reload is the durability signal; the card's
+    // on-screen re-render is covered by cards-panel.spec (no need to re-open a panel here).
     await expectCardCount(context, 1)
   })
 
@@ -88,11 +86,8 @@ test.describe('save a phrase to local storage (1.4)', () => {
 
     const [card] = await readCards(context)
     expect(card.phrase_text).toBe('tag <b> amp & quote "x"')
-
-    // Sidebar must render it as literal text (Vue escapes) — no injected <b>.
-    // `exact` matches the phrase line, not the "[en] …" translation line.
-    await openSidebar(page)
-    await expect(page.getByRole('listitem').getByText('tag <b> amp & quote "x"', { exact: true })).toBeVisible()
+    // The literal-text RENDER (Vue escaping, no injected <b>) is covered by
+    // cards-panel.spec "dangerous characters in a card render as literal text".
   })
 })
 

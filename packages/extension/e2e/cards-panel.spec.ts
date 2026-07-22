@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { seedCards, makeCards, makeCard, seedSignedIn, seedSettings, configureBackend, readCards, dragSelectCaption } from './helpers'
+import { seedCards, makeCards, makeCard, seedSignedIn, seedSettings, configureBackend, readCards, dragSelectCaption, storageGetAll } from './helpers'
 
 // Stories 5.2 / 5.3 — the redesign's control-bar "Cards" button + the slide-in
 // CardsPanel it toggles. The button is Teleported into YouTube's player chrome by
@@ -19,7 +19,7 @@ function cardsButton(page: Page) {
 // Wait for the app to have mounted (the MVP sidebar toggle is always present once
 // the content script is up) so the control-bar host + panel wiring are ready.
 async function waitForApp(page: Page) {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
 }
 
 // Feed a captured transcript into the store the way the main-world sniffer does.
@@ -149,6 +149,41 @@ test.describe('CardsPanel — list & interactions (5.3)', () => {
     await expect(page.getByText('other video line')).toHaveCount(0)
     await expect(page.getByText('this video A')).toBeVisible()
     await expect(page.getByText('this video B')).toBeVisible()
+    // The filter choice persists to local:ui so it survives the per-/watch re-mount
+    // (that survival is what makes the filter auto-apply on SPA navigation).
+    await expect
+      .poll(async () => (await storageGetAll(context)).ui)
+      .toMatchObject({ current_video_only: true })
+  })
+
+  test('the panel open state persists across a reload', async ({ openWatch, context }) => {
+    // Opening the deck writes local:ui.cards_panel_open=true; after a reload the deck
+    // comes back open (its content re-hydrates) with no second click. (Migrated from the
+    // retired sidebar's open-state test — the redesign persists cards_panel_open.)
+    await seedCards(context, makeCards(3))
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await expect(page.getByText('seeded phrase 3')).toBeVisible()
+    await expect
+      .poll(async () => (await storageGetAll(context)).ui)
+      .toMatchObject({ cards_panel_open: true })
+
+    await page.reload()
+    // Restored open with no click — the seeded card is on screen again.
+    await expect(page.getByText('seeded phrase 3')).toBeVisible()
+  })
+
+  test('dangerous characters in a card render as literal text (no HTML injection)', async ({ openWatch, context }) => {
+    // Vue text interpolation escapes — a phrase with markup renders verbatim, never as
+    // an injected element. (Migrated from the sidebar XSS test onto the CardsPanel; the
+    // stored-verbatim half stays in save.spec.)
+    await seedCards(context, [makeCard(1, { phrase_text: 'x <b> & "y"' })])
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+
+    // getByText matches the FULL literal string only if it's a single text node — an
+    // injected <b> would split it, so this both finds the card and proves no injection.
+    await expect(page.locator('say-again-ui').getByText('x <b> & "y"', { exact: true })).toBeVisible()
   })
 })
 

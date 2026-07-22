@@ -11,7 +11,7 @@ test.describe('hover-to-pause behavior (1.6)', () => {
   test('hovering a caption pauses the video, leaving resumes it (toggle ON)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: true, native_language: 'en' })
     const page = await openWatch('youtube-watch-player-playing')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
 
     // The video is playing.
     await expect.poll(() => isPaused(page)).toBe(false)
@@ -35,7 +35,7 @@ test.describe('hover-to-pause behavior (1.6)', () => {
   test('hovering does NOT pause when the toggle is OFF', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch('youtube-watch-player-playing')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
 
     await expect.poll(() => isPaused(page)).toBe(false)
     await page.locator('.ytp-caption-segment').hover()
@@ -79,7 +79,7 @@ test.describe('hover-to-pause behavior (1.6)', () => {
   test('opening the capture card pauses the video even when pause-on-hover is OFF', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch('youtube-watch-player-playing')
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
 
     // Playing, and hover does NOT pause (toggle off).
     await expect.poll(() => isPaused(page)).toBe(false)

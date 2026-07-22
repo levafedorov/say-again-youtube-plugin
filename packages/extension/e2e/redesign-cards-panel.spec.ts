@@ -12,7 +12,7 @@ const FREE_PROFILE = { native_language: null, hover_to_pause: false, subscriptio
 
 // Open the redesign cards panel from the control-bar Cards button (not the legacy sidebar).
 async function openPanel(page: Page) {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
   await page.getByRole('button', { name: 'Cards' }).click()
 }
 
@@ -84,7 +84,7 @@ test.describe('redesign player banner — session lost (AC15)', () => {
     page: import('@playwright/test').Page,
     request: import('@playwright/test').APIRequestContext,
   ) {
-    await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
     // Wait for the clean mount profile pull (backend still 'accept') so we don't race it.
     await expect.poll(async () => (await backendState(request)).counts.profileGet).toBeGreaterThanOrEqual(1)
     await configureBackend(request, { auth: { mode: 'reject-always', refreshMode: 'unauthenticated' } })

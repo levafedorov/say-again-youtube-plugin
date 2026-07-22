@@ -60,7 +60,7 @@ pnpm --filter @say-again/extension exec playwright install chromium
   `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID` served from
   `pages/name.html` (default fixture: `youtube-watch`).
 - `helpers.ts` — storage read/seed via the service worker, card + settings
-  seeding, `openSidebar`, `selectCaption`.
+  seeding, `selectCaption` / `dragSelectCaption`.
 - `pages/*.html` — local YouTube-watch snapshots (see the fixtures table in
   `COVERAGE.md`).
 - `*.spec.ts` — the tests, one file per area (smoke, capture, dismiss, replay,

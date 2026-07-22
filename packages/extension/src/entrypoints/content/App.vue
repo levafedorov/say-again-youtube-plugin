@@ -393,8 +393,16 @@ watch(
       translateOffline.value = true
   },
 )
+// Offline is true if EITHER backend touchpoint says so. A signed-in user's profile
+// going read-only (GET /profile unreachable) OR a translate failing (network/503) both
+// mean "the backend is unreachable" — and while just watching a video and capturing
+// phrases, translate is the only call that actually fires, so profile-editability alone
+// would leave a mid-session disconnect invisible (the banner/footer would wrongly stay
+// "online" even though nothing is syncing). An anonymous user has no profile, so their
+// signal is translateOffline only (editable is always true for them). This delivers the
+// "unified across both audiences" promise above.
 const isOffline = computed(() =>
-  authStore.signedIn ? !settingsStore.editable : translateOffline.value,
+  authStore.signedIn ? !settingsStore.editable || translateOffline.value : translateOffline.value,
 )
 
 const bannerStatus = computed<BannerStatus | null>(() => {
@@ -831,6 +839,11 @@ onMounted(() => {
   authMessageListener = (message: unknown, _sender, sendResponse) => {
     const msg = message as AuthMessage | UpgradeMessage
     if (msg?.type === 'auth/session-changed') {
+      // Clear the translate-derived offline flag on any session change: it only clears
+      // on a successful translate otherwise, so an anonymous user who went offline, then
+      // signed in and back out, would keep showing a stale "Offline" until their next
+      // successful translate. A session change re-evaluates offline from fresh attempts.
+      translateOffline.value = false
       // Re-pull auth, THEN consume any one-shot pending-upgrade intent (AC4/AC11):
       // a signed-out Upgrade click opened the auth page; now that the session
       // changed, re-issue the upgrade EXACTLY ONCE — but only if we actually became

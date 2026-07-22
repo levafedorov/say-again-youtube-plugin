@@ -1,18 +1,22 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock wxt/storage to prevent browser API calls in test environment
-// (same pattern as cards-repository.test.ts).
+// Stateful mock of wxt/storage so the read-modify-write ops (enqueue/dequeue) can be
+// exercised end to end, not just the pure `coalesce` reducer. `store.ops` is the backing
+// value; getValue reads it, setValue replaces it.
+const store = vi.hoisted(() => ({ ops: [] as unknown[] }))
 vi.mock('wxt/storage', () => ({
   storage: {
     defineItem: () => ({
-      getValue: vi.fn(async () => []),
-      setValue: vi.fn(async () => {}),
+      getValue: vi.fn(async () => store.ops),
+      setValue: vi.fn(async (v: unknown[]) => {
+        store.ops = v
+      }),
       watch: vi.fn(() => () => {}),
     }),
   },
 }))
 
-import { coalesce } from './outbox-repository'
+import { coalesce, dequeue } from './outbox-repository'
 import type { OutboxOp } from './outbox-repository'
 import type { Card } from '@say-again/shared'
 
@@ -34,6 +38,15 @@ const card2: Card = {
   ...card1,
   id: 'bbbbbbbb-0000-4000-8000-000000000002',
   phrase_text: 'world',
+}
+
+// Same card id as card1 but with a finished translation — the version a retry pass
+// coalesces into the queue after the initial null-translation create was snapshotted.
+const card1Done: Card = {
+  ...card1,
+  translation: 'привет',
+  translation_status: 'done',
+  translation_lang: 'ru',
 }
 
 describe('coalesce — create + delete cancellation (AC4)', () => {
@@ -85,5 +98,32 @@ describe('coalesce — create + delete cancellation (AC4)', () => {
   it('empty queue + create → single create', () => {
     const result = coalesce([], { kind: 'create', card: card1 })
     expect(result).toEqual([{ kind: 'create', card: card1 }])
+  })
+})
+
+describe('dequeue — content-matched removal (create race safety)', () => {
+  beforeEach(() => {
+    store.ops = []
+  })
+
+  it('removes the exact create that was sent (no concurrent update)', async () => {
+    store.ops = [{ kind: 'create', card: card1 }]
+    await dequeue({ kind: 'create', card: card1 })
+    expect(store.ops).toEqual([])
+  })
+
+  it('does NOT drop a newer create (finished translation) for the same id while dequeuing the sent null one', async () => {
+    // Race: the SyncEngine sent create(card1, translation=null); meanwhile a retry pass
+    // coalesced create(card1, translation=done) into the queue. Dequeuing the SENT (null)
+    // op must leave the fresh (done) op so it still reaches the cloud on the next pass.
+    store.ops = [{ kind: 'create', card: card1Done }]
+    await dequeue({ kind: 'create', card: card1 })
+    expect(store.ops).toEqual([{ kind: 'create', card: card1Done }])
+  })
+
+  it('removes a delete op by id', async () => {
+    store.ops = [{ kind: 'delete', id: card1.id }]
+    await dequeue({ kind: 'delete', id: card1.id })
+    expect(store.ops).toEqual([])
   })
 })

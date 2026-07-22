@@ -7,7 +7,10 @@ import * as repo from '../lib/storage/cards-repository'
 import * as outbox from '../lib/storage/outbox-repository'
 import { useAuthStore } from './auth'
 
-export const FREE_CARD_LIMIT = 100
+// The free/anon card limit lives in the shared package (ONE source across backend +
+// extension). Re-exported here so existing importers (e.g. Sidebar.vue) keep working.
+import { FREE_CARD_LIMIT } from '@say-again/shared'
+export { FREE_CARD_LIMIT }
 
 export class CardLimitReachedError extends Error {
   constructor() {
@@ -88,11 +91,14 @@ export const usePhrasesStore = defineStore('phrases', () => {
   // language IS chosen, adopt it on those cards so they translate. The repository does
   // one batched write (its watch pushes the update back via setCards, flipping the
   // panel from "Set language to translate" to "Translating…"); the background retry
-  // then fills the text. For a REGISTERED user we ALSO enqueue a `create` outbox op per
-  // stamped card (same as save()) so the language reaches the cloud — otherwise the
-  // next hydration (cardsRepo.setAll(cloudCards)) would overwrite the local stamp with
-  // the still-null cloud row and the card would be stuck forever. Idempotent — a no-op
-  // once every card has a language, so App.vue can call it freely on language change.
+  // then fills the text. We ALSO enqueue a `create` outbox op per stamped card (same as
+  // save(), unconditionally — the outbox only actually flushes to the cloud once signed
+  // in, and for an anonymous user these ops coalesce/ride along exactly like anon saves,
+  // so it is harmless). For a registered user this is what carries the language to the
+  // cloud — otherwise the next hydration (cardsRepo.setAll(cloudCards)) would overwrite
+  // the local stamp with the still-null cloud row and the card would be stuck forever.
+  // Idempotent — a no-op once every card has a language, so App.vue can call it freely
+  // on language change.
   async function adoptLanguageForNolangCards(lang: string): Promise<void> {
     const stamped = await repo.stampLanguageOnPending(lang)
     for (const card of stamped) {

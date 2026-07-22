@@ -61,35 +61,59 @@ test.describe('player notice banner (6.1)', () => {
     await expect(page.getByRole('button', { name: 'Go Pro' })).toBeVisible()
   })
 
-  test('a signed-in user whose profile is unreachable sees the "offline" notice', async ({
+  test('a signed-in user whose translate 503s sees the "Server problem" notice', async ({
     openWatch,
     context,
     request,
   }) => {
-    // Signed in, but GET /profile 503s → settings go read-only (editable=false).
-    await configureBackend(request, { profileGet: { mode: 'unavailable' } })
-    await seedSignedIn(context, { pro: false })
+    // Signed in with a native language (so a selection translates). The backend is
+    // REACHED but answers 503 → "Server problem" (you're online) — NOT "Offline".
+    await configureBackend(request, {
+      profile: { native_language: 'en', hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
+      translate: { mode: 'unavailable' },
+    })
+    await seedSignedIn(context, { pro: false, nativeLanguage: 'en' })
     const page = await openWatch('youtube-watch-player')
-    // Suppress the (higher-priority) no-subtitles notice so offline can surface.
-    await postTranscript(page)
+    await postTranscript(page) // suppress the higher-priority no-subtitles notice
+    await selectCaption(page)
 
-    await expect(page.getByText('saved on your device')).toBeVisible()
+    await expect(page.getByText('Server problem')).toBeVisible()
+    await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)
+  })
+
+  test('a signed-in user whose translate hits a network error sees a plain "Offline" notice', async ({
+    openWatch,
+    context,
+    request,
+  }) => {
+    // Signed in with a native language. The fetch itself fails (no connectivity) → a plain
+    // "Offline" — the same wording an anonymous user gets (Lev, 2026-07-22).
+    await configureBackend(request, {
+      profile: { native_language: 'en', hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
+      translate: { mode: 'network' },
+    })
+    await seedSignedIn(context, { pro: false, nativeLanguage: 'en' })
+    const page = await openWatch('youtube-watch-player')
+    await postTranscript(page)
+    await selectCaption(page)
+
+    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    await expect(page.getByText('Server problem')).toHaveCount(0)
   })
 
   test('an anonymous user whose translate fails offline sees a plain "Offline" notice', async ({ openWatch, context, request }) => {
     // Anonymous (no session). A native language is set so a selection translates instead
-    // of opening the first-run window; the backend 503s so the translate fails offline.
+    // of opening the first-run window; the fetch fails (network error) → offline.
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    await configureBackend(request, { translate: { mode: 'unavailable' } })
+    await configureBackend(request, { translate: { mode: 'network' } })
     const page = await openWatch('youtube-watch-player')
     await postTranscript(page) // suppress the higher-priority no-subtitles notice
 
     await selectCaption(page)
 
-    // Plain "Offline" — NOT the signed-in "saved on your device" cloud framing (an anon
-    // never syncs to the cloud, online or off).
+    // Plain "Offline"; an anon never shows "Server problem" (that's signed-in only).
     await expect(page.getByText('Offline', { exact: true })).toBeVisible()
-    await expect(page.getByText('saved on your device')).toHaveCount(0)
+    await expect(page.getByText('Server problem')).toHaveCount(0)
   })
 
   test('a video with no transcript shows the "no-subtitles" notice, dismissible', async ({ openWatch }) => {

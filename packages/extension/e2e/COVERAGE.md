@@ -256,21 +256,23 @@ states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-
 | 5.3 › footer normal: "N/100 cards" count when a transcript is present | With a captured transcript and under the limit → footer shows the auto count "3/100 cards". |
 | 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. |
 | 5.3 › footer limit: "You've saved 100 cards" even with a transcript | 100 cards + a transcript → the `limit` status beats `auto`; footer shows the limit line. |
-| 5.3 › footer offline: signed-in + unreachable profile → "Not synced" | Signed-in user, `GET /profile` 503 (read-only), transcript present, under limit → footer shows "Not synced". |
-| 5.3 › footer offline: anonymous + failed translate → plain "Offline" | Anonymous user, `translate: unavailable` (503), a selection translates and fails, transcript present, under limit → footer shows a plain "Offline" (NOT "Not synced" — an anon never syncs). |
+| 5.3 › footer offline: signed-in + translate 503 → "Server problem" | Signed-in, native-language profile, `translate: unavailable` (503), a selection translates and gets a 503 → footer shows "Server problem" (backend reached; NOT "Not synced"). |
+| 5.3 › footer offline: signed-in + translate network error → "Not synced" | Signed-in, `translate: network` (no connectivity), a selection fails with `network_error` → footer shows "Not synced" (cards sync when back online). |
+| 5.3 › footer offline: anonymous + failed translate → plain "Offline" | Anonymous, `translate: network`, a selection fails with a network error → footer shows a plain "Offline" (NOT "Not synced" — an anon never syncs). |
 | 5.3 › empty + filter ON → "No cards from this video" | No cards + the filter on → the "none in this video" empty hint. |
 | 5.3 › empty + filter OFF → "Your saved cards will be here" | No cards + the filter off → the onboarding empty hint. |
 | 5.2/5.3 › many cards: footer stays on screen and the list scrolls | 30 cards → the footer stays within the viewport (not pushed off-screen) and the card list is the scroll container. |
 | 5.2/5.3 › a narrow player floats the Cards button to the top-left corner | Shrinking the player below 520px moves the button host from `.ytp-right-controls` to `#movie_player` (absolute top:10px/left:10px). |
 
 ### Story 6.1 — player notice banner — `player-banner.spec.ts`
-One notice at a time inside the player, chosen by fixed priority: saved → limit → no-subtitles → offline.
+One notice at a time inside the player, chosen by fixed priority: saved → session-lost → limit → no-subtitles → server-problem → offline.
 | Test | Verifies |
 |---|---|
 | player-banner › a Save raises the "Saved!" notice, which auto-hides (~2s) | After a real Save the PlayerBanner 'saved' notice paints, then self-dismisses. |
 | player-banner › at the 100-card cap the "limit" notice offers Go Pro | Seeding 100 cards (`atLimit`) → "You've saved 100 cards" + a Go Pro button. |
-| player-banner › a signed-in user whose profile is unreachable sees the "offline" notice | `seedSignedIn` + `profileGet: unavailable` (read-only) + a posted transcript (suppresses no-subtitles) → "…saved on your device". |
-| player-banner › an anonymous user whose translate fails offline sees a plain "Offline" notice | Anonymous + `translate: unavailable` (503) + a native language → a selection translates and fails → a plain "Offline" banner (NOT the signed-in "saved on your device" — an anon never syncs). |
+| player-banner › a signed-in user whose translate 503s sees the "Server problem" notice | `seedSignedIn` + a native-language profile + `translate: unavailable` (503) → a selection translates and gets a 503 (backend reached) → "Server problem" (NOT "Offline"). |
+| player-banner › a signed-in user whose translate hits a network error sees a plain "Offline" notice | Same, but `translate: network` (socket aborted → `network_error`) → a plain "Offline" (same wording as anon), NOT "Server problem". 2026-07-22: network_error and 503 are now split. |
+| player-banner › an anonymous user whose translate fails offline sees a plain "Offline" notice | Anonymous + `translate: network` + a native language → a selection fails with a network error → a plain "Offline" banner; an anon never shows "Server problem". |
 | player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
 
 ### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`
@@ -303,7 +305,7 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
 | `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
 | `GET /__test/state` | Read `{ counts, received, cardIds }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
-| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503; `delay` → wait then ok. |
+| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok. |
 | `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
 | `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
 | `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |

@@ -45,6 +45,7 @@
           <button class="btn" :class="{ active: footer === 'auto' }" @click="footer = 'auto'">auto</button>
           <button class="btn" :class="{ active: footer === 'limit' }" @click="footer = 'limit'">limit</button>
           <button class="btn" :class="{ active: footer === 'subtitles' }" @click="footer = 'subtitles'">subtitles</button>
+          <button class="btn" :class="{ active: footer === 'server-problem' }" @click="footer = 'server-problem'">server-problem</button>
           <button class="btn" :class="{ active: footer === 'offline' }" @click="footer = 'offline'">offline</button>
           <button class="btn" :class="{ active: footer === 'offline-anon' }" @click="footer = 'offline-anon'">offline-anon</button>
         </div>
@@ -163,7 +164,7 @@
           <button class="btn" :class="{ active: banner === 'limit' }" @click="setBanner('limit')">limit</button>
           <button class="btn" :class="{ active: banner === 'activating-pro' }" @click="setBanner('activating-pro')">activating</button>
           <button class="btn" :class="{ active: banner === 'offline' }" @click="setBanner('offline')">offline</button>
-          <button class="btn" :class="{ active: banner === 'offline-anon' }" @click="setBanner('offline-anon')">offline-anon</button>
+          <button class="btn" :class="{ active: banner === 'server-problem' }" @click="setBanner('server-problem')">server-problem</button>
           <button class="btn" :class="{ active: banner === 'session-lost' }" @click="setBanner('session-lost')">session-lost</button>
           <button class="btn" :class="{ active: banner === 'saved' }" @click="setBanner('saved')">saved</button>
           <button class="btn" :class="{ active: banner === null }" @click="setBanner(null)">hide</button>
@@ -581,6 +582,7 @@ const cardsDescription = computed(() => {
     auto: 'count + Go Pro',
     limit: "you've saved 100 + Go Pro",
     subtitles: 'no subtitles here',
+    'server-problem': 'server problem (signed-in, 503)',
     offline: 'not synced (signed-in)',
     'offline-anon': 'offline (anonymous)',
   }
@@ -614,8 +616,8 @@ const bannerDescription = computed(() => {
     'no-subtitles': 'No subtitles (amber = attention) — the main blocker; without CC you can\'t capture.',
     limit: 'Limit (amber + a blue Go Pro action) — same wording as the panel footer.',
     'activating-pro': 'Activating (blue spinner) — a Go Pro checkout is being confirmed; the poll waits for the webhook to flip the account to Pro.',
-    offline: 'Offline — signed-in (gray = passive info) — "saved on your device", cards sync when back online.',
-    'offline-anon': 'Offline — anonymous (gray) — a plain "Offline" (an anon never syncs to the cloud, so no "saved on your device" framing).',
+    offline: 'Offline (gray = passive info) — no connectivity (a translate network error). Plain "Offline" for both audiences; cards save locally and sync when back online.',
+    'server-problem': 'Server problem (amber) — the backend was reached but answered 503 (e.g. the translation vendor is down). You\'re online — distinct from Offline. Signed-in only.',
     'session-lost': 'Session lost (amber + a blue Sign in action + dismiss) — an involuntary sign-out (dead refresh token); the one case the app can\'t recover from on its own.',
     saved: 'Saved (green = success) — a short confirmation.',
   }

@@ -378,32 +378,36 @@ const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
 //   offline       — a signed-in user whose profile is unreachable (read-only)
 // null → nothing renders. Each condition auto-clears when its underlying state flips,
 // so the banner follows real store state with no manual teardown.
-// Offline signal, unified across both audiences (offline-plan #4). A signed-in user's
-// offline state comes from settingsStore.editable (GET /profile unreachable). An
-// anonymous user has no profile, so their only backend touchpoint is /translate — a
-// translate that fails because the backend is unreachable (network error / 503) marks
-// them offline, surfacing the SAME "Offline — saved on your device" banner + "Not
-// synced" footer a signed-in user gets. Cleared on the next successful translate.
+// Two distinct connectivity signals, derived from the translate result (the backend
+// touchpoint that fires while the user is actively capturing phrases):
+//   - network_error → we couldn't reach the backend at all → a plain "Offline".
+//   - service_unavailable (503) → we DID reach it and it answered "temporarily
+//     unavailable" (backend up — e.g. the translation vendor is down) → "Server problem".
+// A 503 is NOT offline: you're online, and cards still sync via /cards. Both clear on the
+// next successful translate (and on any session change — see the auth listener). Kept off
+// the profile read-only signal on purpose: that governs the settings window only, so the
+// player banner/footer stay precise about network vs server.
 const translateOffline = ref(false)
+const translateServerProblem = ref(false)
 watch(
   () => translationState.value,
   (st) => {
-    if (st.status === 'done') translateOffline.value = false
-    else if (st.status === 'error' && (st.code === 'network_error' || st.code === 'service_unavailable'))
+    if (st.status === 'done') {
+      translateOffline.value = false
+      translateServerProblem.value = false
+    } else if (st.status === 'error' && st.code === 'network_error') {
       translateOffline.value = true
+      translateServerProblem.value = false
+    } else if (st.status === 'error' && st.code === 'service_unavailable') {
+      translateServerProblem.value = true
+      translateOffline.value = false
+    }
   },
 )
-// Offline is true if EITHER backend touchpoint says so. A signed-in user's profile
-// going read-only (GET /profile unreachable) OR a translate failing (network/503) both
-// mean "the backend is unreachable" — and while just watching a video and capturing
-// phrases, translate is the only call that actually fires, so profile-editability alone
-// would leave a mid-session disconnect invisible (the banner/footer would wrongly stay
-// "online" even though nothing is syncing). An anonymous user has no profile, so their
-// signal is translateOffline only (editable is always true for them). This delivers the
-// "unified across both audiences" promise above.
-const isOffline = computed(() =>
-  authStore.signedIn ? !settingsStore.editable || translateOffline.value : translateOffline.value,
-)
+// "Server problem" (a 503) is a signed-in-only notice; an anonymous user gets only the
+// plain "Offline" (network) notice.
+const serverProblem = computed(() => authStore.signedIn && translateServerProblem.value)
+const offline = computed(() => translateOffline.value)
 
 const bannerStatus = computed<BannerStatus | null>(() => {
   if (bannerSaved.value) return 'saved'
@@ -415,9 +419,10 @@ const bannerStatus = computed<BannerStatus | null>(() => {
   if (activatingPro.value) return 'activating-pro'
   if (phrasesStore.atLimit) return 'limit'
   if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
-  // Anonymous users never sync to the cloud, so their offline notice is a plain
-  // "Offline" (no "saved on your device" cloud framing — that's the signed-in variant).
-  if (isOffline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
+  // A 503 from the backend (reached but erroring) → "Server problem" (signed-in only); no
+  // connectivity (network_error) → a plain "Offline", same wording for both audiences.
+  if (serverProblem.value) return 'server-problem'
+  if (offline.value) return 'offline'
   return null
 })
 
@@ -580,18 +585,20 @@ const cardsAvatarLabel = computed(() =>
   authStore.email ? authStore.email[0]!.toUpperCase() : 'U',
 )
 
-// Story 5.3: footer status line with the FIXED priority limit → no-subtitles → offline,
-// falling back to the normal "auto" count. `limit` = the effective card cap is reached
-// (phrasesStore.atLimit, subscription-aware); `subtitles` = this video has no captured
-// transcript (the strip's floor is up, so there's nothing to capture here); `offline` =
-// a signed-in user whose profile went read-only (Story 3.7 AC4). Each is derived from
-// the same real state the rest of the app uses — no new tracking.
+// Story 5.3: footer status line with the FIXED priority limit → no-subtitles →
+// server-problem → offline, falling back to the normal "auto" count. `limit` = the
+// effective card cap is reached (phrasesStore.atLimit, subscription-aware); `subtitles` =
+// this video has no captured transcript; `server-problem` = a 503 from the backend
+// (signed-in); `offline`/`offline-anon` = no connectivity. Derived from the same
+// translate signals the banner uses — no new tracking.
 const cardsFooterStatus = computed<FooterStatus>(() => {
   if (phrasesStore.atLimit) return 'limit'
   if (!transcriptStore.captured) return 'subtitles'
-  // Signed-in offline → "Not synced" (cards will sync when back online); anonymous
-  // offline → a plain "Offline" (an anon never syncs, so "Not synced" would mislead).
-  if (isOffline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
+  // 503 (backend reached but erroring) → "Server problem" (signed-in). No connectivity →
+  // signed-in "Not synced" (cards sync when back online); anonymous "Offline" (an anon
+  // never syncs, so "Not synced" would mislead).
+  if (serverProblem.value) return 'server-problem'
+  if (offline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
   return 'auto'
 })
 
@@ -839,11 +846,12 @@ onMounted(() => {
   authMessageListener = (message: unknown, _sender, sendResponse) => {
     const msg = message as AuthMessage | UpgradeMessage
     if (msg?.type === 'auth/session-changed') {
-      // Clear the translate-derived offline flag on any session change: it only clears
-      // on a successful translate otherwise, so an anonymous user who went offline, then
-      // signed in and back out, would keep showing a stale "Offline" until their next
-      // successful translate. A session change re-evaluates offline from fresh attempts.
+      // Clear the translate-derived connectivity flags on any session change: they only
+      // clear on a successful translate otherwise, so an anonymous user who went offline,
+      // then signed in and back out, would keep showing a stale "Offline"/"Server problem"
+      // until their next successful translate. A session change re-evaluates from fresh attempts.
       translateOffline.value = false
+      translateServerProblem.value = false
       // Re-pull auth, THEN consume any one-shot pending-upgrade intent (AC4/AC11):
       // a signed-out Upgrade click opened the auth page; now that the session
       // changed, re-issue the upgrade EXACTLY ONCE — but only if we actually became

@@ -115,6 +115,13 @@ const server = createServer(async (req, res) => {
     state.counts.translate++
     const body = await readBody(req)
     const t = state.translate
+    if (t.mode === 'network') {
+      // Simulate a genuine connectivity failure: abort the socket so the extension's
+      // fetch REJECTS (→ code 'network_error' → "Offline"), distinct from a 503 the
+      // server actually answers (→ 'service_unavailable' → "Server problem").
+      res.destroy()
+      return
+    }
     if (t.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
     if (t.mode === 'delay' && t.delayMs) await delay(t.delayMs)
     return sendJson(res, 200, { translation: `[${body.targetLang ?? '??'}] ${body.text ?? ''}` })

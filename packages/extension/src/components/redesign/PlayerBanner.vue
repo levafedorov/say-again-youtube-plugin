@@ -49,17 +49,19 @@
           </span>
         </template>
 
-        <!-- offline (signed-in): passive info, nothing broken; cards sync when back online. -->
+        <!-- offline: no connectivity (a translate network error). Plain "Offline" for
+             both audiences; passive info — cards save locally and sync when back online. -->
         <template v-else-if="status === 'offline'">
           <IconCloudOff :size="16" :class="$style.gray" />
-          <span :class="$style.txt">Offline — saved on your device</span>
+          <span :class="$style.txt">Offline</span>
         </template>
 
-        <!-- offline-anon: an anonymous user never syncs to the cloud, so their offline
-             notice is a plain "Offline" (no cloud "saved on your device" framing). -->
-        <template v-else-if="status === 'offline-anon'">
-          <IconCloudOff :size="16" :class="$style.gray" />
-          <span :class="$style.txt">Offline</span>
+        <!-- server-problem: the backend was REACHED but answered 503 (e.g. the translation
+             vendor is down) — you're online, so it's distinct from 'offline'. Amber =
+             attention (something's wrong on our side). Signed-in only. -->
+        <template v-else-if="status === 'server-problem'">
+          <IconServerOff :size="16" :class="$style.amber" />
+          <span :class="$style.txt">Server problem</span>
         </template>
 
         <!-- saved: success, auto-hides after ~2s. -->
@@ -78,6 +80,7 @@ import {
   IconMessageOff,
   IconAlertCircle,
   IconCloudOff,
+  IconServerOff,
   IconCircleCheck,
   IconRocket,
   IconLoader2,
@@ -90,7 +93,7 @@ export type BannerStatus =
   | 'no-subtitles'
   | 'limit'
   | 'offline'
-  | 'offline-anon'
+  | 'server-problem'
   | 'saved'
   | 'activating-pro'
   | 'session-lost'

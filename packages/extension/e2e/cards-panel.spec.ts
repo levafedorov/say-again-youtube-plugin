@@ -185,29 +185,52 @@ test.describe('CardsPanel — footer states (5.3)', () => {
     await expect(page.getByText("You've saved 100 cards")).toHaveCount(2)
   })
 
-  test('offline: a signed-in user with an unreachable profile sees "Not synced"', async ({ openWatch, context, request }) => {
-    // Read-only profile (GET /profile 503) → settingsStore.editable=false.
-    await configureBackend(request, { profileGet: { mode: 'unavailable' } })
-    await seedSignedIn(context, { pro: false })
+  test('offline: a signed-in user whose translate 503s sees a "Server problem" footer', async ({ openWatch, context, request }) => {
+    // Signed in with a native language (so a selection translates). The backend is reached
+    // but answers 503 → "Server problem" (you're online), NOT "Not synced".
+    await configureBackend(request, {
+      profile: { native_language: 'en', hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
+      translate: { mode: 'unavailable' },
+    })
+    await seedSignedIn(context, { pro: false, nativeLanguage: 'en' })
     await seedCards(context, makeCards(3)) // under the limit
     const page = await openWatch(FIXTURE)
     await waitForApp(page)
-    await injectTranscript(page) // captured → true, so 'offline' isn't masked by 'no subtitles'
+    await injectTranscript(page) // captured → true, so the footer note isn't masked by 'no subtitles'
+    await dragSelectCaption(page) // translate fires → 503
+    await openPanel(page)
+
+    // Scope to the panel host — the player banner (in #movie_player) also reads "Server problem".
+    await expect(page.locator('say-again-ui').getByText('Server problem')).toBeVisible()
+  })
+
+  test('offline: a signed-in user whose translate hits a network error sees "Not synced"', async ({ openWatch, context, request }) => {
+    // No connectivity (translate network error) → the signed-in footer shows "Not synced".
+    await configureBackend(request, {
+      profile: { native_language: 'en', hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
+      translate: { mode: 'network' },
+    })
+    await seedSignedIn(context, { pro: false, nativeLanguage: 'en' })
+    await seedCards(context, makeCards(3)) // under the limit
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await injectTranscript(page)
+    await dragSelectCaption(page) // translate fires → network error
     await openPanel(page)
 
     await expect(page.getByText('Not synced')).toBeVisible()
   })
 
   test('offline: an anonymous user whose translate fails sees a plain "Offline" footer', async ({ openWatch, context, request }) => {
-    // Anonymous (no session): the offline signal comes from a failed /translate, not a
-    // profile pull. A native language is set so a selection translates; the backend 503s.
+    // Anonymous (no session): the offline signal comes from a failed /translate. A native
+    // language is set so a selection translates; the fetch fails (network error).
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    await configureBackend(request, { translate: { mode: 'unavailable' } })
+    await configureBackend(request, { translate: { mode: 'network' } })
     await seedCards(context, makeCards(3)) // under the limit
     const page = await openWatch(FIXTURE)
     await waitForApp(page)
     await injectTranscript(page) // captured → true, so 'offline' isn't masked by 'no subtitles'
-    await dragSelectCaption(page) // translate fires → 503 → anonymous offline
+    await dragSelectCaption(page) // translate fires → network error → anonymous offline
     await openPanel(page)
 
     // Plain "Offline" in the FOOTER — NOT "Not synced" (an anon never syncs). Scope to the

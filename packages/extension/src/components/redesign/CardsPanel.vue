@@ -193,6 +193,10 @@
           <span :class="$style.spacer" />
           <span :class="$style.footNote"><IconMessageOff :size="13" />No subtitles here</span>
         </template>
+        <template v-else-if="footerStatus === 'server-problem'">
+          <span :class="$style.spacer" />
+          <span :class="$style.footNote"><IconServerOff :size="13" />Server problem</span>
+        </template>
         <template v-else-if="footerStatus === 'offline'">
           <span :class="$style.spacer" />
           <span :class="$style.footNote"><IconCloudOff :size="13" />Not synced</span>
@@ -228,6 +232,7 @@ import {
   IconAlertCircle,
   IconRocket,
   IconCloudOff,
+  IconServerOff,
   IconMessageOff,
   IconVideo,
   IconVideoOff,
@@ -251,7 +256,7 @@ export interface CardsPanelCard {
   failed?: boolean
 }
 
-export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'offline' | 'offline-anon'
+export type FooterStatus = 'auto' | 'limit' | 'subtitles' | 'server-problem' | 'offline' | 'offline-anon'
 export type EmptyReason = 'onboarding' | 'inVideo'
 // 'loading' = the session/profile is still resolving (initial pull or a post-upgrade
 // activation) — show a spinner instead of flashing Sign in → profile.

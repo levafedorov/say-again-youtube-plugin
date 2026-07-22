@@ -267,7 +267,8 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 
 ## 10. AI-agent automation beyond CI/CD
 
-Added 2026-07-22. Pipelines cover the repeating code path; the remaining
+Added 2026-07-22. Visual companion: `cicd-ai-automation-map.drawio` (same
+folder). Pipelines cover the repeating code path; the remaining
 "manual (Lev)" steps split into *authority* (accounts, money, consent — always
 Lev) and *hands* (clicking dashboards) — and the hands part is automatable by
 the coding agent, because every dashboard involved has an API and the agent

@@ -10,10 +10,12 @@ live YouTube. Storage assertions read/seed `chrome.storage.local` through the
 extension's service worker (in place of manual DevTools inspection).
 
 Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
-starts automatically (`webServer` in the config) on `localhost:3000` — the port
-the extension is built to call. It returns scripted responses; tests configure it
-per-case with `configureBackend(request, …)` and it's reset before every test.
-No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
+starts automatically (`webServer` in the config) on `localhost:3100` — the port
+the **e2e** build (`--mode e2e`, loaded from `.output/chrome-mv3-e2e`) is built to
+call. It is deliberately NOT `:3000`, so a real dev backend on `:3000` and this
+harness run at the same time with no collision. It returns scripted responses;
+tests configure it per-case with `configureBackend(request, …)` and it's reset
+before every test. No Supabase/Google/Stripe, no manual launch — one command.
 
 ## Shared helpers (`helpers.ts`)
 

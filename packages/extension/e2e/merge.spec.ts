@@ -1,13 +1,5 @@
 import { test, expect } from './fixtures'
-import {
-  seedCards,
-  makeCard,
-  makeCards,
-  storageSet,
-  backendState,
-  configureBackend,
-  readCards,
-} from './helpers'
+import { seedCards, makeCard, makeCards, storageSet, backendState, configureBackend } from './helpers'
 
 // Story 3.5 data-loss fix (2026-07-21): the sign-in merge re-uploads local cards on
 // EVERY actual sign-in, not just the first. Without it, cards saved while signed-out —
@@ -74,19 +66,25 @@ test.describe('sign-in merge — free-account card limit (100)', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByRole('heading', { name: "You're in" })).toBeVisible()
 
-    // After the merge + cloud-authoritative hydrate, local converges to EXACTLY 100 —
-    // the 60 cloud cards plus 40 free slots filled with the newest local cards.
-    await expect.poll(async () => (await readCards(context)).length).toBe(100)
+    // The sign-in bulk-upload fires asynchronously; poll the fake backend until the
+    // cloud settles. We assert the CLOUD state (not the local deck) because the
+    // cloud-authoritative down-sync hydrate is alarm-driven and NOT observable in an
+    // e2e window — the cap is applied server-side on the bulk, which IS observable.
+    await expect.poll(async () => (await backendState(request)).cardIds.length).toBe(100)
 
-    const ids = new Set((await readCards(context)).map((c) => c.id))
+    const s = await backendState(request)
+    // The client shipped all 60 local cards (newest-first) — the server did the capping.
+    expect(s.received.bulk).toHaveLength(60)
+
+    const cloudIds = new Set(s.cardIds)
     // All 60 pre-existing cloud cards are kept.
-    expect(ids.has('cloud-0001')).toBe(true)
-    expect(ids.has('cloud-0060')).toBe(true)
+    expect(cloudIds.has('cloud-0001')).toBe(true)
+    expect(cloudIds.has('cloud-0060')).toBe(true)
     // The 40 free slots go to the NEWEST local cards (seed-0021..seed-0060).
-    expect(ids.has('seed-0060')).toBe(true) // newest local kept
-    expect(ids.has('seed-0021')).toBe(true) // boundary kept
-    // The 20 oldest local cards did not fit and were dropped (not synced).
-    expect(ids.has('seed-0020')).toBe(false)
-    expect(ids.has('seed-0001')).toBe(false)
+    expect(cloudIds.has('seed-0060')).toBe(true) // newest local kept
+    expect(cloudIds.has('seed-0021')).toBe(true) // boundary kept
+    // The 20 oldest local cards did not fit and were never stored in the cloud.
+    expect(cloudIds.has('seed-0020')).toBe(false)
+    expect(cloudIds.has('seed-0001')).toBe(false)
   })
 })

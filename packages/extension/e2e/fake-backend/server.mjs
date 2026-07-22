@@ -1,8 +1,10 @@
 // Fake backend for e2e — a tiny, dependency-free stand-in for the real Hono API.
 // Playwright starts/stops it via `webServer`, so the whole suite runs from one
-// command with nothing to launch by hand. It listens on the SAME port the
-// extension is built to call (localhost:3000, matching host_permissions +
-// WXT_BACKEND_URL) and never touches Supabase/Google/Stripe.
+// command with nothing to launch by hand. It listens on a DEDICATED e2e port
+// (localhost:3100 by default, matching the e2e build's host_permissions +
+// WXT_BACKEND_URL) so it never collides with a real dev backend on :3000 — the
+// two stacks are fully isolated and can run at the same time. Never touches
+// Supabase/Google/Stripe.
 //
 // Tests script it per-case via the control API and read counters back:
 //   POST /__test/reset   → restore defaults (auto-called before each test)
@@ -13,7 +15,7 @@
 // Error envelope everywhere: { error: { code, message } }.
 import { createServer } from 'node:http'
 
-const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3000)
+const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3100)
 const nowSec = () => Math.floor(Date.now() / 1000)
 
 const USER = { id: 'user-1', email: 'test@example.com' }
@@ -89,7 +91,15 @@ const server = createServer(async (req, res) => {
 
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
-  if (pathname === '/__test/state') return sendJson(res, 200, { counts: state.counts, received: state.received })
+  if (pathname === '/__test/state')
+    return sendJson(res, 200, {
+      counts: state.counts,
+      received: state.received,
+      // The resulting cloud card ids, so a test can assert the SERVER-side outcome
+      // (e.g. the bulk limit backstop capped the account) without the alarm-driven
+      // down-sync hydrate, which isn't observable in an e2e window.
+      cardIds: state.cards.map((c) => c.id),
+    })
   if (pathname === '/__test/reset' && method === 'POST') {
     state = defaultState()
     return sendJson(res, 200, { ok: true })

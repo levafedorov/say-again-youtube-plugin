@@ -7,16 +7,24 @@ redesigns. Backend calls hit a **fake backend** that Playwright starts and stops
 automatically, so the whole suite runs from one command (nothing to launch by
 hand). See `fake-backend/server.mjs` and `COVERAGE.md`.
 
+**The e2e stack is fully isolated from your dev stack** so both can run at the
+same time: the e2e build (`--mode e2e`) goes to its own folder
+`.output/chrome-mv3-e2e` and talks to the fake backend on **:3100**, while your
+real dev backend stays on **:3000** with the production build in
+`.output/chrome-mv3`. Running e2e never needs you to stop a dev backend, and never
+overwrites the bundle you loaded for manual testing.
+
 ## Run it
 
 ```sh
 # from repo root (or the worktree root)
 pnpm --filter @say-again/shared build          # shared/ is consumed as compiled dist
-pnpm --filter @say-again/extension build       # produces .output/chrome-mv3
-pnpm --filter @say-again/extension e2e         # runs the tests
 
-# one-shot build + run:
+# one-shot: build the --mode e2e bundle (→ .output/chrome-mv3-e2e) + run the tests
 pnpm --filter @say-again/extension e2e:build
+
+# re-run without rebuilding (a --mode e2e build must already exist):
+pnpm --filter @say-again/extension e2e
 
 # watch it happen in a visible browser:
 HEADED=1 pnpm --filter @say-again/extension e2e
@@ -33,8 +41,11 @@ pnpm --filter @say-again/extension exec playwright install chromium
 - **`channel: 'chromium'`** in `fixtures.ts` is required — only that channel
   loads extensions in the new headless mode. The default bundled headless-shell
   can't. (Playwright + WXT docs, 2026.)
-- **Extension path is `.output/chrome-mv3`** — WXT's Chrome build output. The
-  extension must be built before the tests run; the fixture fails loudly if not.
+- **Extension path is `.output/chrome-mv3-e2e`** — the `--mode e2e` build output
+  (kept separate from the production `.output/chrome-mv3` so the two never clobber
+  each other). It must be built before the tests run; the fixture fails loudly if
+  not. The `{{modeSuffix}}` in `wxt.config.ts`'s `outDirTemplate` is what gives the
+  e2e mode its own folder.
 - **Extension id** comes from the MV3 service-worker URL, resolved at runtime
   (never hardcode it).
 - **The YouTube URL trick**: the content script only injects on

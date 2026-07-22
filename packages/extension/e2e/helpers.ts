@@ -1,8 +1,9 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page, type Worker } from '@playwright/test'
 
-// The fake backend (see fake-backend/server.mjs) — same origin the extension is
-// built to call.
-const FAKE_BACKEND = 'http://localhost:3000'
+// The fake backend (see fake-backend/server.mjs) — the DEDICATED e2e origin the
+// e2e build is built to call (:3100, not the dev backend's :3000, so the two
+// stacks never collide).
+const FAKE_BACKEND = 'http://localhost:3100'
 
 /** Restore the fake backend to its default responses (call before each test). */
 export async function resetBackend(request: APIRequestContext): Promise<void> {
@@ -14,10 +15,14 @@ export async function configureBackend(request: APIRequestContext, patch: unknow
   await request.post(`${FAKE_BACKEND}/__test/config`, { data: patch })
 }
 
-/** Read the fake backend's counters + received payloads, for assertions. */
+/** Read the fake backend's counters + received payloads + resulting cloud card ids. */
 export async function backendState(
   request: APIRequestContext,
-): Promise<{ counts: Record<string, number>; received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] } }> {
+): Promise<{
+  counts: Record<string, number>
+  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] }
+  cardIds: string[]
+}> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
   return res.json()
 }

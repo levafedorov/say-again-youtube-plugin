@@ -216,6 +216,13 @@ import {
   consumePendingCardReplay,
   setPendingCardReplay,
 } from '../../lib/storage/pending-card-replay-repository'
+import {
+  getReplayLatch,
+  setReplayLatch,
+  clearReplayLatch,
+  REPLAY_LATCH_TTL_MS,
+  type ReplayLatch,
+} from '../../lib/storage/pending-card-replay-latch'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
@@ -253,9 +260,16 @@ const bannerSaved = ref(false)
 // flashes the notice. Cleared the instant a transcript arrives. `noSubsDismissed` lets
 // the user close the notice for this mount (a fresh /watch re-mount resets both).
 const NO_SUBS_SETTLE_MS = 4000
+// Story 8.2: how often the ad-aware opener re-checks whether the real target video is
+// on screen (ad finished, player rendered) before opening a pending deck replica.
+const PENDING_REPLAY_POLL_MS = 400
 const noSubsSettled = ref(false)
 const noSubsDismissed = ref(false)
 let noSubsTimer: ReturnType<typeof setTimeout> | null = null
+// Story 8.2 robustness: the ad-aware poll that opens a pending deck replica. Cleared
+// on unmount (this component's poll stops) — but the latch itself survives, so the
+// NEXT mount (a hydration/ad remount) re-arms and re-opens.
+let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
 
@@ -684,6 +698,67 @@ function replayPendingCard(card: StoredCard, attempt = 0) {
   setTimeout(() => replayPendingCard(card, attempt + 1), 500)
 }
 
+// Story 8.2 (cross-video replay, robustness): resolve a pending deck replay for the
+// video we just mounted on. Prefer the in-memory latch — it survives YouTube's
+// hydration/ad remounts (which rebuild this whole app); otherwise consume the one-shot
+// reload-surviving record and latch it. Either way, hand off to the ad-aware opener.
+async function resolvePendingReplay(mountVideoId: string) {
+  let latch = getReplayLatch()
+  if (latch && latch.videoId !== mountVideoId) {
+    // Latched for a different video (the user SPA-navved elsewhere): retire it.
+    clearReplayLatch()
+    latch = null
+  }
+  if (!latch) {
+    const rec = await consumePendingCardReplay(mountVideoId)
+    if (!rec) return
+    latch = { cardId: rec.cardId, videoId: rec.videoId, expiresAt: Date.now() + REPLAY_LATCH_TTL_MS }
+    setReplayLatch(latch)
+  }
+  armPendingReplay(latch)
+}
+
+// Open the replica ONLY once the REAL target video is on screen — never over a
+// pre-roll/mid-roll ad or mid-hydration (the user asked for the card to appear AFTER
+// the ad). Polls until: still the right video, no ad, the player is rendered, and the
+// document has finished loading. Bounded by the latch's expiry so a stuck ad never
+// spins forever. Re-armed fresh on every remount; its timer is cleared on unmount
+// while the latch persists, so the next mount picks up where this one left off.
+function armPendingReplay(latch: ReplayLatch) {
+  const attempt = () => {
+    pendingReplayTimer = null
+    const current = getReplayLatch()
+    if (!current || current.cardId !== latch.cardId) return // dismissed / superseded
+    if (Date.now() >= current.expiresAt) {
+      clearReplayLatch()
+      return
+    }
+    const ready =
+      adapter.getCurrentVideoId() === current.videoId &&
+      !adapter.isAdPlaying() &&
+      !!adapter.getPlayerRoot() &&
+      document.readyState === 'complete'
+    if (!ready) {
+      pendingReplayTimer = setTimeout(attempt, PENDING_REPLAY_POLL_MS)
+      return
+    }
+    const card = phrasesStore.cards.find((c) => c.id === current.cardId)
+    if (!card) {
+      clearReplayLatch()
+      return
+    }
+    // Re-show the replica (a remount cleared the previous component's selectedPhrase);
+    // fire the one-time replay only on the FIRST open so a later remount doesn't yank
+    // playback back to the phrase start.
+    openCardReplica(card)
+    if (!current.opened) {
+      current.opened = true
+      nextTick(() => replayPendingCard(card))
+    }
+  }
+  attempt()
+}
+
 // Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
 // Story 8.2 (AC-76/AC-77): playing a card also reopens it as a capture-popup replica —
@@ -785,6 +860,13 @@ function onSettingsSelectLanguage(code: string) {
 }
 
 watch(selectedPhrase, (newPhrase) => {
+  // Story 8.2 robustness: retire the deck-replay latch the moment the user dismisses
+  // the card (→ null) or captures a DIFFERENT phrase, so the latch (which re-opens the
+  // replica across YouTube's hydration/ad remounts) never fights the user's own
+  // actions. Re-opening the SAME replica keeps its own latch (cardId matches).
+  if (!newPhrase?.preset || getReplayLatch()?.cardId !== newPhrase.preset.cardId) {
+    clearReplayLatch()
+  }
   // Any selection change (new capture, Save, Dismiss, Esc) ends a running Loop.
   stopLoop()
   clearReplayError()
@@ -897,22 +979,7 @@ onMounted(() => {
   }, NO_SUBS_SETTLE_MS)
   phrasesStore
     .hydrate()
-    .then(async () => {
-      // Story 8.2 (AC-77, DD-17): a cross-video "play again" left a one-shot handoff
-      // record before its full-reload navigation — consume it (clear-first, videoId +
-      // TTL guarded in the repository) and reopen the card replica. A deleted card or
-      // a mismatched/stale record drops silently — never a spontaneous popup.
-      const rec = await consumePendingCardReplay(mountVideoId)
-      if (!rec) return
-      const card = phrasesStore.cards.find((c) => c.id === rec.cardId)
-      if (!card) return
-      openCardReplica(card)
-      // Same flush discipline as the same-video path: start the replay after the
-      // selectedPhrase watcher ran (its stopLoop() would kill the playback), with a
-      // brief bounded retry while the player <video> finishes appearing.
-      await nextTick()
-      replayPendingCard(card)
-    })
+    .then(() => resolvePendingReplay(mountVideoId))
     .catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
   // translation resolves → watch fires here → store updates → sidebar re-renders
@@ -999,6 +1066,12 @@ onUnmounted(() => {
   if (noSubsTimer !== null) {
     clearTimeout(noSubsTimer)
     noSubsTimer = null
+  }
+  // Stop THIS component's pending-replay poll (a hydration/ad remount unmounts us);
+  // the latch itself is left intact so the next mount re-arms and re-opens the replica.
+  if (pendingReplayTimer !== null) {
+    clearTimeout(pendingReplayTimer)
+    pendingReplayTimer = null
   }
   stopLoop()
   clearReplayError()

@@ -114,7 +114,7 @@ Two sign-in methods are offered, both via Supabase Auth:
 **Refinement (mvp-code-qa, considerations T-28):** "pure composables" includes the capture composables (`use-subtitle-capture`, `use-hover-to-pause`) whose only DOM coupling is `window`/`document` listener registration plus reaching the page through the `VideoPlayerAdapter` seam. They are unit-tested by mounting through a no-op renderer, stubbing `window`/`document` to capture the registered handlers, and mocking the adapter — so their guard/delegation/timing logic is covered **without** simulating YouTube's live DOM. Only code that genuinely needs that live DOM — the adapter implementations, MutationObserver wiring, and Vue components — stays "Manual"/"Skip" above.
 
 ### DD-12 — Request validation with Zod 4 Mini (schemas in `shared/`)
-**Decision:** Validate all backend request bodies — `/cards`, `/profile`, `/translate`, auth routes — with **Zod 4 Mini** (`zod/v4-mini`). The schemas live in the `shared/` package (DD-10): the backend validates against them at runtime, and both packages derive their TypeScript types from the same schemas. The **Stripe webhook is the one exception**: its validation is the Stripe signature check plus the SDK's typed `Stripe.Event` — a hand-rolled Zod model of Stripe's large event object would be brittle and impractical; only the extracted fields (`client_reference_id`, `customer`) are checked (considerations T-47).
+**Decision:** Validate all backend request bodies — `/cards`, `/profile`, `/translate`, auth routes — with **Zod 4 Mini** (imported from `zod/mini`, standalone `zod@4` — corrected 2026-07-23 from the superseded `zod/v4-mini` path; see srs.md A-06). The schemas live in the `shared/` package (DD-10): the backend validates against them at runtime, and both packages derive their TypeScript types from the same schemas. The **Stripe webhook is the one exception**: its validation is the Stripe signature check plus the SDK's typed `Stripe.Event` — a hand-rolled Zod model of Stripe's large event object would be brittle and impractical; only the extracted fields (`client_reference_id`, `customer`) are checked (considerations T-47).
 **Rationale:** one definition yields both runtime validation and static types, so the API contract cannot drift between extension and backend. Zod 4 Mini's functional API is tree-shakeable, keeping unused schema code out of the extension bundle (memory / UI-render NFRs).
 
 ### DD-13 — Translation provider: Google Cloud Translation (v2 Basic)
@@ -223,24 +223,7 @@ The three earlier screenshots (`dd/ui-card.png`, `dd/ui-sidepanel-with-cards.png
 - `dd/ui-sidepanel-with-cards.png` ("panel **docked in the YouTube right column**") → superseded by the slide-in **cards panel** (`minimal-design-deck.html`, `minimal-design-mockup.html`).
 - `dd/ui.png` ("panel **docked above the recommendations**") → superseded by `minimal-design-fullpage-mockup.html`.
 
-The panel no longer **docks**; the "docked in the right column" / "docked above the recommendations" wording is removed (DD-14). Map of surfaces to mockups:
-
-| Surface | Mockup |
-|---|---|
-| Full over-video experience (rolling strip, both pills, capture popup, panel slide-in) | `minimal-design-mockup.html` |
-| Fitting into native buttons + responsive | `minimal-design-mockup-responsive.html` |
-| Whole watch-page context (panel over recommendations) | `minimal-design-fullpage-mockup.html` |
-| Cards panel — header, account, footer statuses, card states | `minimal-design-deck.html` |
-| Capture popup — length, loading, limit, blue pill | `minimal-design-capture.html` |
-| Capture with no language set (choose-language chip) | `minimal-design-capture-no-language.html` |
-| Settings — language sub-screen, pause-on-hover, offline | `minimal-design-settings.html` |
-| Player notice banner | `minimal-design-player-banner.html` |
-| First-capture hint | `minimal-design-first-capture-hint.html` |
-| First-run language window | `minimal-design-first-run-language.html` |
-| Upgrade-to-Pro page | `minimal-design-upgrade.html` |
-| Auth (sign in / sign up / code / reset / success) | `minimal-design-auth.html` |
-
-(`minimal-design-dashboard.html` shows the deferred dashboard — T-50, out of this pass.)
+The panel no longer **docks**; the "docked in the right column" / "docked above the recommendations" wording is removed (DD-14). Which mockup to look at for which surface/task is mapped in **`docs/mvp/ux.md` §3** — the single definition site for the mockup map (a copy was removed from here on 2026-07-23 per DEV_RULES §1.1).
 
 ### 4.9 Error handling
 

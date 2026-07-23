@@ -1,5 +1,5 @@
-> **Historical — promoted into docs/mvp/dd.md u00a74.3 and epics.md A-11.** Kept because it is cited from frozen stage docs / story files.
-Updated: 2026-06-07
+> **Historical — promoted into docs/mvp/dd.md §4.3 and srs.md §8 (A-11).** Kept because it is cited from frozen stage docs / story files.
+Updated: 2026-07-23
 
 # YouTube Subtitle Drag — Investigation & Fix
 

@@ -329,7 +329,7 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 
 ## Redesign-scope trade-offs (decided 2026-07-13)
 
-Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-50–T-52 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10).
+Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-50–T-53 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10).
 
 ### T-50 — Dashboard is out of this pass
 
@@ -352,11 +352,11 @@ Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captur
 - **Full / mockup approach:** The microphone feature per a future design — the current mockups don't contain it yet.
 - **Revisit when:** As a separate pass after the base redesign.
 
-### T-53 — Loop and replay are buttons only
+### T-53 — No auto-starting repeat or timing calibration; Loop/replay are user-triggered buttons
 
-- **Redesign choice:** Replaying a phrase/line is done with plain buttons (press → it plays once more), without automatic looping and without start-moment tuning.
-- **What we give up:** No hands-free mode with the line auto-repeating in a loop.
-- **Full / mockup approach:** Auto-repeat with start-moment calibration, per the full vision.
+- **Redesign choice:** Replay and Loop are plain user-triggered buttons, with no automatic start and no start-moment/timing calibration. The buttons themselves are full-featured: **Play again** plays the phrase/line once and pauses; **Loop** honestly repeats it hands-free until the user stops it (AC-65, shipped with a silent gap between iterations). *(Reworded 2026-07-23: the original row over-cut — "plays once more, no hands-free loop" contradicted AC-65 and the shipped Loop; only the auto-start and calibration were actually given up.)*
+- **What we give up:** Nothing repeats without the user pressing a button first, and there is no tuning of where the repeat starts — the segment bounds come straight from the subtitle timing.
+- **Full / mockup approach:** Auto-repeat that starts itself, with start-moment calibration, per the full vision.
 - **Revisit when:** When auto-repeat becomes a priority (tied to precise subtitle timing — redesign track B).
 
 ### T-54 — Subtitle-strip virtualization deferred

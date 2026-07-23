@@ -1,11 +1,13 @@
-Updated: 2026-07-13
+> **Historical — absorbed into docs/mvp/dd.md (DD-16) and considerations.md (T-55).** Kept because it is cited from DD-16, SRS §4.13 and story files.
+
+Updated: 2026-07-23
 
 # Rolling Subtitles + Karaoke — Feasibility Analysis (Track B)
 
 **Status:** feasibility analysis only — NO prototype built. This document answers the go/no-go
 question for a future prototype and sets its acceptance bar.
 
-**The redesign demand** (per `docs/mvp/dd/MOCKUPS-MAP.md`, "Shared principles"): the plugin will
+**The redesign demand** (per the mockup map, now `docs/mvp/ux.md` §3 "Shared principles"): the plugin will
 (a) draw its OWN rolling subtitle strip that **replaces YouTube's native caption line** — current line
 sharp on black, dimmed neighbors, scroll/click through history, a blue "back to now" control; and
 (b) do **karaoke word-highlight** ("warm sand" `#ecc79c` pill) that follows the spoken audio.

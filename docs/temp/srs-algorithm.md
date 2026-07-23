@@ -1,8 +1,8 @@
 # SRS Algorithm Decision
 
-**Created:** 2026-06-09
+**Updated:** 2026-07-23
 
-> **Scope:** Spaced repetition is **out of MVP scope** — deferred to a later stage (see `docs/mvp/dd.md` §10, `docs/mvp/considerations.md` T-8). This note is therefore a later/target-stage concern; SM-2 is **not** an MVP DD task.
+> **Scope:** Spaced repetition is **out of MVP scope** — deferred to a later stage (see `docs/mvp/srs.md` §1 "Out of scope", `docs/mvp/considerations.md` T-8). This note is therefore a later/target-stage concern; SM-2 is **not** an MVP DD task.
 
 ## Decision
 

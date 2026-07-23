@@ -1,6 +1,6 @@
 # Video Language Detection — Research Required
 
-**Created:** 2026-06-12
+**Updated:** 2026-07-23
 
 ## Problem
 

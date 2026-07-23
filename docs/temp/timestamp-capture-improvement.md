@@ -1,5 +1,5 @@
-> **Historical — superseded by the json3 timedtext work (capture-timing-spike.md, T-23/T-24).** Kept because it is cited from frozen stage docs / story files.
-Updated: 2026-06-07
+> **Historical — superseded by the json3 timedtext work (_bmad-output/implementation-artifacts/capture-timing-spike.md, T-23/T-24).** Kept because it is cited from frozen stage docs / story files.
+Updated: 2026-07-23
 
 # Timestamp Capture — Improvement Ideas
 

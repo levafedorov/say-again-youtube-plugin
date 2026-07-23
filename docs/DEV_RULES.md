@@ -1,7 +1,7 @@
 # Development Rules
 
-Updated: 2026-07-15
-Status: Proposed — becomes binding when `_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md` completes.
+Updated: 2026-07-23
+Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed: phases 0–4 and 6 are merged to `main`; phase 5 (CI quality gates, §10) rides the `docs/cicd-plan` branch and is the one part not yet enforced by CI.
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
 This file governs **how work is planned, built, reviewed and merged** — for every epic and

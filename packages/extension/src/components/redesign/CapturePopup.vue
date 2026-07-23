@@ -8,7 +8,16 @@
        acts on the piece you picked (vs the white control-bar pill for whole lines).
        Driven by props; emits the actions. Icons: @tabler/icons-vue. -->
   <div :class="$style.popup" role="dialog" aria-label="Saved phrase">
-    <p :class="[$style.phrase, $style.clamp3]">{{ phrase }}</p>
+    <!-- Story 8.3 (FR30, AC-78): with per-word timings the phrase renders as word
+         spans so the word being spoken during Play again / Loop wears the same
+         warm-sand karaoke pill as the strip (a speak-along cue). A REAL space text
+         node follows each span (same discipline as SubtitleReel) so copied text
+         keeps its spaces. Without timings — the plain phrase, exactly as before. -->
+    <p v-if="words && words.length" :class="[$style.phrase, $style.clamp3]"><template
+      v-for="(w, wi) in words"
+      :key="wi"
+    ><span :class="[$style.kw, wi === karaokeIndex && $style.kwOn]">{{ w }}</span>{{ ' ' }}</template></p>
+    <p v-else :class="[$style.phrase, $style.clamp3]">{{ phrase }}</p>
 
     <!-- Translation region — spinner → text, OR the no-language chip. -->
     <p v-if="translationState === 'loading'" :class="[$style.ptr, $style.pending]">
@@ -120,6 +129,12 @@ const props = withDefaults(
     /** Per-word timing available (ASR). When false (manual / whole-block captions) the
      *  phrase has no precise sub-timing, so Play again / Loop are hidden — only Save. */
     preciseTiming?: boolean
+    /** Story 8.3: the phrase split into display words, when a per-word karaoke
+     *  timeline exists for it. Null/empty → the plain phrase is rendered. */
+    words?: string[] | null
+    /** Index into `words` of the word being spoken during fragment playback; −1 = no
+     *  highlight (not playing / no timings). */
+    karaokeIndex?: number
   }>(),
   {
     translation: null,
@@ -128,6 +143,8 @@ const props = withDefaults(
     looping: false,
     saved: false,
     preciseTiming: true,
+    words: null,
+    karaokeIndex: -1,
   },
 )
 
@@ -210,6 +227,21 @@ function onSave() {
   line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Story 8.3: in-card karaoke word pills — same warm-sand language as the strip
+   (SubtitleReel .kw/.on, UX-DR-11), scaled down a notch for the compact card. */
+.kw {
+  display: inline-block;
+  padding: 0 0.14em;
+  border-radius: 5px;
+  transition: all 0.18s ease;
+}
+
+.kwOn {
+  background: #ecc79c;
+  color: #4a2e0f;
+  transform: scale(1.08);
 }
 
 /* No-language chip — a quiet inline ask where the translation would be. */

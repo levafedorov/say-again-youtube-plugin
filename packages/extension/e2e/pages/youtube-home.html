@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>YouTube</title>
+    <style>
+      body { margin: 0; font-family: Roboto, Arial, sans-serif; background: #fff; }
+      header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 16px; }
+      .thumb { aspect-ratio: 16 / 9; background: #e5e5e5; border-radius: 12px; }
+    </style>
+  </head>
+  <body>
+    <!--
+      Minimal YouTube HOME-FEED snapshot for the dashboard e2e (Story 9.2).
+      No player, no captions — just a masthead stand-in and a thumbnail grid.
+      The <html> element has NO `dark` attribute, so the page reads as YouTube's
+      light mode by default (theme tests flip the attribute themselves).
+      The extension's dashboard surface (right-edge tab + cards deck) is the
+      only SayAgain UI expected here.
+    -->
+    <header>
+      <div>☰</div>
+      <div><b>YouTube</b> e2e fixture — home feed stand-in</div>
+    </header>
+    <div class="grid">
+      <div class="thumb"></div>
+      <div class="thumb"></div>
+      <div class="thumb"></div>
+      <div class="thumb"></div>
+      <div class="thumb"></div>
+      <div class="thumb"></div>
+    </div>
+  </body>
+</html>

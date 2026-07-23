@@ -18,9 +18,15 @@ export interface UiState {
   // per-/watch re-mount, so navigating between videos keeps the deck open if it was
   // open (and closed if it was closed).
   cards_panel_open: boolean
+  // Story 9.2 (AC-83): the DASHBOARD panel's open/closed state — its own key,
+  // deliberately NOT shared with cards_panel_open: a deck left open on a watch page
+  // must not surprise-open over the home feed (and vice versa); the two surfaces are
+  // entered differently and keep independent state (DD-19). Persists across reloads
+  // and SPA navigation among no-video pages.
+  dashboard_open: boolean
 }
 
-export const UI_STATE_SCHEMA_VERSION = 4
+export const UI_STATE_SCHEMA_VERSION = 5
 
 // Panel starts collapsed (the toggle handle stays visible so it can be opened)
 // and shows all videos by default (UX-DR2). The first-capture hint has not been
@@ -32,4 +38,5 @@ export const UI_STATE_DEFAULT: UiState = {
   first_capture_hint_done: false,
   first_run_language_prompted: false,
   cards_panel_open: false,
+  dashboard_open: false,
 }

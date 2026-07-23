@@ -16,7 +16,11 @@ export interface LanguageOption {
        sheet. Two in-window views: the main list and a language sub-screen (opened
        with the "Your language" row, returned with the back arrow). Offline dims the
        controls and shows a footer note. Driven by props; emits selectLanguage /
-       toggleHover / close. Icons: @tabler/icons-vue (redesign standard). -->
+       toggleHover / close. Icons: @tabler/icons-vue (redesign standard).
+       Colors: shared --sa-* theme tokens (lib/theme/theme-tokens.css, DD-18).
+       The consumer binds data-sa-theme on this component: hard "dark" over the
+       player (over-video surfaces never theme, SRS §4.15), the live YouTube
+       theme on the dashboard (Story 9.2); with no attribute the :host defaults keep it dark. -->
   <Transition :name="$style.fade">
     <div
       v-if="open"
@@ -275,8 +279,8 @@ watch(
 .sheet {
   width: 320px;
   max-width: 86%;
-  background: #202020;
-  border: 0.5px solid #333;
+  background: var(--sa-sheet-bg);
+  border: 0.5px solid var(--sa-border);
   border-radius: 14px;
   padding: 16px;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
@@ -290,12 +294,12 @@ watch(
 }
 
 .headIcon {
-  color: #fff;
+  color: var(--sa-text);
 }
 
 .title {
   font-size: 15px;
-  color: #fff;
+  color: var(--sa-text);
   font-weight: 500;
 }
 
@@ -307,18 +311,18 @@ watch(
   background: none;
   border: none;
   cursor: pointer;
-  color: #888;
+  color: var(--sa-icon);
   display: flex;
   align-items: center;
   padding: 0;
 }
 
 .hbtn:hover {
-  color: #fff;
+  color: var(--sa-text);
 }
 
 .backBtn {
-  color: #fff;
+  color: var(--sa-text);
 }
 
 /* Rows dim + inert when offline (AC4). */
@@ -337,7 +341,7 @@ watch(
   gap: 8px;
   padding: 12px 8px;
   border-radius: 8px;
-  color: #eee;
+  color: var(--sa-text-strong);
   font-size: 13px;
 }
 
@@ -346,7 +350,7 @@ watch(
 }
 
 .srowClick:hover {
-  background: #2a2a2a;
+  background: var(--sa-row-hover);
 }
 
 .lab {
@@ -354,7 +358,7 @@ watch(
 }
 
 .val {
-  color: #888;
+  color: var(--sa-icon);
   font-size: 12px;
   display: flex;
   align-items: center;
@@ -362,7 +366,7 @@ watch(
 }
 
 .valUnset > span {
-  color: #777;
+  color: var(--sa-text-3);
 }
 
 /* Reka ships unstyled — build the on/off visuals from data-state (mockup: 36×20,
@@ -374,14 +378,14 @@ watch(
   height: 20px;
   border: none;
   border-radius: 999px;
-  background: #444;
+  background: var(--sa-switch-off);
   cursor: pointer;
   padding: 0;
   transition: background 0.15s ease;
 }
 
 .switchRoot[data-state='checked'] {
-  background: #3ea6ff;
+  background: var(--sa-accent);
 }
 
 .switchRoot[data-disabled] {
@@ -408,13 +412,13 @@ watch(
   display: flex;
   margin-top: 8px;
   padding-top: 10px;
-  border-top: 0.5px solid #2c2c2c;
+  border-top: 0.5px solid var(--sa-foot-border);
   gap: 8px;
   align-items: flex-start;
 }
 
 .footIcon {
-  color: #9a9a9a;
+  color: var(--sa-muted);
   margin-top: 1px;
   flex-shrink: 0;
 }
@@ -422,13 +426,13 @@ watch(
 .footL1 {
   margin: 0;
   font-size: 12px;
-  color: #cfcfcf;
+  color: var(--sa-soft-text);
 }
 
 .footL2 {
   margin: 2px 0 0;
   font-size: 11px;
-  color: #888;
+  color: var(--sa-icon);
 }
 
 /* Language sub-screen. */
@@ -436,27 +440,27 @@ watch(
   display: flex;
   align-items: center;
   gap: 7px;
-  background: #161616;
-  border: 0.5px solid #3a3a3a;
+  background: var(--sa-input-bg);
+  border: 0.5px solid var(--sa-sep);
   border-radius: 9px;
   padding: 8px 10px;
   margin: 12px 0 8px;
 }
 
 .searchIcon {
-  color: #888;
+  color: var(--sa-icon);
   flex-shrink: 0;
 }
 
 .searchInput {
   all: unset;
   flex: 1;
-  color: #fff;
+  color: var(--sa-text);
   font-size: 13px;
 }
 
 .searchInput::placeholder {
-  color: #777;
+  color: var(--sa-text-3);
 }
 
 .list {
@@ -473,21 +477,21 @@ watch(
   gap: 8px;
   padding: 10px 8px;
   border-radius: 7px;
-  color: #eee;
+  color: var(--sa-text-strong);
   font-size: 13px;
 }
 
 .lrow:hover,
 .lrowActive {
-  background: #2a2a2a;
+  background: var(--sa-row-hover);
 }
 
 .nat {
-  color: #fff;
+  color: var(--sa-text);
 }
 
 .lat {
-  color: #777;
+  color: var(--sa-text-3);
   font-size: 11px;
 }
 
@@ -496,12 +500,12 @@ watch(
 }
 
 .check {
-  color: #3ea6ff;
+  color: var(--sa-accent);
 }
 
 .empty {
   padding: 12px 8px;
-  color: #888;
+  color: var(--sa-icon);
   font-size: 12px;
 }
 

@@ -291,6 +291,29 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 | strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
 | strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
 
+### Story 9.1 — theme follows YouTube — `theme.spec.ts`
+YouTube marks dark mode with the `dark` attribute on `<html>`; the snapshot pages ship WITHOUT it, so the harness default is exactly YouTube's light mode. Tests flip the attribute via `page.evaluate` — the same signal a real theme switch produces (no reload; the extension's MutationObserver reacts live). Colors are asserted as computed values of the shared `--sa-*` tokens (`theme-tokens.css`): panel `#181818` dark / `#fff` light, settings sheet `#202020`.
+| Test | Verifies |
+|---|---|
+| theme › no dark attribute → the cards panel renders light (AC-79) | Default (light) page: the open panel's deck computes `data-sa-theme="light"`, white background, near-black text. |
+| theme › html[dark] set before opening → the cards panel renders dark (AC-79) | With `html[dark]`, the panel opens in the dark palette — no regression vs the pre-theme look. |
+| theme › flipping YouTube theme re-colors the OPEN panel live, both ways (AC-79) | Toggling the attribute with the panel open re-colors it in place (light→dark→light), proving the MutationObserver path — no remount. |
+| theme › the settings window over the player stays dark in light theme (AC-80) | On a light page, the watch-page settings sheet keeps the dark palette (`data-sa-theme="dark"` hard-bound — over-video surfaces never theme). |
+
+### Story 9.2 — dashboard: cards deck from no-video pages — `dashboard.spec.ts`
+The home feed is served from the `youtube-home.html` snapshot (no player; routes for `https://www.youtube.com/` and `/?**` in `fixtures.ts`, opened via the `openHome` fixture). The content script routes its mount by surface (`content/index.ts`): the watch app on `/watch`, the thin dashboard app (right-edge tab + the same CardsPanel minus the video filter) on other `www.youtube.com` pages.
+| Test | Verifies |
+|---|---|
+| dashboard › the tab appears on the home feed with a compact count; the deck is closed (AC-81) | The "Open cards" tab mounts on the home page showing the count; no deck content until clicked. |
+| dashboard › the tab is shown even at 0 cards, with no number rendered (AC-81) | Discoverability at zero: the tab is present, the count label is absent. |
+| dashboard › big counts go compact on the tab only — the panel keeps the full number (AC-82) | 1 500 seeded cards → `1.5k` on the tab; the opened panel shows full numbers (the free-tier limit footer). |
+| dashboard › no dashboard tab on a watch page; no control-bar Cards button on the home feed (AC-81, DD-19) | Surface routing: each opener exists only on its own surface. |
+| dashboard › tab click slides the deck in; it has no "This video only" filter; X closes it (AC-83) | Open/close + `filterAvailable=false` (no current video to filter by). |
+| dashboard › the deck open state persists across a reload — its own key (AC-83) | `dashboard_open` (ui-state v5) survives a reload, independent of `cards_panel_open`. |
+| dashboard › clicking a card navigates to its video at the timestamp (AC-83) | Full-reload cross-video navigation to `watch?v=…&t=…` (T-10 path), served from the local snapshot. |
+| dashboard › the gear opens the settings window with no player present (AC-83) | SettingsWindow renders in a plain fixed host (no Teleport, no caption-layer host). |
+| dashboard › the deck follows YouTube theme; the tab stays accent-blue in both (AC-79, AC-81) | Light/dark deck via `html[dark]`; the tab is the deliberate non-theming brand surface. |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |

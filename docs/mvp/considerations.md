@@ -336,21 +336,21 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 
 ## Redesign-scope trade-offs (decided 2026-07-13)
 
-Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-50–T-53 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10).
+Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-52–T-53 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10); T-50/T-51 were closed by Epic 8 on 2026-07-23 and left that list.
 
-### T-50 — Dashboard is out of this pass
+### T-50 — Dashboard is out of this pass *(closed 2026-07-23 — built by Epic 8, Story 8.2)*
 
 - **Redesign choice:** The dashboard — an entry into the cards when no video is open (a tab at the edge of the YouTube home feed, `minimal-design-dashboard.html`) — is not built. The cards panel stays bound to the video watch page.
 - **What we give up:** The user cannot open their collection from the YouTube home feed — only while on a video page.
 - **Full / mockup approach:** A separate dashboard surface over the home feed + the "short counter" for large numbers (1.2k/15k), as in the mockup.
-- **Revisit when:** As a separate pass after the base redesign, or in the points-of-parity layer.
+- **Revisit when:** ~~As a separate pass after the base redesign, or in the points-of-parity layer.~~ **Closed:** shipped as SRS §4.14 / UX-DR-15 / DD-18 (Epic 8, Story 8.2) — with one refinement over the original row: the tab lives on **all** no-video `www.youtube.com` pages (home, search, channels, feeds), not the home feed alone.
 
-### T-51 — Light/dark theme is out of this pass
+### T-51 — Light/dark theme is out of this pass *(closed 2026-07-23 — built by Epic 8, Story 8.1)*
 
 - **Redesign choice:** The theme toggle for page-level surfaces (cards panel, dashboard, info, recommendations) from the mockups is not built. Everything over the dark video (player, subtitles, popup) is always dark anyway — that does not change.
 - **What we give up:** The plugin's page-level surfaces do not adapt to YouTube's light/dark theme — one fixed look.
 - **Full / mockup approach:** A full pass over all page-level screens with theme switching + a "theme" button, as marked in the mockup map (`docs/mvp/ux.md` §3).
-- **Revisit when:** The same later pass as the dashboard (T-50).
+- **Revisit when:** ~~The same later pass as the dashboard (T-50).~~ **Closed:** shipped as SRS §4.15 / UX-DR-14 / DD-17 (Epic 8, Story 8.1) — with one refinement over the mockups: no "theme" button of our own; the theme **follows YouTube's** automatically (Lev's decision, 2026-07-23). The over-video always-dark rule is unchanged; the settings window over the player stays dark, and switches theme only on the dashboard.
 
 ### T-52 — Microphone deferred
 

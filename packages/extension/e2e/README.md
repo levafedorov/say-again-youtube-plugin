@@ -63,8 +63,9 @@ pnpm --filter @say-again/extension exec playwright install chromium
   seeding, `selectCaption` / `dragSelectCaption`.
 - `pages/*.html` — local YouTube-watch snapshots (see the fixtures table in
   `COVERAGE.md`).
-- `*.spec.ts` — the tests, one file per area (smoke, capture, dismiss, replay,
-  save, sidebar, settings, navigation, limit).
+- `*.spec.ts` — the tests, one file per area. The authoritative list of spec
+  files and what each covers is the table in `COVERAGE.md` (kept in sync there,
+  not here — the old sidebar/settings specs were retired under T-56).
 
 **→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
 mapped to the MVP story, plus the helper/fixture reference.

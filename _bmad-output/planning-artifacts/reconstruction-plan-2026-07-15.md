@@ -1,6 +1,6 @@
 # Reconstruction Plan
 
-Status: Proposal — awaiting approval
+Status: Executed — historical (phases 0–4 and 6 merged to `main` by 2026-07-23; phase 5 — CI quality gates — lives on the `docs/cicd-plan` branch). `docs/DEV_RULES.md` is the living law.
 Date: 2026-07-15
 Companion to: `docs/DEV_RULES.md` (the rules) and `docs/DOC_RULES.md` (the documentation rules).
 

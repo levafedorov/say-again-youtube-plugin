@@ -13,7 +13,7 @@ inputDocuments:
   - docs/mvp/dd/05-subscription-stripe-flow.drawio
 redesignInputDocuments:
   - docs/mvp/urs.md (updated 2026-07-14 — UN-55…UN-59, redesign user stories)
-  - docs/mvp/srs.md (updated 2026-07-14 — §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13, AC-49…AC-74)
+  - docs/mvp/srs.md (updated 2026-07-14 — §4.1/§4.1a/§4.3/§4.8/§4.10/§4.12/§4.13, AC-49…AC-74)
   - docs/mvp/dd.md (updated 2026-07-14 — DD-14/15/16, §4.10 UX-DR-01…UX-DR-13)
   - docs/mvp/considerations.md (T-50…T-53 redesign deferrals)
   - docs/mvp/ux.md (UX-DR definitions + mockup map; absorbed dd/MOCKUPS-MAP.md on 2026-07-23)
@@ -78,7 +78,7 @@ Epics 1–4 (all done) delivered the functional MVP behind the **pre-redesign** 
 
 The redesign introduces **no new backend or data-model requirements** — DD-14 (slide-in cards panel) and DD-16 (rolling strip) are rendering / entry-point / capture-surface changes only; the cards/profile/translation APIs, the storage schema, sync/merge, auth, and subscription logic are all unchanged from Epics 1–4.
 
-Source of truth: SRS §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13 and §6 (AC-49…AC-74), DD-14/DD-15/DD-16 (`dd.md`), UX-DR-01…UX-DR-13 (`docs/mvp/ux.md` §1), URS UN-55…UN-59, and the mockups (`docs/mvp/ux.md` §3 + `dd/minimal-design-*.html`).
+Source of truth: SRS §4.1/§4.1a/§4.3/§4.8/§4.10/§4.12/§4.13 and §6 (AC-49…AC-74), DD-14/DD-15/DD-16 (`dd.md`), UX-DR-01…UX-DR-13 (`docs/mvp/ux.md` §1), URS UN-55…UN-59, and the mockups (`docs/mvp/ux.md` §3 + `dd/minimal-design-*.html`).
 
 ### Redesign UX Design Requirements
 
@@ -213,6 +213,8 @@ So that I can take action on a phrase without disrupting video playback.
 **Given** the user selects text from a subtitle line,
 **When** the phrase card is built,
 **Then** the timestamp is the recorded appearance time of the caption line containing the first selected word, minus a head-start offset of approximately 0.5–1 second; if no recorded time exists, the fallback is `currentTime − offset`.
+
+*(Implemented differently — 2026-06-19 course change: the MutationObserver/WeakMap appearance-time mechanism above was replaced by parsing the real spoken time from YouTube's json3 timedtext track, with `currentTime − 0.75 s` as the fallback. See srs.md A-11 and dd.md §4.3.)*
 
 **Given** subtitles are not available or not enabled on the current video,
 **When** the content script initializes,
@@ -589,7 +591,7 @@ So that my phrase collection can be stored in the cloud and survive browser chan
 
 **Given** the code-entry step is shown,
 **When** I enter the correct 6-digit code and confirm,
-**Then** `POST /auth/confirm-email` calls `verifyOtp(type=signup)` on Supabase, the account is activated, a session is created, and the auth page hands the session tokens to the background worker via `chrome.runtime` messaging.
+**Then** `POST /auth/confirm-email` calls `verifyOtp(type=signup)` on Supabase, the account is activated, a session is created, and the auth page hands the session tokens to the background worker via `chrome.runtime` messaging. *(Implemented differently: `verifyOtp` is called with `type: 'email'` — the Supabase JS type for OTP sign-up confirmation. See considerations T-40, dd.md DD-05.)*
 
 **Given** an account that has not yet confirmed its email,
 **When** `POST /auth/signin` is called with its credentials,
@@ -601,7 +603,7 @@ So that my phrase collection can be stored in the cloud and survive browser chan
 
 **Given** a signed-in session,
 **When** any API call is made to the backend,
-**Then** the JWT is verified locally using `SUPABASE_JWT_SECRET` (HS256, checking signature, `exp`, and `aud` claims) — no round-trip to Supabase Auth is made per request.
+**Then** the JWT is verified locally using `SUPABASE_JWT_SECRET` (HS256, checking signature, `exp`, and `aud` claims) — no round-trip to Supabase Auth is made per request. *(Implemented differently: the project uses asymmetric signing keys — verification is against the JWKS endpoint (`SUPABASE_JWKS_URL`), not an HS256 shared secret. See srs.md A-17, considerations T-38.)*
 
 **Given** a new email/password account is first provisioned,
 **When** sign-up completes,
@@ -738,7 +740,7 @@ So that I don't lose the phrases I saved before creating an account.
 
 **Given** local settings (`native_language`, `hover_to_pause`) are present at sign-in,
 **When** MergeService calls `PATCH /profile` for settings merge,
-**Then** only profile fields that are currently unset (null) in the cloud are filled from local values; any setting already set in the cloud is left unchanged.
+**Then** only profile fields that are currently unset (null) in the cloud are filled from local values; any setting already set in the cloud is left unchanged. *(Implemented differently: the merge goes through a dedicated `POST /profile/merge` route, not `PATCH /profile` — fill-empty merging and plain overwrite never share one route. See considerations T-44, dd.md §5.3.)*
 
 **Given** MergeService has already run once for this account,
 **When** the user signs out and signs back in,
@@ -1103,7 +1105,7 @@ So that I learn what a control does without waiting for the slow native tooltip.
 **Then** the control-bar label renders correctly over the player edge without breaking shadow-root style scoping, focus management, or outside-click behavior elsewhere in the UI.
 
 **Given** DD-15 is currently marked "decision needed",
-**Then** this story carries that open decision to resolution; until resolved the control-bar hover label's rendering mechanism is treated as unfinalized. *(Open decision surfaced for the reviewer.)*
+**Then** this story carries that open decision to resolution; until resolved the control-bar hover label's rendering mechanism is treated as unfinalized. *(Open decision surfaced for the reviewer. Resolved by this story, 2026-07-16: option (b) — inline, above the button on the control bar, below in the narrow placement; see dd.md DD-15.)*
 
 ---
 

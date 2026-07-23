@@ -97,4 +97,25 @@ describe('useTranslation', () => {
     // First (stale) response must still be discarded
     expect(translationState.value).toEqual({ status: 'done', text: 'second result' })
   })
+
+  it('presetTranslation shows a stored translation immediately, with no request (8.2, FR29)', () => {
+    const { translationState, presetTranslation } = useTranslation()
+    presetTranslation('привет')
+    expect(translationState.value).toEqual({ status: 'done', text: 'привет' })
+    expect(mockSendMessage).not.toHaveBeenCalled()
+  })
+
+  it('presetTranslation discards a late in-flight translate response (stale guard)', async () => {
+    let resolveMsg!: (r: TranslateMessageResponse) => void
+    mockSendMessage.mockReturnValue(new Promise((r) => { resolveMsg = r }))
+
+    const { translationState, translate, presetTranslation } = useTranslation()
+    const p = translate('hello', 'ru')
+    presetTranslation('stored')
+    resolveMsg({ ok: true, translation: 'late live result' })
+    await p
+
+    // The preset must win; the late response is stale and discarded.
+    expect(translationState.value).toEqual({ status: 'done', text: 'stored' })
+  })
 })

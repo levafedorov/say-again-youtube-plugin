@@ -52,5 +52,13 @@ export function useTranslation() {
     translationState.value = { status: 'idle' }
   }
 
-  return { translationState, translate, resetTranslation }
+  // Story 8.2 (FR29/T-59): show an already-stored translation with NO request.
+  // Bumps the token so any in-flight translate response resolving later is discarded
+  // (same stale-response discipline as resetTranslation).
+  function presetTranslation(text: string): void {
+    currentToken++
+    translationState.value = { status: 'done', text }
+  }
+
+  return { translationState, translate, resetTranslation, presetTranslation }
 }

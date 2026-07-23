@@ -8,6 +8,16 @@ export interface SelectedPhrase {
   timestamp: number
   x: number
   y: number
+  /** Present when the popup reopens as a saved deck card's replica (Story 8.2, FR29):
+   *  the single selectedPhrase watcher in content/App.vue presets the stored
+   *  translation instead of calling the translate API (T-59) and opens the popup in
+   *  the saved state. Carried ON the phrase so the intent and the phrase are atomic
+   *  across the watcher's reset cascade (DD-17). */
+  preset?: {
+    translation: string | null
+    lang: string | null
+    cardId: string
+  }
 }
 
 // Used only when the timing source has no answer (transcript not yet loaded,

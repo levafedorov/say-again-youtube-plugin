@@ -1,24 +1,27 @@
 import { test, expect } from './fixtures'
-import { openSidebar, seedSignedIn, configureBackend, backendState } from './helpers'
+import type { Page } from '@playwright/test'
+import { seedSignedIn, configureBackend, backendState } from './helpers'
 
-const SESSION_LOST = 'Your session ended.'
-// The deterministic outcome of a forced sign-out is the header reverting to the
-// signed-out entry (the "Your session ended." prompt depends on a broadcast that
-// races the initial mount, so we assert the header, not the prompt, for sign-out).
-const SIGN_IN_ENTRY = 'Sign in / Sign up'
+// Story 3.6 — transparent token refresh on 401. On mount the worker makes authed calls
+// (GET /profile); the fake backend rejects the seeded token until a refresh happens,
+// letting us drive each branch of the refresh state machine. The deterministic signed-in
+// vs signed-out signal is the CardsPanel account surface (the sidebar was retired): the
+// "Account" button when signed in, the guest "Sign in" button when signed out.
+const FIXTURE = 'youtube-watch-player-cards'
 
-// Story 3.6 — transparent token refresh on 401. On mount the worker makes
-// authed calls (GET /profile); the fake backend rejects the seeded token until a
-// refresh happens, letting us drive each branch of the refresh state machine.
+async function openPanel(page: Page) {
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: 'Cards' }).click()
+}
+
 test.describe('token refresh on 401 (3.6)', () => {
   test('an expired token is transparently refreshed once and the user stays signed in', async ({ openWatch, context, request }) => {
     await configureBackend(request, { auth: { mode: 'reject-until-refresh', refreshMode: 'ok' } })
     await seedSignedIn(context)
-    const page = await openWatch('youtube-watch-player')
-    await openSidebar(page)
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
 
-    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
-    await expect(page.getByText(SESSION_LOST)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
     // Several authed calls 401'd but they share ONE refresh (single-flight).
     await expect.poll(async () => (await backendState(request)).counts.refresh).toBe(1)
   })
@@ -26,29 +29,32 @@ test.describe('token refresh on 401 (3.6)', () => {
   test('a definitively rejected refresh signs the user out', async ({ openWatch, context, request }) => {
     await configureBackend(request, { auth: { mode: 'reject-until-refresh', refreshMode: 'unauthenticated' } })
     await seedSignedIn(context)
-    const page = await openWatch('youtube-watch-player')
-    await openSidebar(page)
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
 
-    await expect(page.getByRole('button', { name: SIGN_IN_ENTRY })).toBeVisible()
+    // Scope to the panel host: an involuntary sign-out may also raise the player banner
+    // (in #movie_player), whose "Sign in" action would otherwise collide (strict mode).
+    await expect(page.locator('say-again-ui').getByRole('button', { name: 'Sign in' })).toBeVisible()
   })
 
   test('an unreachable refresh keeps the user working (no sign-out)', async ({ openWatch, context, request }) => {
     await configureBackend(request, { auth: { mode: 'reject-until-refresh', refreshMode: 'unavailable' } })
     await seedSignedIn(context)
-    const page = await openWatch('youtube-watch-player')
-    await openSidebar(page)
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
 
-    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
-    await expect(page.getByText(SESSION_LOST)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
   })
 
   test('a retry still 401 after a successful refresh signs out with no second refresh', async ({ openWatch, context, request }) => {
     await configureBackend(request, { auth: { mode: 'reject-always', refreshMode: 'ok' } })
     await seedSignedIn(context)
-    const page = await openWatch('youtube-watch-player')
-    await openSidebar(page)
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
 
-    await expect(page.getByRole('button', { name: SIGN_IN_ENTRY })).toBeVisible()
+    // Scope to the panel host: an involuntary sign-out may also raise the player banner
+    // (in #movie_player), whose "Sign in" action would otherwise collide (strict mode).
+    await expect(page.locator('say-again-ui').getByRole('button', { name: 'Sign in' })).toBeVisible()
     await expect.poll(async () => (await backendState(request)).counts.refresh).toBe(1)
   })
 })

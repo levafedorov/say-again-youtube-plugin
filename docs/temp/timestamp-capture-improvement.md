@@ -1,3 +1,4 @@
+> **Historical — superseded by the json3 timedtext work (capture-timing-spike.md, T-23/T-24).** Kept because it is cited from frozen stage docs / story files.
 Updated: 2026-06-07
 
 # Timestamp Capture — Improvement Ideas

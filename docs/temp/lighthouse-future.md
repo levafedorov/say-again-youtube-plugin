@@ -10,7 +10,7 @@ The content script injects UI into YouTube's page. Running Lighthouse on youtube
 
 ## When Lighthouse becomes relevant
 
-When the library page migrates to `app.sayagain.com` (planned in 4.3), it becomes a real web page with a real network load. At that point, Lighthouse should be added to CI with the following targets as a starting point:
+When the library page migrates to `app.sayagain.com` (a target-stage idea — see docs/target/srs.md 00a74.3, not MVP Story 4.3), it becomes a real web page with a real network load. At that point, Lighthouse should be added to CI with the following targets as a starting point:
 
 | Metric | Target |
 |---|---|

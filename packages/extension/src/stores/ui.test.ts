@@ -20,8 +20,14 @@ describe('ui store', () => {
     vi.clearAllMocks()
   })
 
-  it('hydrate() populates both refs from repo.getState', async () => {
-    const persisted: UiState = { sidebar_open: true, current_video_only: true }
+  it('hydrate() populates the refs from repo.getState', async () => {
+    const persisted: UiState = {
+      sidebar_open: true,
+      current_video_only: true,
+      first_capture_hint_done: true,
+      first_run_language_prompted: true,
+      cards_panel_open: true,
+    }
     vi.mocked(repo.getState).mockResolvedValue(persisted)
 
     const store = useUiStore()
@@ -30,6 +36,9 @@ describe('ui store', () => {
     expect(repo.getState).toHaveBeenCalledOnce()
     expect(store.sidebarOpen).toBe(true)
     expect(store.currentVideoOnly).toBe(true)
+    expect(store.firstCaptureHintDone).toBe(true)
+    expect(store.firstRunLanguagePrompted).toBe(true)
+    expect(store.cardsPanelOpen).toBe(true)
   })
 
   it('toggleSidebar() flips sidebarOpen and persists the full state', () => {
@@ -37,7 +46,13 @@ describe('ui store', () => {
     store.toggleSidebar()
 
     expect(store.sidebarOpen).toBe(true)
-    expect(repo.setState).toHaveBeenCalledWith({ sidebar_open: true, current_video_only: false })
+    expect(repo.setState).toHaveBeenCalledWith({
+      sidebar_open: true,
+      current_video_only: false,
+      first_capture_hint_done: false,
+      first_run_language_prompted: false,
+      cards_panel_open: false,
+    })
   })
 
   it('setCurrentVideoOnly() sets the ref and persists the full state', () => {
@@ -45,7 +60,54 @@ describe('ui store', () => {
     store.setCurrentVideoOnly(true)
 
     expect(store.currentVideoOnly).toBe(true)
-    expect(repo.setState).toHaveBeenCalledWith({ sidebar_open: false, current_video_only: true })
+    expect(repo.setState).toHaveBeenCalledWith({
+      sidebar_open: false,
+      current_video_only: true,
+      first_capture_hint_done: false,
+      first_run_language_prompted: false,
+      cards_panel_open: false,
+    })
+  })
+
+  it('markFirstCaptureHintDone() sets the flag once and persists it', () => {
+    const store = useUiStore()
+    expect(store.firstCaptureHintDone).toBe(false)
+
+    store.markFirstCaptureHintDone()
+    expect(store.firstCaptureHintDone).toBe(true)
+    expect(repo.setState).toHaveBeenCalledWith({
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: true,
+      first_run_language_prompted: false,
+      cards_panel_open: false,
+    })
+
+    // Idempotent: a second call is a no-op (no extra persist), so App.vue's count
+    // watcher can call it on every card change without churning storage.
+    vi.mocked(repo.setState).mockClear()
+    store.markFirstCaptureHintDone()
+    expect(repo.setState).not.toHaveBeenCalled()
+  })
+
+  it('markFirstRunLanguagePrompted() sets the flag once and persists it', () => {
+    const store = useUiStore()
+    expect(store.firstRunLanguagePrompted).toBe(false)
+
+    store.markFirstRunLanguagePrompted()
+    expect(store.firstRunLanguagePrompted).toBe(true)
+    expect(repo.setState).toHaveBeenCalledWith({
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: false,
+      first_run_language_prompted: true,
+      cards_panel_open: false,
+    })
+
+    // Idempotent: a second call is a no-op (the first-run window is shown once).
+    vi.mocked(repo.setState).mockClear()
+    store.markFirstRunLanguagePrompted()
+    expect(repo.setState).not.toHaveBeenCalled()
   })
 
   it('flash() sets the notice and auto-clears it after 3s', () => {

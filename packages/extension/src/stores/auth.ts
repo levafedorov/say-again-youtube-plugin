@@ -22,6 +22,9 @@ export const useAuthStore = defineStore('auth', () => {
   const cardLimit = ref<number | null>(null)
   // Non-blocking sign-in prompt shown after an INVOLUNTARY sign-out (AC15).
   const sessionLostPrompt = ref(false)
+  // False until the FIRST refresh() settles (success or failure). Lets the UI show a
+  // loader in the account slot instead of flashing "Sign in" → profile on cold load.
+  const ready = ref(false)
 
   // Pull the sanitized views from the worker (on open / after sign-out / after a
   // session-changed push). This is the ONLY way the sidebar learns the session
@@ -29,17 +32,22 @@ export const useAuthStore = defineStore('auth', () => {
   // pull triggers a fresh GET /profile in the worker (refreshing the cache),
   // then get-session reads the fresh cache for a consistent isPro (AC9).
   async function refresh() {
-    const profile = await getProfileView()
-    const view = await getSessionView()
-    signedIn.value = view.signedIn
-    email.value = view.email
-    isPro.value = view.isPro
-    // Subscription + derived limit come from the profile view (AC1/AC10). Cleared
-    // to null when signed out (no cloud profile).
-    subscriptionStatus.value = profile.signedIn ? profile.subscription_status : null
-    cardLimit.value = profile.signedIn ? profile.card_limit : null
-    // A (re)established session clears any lingering session-lost prompt.
-    if (view.signedIn) sessionLostPrompt.value = false
+    try {
+      const profile = await getProfileView()
+      const view = await getSessionView()
+      signedIn.value = view.signedIn
+      email.value = view.email
+      isPro.value = view.isPro
+      // Subscription + derived limit come from the profile view (AC1/AC10). Cleared
+      // to null when signed out (no cloud profile).
+      subscriptionStatus.value = profile.signedIn ? profile.subscription_status : null
+      cardLimit.value = profile.signedIn ? profile.card_limit : null
+      // A (re)established session clears any lingering session-lost prompt.
+      if (view.signedIn) sessionLostPrompt.value = false
+    } finally {
+      // Whatever happened, the initial resolution is over — stop showing the loader.
+      ready.value = true
+    }
   }
 
   // Explicit sign-out (AC4): the worker clears the session + card + profile cache;
@@ -64,6 +72,7 @@ export const useAuthStore = defineStore('auth', () => {
     subscriptionStatus,
     cardLimit,
     sessionLostPrompt,
+    ready,
     refresh,
     signOut,
     showSignInPrompt,

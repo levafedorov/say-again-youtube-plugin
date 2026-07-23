@@ -10,7 +10,7 @@ import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-reques
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
 import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
-import type { TranslateMessage } from '../lib/messaging/translate-message'
+import type { TranslateMessage, TranslateRetryMessage, TranslateRetryResponse } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
 import type { AuthMessage, AuthMessageResponse } from '../lib/messaging/auth-message'
 import type { UpgradeMessage, UpgradeStartResponse } from '../lib/messaging/upgrade-message'
@@ -23,7 +23,7 @@ import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
 import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
-import { getRetryState, setRetryState } from '../lib/storage/translation-retry-repository'
+import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
@@ -124,33 +124,39 @@ async function runSync() {
   }
 }
 
-// First-sign-in merge (Story 3.5): bulk-upload the anonymous local cards and
-// non-destructively fill the cloud profile settings, exactly once per account.
-// Runs on session-established BEFORE steady-state runSync so the once-guard is
-// set and the bulk lands before hydrate. Errors never break sign-in — a failed
-// merge stays un-marked (retries next time) and the SyncEngine outbox flush
-// still uploads the cards idempotently (AC13). Reads local cards/settings
-// directly (not secret, T-26); the token stays inside the worker (NFR13).
-async function runMergeOnce() {
+// Sign-in merge (Story 3.5 + 2026-07-21 data-loss fix): bulk-upload the local cards
+// and (on the first merge only) non-destructively fill the cloud profile settings.
+// Runs BEFORE steady-state runSync so the bulk lands before hydrate. `reuploadIfMerged`
+// is true only on an actual sign-in — there the cards are re-uploaded every time so
+// signed-out / bulk-imported cards reach the cloud before the authoritative hydrate
+// (align-on-403) can wipe them; on a worker revival it's the old cheap no-op once
+// merged. Errors never break sign-in — a failed merge stays un-marked (retries next
+// time) and the SyncEngine outbox flush still uploads the cards idempotently (AC13).
+// Reads local cards/settings directly (not secret, T-26); the token stays inside the
+// worker (NFR13).
+async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
   try {
-    const result = await runMerge({
-      getSession: () => authSessionRepo.getSession(),
-      hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
-      markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
-      getLocalCards: () => cardsRepo.getAll(),
-      getLocalSettings: () => settingsRepo.getSettings(),
-      // Route the merge's authenticated calls through the same refresh wrapper
-      // (AC12) — the "NO token refresh — Story 3.6" note in merge-api is now here.
-      bulkUploadCards: (_token, cards) =>
-        runAuthorized(authedRequestDeps, (token) => bulkUploadCards(apiDeps, token, cards)),
-      mergeProfileSettings: (_token, settings) =>
-        runAuthorized(authedRequestDeps, (token) => mergeProfileSettings(apiDeps, token, settings)),
-    })
+    const result = await runMerge(
+      {
+        getSession: () => authSessionRepo.getSession(),
+        hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
+        markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
+        getLocalCards: () => cardsRepo.getAll(),
+        getLocalSettings: () => settingsRepo.getSettings(),
+        // Route the merge's authenticated calls through the same refresh wrapper
+        // (AC12) — the "NO token refresh — Story 3.6" note in merge-api is now here.
+        bulkUploadCards: (_token, cards) =>
+          runAuthorized(authedRequestDeps, (token) => bulkUploadCards(apiDeps, token, cards)),
+        mergeProfileSettings: (_token, settings) =>
+          runAuthorized(authedRequestDeps, (token) => mergeProfileSettings(apiDeps, token, settings)),
+      },
+      opts,
+    )
     if (result.status === 'failed') {
-      console.warn('[SayAgain] first-sign-in merge failed; will retry on next sign-in')
+      console.warn('[SayAgain] sign-in merge failed; will retry on next sign-in')
     }
   } catch (err) {
-    console.error('[SayAgain] first-sign-in merge threw', err)
+    console.error('[SayAgain] sign-in merge threw', err)
   }
 }
 
@@ -273,13 +279,32 @@ export default defineBackground(() => {
   // Single onMessage listener: handles both translate and auth messages (AC12).
   // Returning `true` keeps the response channel open for async replies.
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    const msg = message as TranslateMessage | AuthMessage | ProfileMessage | UpgradeMessage | BillingMessage
+    const msg = message as
+      | TranslateMessage
+      | TranslateRetryMessage
+      | AuthMessage
+      | ProfileMessage
+      | UpgradeMessage
+      | BillingMessage
 
     if (msg?.type === 'translate') {
       requestTranslation(
         { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
         { text: msg.text, targetLang: msg.targetLang },
       ).then(sendResponse)
+    } else if (msg?.type === 'translate/retry') {
+      // Manual retry (redesign): a card exhausted its automatic retries and is stuck
+      // on "Translating…". Reset its backoff entry, then run an immediate pass — the
+      // card is still `pending`, so runPass picks it up. The content sidebar reflects
+      // the change reactively (the card drops out of the "failed" set on reset, then
+      // fills in or re-fails via the normal path).
+      clearRetryEntry(msg.id)
+        .then(() => runPass())
+        .then(() => sendResponse({ ok: true } satisfies TranslateRetryResponse))
+        .catch((err) => {
+          console.error('[SayAgain] translate/retry failed', err)
+          sendResponse({ ok: false } satisfies TranslateRetryResponse)
+        })
     } else if (msg?.type === 'auth/session-established') {
       // Worker is the sole owner of the session token (NFR13, DD §4.1, §8).
       authSessionRepo
@@ -294,9 +319,11 @@ export default defineBackground(() => {
           broadcastSessionChanged().catch((err) =>
             console.error('[SayAgain] failed to broadcast sign-in', err),
           )
-          // First-sign-in merge runs once per account BEFORE steady-state sync
-          // so the once-guard is set and the bulk upload lands before hydrate.
-          await runMergeOnce()
+          // Sign-in merge runs BEFORE steady-state sync so the bulk upload lands
+          // before hydrate. reuploadIfMerged: this is an ACTUAL sign-in, so re-upload
+          // local cards even for an already-merged account — otherwise cards saved
+          // while signed-out (or bulk-imported) would be wiped by the hydrate below.
+          await runMergeOnce({ reuploadIfMerged: true })
           // Down-sync the profile AFTER the merge fills the cloud from local, so
           // the cache holds the merged settings + real subscription (AC1/AC9).
           await fetchAndCacheProfile()

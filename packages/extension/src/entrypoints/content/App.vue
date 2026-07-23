@@ -7,49 +7,202 @@
          actions (DD §4.9). -->
     <p v-if="degraded" :class="$style.degraded">Subtitles not detected.</p>
     <p v-else-if="replayError" :class="$style.degraded">Couldn't replay — player not found.</p>
-    <p v-else-if="saved" :class="$style.degraded">Saved.</p>
     <p v-else-if="saveError" :class="$style.degraded">Couldn't save — try again.</p>
-    <p v-else-if="limitReached" :class="$style.degraded">Limit reached — delete a card to save more.</p>
     <!-- Ephemeral store-driven notice (Story 4.3 review): raised by nested panel
          actions (e.g. a failed "Manage subscription" click) via uiStore.flash().
          Same transient banner as the save/limit feedback; self-clears after 3s. -->
     <p v-else-if="uiStore.flashNotice" :class="$style.degraded">{{ uiStore.flashNotice }}</p>
-    <!-- AC 3: card is built and shown (phrase visible); translation stays idle until
-         language is chosen. AC 9: no Teleport / Reka portal — inline in shadow host. -->
-    <PhraseCard
-      v-if="selectedPhrase"
-      :phrase="selectedPhrase.text"
-      :x="selectedPhrase.x"
-      :y="selectedPhrase.y"
-      :translation-state="translationState"
-      @play="onPlay"
-      @save="onSave"
-      @dismiss="clearSelection"
+    <!-- Story 5.4: the redesign blue capture popup replaces the MVP PhraseCard. It is
+         Teleported INTO a caption-layer host inside #movie_player (useCaptionLayerHost)
+         so it centres over the video above the subtitle, follows fullscreen/scroll, and
+         sits ABOVE the native chrome (it's an interaction surface). Both capture paths —
+         the native caption line AND the rolling strip — set `selectedPhrase`, so both
+         open this same popup + the existing translate/save/replay pipeline. -->
+    <Teleport
+      v-if="selectedPhrase && popupMountEl && !firstRunLanguageOpen && !settingsWindowOpen"
+      :to="popupMountEl"
+    >
+      <CapturePopup
+        :phrase="selectedPhrase.text"
+        :translation-state="captureTranslationState"
+        :translation="captureTranslation"
+        :limit="captureLimit"
+        :limit-count="FREE_CARD_LIMIT"
+        :looping="loopActive"
+        :saved="cardSaved"
+        :precise-timing="capturePreciseTiming"
+        @play-again="onPlay"
+        @loop="toggleLoop"
+        @save="onSave"
+        @close="clearSelection"
+        @choose-language="onChooseLanguage"
+        @go-pro="onCardsUpgrade"
+      />
+    </Teleport>
+    <!-- Story 6.3 (AC-48): first-run language window. Until a language is set, the
+         FIRST no-language selection opens this over-video window INSTEAD of the capture
+         popup (mutually exclusive — the popup Teleport above is gated on
+         !firstRunLanguageOpen). Shares the SAME caption-layer interaction host as the
+         popup (popupMountEl, z 9000) — no extra rAF loop. Close/Esc is not a trap: the
+         window shuts and the popup returns with the "Choose language" chip so the user
+         can still save. The chip re-opens this same window (onChooseLanguage), AC-66. -->
+    <Teleport v-if="popupMountEl && firstRunLanguageOpen && !settingsWindowOpen" :to="popupMountEl">
+      <FirstRunLanguageWindow
+        :open="firstRunLanguageOpen"
+        :languages="languageOptions"
+        :selected-code="settingsStore.nativeLanguage"
+        @select="onFirstRunLanguageSelect"
+        @close="onFirstRunLanguageClose"
+      />
+    </Teleport>
+    <!-- Story 6.4 (AC-37): the redesign settings window — a centered in-page window over
+         a dimmed background, opened from the CardsPanel header gear. Shares the same
+         caption-layer host as the popup / first-run window (popupMountEl) — no extra rAF
+         loop; mutually exclusive with them: the popup Teleport is gated on
+         !settingsWindowOpen, and if the first-run window happened to be open (a
+         no-language capture) the gear takes priority — first-run yields via its own
+         !settingsWindowOpen gate and reappears when settings closes.
+         Native-language picker (sub-screen) + Pause-on-hover toggle,
+         both wired to the settings store so changes apply instantly (AC-38) and persist
+         (AC-39). Offline (registered) → read-only + "Not synced" footer (Story 3.7). -->
+    <Teleport v-if="popupMountEl && settingsWindowOpen" :to="popupMountEl">
+      <SettingsWindow
+        :open="settingsWindowOpen"
+        :native-language-code="settingsStore.nativeLanguage"
+        :hover-to-pause="settingsStore.hoverToPause"
+        :online="settingsStore.editable"
+        :languages="languageOptions"
+        @select-language="onSettingsSelectLanguage"
+        @toggle-hover="settingsStore.setHoverToPause"
+        @close="settingsWindowOpen = false"
+      />
+    </Teleport>
+    <!-- Story 6.1: player notice banner — a quiet top-center notice INSIDE the player
+         (its own caption-layer host, separate from the capture popup's). One banner at a
+         time, driven by a fixed-priority computed: saved → limit → no-subtitles → offline.
+         Teleported into #movie_player so it centres over the video and follows fullscreen.
+         Replaces the old body-level ".degraded" Saved./Limit-reached lines. -->
+    <Teleport v-if="bannerMountEl" :to="bannerMountEl">
+      <PlayerBanner
+        :status="bannerStatus"
+        :limit-count="FREE_CARD_LIMIT"
+        @dismiss="onBannerDismiss"
+        @go-pro="onCardsUpgrade"
+        @sign-in="openCardsAuth"
+      />
+    </Teleport>
+    <!-- Story 6.2 (AC-64): one-time first-capture coach hint, pinned bottom-center just
+         above the subtitle line and pointing down at it. Shares the SAME caption-layer
+         notice host as the banner (no extra rAF loop) — the two never overlap spatially
+         (banner top-center, hint bottom-center) and rarely coincide (the hint only shows
+         before the first save, on a video that HAS subtitles). Visibility is driven by
+         the component's own `:visible` prop (not a v-if on the Teleport) so its internal
+         fade Transition actually plays on show/retire; at rest it renders nothing, so no
+         permanent UI is left behind. Retires for good on first save or X. -->
+    <Teleport v-if="bannerMountEl" :to="bannerMountEl">
+      <FirstCaptureHint :visible="firstCaptureHintVisible" @dismiss="onFirstCaptureHintDismiss" />
+    </Teleport>
+    <!-- Rolling-subtitles Step 2: OUR real strip over the player, fed by the live
+         transcript store + playback clock. Self-gates (Option-A floor): draws and
+         hides the native line only while it has data, otherwise renders nothing. -->
+    <RollingSubtitles
+      :adapter="adapter"
+      :capture-open="!!selectedPhrase"
+      @capture="onStripCapture"
+      @update:hovered="stripHovered = $event"
+      @update:playback-active="stripPlaybackActive = $event"
     />
-    <!-- AC 3/4/7: first-run prompt when no native language is set; card stays
-         visible alongside the prompt so the user can see the captured phrase. -->
-    <FirstRunLanguagePrompt
-      v-if="showFirstRun && selectedPhrase"
-      @confirm="onFirstRunConfirm"
-      @dismiss="onFirstRunDismiss"
-    />
-    <Sidebar :adapter="adapter" />
+    <!-- Rolling-subtitles prototype Step 1: dev-only instrumentation overlay.
+         Additive — renders no strip and never touches the native caption line.
+         Stays available behind its flag for the ±150ms drift readout. -->
+    <component :is="TranscriptDevOverlay" v-if="devOverlayEnabled && TranscriptDevOverlay" :adapter="adapter" />
+    <!-- Story 5.2: redesign control-bar Cards button (Teleported into the player's
+         control bar) + the slide-in CardsPanel it toggles. Additive alongside the MVP
+         Sidebar (Variant A) — no Epic 1-4 regression. Rich panel wiring (footer
+         priority, account dropdown, a dedicated Settings window, empty reasons, SPA
+         filter polish) lands in Stories 5.3 / 6.x. -->
+    <PlayerCardsControl :adapter="adapter" />
+    <!-- Slide from the viewport's right edge. v-if (not just an off-screen transform)
+         so the panel — and its copy of the card text — is ABSENT from the DOM while
+         closed: keeps it from clashing with the MVP Sidebar's cards (Variant A). Vue
+         <Transition> animates the mount/unmount via the transform classes below. -->
+    <Transition
+      :enter-active-class="$style.slideActive"
+      :leave-active-class="$style.slideActive"
+      :enter-from-class="$style.slideHidden"
+      :leave-to-class="$style.slideHidden"
+    >
+      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide">
+        <CardsPanel
+          :account="cardsAccount"
+          :cards="cardsPanelCards"
+          :filtered="uiStore.currentVideoOnly"
+          :footer-status="cardsFooterStatus"
+          :empty-reason="cardsEmptyReason"
+          :saved-count="cardsSavedCount"
+          :limit-count="FREE_CARD_LIMIT"
+          :in-video-count="cardsInVideoCount"
+          :email="cardsEmail"
+          :avatar-label="cardsAvatarLabel"
+          :pro="authStore.isPro"
+          @play="onCardsPlay"
+          @delete="onCardsDelete"
+          @retry="onCardsRetry"
+          @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
+          @open-settings="onCardsOpenSettings"
+          @close="uiStore.setCardsPanelOpen(false)"
+          @sign-in="openCardsAuth"
+          @go-pro="onCardsUpgrade"
+          @manage-subscription="onCardsManageSubscription"
+          @sign-out="onCardsSignOut"
+        />
+      </div>
+    </Transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import type { SupportedLanguageCode } from '@say-again/shared'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { SUPPORTED_LANGUAGES, type SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
-import PhraseCard from '../../components/PhraseCard.vue'
-import FirstRunLanguagePrompt from '../../components/FirstRunLanguagePrompt.vue'
-import Sidebar from '../../components/Sidebar.vue'
+import CapturePopup, {
+  type CaptureTranslationState,
+} from '../../components/redesign/CapturePopup.vue'
+import FirstRunLanguageWindow, {
+  type LanguageOption,
+} from '../../components/redesign/FirstRunLanguageWindow.vue'
+import SettingsWindow from '../../components/redesign/SettingsWindow.vue'
+import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
+import CardsPanel, {
+  type CardsPanelCard,
+  type FooterStatus,
+  type EmptyReason,
+  type AccountState,
+} from '../../components/redesign/CardsPanel.vue'
+import PlayerCardsControl from '../../components/redesign/PlayerCardsControl.vue'
+import PlayerBanner, { type BannerStatus } from '../../components/redesign/PlayerBanner.vue'
+import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
-import { createMainWorldBodyTimingSource } from '../../lib/capture/transcript-source-mainworld-body'
-import { useSubtitleCapture } from '../../lib/capture/use-subtitle-capture'
+import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
+import { resolveLoopEnd } from '../../lib/capture/loop-region'
+import { useLoop } from '../../lib/player-ui/use-loop'
+import {
+  createMainWorldBodyTimingSource,
+  requestBufferedTranscript,
+  requestAutoEnableCaptions,
+} from '../../lib/capture/transcript-source-mainworld-body'
+import { useTranscriptStore } from '../../stores/transcript'
+import { useSubtitleCapture, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 import { useHoverToPause } from '../../lib/capture/use-hover-to-pause'
-import { usePhrasesStore, CardLimitReachedError } from '../../stores/phrases'
+import { usePhrasesStore, CardLimitReachedError, FREE_CARD_LIMIT } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
+import {
+  getRetryState,
+  watchRetryState,
+  type TranslationRetryState,
+} from '../../lib/storage/translation-retry-repository'
+import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
@@ -57,19 +210,61 @@ import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
-import { startUpgrade } from '../../lib/messaging/auth-client'
-import { consumePendingUpgrade } from '../../lib/upgrade/pending-upgrade'
+import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
+import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
 import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
+import { useUpgradeActivationPoll } from '../../lib/profile/use-upgrade-activation-poll'
 
 const degraded = ref(false)
-const showFirstRun = ref(false)
+// Story 6.3: whether the redesign first-run language window is open (replaces the MVP
+// showFirstRun + FirstRunLanguagePrompt). Opened by the first no-language selection
+// (AC-48) and by the capture popup's "Choose language" chip (AC-66).
+const firstRunLanguageOpen = ref(false)
+// Story 6.4: the redesign settings window, opened by the CardsPanel header gear.
+// Ephemeral (opening settings is a transient gesture); persistence of the settings
+// VALUES is the settings store's job. Shares the caption-layer host with the popup /
+// first-run window and is mutually exclusive with them.
+const settingsWindowOpen = ref(false)
+// The full translatable list mapped to the window's {code, native, english} shape —
+// SUPPORTED_LANGUAGES is the single source (shared); the window filters it itself.
+const languageOptions = computed<LanguageOption[]>(() =>
+  SUPPORTED_LANGUAGES.map((l) => ({ code: l.code, native: l.native, english: l.label })),
+)
 const replayError = ref(false)
 let replayErrorTimer: ReturnType<typeof setTimeout> | null = null
-const saved = ref(false)
 const saveError = ref(false)
-const limitReached = ref(false)
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
+// ---- Story 6.1: player notice banner state --------------------------------------
+// A transient "Saved!" flag: set true AFTER a successful local write, cleared when
+// PlayerBanner self-dismisses (~2s). Deliberately NOT touched by clearSaveFeedback /
+// the selectedPhrase watcher — that reactive-flush reset is exactly what made the old
+// "Saved." banner (KI-1) never paint, so this flag lives outside that path.
+const bannerSaved = ref(false)
+// no-subtitles gate: `noSubsSettled` goes true ~4s after mount ONLY if we still have no
+// transcript, so a captioned video that is merely still fetching its timedtext never
+// flashes the notice. Cleared the instant a transcript arrives. `noSubsDismissed` lets
+// the user close the notice for this mount (a fresh /watch re-mount resets both).
+const NO_SUBS_SETTLE_MS = 4000
+const noSubsSettled = ref(false)
+const noSubsDismissed = ref(false)
+let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 let unwatchCards: (() => void) | null = null
+let unwatchRetry: (() => void) | null = null
+
+// Cards whose background translation has exhausted its automatic retries
+// (attempts >= MAX_ATTEMPTS) — they stay translation_status='pending' forever, so
+// without this they'd render "Translating…" indefinitely. Derived reactively from the
+// worker-owned local:translation-retry map; feeds the CardsPanel "Translation failed"
+// state so the user can manually Retry. Only pending cards can be "failed" (done cards
+// dropped their entry).
+const stalledIds = ref<Set<string>>(new Set())
+function applyRetryState(state: TranslationRetryState) {
+  const next = new Set<string>()
+  for (const [id, entry] of Object.entries(state)) {
+    if (entry.attempts >= MAX_ATTEMPTS) next.add(id)
+  }
+  stalledIds.value = next
+}
 const adapter = new YouTubePlayerAdapter()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
@@ -79,49 +274,509 @@ const { translationState, translate, resetTranslation } = useTranslation()
 // Worker→content push listener (AC15): the only push in the otherwise-pull model.
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
-const timingSource = createMainWorldBodyTimingSource()
+// Rolling-subtitles Step 1: the same parsed transcript is now ALSO published to a
+// reactive store (words + line/cue structure) for the dev overlay — the MVP
+// selection-timing behavior of the source is unchanged.
+const transcriptStore = useTranscriptStore()
+
+// Step 3 dev switch (feasibility §4.6) — DEV BUILDS ONLY. With
+// `localStorage.setItem('sayagain-force-transcript-miss','1')` the pipeline behaves
+// as if NO transcript was captured — the sink below drops every parsed body (live
+// AND buffer-replayed), so the store stays empty, the strip never draws, and the
+// native caption line stays visible. Lets us test the Option-A floor on ANY video
+// without hunting for a naturally-missing one. Guarded by `import.meta.env.DEV` so a
+// production build compiles the whole switch out (Story 5.1: no dev/state toggles in
+// the shipped extension) — the localStorage flag does nothing on a shipped build.
+function forceTranscriptMiss(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    return localStorage.getItem('sayagain-force-transcript-miss') === '1'
+  } catch {
+    return false
+  }
+}
+
+// The sink for parsed transcripts. Gated centrally here so BOTH paths that can
+// populate the store — a live json3 capture and a buffered replay on mount — honor
+// the force-miss switch identically.
+const timingSource = createMainWorldBodyTimingSource((t) => {
+  if (forceTranscriptMiss()) return
+  transcriptStore.setTranscript(t)
+})
+
+// Dev-only instrumentation overlay — DEV BUILDS ONLY. The overlay component is pulled
+// in through a DEV-gated dynamic import so a production build tree-shakes it out
+// entirely (its `import.meta.env.DEV ? … : null` branch folds to null in prod, and the
+// dead `import()` is dropped from the bundle); `devOverlayEnabled` is likewise just
+// `import.meta.env.DEV`. There is deliberately NO production `localStorage` escape
+// hatch anymore — Story 5.1 requires no dev/state toggles in the shipped extension.
+const TranscriptDevOverlay = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('../../components/dev/TranscriptDevOverlay.vue'))
+  : null
+const devOverlayEnabled = import.meta.env.DEV
 
 const { selectedPhrase, clearSelection } = useSubtitleCapture(adapter, timingSource)
 
-// Only the first-run prompt counts as an interaction overlay (AC 7): mirrors its
-// v-if (showFirstRun && selectedPhrase). Settings picker does NOT pause the video
-// by itself — normal hover-out behavior applies when the cursor leaves the subtitle.
-const interactionOpen = computed(() => showFirstRun.value && !!selectedPhrase.value)
-useHoverToPause(adapter, () => settingsStore.hoverToPause, () => interactionOpen.value)
+// Rolling-subtitles Step A: capture from OUR strip. The strip hides the native
+// caption line, so the MVP's select-the-native-text gesture can't reach the text
+// anymore. A drag-selection on the strip arrives here as a ready SelectedPhrase; we
+// write it into the SAME `selectedPhrase` the native path uses, so the existing
+// watcher below (translate / first-run) and the PhraseCard + onSave/onPlay pipeline
+// handle it unchanged — nothing about storage or translation is reimplemented.
+const stripHovered = ref(false)
+// True while the strip's whole-line pill is replaying or looping — folded into the
+// hover-to-pause suppression so an active strip loop/replay isn't interrupted by hovering
+// the subs (redesign #1). Fed up from RollingSubtitles via update:playbackActive.
+const stripPlaybackActive = ref(false)
+// True while a phrase captured FROM THE STRIP has its popup open — keeps the video
+// paused through the whole hover → select → Save/close interaction even after the
+// cursor leaves the strip. Scoped to strip captures, so native-line behavior is
+// untouched. Cleared when the selection is dismissed (watcher below).
+const stripCaptureOpen = ref(false)
+function onStripCapture(phrase: SelectedPhrase) {
+  selectedPhrase.value = phrase
+  stripCaptureOpen.value = true
+}
+
+// ---- Story 5.4: redesign capture popup (over-video, wired to translate/save/loop) ----
+// The popup lives in a caption-layer host inside #movie_player so it centres over the
+// video and follows fullscreen; z 9000 keeps it above the strip and the native chrome
+// (it's an interaction surface, unlike the under-chrome strip).
+const { mountEl: popupMountEl } = useCaptionLayerHost(adapter, {
+  zIndex: 9000,
+  attr: 'data-sayagain-popup',
+})
+
+// Story 6.1: a SECOND caption-layer host for the notice banner — separate from the
+// popup host so the top-center notice and the centred capture popup never share a node
+// or fight for z-order. Under the popup (8500 < 9000): the popup is the interaction
+// surface, the banner is just a notice.
+const { mountEl: bannerMountEl } = useCaptionLayerHost(adapter, {
+  zIndex: 8500,
+  attr: 'data-sayagain-banner',
+})
+
+// The one notice on screen, chosen by FIXED priority (highest first):
+//   saved         — a just-completed save (transient, self-hides ~2s)
+//   activating-pro— a Go Pro checkout is being confirmed (poll running); outranks
+//                   'limit' so the cap notice doesn't flicker while we wait for Pro
+//   limit         — the free card cap is reached (persistent until a card is deleted)
+//   no-subtitles  — this video has no transcript, gated by a settle delay (see above)
+//   offline       — a signed-in user whose profile is unreachable (read-only)
+// null → nothing renders. Each condition auto-clears when its underlying state flips,
+// so the banner follows real store state with no manual teardown.
+// Two distinct connectivity signals, derived from the translate result (the backend
+// touchpoint that fires while the user is actively capturing phrases):
+//   - network_error → we couldn't reach the backend at all → a plain "Offline".
+//   - service_unavailable (503) → we DID reach it and it answered "temporarily
+//     unavailable" (backend up — e.g. the translation vendor is down) → "Server problem".
+// A 503 is NOT offline: you're online, and cards still sync via /cards. Both clear on the
+// next successful translate (and on any session change — see the auth listener). Kept off
+// the profile read-only signal on purpose: that governs the settings window only, so the
+// player banner/footer stay precise about network vs server.
+const translateOffline = ref(false)
+const translateServerProblem = ref(false)
+watch(
+  () => translationState.value,
+  (st) => {
+    if (st.status === 'done') {
+      translateOffline.value = false
+      translateServerProblem.value = false
+    } else if (st.status === 'error' && st.code === 'network_error') {
+      translateOffline.value = true
+      translateServerProblem.value = false
+    } else if (st.status === 'error' && st.code === 'service_unavailable') {
+      translateServerProblem.value = true
+      translateOffline.value = false
+    }
+  },
+)
+// "Server problem" (a 503) is a signed-in-only notice; an anonymous user gets only the
+// plain "Offline" (network) notice.
+const serverProblem = computed(() => authStore.signedIn && translateServerProblem.value)
+const offline = computed(() => translateOffline.value)
+
+const bannerStatus = computed<BannerStatus | null>(() => {
+  if (bannerSaved.value) return 'saved'
+  // An involuntary sign-out (dead refresh token) — the app can't recover on its own, so
+  // it must prompt to sign in again. Ranked right after the transient 'saved' so it isn't
+  // buried under the passive info states. (Its own condition, sessionLostPrompt, is only
+  // set on an 'expired' session-changed push and auto-clears once a session is re-established.)
+  if (authStore.sessionLostPrompt) return 'session-lost'
+  if (activatingPro.value) return 'activating-pro'
+  if (phrasesStore.atLimit) return 'limit'
+  if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
+  // A 503 from the backend (reached but erroring) → "Server problem" (signed-in only); no
+  // connectivity (network_error) → a plain "Offline", same wording for both audiences.
+  if (serverProblem.value) return 'server-problem'
+  if (offline.value) return 'offline'
+  return null
+})
+
+// PlayerBanner emits `dismiss` for the two dismissible states: the 'saved' notice fires
+// it on its own ~2s timer, and 'no-subtitles' fires it from its X button. Route each to
+// the right flag based on which notice is currently up.
+function onBannerDismiss() {
+  if (bannerStatus.value === 'saved') bannerSaved.value = false
+  else if (bannerStatus.value === 'no-subtitles') noSubsDismissed.value = true
+  // session-lost: the user dismissed the "sign in again" notice — keep watching with
+  // local-only cards. dismissPrompt() clears the flag; it re-appears on the next
+  // involuntary sign-out, and a real sign-in clears it automatically (auth.ts).
+  else if (bannerStatus.value === 'session-lost') authStore.dismissPrompt()
+}
+
+// Story 6.2 (AC-64) + redesign fix: show the first-capture coach hint while there's a
+// live transcript to point at, until the user has engaged with capture once — NOT gated
+// on the card count (Lev's fix #12). `firstCaptureHintDone` (persisted in local:ui) is
+// the permanent off-switch, set on the FIRST save or on dismiss. Because it's a persisted
+// flag (not the live card count), deleting every card later never resurrects the hint.
+const firstCaptureHintVisible = computed(
+  () => !uiStore.firstCaptureHintDone && transcriptStore.captured,
+)
+
+// X on the hint → retire it permanently (AC-64), same off-switch as the first save.
+function onFirstCaptureHintDismiss() {
+  uiStore.markFirstCaptureHintDone()
+}
+
+// Map the MVP translation state → the popup's three visual states. No native language
+// set → the "Choose language" chip; the spinner while loading; a quiet "Translation
+// unavailable" on a failed/offline translate (worker 503) — parity with the MVP card,
+// not a silent blank line; otherwise the translated text.
+const captureTranslationState = computed<CaptureTranslationState>(() => {
+  if (!settingsStore.nativeLanguage) return 'no-language'
+  const status = translationState.value.status
+  if (status === 'loading') return 'loading'
+  if (status === 'error') return 'error'
+  return 'translated'
+})
+const captureTranslation = computed(() =>
+  translationState.value.status === 'done' ? translationState.value.text : null,
+)
+const captureLimit = computed(() => phrasesStore.atLimit)
+// Play again / Loop are meaningful only with per-word timing. Hide them ONLY when we KNOW
+// the transcript is line-level (a whole-block / manual json3 track — captured but not
+// per-word); with no transcript at all the native capture still has a usable fallback
+// timestamp, so keep them (redesign fix for whole-sentence-block captions).
+const capturePreciseTiming = computed(() => !transcriptStore.captured || transcriptStore.perWord)
+
+function onChooseLanguage() {
+  // AC-66: the popup's "Choose language" chip re-opens the same first-run window.
+  firstRunLanguageOpen.value = true
+}
+
+// Loop / replay of the captured phrase between its start and the end of its transcript
+// cue (or a fixed span when there is no transcript). Uses the shared useLoop composable
+// (same mechanism as the strip's control-bar pill). `fragmentPlaybackActive` is true while
+// the fragment is replaying or looping — folded into the hover-to-pause suppression below.
+// Stops on a new/cleared selection (watch below) or unmount (onScopeDispose in the composable).
+const {
+  active: fragmentPlaybackActive,
+  looping: loopActive,
+  replay: replayFragment,
+  toggleLoop: toggleFragmentLoop,
+  stop: stopLoop,
+} = useLoop(adapter)
+
+// End (sec) of a captured PHRASE for loop/replay: the spoken end of the phrase's LAST
+// word (per-word timing), NOT the enclosing cue's boundary — so a sub-phrase stops at the
+// phrase instead of running into the next line, and a phrase spanning two lines plays
+// through to its real end on the second line (redesign phrase-loop fix). Falls back to the
+// cue boundary / fixed span when there's no per-word timing (manual captions / no transcript).
+function fragmentEndSec(text: string, startSec: number): number {
+  return resolveLoopEnd({
+    cueStartsMs: transcriptStore.cues.map((c) => c.startMs),
+    startSec,
+    words: transcriptStore.words,
+    phraseText: text,
+  })
+}
+
+// Loop button on the capture popup: toggle the continuous loop (a second press stops it
+// and resumes playback).
+function toggleLoop() {
+  const phrase = selectedPhrase.value
+  if (!phrase) return
+  toggleFragmentLoop(phrase.timestamp, fragmentEndSec(phrase.text, phrase.timestamp))
+}
+
+// A modal capture surface being open forces the video paused REGARDLESS of the
+// hover-to-pause setting (redesign fix): the capture popup (selectedPhrase) so you can
+// read/decide on the frame you grabbed, and the first-run language window so the
+// captured phrase isn't lost while you pick a language. Play again / Loop still play.
+const captureSurfaceOpen = computed(() => !!selectedPhrase.value || firstRunLanguageOpen.value)
+// Step A: hovering our strip (or holding a strip capture popup open) pauses the
+// video too — the native line is hidden, so this is the redesign's default-ON
+// hover-to-pause, reusing the same composable/guard as the native path.
+useHoverToPause(
+  adapter,
+  () => settingsStore.hoverToPause,
+  () => false, // (the old interaction-overlay path is now covered by forcePause below)
+  () => stripHovered.value || stripCaptureOpen.value,
+  () => captureSurfaceOpen.value,
+  // An active loop/replay (fragment popup OR strip pill) owns playback → suppress hover.
+  () => fragmentPlaybackActive.value || stripPlaybackActive.value,
+)
+
+// Post-upgrade activation poll (Story 4.3): a webhook writes subscription_status=active
+// seconds-to-tens-of-seconds after checkout, with no push to the extension. Arming this
+// on Go Pro re-pulls the profile on a bounded schedule until the account reads Pro, so a
+// paid user flips to Pro on their own without a manual reload (fixes the single-pull race
+// the foreground refresh alone loses). `activatingPro` drives the banner notice.
+const { activating: activatingPro, arm: armProActivation, poke: pokeProActivation } =
+  useUpgradeActivationPoll({
+    refresh: () => authStore.refresh(),
+    isActive: () => authStore.isPro,
+  })
 
 // Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
 // paying in the Stripe tab, switching back to YouTube reflects pro without a manual
 // reload. The trigger lives entirely in the composable (the single seam) — see its
 // architecture note; this call only says WHAT to do on foreground. refresh()
 // short-circuits for a signed-out user, so this is a cheap no-op when anonymous.
+// While a post-upgrade activation poll is running, `poke()` it instead so the return
+// runs one immediate re-pull (and doesn't double up with the poll's own refresh).
 useForegroundRefresh(() => {
+  if (activatingPro.value) {
+    pokeProActivation()
+    return
+  }
   authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
 })
 
+// ---- Story 5.2: control-bar Cards button + slide-in CardsPanel --------------------
+// The button (PlayerCardsControl) toggles uiStore.cardsPanelOpen; the panel below
+// reads the same real cards/filter the MVP Sidebar does, so behaviour matches Epic
+// 1-4. Read once at setup: the app re-mounts per /watch SPA navigation, so this
+// re-reads the new video each time — what makes the "current video only" filter
+// auto-update without a reload (mirrors Sidebar).
+const currentVideoId = adapter.getCurrentVideoInfo().videoId
+
+// 'loading' while the first session/profile pull is still resolving (avoids the cold-load
+// "Sign in" → profile flash) OR while a post-upgrade activation is confirming the plan —
+// both are moments the account state is genuinely unknown, so show a spinner not a stale
+// affordance. Once ready and not activating, it's the real guest/signed-in state.
+const cardsAccount = computed<AccountState>(() => {
+  if (!authStore.ready || activatingPro.value) return 'loading'
+  return authStore.signedIn ? 'signedIn' : 'guest'
+})
+
+// Real footer + account-menu data (code-review 5.2 #1): without these the panel falls
+// back to CardsPanel's mockup defaults ("14/100", the sample email) and shows the user
+// false numbers + a stranger's address. The footer STATUS priority (limit/no-subtitles/
+// offline) is still Story 5.3 — here we only feed the real count + identity.
+const cardsSavedCount = computed(() => phrasesStore.count)
+const cardsInVideoCount = computed(() => phrasesStore.cardsForVideo(currentVideoId).length)
+const cardsEmail = computed(() => authStore.email ?? '')
+const cardsAvatarLabel = computed(() =>
+  authStore.email ? authStore.email[0]!.toUpperCase() : 'U',
+)
+
+// Story 5.3: footer status line with the FIXED priority limit → no-subtitles →
+// server-problem → offline, falling back to the normal "auto" count. `limit` = the
+// effective card cap is reached (phrasesStore.atLimit, subscription-aware); `subtitles` =
+// this video has no captured transcript; `server-problem` = a 503 from the backend
+// (signed-in); `offline`/`offline-anon` = no connectivity. Derived from the same
+// translate signals the banner uses — no new tracking.
+const cardsFooterStatus = computed<FooterStatus>(() => {
+  if (phrasesStore.atLimit) return 'limit'
+  if (!transcriptStore.captured) return 'subtitles'
+  // 503 (backend reached but erroring) → "Server problem" (signed-in). No connectivity →
+  // signed-in "Not synced" (cards sync when back online); anonymous "Offline" (an anon
+  // never syncs, so "Not synced" would mislead).
+  if (serverProblem.value) return 'server-problem'
+  if (offline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
+  return 'auto'
+})
+
+// Story 5.3: empty-state hint. With the "current video only" filter ON and no cards for
+// this video, show the "none in this video — turn off the filter" hint; otherwise the
+// onboarding hint.
+const cardsEmptyReason = computed<EmptyReason>(() =>
+  uiStore.currentVideoOnly ? 'inVideo' : 'onboarding',
+)
+
+// Real cards mapped to the panel's presentational shape (fields 1:1 from StoredCard).
+const cardsPanelCards = computed<CardsPanelCard[]>(() => {
+  const list = uiStore.currentVideoOnly
+    ? phrasesStore.cardsForVideo(currentVideoId)
+    : phrasesStore.byNewest
+  return list.map((c) => ({
+    id: c.id,
+    phrase_text: c.phrase_text,
+    translation: c.translation,
+    translation_lang: c.translation_lang,
+    translation_status: c.translation_status,
+    video_title: c.video_title,
+    // A pending card whose retries are exhausted → surface a "Translation failed"
+    // state with a Retry action instead of a perpetual "Translating…".
+    failed: c.translation_status === 'pending' && stalledIds.value.has(c.id),
+  }))
+})
+
+// Manual "Retry" for a stalled card (redesign): ask the worker to reset the backoff and
+// run an immediate pass. Fire-and-forget — the card drops out of `stalledIds` reactively
+// (via the retry-state watcher) the moment the worker clears the entry, so it flips back
+// to "Translating…" on its own; no local optimistic state needed.
+function onCardsRetry(id: string) {
+  const msg: TranslateRetryMessage = { type: 'translate/retry', id }
+  browser.runtime.sendMessage(msg).catch((err) => console.error('[SayAgain] retry translation failed', err))
+}
+
+// Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
+// navigate; permanent delete). The panel emits the card id, so resolve the card.
+function onCardsPlay(id: string) {
+  const card = phrasesStore.cards.find((c) => c.id === id)
+  if (!card) return
+  if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
+    // Same video: replay the saved fragment ONCE, then leave it paused at the end
+    // (redesign #2 — the user resumes). No player video → the same non-blocking notice.
+    if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
+      uiStore.flash("Couldn't replay — player not found.")
+    }
+  } else {
+    adapter.navigateTo(card.video_url, card.timestamp_seconds)
+  }
+}
+
+function onCardsDelete(id: string) {
+  phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
+}
+
+// Account actions mirror Sidebar's wiring: Sign in / Go Pro reuse the worker flows;
+// Sign out reuses the store. (openSettings is a Story 6.4 placeholder — see below.)
+function openCardsAuth() {
+  requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
+}
+
+async function onCardsUpgrade() {
+  try {
+    const res = await startUpgrade()
+    if (res.ok) {
+      // Checkout tab opened — start watching for the webhook to activate the account.
+      armProActivation()
+      return
+    }
+    if (res.reason === 'signed-out') setPendingUpgrade()
+    else if (res.reason === 'unavailable') uiStore.flash('Upgrade is temporarily unavailable.')
+    else uiStore.flash("Couldn't start the upgrade — try again.")
+  } catch (err) {
+    console.error('[SayAgain] start upgrade failed', err)
+    uiStore.flash("Couldn't start the upgrade — try again.")
+  }
+}
+
+// Pro-only: open the Stripe Customer Portal (where the user can cancel). The worker
+// mints the one-time portal URL and opens it in a new tab (billing/manage). On failure
+// surface a non-blocking notice — never leave the click silently dead. Copy matches
+// the legacy SidebarAccount so the two account surfaces speak one language: a transient
+// 503/network says "try again in a moment", everything else (incl. a 404 from data
+// drift / a cancel racing the click) shares the generic retry notice.
+async function onCardsManageSubscription() {
+  try {
+    const res = await manageSubscription()
+    if (res.ok) return // the portal tab opened — nothing to show inline.
+    console.error('[SayAgain] manage subscription did not open a tab:', res.reason)
+    uiStore.flash(
+      res.reason === 'unavailable'
+        ? 'Subscription management is temporarily unavailable — try again in a moment.'
+        : "Couldn't open subscription management — try again.",
+    )
+  } catch (err) {
+    console.error('[SayAgain] manage subscription failed', err)
+    uiStore.flash("Couldn't open subscription management — try again.")
+  }
+}
+
+function onCardsSignOut() {
+  // Promise.resolve tolerates a void- or promise-returning signOut without an
+  // unhandled rejection. Story 5.3 routes account actions through one shared surface.
+  Promise.resolve(authStore.signOut()).catch((err) => console.error('[SayAgain] sign out failed', err))
+}
+
+// Story 6.4 (AC-37): the CardsPanel gear opens the redesign settings window (the MVP
+// Sidebar + its own settings view stay available too — Variant A).
+function onCardsOpenSettings() {
+  settingsWindowOpen.value = true
+}
+
+// Settings window language pick (AC-38): apply instantly + persist via the store. This
+// also fires the Story 6.3 back-fill watcher, translating any "Set language to
+// translate" cards. The window keeps itself open (a settings surface), returning to its
+// main view. The code comes from SUPPORTED_LANGUAGES → a valid SupportedLanguageCode.
+function onSettingsSelectLanguage(code: string) {
+  settingsStore.setNativeLanguage(code)
+}
+
 watch(selectedPhrase, (newPhrase) => {
+  // Any selection change (new capture, Save, Dismiss, Esc) ends a running Loop.
+  stopLoop()
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
-  showFirstRun.value = false
+  firstRunLanguageOpen.value = false
+  // New/cleared selection → this phrase is no longer "saved" (reset the green-check state).
+  cardSaved.value = false
+  // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
+  // strip capture. A new native capture leaves this false (only onStripCapture
+  // sets it), so the native path's hover behavior is unchanged.
+  if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
+  // Opening the capture card means the user has learned the select-to-save gesture, so
+  // retire the first-capture coach hint right here — not only on the first save (redesign fix).
+  uiStore.markFirstCaptureHintDone()
   if (settingsStore.nativeLanguage) {
-    // AC 8: language already set — translate immediately, no prompt
+    // AC 8: language already set — translate immediately, no window
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
-  } else {
-    // AC 3: language not set — show first-run prompt; card is built, no request yet
-    showFirstRun.value = true
+  } else if (!uiStore.firstRunLanguagePrompted) {
+    // AC-48: FIRST no-language selection — open the language window INSTEAD of the
+    // capture popup (before any translation). Mark it prompted so a later selection
+    // (after a skip) goes straight to the popup's "Choose language" chip (AC-66).
+    firstRunLanguageOpen.value = true
+    uiStore.markFirstRunLanguagePrompted()
   }
+  // else (prompted, no language): the popup opens with the "Choose language" chip
+  // (captureTranslationState 'no-language') — the user can pick a language via the chip
+  // or still Save the card, which stores translation_lang=null (AC-66 / AC-67).
 })
 
-// Re-hydrate settings whenever the settings panel is opened (Story 3.7 AC4
+// AC-67: back-fill the chosen language onto cards saved before any language was set
+// (they show "Set language to translate"). Fires when the effective language changes
+// AND on card-count changes (covers the returning-user hydrate order); idempotent — a
+// no-op once every card has a language. The background retry then fills the text.
+watch(
+  [() => settingsStore.nativeLanguage, () => phrasesStore.count],
+  ([lang]) => {
+    if (lang)
+      phrasesStore
+        .adoptLanguageForNolangCards(lang)
+        .catch((err) => console.error('[SayAgain] language back-fill failed', err))
+  },
+  { immediate: true },
+)
+
+// Re-hydrate settings whenever a settings surface is opened (Story 3.7 AC4
 // recovery): a registered user who went read-only while offline gets a fresh
 // GET /profile on reopen — when the backend is reachable again the controls
 // unlock, without a page reload. By design there is no profile poll/timer and no
-// navigator.onLine (unreliable); the panel-open gesture is the retry trigger.
+// navigator.onLine (unreliable); the open gesture is the retry trigger. Covers both
+// the MVP Sidebar settings and the Story 6.4 redesign settings window.
 watch(
-  () => uiStore.settingsOpen,
-  (open) => {
-    if (open) settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate on open failed', err))
+  [() => uiStore.settingsOpen, settingsWindowOpen],
+  ([sidebarSettings, windowOpen], [prevSidebar, prevWindow]) => {
+    if ((sidebarSettings && !prevSidebar) || (windowOpen && !prevWindow))
+      settingsStore.hydrate().catch((err) => console.error('[SayAgain] settings re-hydrate on open failed', err))
+  },
+)
+
+// Story 6.1: the moment a transcript arrives, drop the no-subtitles settle flag so the
+// notice can never linger once we DO have captions (covers a track that loads after the
+// settle delay). The `!captured` guard in bannerStatus is the live gate; this just keeps
+// the flag honest.
+watch(
+  () => transcriptStore.captured,
+  (captured) => {
+    if (captured) noSubsSettled.value = false
   },
 )
 
@@ -129,11 +784,43 @@ onMounted(() => {
   if (!adapter.getPlayerRoot()) {
     degraded.value = true
   }
+  // Rolling-subtitles Step 3 (nav-gap fix): this component tree is re-created on
+  // every SPA navigation to a new /watch page, so its transcript listener attaches
+  // AFTER the player may already have fetched (or cache-served) the new video's
+  // timedtext. First reset the store to the current video (drops any stale data,
+  // keeps native captions visible until we truly have this video's words), then ask
+  // the long-lived MAIN-world sniffer to replay the buffered transcript for it — if
+  // the response fired in the mount gap, this repopulates the strip; otherwise the
+  // next live request does. force-miss short-circuits the repopulation via the sink.
+  const mountVideoId = adapter.getCurrentVideoId()
+  transcriptStore.reset(mountVideoId)
+  if (mountVideoId) {
+    requestBufferedTranscript(mountVideoId)
+    // Variant 1: auto-turn-ON captions and select the ASR (auto-generated,
+    // original-language) track so the strip always has a transcript without the
+    // user clicking CC. Fired ONCE per video here (App.vue re-mounts on SPA nav to
+    // a new /watch); the MAIN-world sniffer dedupes per videoId so it never
+    // re-enables frame-by-frame and respects a user who later turns CC off.
+    requestAutoEnableCaptions(mountVideoId)
+  }
+  // Story 6.1: arm the no-subtitles settle timer. If, after the delay, still no
+  // transcript for this video, surface the notice; a transcript arriving first clears
+  // the flag via the watch above (and the live `!captured` guard) so it never shows.
+  noSubsTimer = setTimeout(() => {
+    if (!transcriptStore.captured) noSubsSettled.value = true
+  }, NO_SUBS_SETTLE_MS)
   phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
   // translation resolves → watch fires here → store updates → sidebar re-renders
   // reactively without a reload (AC 3, AC 6). Unwatch in onUnmounted.
   unwatchCards = cardsRepo.watch((cards) => phrasesStore.setCards(cards))
+  // Track exhausted-retry cards so the panel can show "Translation failed" + Retry
+  // instead of a stuck "Translating…". Prime from storage, then watch for changes
+  // (the worker writes local:translation-retry as passes run). Unwatch in onUnmounted.
+  getRetryState()
+    .then(applyRetryState)
+    .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
+  unwatchRetry = watchRetryState(applyRetryState)
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   // Pull the auth session on open (DD-09 "pull on open"). Re-pulls after sign-out
@@ -146,6 +833,12 @@ onMounted(() => {
   authMessageListener = (message: unknown, _sender, sendResponse) => {
     const msg = message as AuthMessage | UpgradeMessage
     if (msg?.type === 'auth/session-changed') {
+      // Clear the translate-derived connectivity flags on any session change: they only
+      // clear on a successful translate otherwise, so an anonymous user who went offline,
+      // then signed in and back out, would keep showing a stale "Offline"/"Server problem"
+      // until their next successful translate. A session change re-evaluates from fresh attempts.
+      translateOffline.value = false
+      translateServerProblem.value = false
       // Re-pull auth, THEN consume any one-shot pending-upgrade intent (AC4/AC11):
       // a signed-out Upgrade click opened the auth page; now that the session
       // changed, re-issue the upgrade EXACTLY ONCE — but only if we actually became
@@ -155,7 +848,11 @@ onMounted(() => {
         .refresh()
         .then(() => {
           if (consumePendingUpgrade() && authStore.signedIn) {
-            startUpgrade().catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
+            startUpgrade()
+              .then((res) => {
+                if (res.ok) armProActivation() // checkout tab opened → watch for activation
+              })
+              .catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
           }
         })
         .catch((err) => console.error('[SayAgain] auth re-pull failed', err))
@@ -192,7 +889,14 @@ onUnmounted(() => {
   }
   unwatchCards?.()
   unwatchCards = null
+  unwatchRetry?.()
+  unwatchRetry = null
   timingSource.disconnect()
+  if (noSubsTimer !== null) {
+    clearTimeout(noSubsTimer)
+    noSubsTimer = null
+  }
+  stopLoop()
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
@@ -211,24 +915,28 @@ function clearSaveFeedback() {
     clearTimeout(saveFeedbackTimer)
     saveFeedbackTimer = null
   }
-  saved.value = false
   saveError.value = false
-  limitReached.value = false
 }
 
-function flashSaveFeedback(target: 'saved' | 'error' | 'limit') {
+// Story 6.1: 'saved' and 'limit' are now PlayerBanner states (driven by bannerSaved /
+// phrasesStore.atLimit), so the only transient toast left here is the save FAILURE —
+// PlayerBanner has no error state (parity with replayError/flashNotice).
+function flashSaveError() {
   clearReplayError()
   clearSaveFeedback()
-  if (target === 'saved') saved.value = true
-  else if (target === 'limit') limitReached.value = true
-  else saveError.value = true
+  saveError.value = true
   saveFeedbackTimer = setTimeout(clearSaveFeedback, 3000)
 }
 
+// Play again on the capture popup: replay the captured phrase ONCE, then leave the video
+// paused at its end (the user resumes when they want — redesign #2). A replay drives the
+// player through the shared composable, which seeks to the start; if there's no player the
+// composable can't help, so surface the same non-blocking replay error as before.
 function onPlay() {
   if (!selectedPhrase.value) return
-  const ok = adapter.seekTo(selectedPhrase.value.timestamp)
-  if (!ok) {
+  // replayFragment returns false when the player video is missing → same non-blocking
+  // replay error as before (the card stays open so the user can retry).
+  if (!replayFragment(selectedPhrase.value.timestamp, fragmentEndSec(selectedPhrase.value.text, selectedPhrase.value.timestamp))) {
     clearSaveFeedback()
     clearReplayError()
     replayError.value = true
@@ -237,13 +945,18 @@ function onPlay() {
 }
 
 let saving = false
+// True once THIS captured phrase is saved — the card stays open and its Save icon turns
+// into a green check (redesign fix). Reset when the selection changes (watcher below).
+const cardSaved = ref(false)
 
 async function onSave() {
-  if (!selectedPhrase.value || saving) return
-  if (phrasesStore.atLimit) {
-    flashSaveFeedback('limit')
-    return
-  }
+  if (!selectedPhrase.value || saving || cardSaved.value) return
+  // At the cap: no write. The PlayerBanner 'limit' state (driven by atLimit) already
+  // carries the "You've saved 100 cards" notice, and the popup itself shows it too.
+  if (phrasesStore.atLimit) return
+  // Bind the result to THIS phrase: if the user captures a new phrase during the save
+  // `await`, the completing save must not mark the (different) current card as saved.
+  const target = selectedPhrase.value
   saving = true
   try {
     // Build snapshot from the current translation state at save time (AC 3 + 4).
@@ -254,33 +967,47 @@ async function onSave() {
       status: tState.status === 'done' ? 'done' : 'pending',
       lang: settingsStore.nativeLanguage,
     }
-    await phrasesStore.save(selectedPhrase.value, adapter.getCurrentVideoInfo(), snapshot)
-    flashSaveFeedback('saved')
-    // Close the phrase-card popover once the card is persisted — including the
-    // `pending` (translation-unavailable) path, which is still a successful save.
-    // Without this the popover stays open and Save can be hit repeatedly, piling
-    // up duplicate cards. The saved translation still surfaces live in the sidebar.
-    clearSelection()
+    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot)
+    // The selection moved on during the await → the saved card is gone; don't touch the new
+    // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
+    if (selectedPhrase.value !== target) return
+    // Success → raise the 'saved' banner. Set BEFORE clearSelection() (which fires the
+    // selectedPhrase watcher → clearSaveFeedback); bannerSaved is intentionally outside
+    // that reset path, so — unlike the old "Saved." banner — it survives the flush and
+    // paints, then PlayerBanner self-dismisses it ~2s later. (Fixes KI-1.)
+    bannerSaved.value = true
+    // Flash the control-bar Cards button blue for the same ~2s (redesign fix) — a quick
+    // "it landed in the deck" confirmation next to the count.
+    uiStore.flashCardsSaved()
+    // KEEP the card open (redesign fix): instead of closing on save, the Save icon becomes
+    // a green check so the user can still Play again / Loop / read the translation. The
+    // duplicate-save guard is `cardSaved` (checked above + in the popup's own onSave).
+    cardSaved.value = true
   } catch (e) {
-    if (e instanceof CardLimitReachedError) flashSaveFeedback('limit')
-    else flashSaveFeedback('error')
+    // A limit hit here means atLimit is now true → the PlayerBanner 'limit' state covers
+    // it; only a genuine write failure needs the transient error toast.
+    if (!(e instanceof CardLimitReachedError)) flashSaveError()
   } finally {
     saving = false
   }
 }
 
-function onFirstRunConfirm(code: SupportedLanguageCode) {
-  // AC 4: save language, close prompt, fire translation with freshly chosen code
+function onFirstRunLanguageSelect(code: string) {
+  // AC-48: save the chosen language, close the window, and translate the captured
+  // phrase in it. setNativeLanguage also triggers the AC-67 back-fill watcher above,
+  // so any earlier "Set language to translate" cards start translating too. The code
+  // comes from SUPPORTED_LANGUAGES, so it is a valid SupportedLanguageCode.
   settingsStore.setNativeLanguage(code)
-  showFirstRun.value = false
+  firstRunLanguageOpen.value = false
   if (selectedPhrase.value) {
-    translate(selectedPhrase.value.text, code)
+    translate(selectedPhrase.value.text, code as SupportedLanguageCode)
   }
 }
 
-function onFirstRunDismiss() {
-  // AC 7: close prompt; card stays (user can still Save → pending, or Dismiss)
-  showFirstRun.value = false
+function onFirstRunLanguageClose() {
+  // AC-48: Close / Esc is NOT a trap — shut the window and keep the captured phrase.
+  // The capture popup then reappears with the "Choose language" chip; Save still works.
+  firstRunLanguageOpen.value = false
 }
 
 function isolateKeys(e: KeyboardEvent) {
@@ -288,14 +1015,39 @@ function isolateKeys(e: KeyboardEvent) {
 }
 
 function onEscape(e: KeyboardEvent) {
-  if (e.key === 'Escape') clearSelection()
+  if (e.key !== 'Escape') return
+  // Story 6.4: Esc closes the settings window (its own modal handler only fires when
+  // focus is inside it; after clicking the gear focus is still on the gear).
+  if (settingsWindowOpen.value) {
+    settingsWindowOpen.value = false
+    return
+  }
+  // Esc closes the first-run language window WITHOUT clearing the selection (AC-48 —
+  // not trapped): the popup then returns with the chip. Only when the window is closed
+  // does Esc dismiss the capture popup itself.
+  if (firstRunLanguageOpen.value) {
+    firstRunLanguageOpen.value = false
+    return
+  }
+  clearSelection()
 }
 
 function onOutsideClick(e: MouseEvent) {
   if (!selectedPhrase.value) return
-  const isInsideOurUi = e.composedPath().some(
-    (el) => (el as Element).tagName?.toLowerCase() === 'say-again-ui',
-  )
+  // "Ours" = our main shadow host OR ANY of our teleported player hosts — the capture
+  // popup (data-sayagain-popup), the rolling-subtitle strip (data-sayagain-strip), and
+  // the strip's "↓ Now" control (data-sayagain-ctrl-host). All are Teleported OUT of
+  // say-again-ui into the player, so a click on them would otherwise read as "outside"
+  // and dismiss the card the user is interacting with (5.1 review finding #4 — clicking
+  // the strip or ↓ Now while a capture card is open must NOT close it). Matching the
+  // `data-sayagain-*` prefix covers every current + future player host.
+  const isInsideOurUi = e.composedPath().some((el) => {
+    const node = el as Element
+    return (
+      node.tagName?.toLowerCase() === 'say-again-ui' ||
+      node.getAttributeNames?.().some((n) => n.startsWith('data-sayagain-')) === true
+    )
+  })
   if (!isInsideOurUi) clearSelection()
 }
 </script>
@@ -320,5 +1072,48 @@ function onOutsideClick(e: MouseEvent) {
   padding: 6px 14px;
   border-radius: 4px;
   pointer-events: none;
+}
+
+/* Story 5.2: the slide-in Cards panel. Docked to the viewport's right edge, full
+   height, off-screen at translateX(100%), sliding to translateX(0) when open.
+   position: fixed at body level (inside our say-again-ui host), so it reserves NO
+   permanent layout space (DD-14 / UX-DR-02). CAVEAT: because it lives OUTSIDE
+   #movie_player, it does NOT render while the player is in native fullscreen (the
+   browser only paints descendants of the fullscreened element) — same as the MVP
+   sidebar; the Cards BUTTON still works there (its host is injected inside the player).
+   Story 5.3 decides whether to keep "no panel in fullscreen" or move the panel into the
+   player's layer like the subtitle strip. Above the video and the MVP sidebar
+   (z-index 1); YouTube's own menus are higher and still win. */
+.cardsSlide {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  /* Column so the child fills the fixed container's height via flex:1 — a robust
+     alternative to percentage heights, which are fragile across flex/box-sizing and
+     let the panel exceed the viewport (footer pushed off-screen with a long list). */
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+/* Fill the docked full height exactly (flex:1, no % height), allow internal scroll
+   (min-height:0), include padding in the height (border-box), square the outer edge. */
+.cardsSlide > * {
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+/* <Transition> classes: the panel slides between off-screen (translateX 100%) and its
+   resting position (no transform). `slideActive` is applied during enter AND leave. */
+.slideActive {
+  transition: transform 0.26s ease;
+}
+
+.slideHidden {
+  transform: translateX(100%);
 }
 </style>

@@ -17,29 +17,62 @@ import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 // The reconcile model replaces the scattered pause/resume in the pointer handlers
 // and the enabled-watcher with a single predicate driven by three inputs (pointer
 // state, enabled setting, overlay state). See Dev Notes → "The reconcile model".
+// `extraInside` (rolling-subtitles Step A): a THIRD "keep paused" source, driven
+// by hover over OUR rolling strip. The strip replaces (and hides) YouTube's native
+// caption line, so `adapter.isWithinSubtitle` — which only knows YouTube's markup —
+// never fires for it. The strip lives in our shadow overlay and reports its own
+// hover state; App.vue feeds it in here so hovering the strip pauses the video
+// exactly like hovering the native line used to (letting the line hold still to
+// select a phrase). Default `() => false` keeps the signature backward-compatible.
+// `forcePause` (redesign): a "keep paused" source that IGNORES the hover-to-pause
+// setting entirely — holds the video paused whenever it's true regardless of `enabled`.
+// Used for modal capture surfaces (the capture popup and the first-run language window):
+// when one is open the frame must hold so the user can read/decide, whether or not
+// hover-to-pause is on. Play again / Loop still play, because they don't re-trigger a
+// reconcile (once we've paused, reconcile won't re-pause while pausedByHover is set).
+// `playbackActive` (redesign): a loop or a replay is running, so playback is OWNED by
+// that feature — hovering the subs must NOT pause it (active functionality has priority
+// over hover-to-pause). While it's true we hold nothing; the loop/replay drives the
+// player itself, and its own end state (replay → paused, loop-off → resumed) stands.
 export function useHoverToPause(
   adapter: VideoPlayerAdapter,
   enabled: () => boolean,
   interactionOpen: () => boolean = () => false,
+  extraInside: () => boolean = () => false,
+  forcePause: () => boolean = () => false,
+  playbackActive: () => boolean = () => false,
 ): void {
   let insideSubtitle = false
   let pausedByHover = false
 
-  // The video must be held hover-paused while hover is ON and EITHER the cursor
-  // is in the subtitle area OR a SayAgain interaction overlay is open (Story 2.6).
+  // The video must be held paused while `forcePause` is true (a modal capture surface is
+  // open — regardless of the setting), OR hover is ON and EITHER the cursor is in the
+  // subtitle area OR a SayAgain interaction overlay is open (Story 2.6) OR the cursor is
+  // over our rolling strip / its capture popup (Step A). BUT an active loop/replay wins
+  // over all of that — it owns playback, so we hold nothing while it runs.
   function shouldHoldPaused() {
-    return enabled() && (insideSubtitle || interactionOpen())
+    if (playbackActive()) return false
+    return forcePause() || (enabled() && (insideSubtitle || interactionOpen() || extraInside()))
   }
 
-  // Single point that brings the player in line with shouldHoldPaused(), keeping
-  // the AC-6 guard: only resume what WE paused (pausedByHover), never the user's pause.
+  // Single point that brings the player in line with shouldHoldPaused(), keeping the AC-6
+  // guard: only resume what WE paused (pausedByHover), never the user's pause. Resume is
+  // IMMEDIATE — no debounce. Each strip line carries a transparent vertical border
+  // (SubtitleReel `.line`) that makes the gap ABOVE/BELOW the text hittable, so a cursor
+  // moving between lines over the text keeps `extraInside` true. (Off to the side of the
+  // text the band is click-through by design, so hover ends there — that's intended.)
   function reconcile() {
     if (shouldHoldPaused()) {
       if (!pausedByHover && !adapter.isPaused()) {
         if (adapter.pause()) pausedByHover = true
       }
-    } else if (pausedByHover) {
-      adapter.play()
+      return
+    }
+    // Not holding. If WE paused it, hand it back — EXCEPT when a loop/replay owns playback
+    // (shouldHoldPaused already returned false for it): then just drop our claim without
+    // playing, since the loop/replay drives play/pause itself and its end state must stand.
+    if (pausedByHover) {
+      if (!playbackActive()) adapter.play()
       pausedByHover = false
     }
   }
@@ -69,7 +102,7 @@ export function useHoverToPause(
   //   ON→OFF while hover-paused (existing AC 5),
   //   overlay open while playing (Story 2.6 AC 2),
   //   overlay close while cursor off subtitle (Story 2.6 AC 3).
-  const stopWatch = watch([enabled, interactionOpen], reconcile)
+  const stopWatch = watch([enabled, interactionOpen, extraInside, forcePause, playbackActive], reconcile)
 
   onMounted(() => {
     document.addEventListener('mouseover', handleMouseOver)

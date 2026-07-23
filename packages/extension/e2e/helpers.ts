@@ -1,8 +1,9 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page, type Worker } from '@playwright/test'
 
-// The fake backend (see fake-backend/server.mjs) — same origin the extension is
-// built to call.
-const FAKE_BACKEND = 'http://localhost:3000'
+// The fake backend (see fake-backend/server.mjs) — the DEDICATED e2e origin the
+// e2e build is built to call (:3100, not the dev backend's :3000, so the two
+// stacks never collide).
+const FAKE_BACKEND = 'http://localhost:3100'
 
 /** Restore the fake backend to its default responses (call before each test). */
 export async function resetBackend(request: APIRequestContext): Promise<void> {
@@ -14,10 +15,14 @@ export async function configureBackend(request: APIRequestContext, patch: unknow
   await request.post(`${FAKE_BACKEND}/__test/config`, { data: patch })
 }
 
-/** Read the fake backend's counters + received payloads, for assertions. */
+/** Read the fake backend's counters + received payloads + resulting cloud card ids. */
 export async function backendState(
   request: APIRequestContext,
-): Promise<{ counts: Record<string, number>; received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] } }> {
+): Promise<{
+  counts: Record<string, number>
+  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] }
+  cardIds: string[]
+}> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
   return res.json()
 }
@@ -48,17 +53,7 @@ export async function storageClear(context: BrowserContext): Promise<void> {
   await sw.evaluate(() => chrome.storage.local.clear())
 }
 
-// Ensure the sidebar is open. Idempotent: after a reload it may already be open
-// (sidebar_open is persisted), in which case the toggle reads "Collapse" and we
-// leave it. Waits for the app to mount first (either toggle state present).
-export async function openSidebar(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
-  const expand = page.getByRole('button', { name: 'Expand SayAgain panel' })
-  if (await expand.count()) await expand.click()
-}
-
-// Select the WHOLE caption line via a real mouse drag, then wait for the phrase
-// card to appear.
+// Select the WHOLE caption line via a real mouse drag (no readiness wait).
 //
 // A drag (not a triple-click) is used deliberately: a native triple-click in
 // headless sometimes registers as a double-click and selects a single word, so
@@ -66,8 +61,12 @@ export async function openSidebar(page: Page): Promise<void> {
 // character range by geometry, edge-to-edge, so it grabs the whole text. We poll
 // until the page selection equals the caption's full text (re-dragging if a run
 // under-selected), which also confirms App.vue's mouseup listener is wired.
-export async function selectCaption(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /SayAgain panel/ }).first().waitFor()
+//
+// Used directly by the no-language first-run tests (Story 6.3), where the selection
+// opens the language WINDOW instead of the capture popup — so those wait for the
+// window, not the popup. Most tests want selectCaption below (drag + popup wait).
+export async function dragSelectCaption(page: Page): Promise<void> {
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
   const segment = page.locator('.ytp-caption-segment')
   const expected = ((await segment.textContent()) ?? '').trim()
 
@@ -87,8 +86,16 @@ export async function selectCaption(page: Page): Promise<void> {
       { timeout: 10_000, intervals: [150, 300, 500, 800] },
     )
     .toBe(expected)
+}
 
-  await page.getByRole('button', { name: 'Save' }).waitFor()
+// Select the caption line and wait for the redesign capture popup (Story 5.4). Wait for the
+// popup dialog itself (present in EVERY state — including line-level captions, where Play
+// again / Loop are hidden and only Save is offered, and the card limit). Requires a native
+// language to be set (else the first no-language selection opens the first-run language
+// window instead of the popup — Story 6.3).
+export async function selectCaption(page: Page): Promise<void> {
+  await dragSelectCaption(page)
+  await page.getByRole('dialog', { name: 'Saved phrase' }).waitFor()
 }
 
 // A StoredCard shaped exactly like src/lib/storage/card.ts. Kept local to the

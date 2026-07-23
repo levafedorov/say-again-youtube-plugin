@@ -1,118 +1,111 @@
 <template>
-  <div class="auth-container">
-    <!-- Sign In view -->
-    <div v-if="view === 'signin'" class="auth-card">
-      <h1>Войти в SayAgain</h1>
-      <form @submit.prevent="handleSignIn">
-        <label>Email<input v-model="email" type="email" autocomplete="email" /></label>
-        <label>Пароль<input v-model="password" type="password" autocomplete="current-password" /></label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canSign || submitting">
-          {{ submitting ? 'Входим…' : 'Войти' }}
-        </button>
-        <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
-        <button type="button" class="link" @click="view = 'signup'">Создать аккаунт</button>
-        <button type="button" class="link" @click="error = null; view = 'forgot-password'">Забыли пароль?</button>
-      </form>
-    </div>
-
-    <!-- Sign Up view -->
-    <div v-else-if="view === 'signup'" class="auth-card">
-      <h1>Создать аккаунт</h1>
-      <form @submit.prevent="handleSignUp">
-        <label>Email<input v-model="email" type="email" autocomplete="email" /></label>
-        <label>Пароль (минимум 8 символов)<input v-model="password" type="password" autocomplete="new-password" /></label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canSignUp || submitting">
-          {{ submitting ? 'Создаём…' : 'Создать' }}
-        </button>
-        <button type="button" class="link" :disabled="submitting" @click="handleGoogle">Войти через Google</button>
-        <button type="button" class="link" @click="view = 'signin'">Уже есть аккаунт? Войти</button>
-      </form>
-    </div>
-
-    <!-- Confirm email view -->
-    <div v-else-if="view === 'confirm-email'" class="auth-card">
-      <h1>Подтвердите email</h1>
-      <p>Введите 6-значный код, отправленный на {{ pendingEmail }}</p>
-      <form @submit.prevent="handleConfirmEmail">
-        <label>Код<input v-model="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canCode || submitting">
-          {{ submitting ? 'Проверяем…' : 'Подтвердить' }}
-        </button>
-      </form>
-    </div>
-
-    <!-- Forgot password view -->
-    <div v-else-if="view === 'forgot-password'" class="auth-card">
-      <h1>Сброс пароля</h1>
-      <form @submit.prevent="handleRequestReset">
-        <label>Email<input v-model="email" type="email" autocomplete="email" /></label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canResetEmail || submitting">
-          {{ submitting ? 'Отправляем…' : 'Получить код' }}
-        </button>
-        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
-      </form>
-    </div>
-
-    <!-- Recovery view -->
-    <div v-else-if="view === 'recovery'" class="auth-card">
-      <h1>Новый пароль</h1>
-      <p>Если аккаунт существует, мы отправили код на {{ pendingEmail }}. Введите его и задайте новый пароль.</p>
-      <form @submit.prevent="handlePasswordUpdate">
-        <label>Код<input v-model="recoveryCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
-        <label>Новый пароль (минимум 8 символов)<input v-model="newPassword" type="password" autocomplete="new-password" /></label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="!canUpdatePassword || submitting">
-          {{ submitting ? 'Сохраняем…' : 'Сохранить пароль' }}
-        </button>
-        <button type="button" class="link" :disabled="submitting" @click="error = null; view = 'signin'">Вернуться ко входу</button>
-      </form>
-    </div>
-
-    <!-- Signed in view -->
-    <div v-else-if="view === 'signed-in'" class="auth-card">
-      <h1>Вы вошли</h1>
-      <p>Аккаунт подключён. Можно закрыть эту вкладку.</p>
-      <button type="button" @click="handleSignOut">Выйти</button>
-    </div>
+  <div class="auth-page-wrap">
+    <AuthPage
+      :state="state"
+      :success-variant="successVariant"
+      :error="error"
+      :busy="submitting"
+      :can-submit="canSubmit"
+      v-model:email="email"
+      v-model:password="password"
+      v-model:confirm-password="confirmPassword"
+      v-model:new-password="newPassword"
+      v-model:repeat-password="repeatPassword"
+      v-model:code="code"
+      @google="handleGoogle"
+      @sign-in="handleSignIn"
+      @sign-up="handleSignUp"
+      @confirm-code="handleConfirmEmail"
+      @resend-code="handleResend"
+      @send-reset-code="handleRequestReset"
+      @save-password="handlePasswordUpdate"
+      @navigate="onNavigate"
+      @back="onBack"
+      @back-to-video="closeTab"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+// Story 6.5: the auth page is re-skinned with the redesign AuthPage component. The
+// Epic 3 LOGIC is untouched — the exact same callBackend + forwardSession +
+// auth-flow / oauth-flow handlers from the MVP page, only the presentation changed.
+// AuthPage owns the field values via v-model (this component holds the refs); it
+// renders the states and emits the actions we wire below.
+import { computed, ref } from 'vue'
 import { BACKEND_URL } from '../../lib/config'
 import type { AuthSession, ApiError } from '@say-again/shared'
 import type { AuthMessage, AuthMessageResponse } from '../../lib/messaging/auth-message'
 import {
+  mapApiError,
   canSubmitSignIn,
   canSubmitSignUp,
   canSubmitCode,
   canSubmitResetEmail,
   canSubmitPasswordUpdate,
-  mapApiError,
 } from './auth-flow'
 import { parseOAuthCallback, OAuthError } from './oauth-flow'
+import AuthPage, { type AuthState, type SuccessVariant } from '../../components/redesign/AuthPage.vue'
 
-type AuthView = 'signin' | 'signup' | 'confirm-email' | 'signed-in' | 'forgot-password' | 'recovery'
+const state = ref<AuthState>('signin')
+const successVariant = ref<SuccessVariant>('signin')
 
-const view = ref<AuthView>('signin')
+// Field values (owned here, bound into AuthPage via v-model — mirrors the MVP refs).
 const email = ref('')
 const password = ref('')
-const code = ref('')
+const confirmPassword = ref('')
+const newPassword = ref('')
+const repeatPassword = ref('')
+const code = ref('') // the joined 6-digit OTP (email-code + reset-password screens)
+
 const error = ref<string | null>(null)
 const submitting = ref(false)
-const pendingEmail = ref('')
-const recoveryCode = ref('')
-const newPassword = ref('')
 
-const canSign = computed(() => canSubmitSignIn(email.value, password.value))
-const canSignUp = computed(() => canSubmitSignUp(email.value, password.value))
-const canCode = computed(() => canSubmitCode(code.value))
-const canResetEmail = computed(() => canSubmitResetEmail(email.value))
-const canUpdatePassword = computed(() => canSubmitPasswordUpdate(recoveryCode.value, newPassword.value))
+// A one-time code (email confirmation / password reset) becomes invalid the moment it
+// is used, and Supabase returns the SAME `unauthenticated` "expired or invalid" response
+// whether the code was already used or truly timed out. Instead of the generic
+// "invalid code" line, tell the user both possibilities and point them at a fresh code —
+// the code screens carry a "Send again" action. See the auth logs analysis (2026-07-21):
+// users read the repeated "expired" on a re-submitted used code as "the code lives 2 min".
+const CODE_INVALID_MESSAGE =
+  'This code is no longer valid — it may have already been used or expired. Request a new code below.'
+
+// On a definitively-bad code (unauthenticated), clear the code so the same dead code
+// can't be re-submitted (the Save/Confirm button disables until a fresh 6-digit code is
+// entered) and show the clearer message. Returns true if it handled the error.
+function handleCodeError(e: unknown): boolean {
+  const apiError = (e as ApiError).error ? (e as ApiError) : null
+  if (apiError?.error.code !== 'unauthenticated') return false
+  code.value = ''
+  error.value = CODE_INVALID_MESSAGE
+  return true
+}
+
+// Disabled-until-valid gating for the current screen's primary submit button —
+// restores the Epic 3 client-side guard the MVP page had (a valid email, an
+// 8+-char password, a 6-digit code) so empty/malformed input never round-trips to
+// the backend, and keeps handlePasswordUpdate's "validation_failed can only mean
+// same_password" assumption true. Reuses the pure auth-flow validators (no
+// duplication). Google + success buttons are gated on `busy` only (no form to
+// validate). The confirm/repeat MATCH is intentionally NOT part of this — a
+// mismatch surfaces a message at submit time (see the handlers) rather than
+// silently disabling the button with no explanation.
+const canSubmit = computed(() => {
+  switch (state.value) {
+    case 'signin':
+      return canSubmitSignIn(email.value, password.value)
+    case 'signup':
+      return canSubmitSignUp(email.value, password.value)
+    case 'email-code':
+      return canSubmitCode(code.value)
+    case 'reset-email':
+      return canSubmitResetEmail(email.value)
+    case 'reset-password':
+      return canSubmitPasswordUpdate(code.value, newPassword.value)
+    default:
+      return true
+  }
+})
 
 async function callBackend<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BACKEND_URL}${path}`, {
@@ -132,8 +125,14 @@ async function callBackend<T>(path: string, body: unknown): Promise<T> {
 
 async function forwardSession(session: AuthSession): Promise<void> {
   const msg: AuthMessage = { type: 'auth/session-established', session }
-  const resp = await browser.runtime.sendMessage(msg) as AuthMessageResponse
+  const resp = (await browser.runtime.sendMessage(msg)) as AuthMessageResponse
   if (!resp?.ok) throw new Error('Worker failed to store session')
+}
+
+// Normalize any thrown value into the mapped, user-facing error string.
+function showError(e: unknown): void {
+  if (!(e as ApiError).error) console.error('[SayAgain] auth unexpected error', e)
+  error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
 }
 
 async function handleSignIn() {
@@ -145,10 +144,10 @@ async function handleSignIn() {
       password: password.value,
     })
     await forwardSession(session)
-    view.value = 'signed-in'
+    successVariant.value = 'signin'
+    state.value = 'success'
   } catch (e) {
-    if (!(e as ApiError).error) console.error('[SayAgain] handleSignIn unexpected error', e)
-    error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+    showError(e)
   } finally {
     submitting.value = false
   }
@@ -156,17 +155,32 @@ async function handleSignIn() {
 
 async function handleSignUp() {
   error.value = null
+  // The "Confirm password" box must match before we create the account — otherwise a
+  // typo in either field would silently lock in a password the user didn't intend.
+  if (password.value !== confirmPassword.value) {
+    error.value = 'Passwords do not match.'
+    return
+  }
   submitting.value = true
   try {
-    await callBackend('/auth/signup', {
-      email: email.value,
-      password: password.value,
-    })
-    pendingEmail.value = email.value
-    view.value = 'confirm-email'
+    await callBackend('/auth/signup', { email: email.value, password: password.value })
+    state.value = 'email-code'
   } catch (e) {
-    if (!(e as ApiError).error) console.error('[SayAgain] handleSignUp unexpected error', e)
-    error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+    showError(e)
+  } finally {
+    submitting.value = false
+  }
+}
+
+// "Send again" on the email-code screen: re-issue the signup so the backend re-sends
+// the confirmation code (the email + password are still held from the signup step).
+async function handleResend() {
+  error.value = null
+  submitting.value = true
+  try {
+    await callBackend('/auth/signup', { email: email.value, password: password.value })
+  } catch (e) {
+    showError(e)
   } finally {
     submitting.value = false
   }
@@ -177,14 +191,14 @@ async function handleConfirmEmail() {
   submitting.value = true
   try {
     const session = await callBackend<AuthSession>('/auth/confirm-email', {
-      email: pendingEmail.value,
+      email: email.value,
       code: code.value,
     })
     await forwardSession(session)
-    view.value = 'signed-in'
+    successVariant.value = 'signup'
+    state.value = 'success'
   } catch (e) {
-    if (!(e as ApiError).error) console.error('[SayAgain] handleConfirmEmail unexpected error', e)
-    error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+    if (!handleCodeError(e)) showError(e)
   } finally {
     submitting.value = false
   }
@@ -197,20 +211,22 @@ async function handleGoogle() {
     const redirectTo = browser.identity.getRedirectURL()
     const { url } = await callBackend<{ url: string }>('/auth/oauth/google', { redirectTo })
     const redirect = await browser.identity.launchWebAuthFlow({ url, interactive: true })
-    if (!redirect) throw new OAuthError('access_denied', 'Вы отменили вход через Google.')
+    if (!redirect) throw new OAuthError('access_denied', 'Google sign-in was cancelled.')
     const session = parseOAuthCallback(redirect)
     await forwardSession(session)
-    view.value = 'signed-in'
+    successVariant.value = 'signin'
+    state.value = 'success'
   } catch (e) {
     console.error('[SayAgain] handleGoogle failed:', e)
     if (e instanceof OAuthError) {
-      error.value = e.code === 'access_denied'
-        ? 'Вы отменили вход через Google.'
-        : `Ошибка входа через Google: ${e.message}`
+      error.value =
+        e.code === 'access_denied'
+          ? 'Google sign-in was cancelled.'
+          : `Google sign-in failed: ${e.message}`
     } else if ((e as ApiError).error) {
       error.value = mapApiError(e as ApiError)
     } else {
-      error.value = 'Что-то пошло не так. Попробуйте ещё раз.'
+      error.value = 'Something went wrong. Please try again.'
     }
   } finally {
     submitting.value = false
@@ -222,14 +238,12 @@ async function handleRequestReset() {
   submitting.value = true
   try {
     await callBackend('/auth/password-reset', { email: email.value })
-    pendingEmail.value = email.value
-    recoveryCode.value = ''
+    code.value = ''
     newPassword.value = ''
-    view.value = 'recovery'
-    error.value = null
+    repeatPassword.value = ''
+    state.value = 'reset-password'
   } catch (e) {
-    if (!(e as ApiError).error) console.error('[SayAgain] handleRequestReset unexpected error', e)
-    error.value = mapApiError((e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } })
+    showError(e)
   } finally {
     submitting.value = false
   }
@@ -237,78 +251,82 @@ async function handleRequestReset() {
 
 async function handlePasswordUpdate() {
   error.value = null
+  // "Repeat new password" must match — this is the security-sensitive reset flow, so a
+  // mismatch (a typo in either box) must NOT go through and set an unintended password.
+  if (newPassword.value !== repeatPassword.value) {
+    error.value = 'Passwords do not match.'
+    return
+  }
   submitting.value = true
   try {
     await callBackend('/auth/password-update', {
-      email: pendingEmail.value,
-      code: recoveryCode.value,
+      email: email.value,
+      code: code.value,
       newPassword: newPassword.value,
     })
-    recoveryCode.value = ''
+    password.value = ''
     newPassword.value = ''
-    error.value = null
-    email.value = pendingEmail.value
-    view.value = 'signin'
+    repeatPassword.value = ''
+    code.value = ''
+    successVariant.value = 'password'
+    state.value = 'success'
   } catch (e) {
-    if (!(e as ApiError).error) console.error('[SayAgain] handlePasswordUpdate unexpected error', e)
+    // A used/expired recovery code comes back as `unauthenticated`: clear the dead code
+    // and show the "request a new code" message (handleCodeError) instead of the generic
+    // "invalid code, email, or password" line.
+    if (handleCodeError(e)) return
     const apiError = (e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } }
-    // validation_failed here can only be same_password — Zod guards (canUpdatePassword) already
-    // filter length/format before the backend call reaches the provider.
-    error.value = apiError.error.code === 'validation_failed'
-      ? 'Введите пароль, отличный от текущего.'
-      : mapApiError(apiError)
+    // validation_failed here can only be same_password — length/format is guarded
+    // client-side before the call (the Save button is disabled until canSubmit, i.e.
+    // a 6-digit code + an 8+-char new password).
+    error.value =
+      apiError.error.code === 'validation_failed'
+        ? 'Enter a password different from your current one.'
+        : mapApiError(apiError)
   } finally {
     submitting.value = false
   }
 }
 
-async function handleSignOut() {
-  const msg: AuthMessage = { type: 'auth/signout' }
-  const resp = await browser.runtime.sendMessage(msg) as AuthMessageResponse
-  if (!resp?.ok) console.error('[SayAgain] sign-out worker error', (resp as { ok: false; error: string } | undefined)?.error)
-  view.value = 'signin'
-  email.value = ''
-  password.value = ''
-  code.value = ''
-  recoveryCode.value = ''
-  newPassword.value = ''
+// The AuthPage links (Sign up / Sign in / Forgot password / Back to sign in) emit a
+// target state; just switch to it and clear the error.
+function onNavigate(target: AuthState) {
   error.value = null
+  state.value = target
+}
+
+// Top-left Back: from a sub-state go to sign in; from sign in there's nowhere to go —
+// close the tab (the user returns to the video).
+function onBack() {
+  if (state.value === 'signin') closeTab()
+  else onNavigate('signin')
+}
+
+function closeTab() {
+  window.close()
 }
 </script>
 
+<!-- Global (unscoped) document reset. The layout below is scoped to
+     `.auth-page-wrap`, so it never reaches <body> — and the browser's default 8px
+     body margin then shows as white strips around the dark full-viewport page.
+     Zero the margin and paint the document background dark so no white edge (or
+     scroll overscroll area) shows through. -->
+<style>
+html,
+body {
+  margin: 0;
+  background: #0a0a0a;
+}
+</style>
+
 <style scoped>
-.auth-container {
+.auth-page-wrap {
   display: flex;
   justify-content: center;
   align-items: flex-start;
   padding: 40px 16px;
   min-height: 100vh;
-  font-family: system-ui, sans-serif;
+  background: #0a0a0a;
 }
-.auth-card {
-  width: 100%;
-  max-width: 360px;
-}
-h1 { font-size: 1.4rem; margin-bottom: 20px; }
-form { display: flex; flex-direction: column; gap: 12px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
-input {
-  padding: 8px 10px;
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  font-size: 1rem;
-}
-button[type="submit"] {
-  padding: 10px;
-  background: #5865f2;
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 1rem;
-}
-button[type="submit"]:disabled { opacity: 0.5; cursor: not-allowed; }
-.link { background: none; border: none; color: #5865f2; cursor: pointer; font-size: 0.9rem; }
-.link:disabled { color: #aaa; cursor: not-allowed; }
-.error { color: #c0392b; font-size: 0.85rem; margin: 0; }
 </style>

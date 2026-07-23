@@ -27,7 +27,9 @@ describe('useTranslation', () => {
     const { translationState, translate } = useTranslation()
 
     await translate('hello', 'ru')
-    expect(translationState.value).toEqual({ status: 'error' })
+    // The failure code is carried through so callers can tell a content failure from a
+    // connectivity failure (the anonymous offline hint keys off network/503).
+    expect(translationState.value).toEqual({ status: 'error', code: 'translation_unavailable' })
   })
 
   it('translate() sets error when sendMessage throws', async () => {
@@ -35,7 +37,8 @@ describe('useTranslation', () => {
     const { translationState, translate } = useTranslation()
 
     await translate('hello', 'ru')
-    expect(translationState.value).toEqual({ status: 'error' })
+    // A thrown sendMessage (worker unreachable) is a connectivity failure → network_error.
+    expect(translationState.value).toEqual({ status: 'error', code: 'network_error' })
   })
 
   it('undefined response (background never responded) → error, not a throw', async () => {

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cards Panel Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      YouTube /watch snapshot WITH a player, a caption line, AND a bottom control
+      bar, for the redesign Cards button (Story 5.2) + slide-in panel (Story 5.3).
+      Same class names the adapter keys on (youtube-player-adapter.ts):
+        #movie_player.html5-video-player  -> getPlayerRoot()
+        .ytp-caption-window-container     -> caption layer
+        .ytp-caption-segment              -> a caption word/segment
+        .ytp-right-controls               -> getControlBarAnchor() (wide placement)
+
+      The player is position:relative + explicitly SIZED (854x480) so that
+      useControlBarHost can measure its width for the responsive wide/narrow rule
+      (> 520px -> right-controls cluster; <= 520px -> floated top-left corner) and
+      so the narrow placement's absolute top:10px/left:10px anchors to the player.
+    -->
+    <div
+      id="movie_player"
+      class="html5-video-player"
+      style="position: relative; width: 854px; height: 480px; background: #000"
+    >
+      <video></video>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">Hello there general Kenobi</span>
+        </div>
+      </div>
+      <!-- Bottom control bar with the right-hand cluster the adapter injects into.
+           Mirrors the real anchors: .ytp-chrome-bottom > .ytp-right-controls with
+           native .ytp-button controls (CC / settings) the Cards button sits left of. -->
+      <div
+        class="ytp-chrome-bottom"
+        style="position: absolute; bottom: 0; left: 0; right: 0; height: 40px; display: flex; align-items: center; justify-content: flex-end"
+      >
+        <div class="ytp-right-controls" style="display: flex; align-items: center; height: 100%">
+          <button class="ytp-button">CC</button>
+          <button class="ytp-button">⚙</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

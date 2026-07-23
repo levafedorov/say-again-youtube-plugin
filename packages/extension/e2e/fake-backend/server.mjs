@@ -1,8 +1,10 @@
 // Fake backend for e2e — a tiny, dependency-free stand-in for the real Hono API.
 // Playwright starts/stops it via `webServer`, so the whole suite runs from one
-// command with nothing to launch by hand. It listens on the SAME port the
-// extension is built to call (localhost:3000, matching host_permissions +
-// WXT_BACKEND_URL) and never touches Supabase/Google/Stripe.
+// command with nothing to launch by hand. It listens on a DEDICATED e2e port
+// (localhost:3100 by default, matching the e2e build's host_permissions +
+// WXT_BACKEND_URL) so it never collides with a real dev backend on :3000 — the
+// two stacks are fully isolated and can run at the same time. Never touches
+// Supabase/Google/Stripe.
 //
 // Tests script it per-case via the control API and read counters back:
 //   POST /__test/reset   → restore defaults (auto-called before each test)
@@ -13,7 +15,7 @@
 // Error envelope everywhere: { error: { code, message } }.
 import { createServer } from 'node:http'
 
-const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3000)
+const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3100)
 const nowSec = () => Math.floor(Date.now() / 1000)
 
 const USER = { id: 'user-1', email: 'test@example.com' }
@@ -89,7 +91,15 @@ const server = createServer(async (req, res) => {
 
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
-  if (pathname === '/__test/state') return sendJson(res, 200, { counts: state.counts, received: state.received })
+  if (pathname === '/__test/state')
+    return sendJson(res, 200, {
+      counts: state.counts,
+      received: state.received,
+      // The resulting cloud card ids, so a test can assert the SERVER-side outcome
+      // (e.g. the bulk limit backstop capped the account) without the alarm-driven
+      // down-sync hydrate, which isn't observable in an e2e window.
+      cardIds: state.cards.map((c) => c.id),
+    })
   if (pathname === '/__test/reset' && method === 'POST') {
     state = defaultState()
     return sendJson(res, 200, { ok: true })
@@ -105,6 +115,13 @@ const server = createServer(async (req, res) => {
     state.counts.translate++
     const body = await readBody(req)
     const t = state.translate
+    if (t.mode === 'network') {
+      // Simulate a genuine connectivity failure: abort the socket so the extension's
+      // fetch REJECTS (→ code 'network_error' → "Offline"), distinct from a 503 the
+      // server actually answers (→ 'service_unavailable' → "Server problem").
+      res.destroy()
+      return
+    }
     if (t.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
     if (t.mode === 'delay' && t.delayMs) await delay(t.delayMs)
     return sendJson(res, 200, { translation: `[${body.targetLang ?? '??'}] ${body.text ?? ''}` })
@@ -192,8 +209,28 @@ const server = createServer(async (req, res) => {
   if (pathname === '/cards/bulk' && method === 'POST') {
     const arr = await readBody(req)
     if (Array.isArray(arr)) {
+      // Record everything received (assertions), then mirror the REAL backend's
+      // free/anon limit backstop: keep existing cloud cards, fill the remaining free
+      // slots with the NEWEST incoming (by created_at), drop the rest. card_limit null
+      // = unlimited (pro). Keeps the fake a faithful stand-in for the 2026-07-22 fix.
       state.received.bulk.push(...arr)
-      for (const card of arr) if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+      const limit = state.profile.card_limit
+      const naturalKey = (c) => `${c.platform}:${c.video_id}:${c.timestamp_seconds}:${c.phrase_text}`
+      let toInsert = arr
+      if (limit !== null && limit !== undefined) {
+        const remaining = Math.max(0, limit - state.cards.length)
+        const existingKeys = new Set(state.cards.map(naturalKey))
+        const newByKey = new Map()
+        for (const card of arr) {
+          const key = naturalKey(card)
+          if (existingKeys.has(key)) continue
+          if (!newByKey.has(key)) newByKey.set(key, card)
+        }
+        toInsert = [...newByKey.values()]
+          .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+          .slice(0, remaining)
+      }
+      for (const card of toInsert) if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
     }
     return sendJson(res, 200, { ok: true })
   }

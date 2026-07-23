@@ -151,7 +151,11 @@ export function createSupabaseProfilesRepository(
       if (!existing) return { matched: false, previousCustomerId: null }
       const { error } = await client
         .from(PROFILES_TABLE)
-        .update({ subscription_status: status, stripe_customer_id: stripeCustomerId })
+        .update({
+          subscription_status: status,
+          stripe_customer_id: stripeCustomerId,
+          updated_at: new Date().toISOString(),
+        })
         .eq('user_id', userId)
       if (error) throw error
       return {
@@ -171,7 +175,7 @@ export function createSupabaseProfilesRepository(
       // even without it, treating "any matched row" as success is correct.
       const { data, error } = await client
         .from(PROFILES_TABLE)
-        .update({ subscription_status: status })
+        .update({ subscription_status: status, updated_at: new Date().toISOString() })
         .eq('stripe_customer_id', stripeCustomerId)
         .select('user_id')
       if (error) throw error

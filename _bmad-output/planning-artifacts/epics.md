@@ -11,6 +11,13 @@ inputDocuments:
   - docs/mvp/dd/03-replay-flow.drawio
   - docs/mvp/dd/04-signin-sync-flow.drawio
   - docs/mvp/dd/05-subscription-stripe-flow.drawio
+redesignInputDocuments:
+  - docs/mvp/urs.md (updated 2026-07-14 — UN-55…UN-59, redesign user stories)
+  - docs/mvp/srs.md (updated 2026-07-14 — §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13, AC-49…AC-74)
+  - docs/mvp/dd.md (updated 2026-07-14 — DD-14/15/16, §4.10 UX-DR-01…UX-DR-13)
+  - docs/mvp/considerations.md (T-50…T-53 redesign deferrals)
+  - docs/mvp/ux.md (UX-DR definitions + mockup map; absorbed dd/MOCKUPS-MAP.md on 2026-07-23)
+  - docs/mvp/dd/minimal-design-*.html (13 clickable mockups)
 ---
 
 # Say Again Youtube Plugin - Epic Breakdown
@@ -21,126 +28,90 @@ This document provides the complete epic and story breakdown for Say Again Youtu
 
 ## Requirements Inventory
 
-### Functional Requirements
+Per DEV_RULES §2, this document **defines no requirements — it cites them**. Definition sites:
 
-FR1: The system shall detect text selection within YouTube subtitle elements and display a phrase card overlay within 500 ms.
-FR2: The phrase card shall expose three actions: Replay, Save, and Dismiss.
-FR3: The phrase card shall not obstruct YouTube video controls and shall be dismissible via a single outside click or Esc keypress.
-FR4: When hover-to-pause is enabled, the system shall pause video playback within 300 ms of the cursor entering the subtitle area.
-FR5: The system shall resume playback when the cursor leaves the subtitle area.
-FR6: The system shall seek the YouTube player to the phrase timestamp (±1 second) and resume playback on Replay.
-FR7: The system shall store each saved phrase together with its translation, source video, exact timestamp, save date, and translation status.
-FR8: The system shall display saved cards in reverse-chronological order.
-FR9: The system shall support permanent deletion of individual cards.
-FR10: For anonymous and free registered users, the system shall display the remaining card count toward the 100-card limit.
-FR11: The system shall block new saves and notify the user when the 100-card limit is reached.
-FR12: The sidebar shall display saved phrase cards from all videos, with a "Current video only" toggle that filters by the video currently being watched and updates automatically on SPA navigation.
-FR13: Translation shall appear on the phrase card at the moment of selection (before save), rendered in the user's configured native language, fetched via backend proxy and cached.
-FR14: The translation shall be stored alongside the phrase when saved, so reopening a card shows it without a second API call.
-FR15: If the translation service is unavailable at save time, the card shall be saved immediately with translation_status = pending; the system shall automatically retry and fill in the translation when the service is reachable, using the card's stored translation_lang.
-FR16: Cards with translation_status = pending shall display a visual indicator until the translation is filled.
-FR17: The extension shall be fully functional without an account, using local browser storage (chrome.storage.local).
-FR18: The system shall provide sign-up and sign-in via email + password (with 6-digit OTP email confirmation) and Google OAuth (chrome.identity.launchWebAuthFlow).
-FR19: The system shall support password reset via a 6-digit OTP recovery code emailed to the user.
-FR20: Upon first sign-in, the system shall upload all local cards to the cloud account, skipping exact duplicates by (platform, video_id, timestamp_seconds, phrase_text). The client-generated id and created_at are preserved.
-FR21: After sign-in, the cloud account is the source of truth; cards load from the cloud on sign-in and stay available offline via local cache.
-FR22: A signed-in session shall persist across access-token expiry via transparent refresh; the user is signed out only on explicit Sign out or an unrecoverable refresh failure.
-FR23: The system shall enforce a 100-card limit for anonymous and free registered users; subscribed users have unlimited storage.
-FR24: An Upgrade action shall open a Stripe hosted Payment Link (requires a signed-in account; a signed-out user is routed to sign-in first). The Stripe webhook updates subscription status in Supabase.
-FR25: A subscribed user shall be able to open the Stripe Customer Portal from the extension to manage or cancel the subscription; cancellation flows back through the same webhook.
-FR26: When a subscription ends, the account reverts to the free tier; existing cards stay viewable and new saves are blocked while over the 100-card limit.
-FR27: The settings panel (native language, hover-to-pause) shall be accessible from the YouTube sidebar; changes take effect immediately, persist across reloads, and sync to the cloud for registered users.
-FR28: If no native language is configured, the system shall prompt the user on first phrase selection to choose from a searchable supported-language list before showing a translation.
-
-### NonFunctional Requirements
-
-NFR1: Phrase card overlay must appear within 500 ms of text selection.
-NFR2: Hover-to-pause must pause the video within 300 ms of cursor entering the subtitle area.
-NFR3: Same-video replay must complete (seek + playback begin) within 1 second.
-NFR4: Translation must appear within 500 ms for a cached result and within 2 seconds for a fresh request; a loading indicator is shown while in flight.
-NFR5: Content script memory footprint must not exceed 50 MB during a typical YouTube session.
-NFR6: All sync and translation API calls must be non-blocking; no background network request may freeze the extension UI.
-NFR7: The save confirmation must not be shown until the local cache write completes; cloud sync is fire-and-forget and must not block the confirmation.
-NFR8: If cloud sync is unavailable the extension must continue to function fully on local storage; sync resumes automatically when connectivity is restored with no local changes lost.
-NFR9: When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay.
-NFR10: If subtitle elements cannot be detected, the sidebar must display a "Subtitles not detected" message.
-NFR11: The extension must handle YouTube DOM changes and SPA navigation without crashing; graceful degradation applies per the VideoPlayerAdapter failure contract.
-NFR12: All existing phrase cards must remain accessible after an extension update; schema changes must be handled via ordered idempotent migrations without data loss.
-NFR13: Auth tokens must be stored in chrome.storage.local, owned by the background worker, and never accessible to page JavaScript.
-NFR14: All cloud data in transit must use HTTPS; the translation API key must never be in client-side code (backend proxy only).
-NFR15: All user-generated content (phrase text, video titles) must be rendered as plain text, never as HTML, to prevent XSS.
-NFR16: The extension must request only the minimum browser permissions necessary (including identity for Google OAuth).
-NFR17: The user must be informed that selected phrase text is sent to a third-party translation service (privacy disclosure).
-NFR18: The extension must function correctly on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109).
-
-### Additional Requirements
-
-- A-01: Use WXT as the extension builder targeting MV3 (Chrome) and Firefox from one codebase, with shadow-root UI helper; Vue 3 + Pinia + TypeScript for the extension package.
-- A-02: Use Reka UI (v2.x) as unstyled headless primitives (Switch, language selector, confirmation dialog, first-run modal) for behavior and accessibility only; CSS Modules injected into the shadow root for all styling — no utility framework.
-- A-03: No component in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (phrase card, first-run prompt, delete confirmation) must be rendered inline inside the full-viewport shadow host using `position: fixed` with viewport coordinates.
-- A-04: Monorepo with pnpm workspaces: packages/extension, packages/backend, packages/shared. Shared TypeScript types for the API contract; if the backend changes and the extension is not updated the compiler catches it.
-- A-05: Node.js 24 + Hono backend service is the single API the extension calls. It handles all networked operations: auth, card sync, translation, Stripe webhook, billing-portal session creation.
-- A-06: Request validation in the backend uses Zod 4 Mini (`zod/v4-mini`); schemas live in packages/shared and are imported by both packages. Types are derived from schemas — one definition for both runtime validation and static types.
-- A-07: Translation via Google Cloud Translation API v2 (Basic) through the `@google-cloud/translate` SDK, called only from the backend TranslationProvider. A `translations` Postgres cache is checked before each vendor call; hits need no revalidation.
-- A-08: Vitest is the sole test runner for both packages. Backend API endpoints: ~80% coverage. Pinia stores + pure composables: ~70% coverage. YouTube-DOM-dependent code: manual testing only. Vue components and E2E: skipped.
-- A-09: The background service worker uses `chrome.alarms` for periodic wake-ups (~1 min when work is pending, longer heartbeat when idle) to flush the outbox and retry pending translations; MV3 lifecycle means no long-lived in-memory timers.
-- A-10: If icons are needed, use per-icon ESM imports (e.g. lucide-vue-next); no icon fonts or barrel imports (bundle size / memory NFR).
-- A-11: The capture subsystem derives the phrase timestamp from the **real spoken time** in YouTube's json3 timedtext track: a `world:MAIN` sniffer forwards the player's timedtext response body to the content script, which parses it and matches the selection to its words, then seeks to the spoken start minus a ~0.3 s head-start (no extra permission; falls back to `currentTime − 0.75 s` if the track is unavailable). Drag conflict resolution: block `mousemove` propagation in capture phase and `preventDefault` on `dragstart` inside the caption area; CSS overrides `user-select`/`cursor` on caption selectors.
-- A-12: Local storage schema versioning via `schema_version` integer; on startup the background worker runs ordered idempotent migrations (vN → vN+1) before any store reads data.
-- A-13: SyncEngine (continuous outbox in chrome.storage.local — coalescing, ordering, idempotency) for steady-state sync; MergeService (one-shot on first sign-in, set reconciliation + non-destructive settings merge) for the initial local→cloud upload.
-- A-14: Google OAuth: extension gets the authorize URL from Node (`POST /auth/oauth/google`), runs it through `chrome.identity.launchWebAuthFlow`, and hands the returned tokens to the background worker. The background worker is the sole token owner; tokens never live in the page context.
-- A-15: Stripe webhook user resolution: `client_reference_id` for first payment (`checkout.session.completed`); `stripe_customer_id` (stored on first checkout) for subsequent events.
-- A-16: Backend error contract: one `{ error: { code, message } }` shape defined in `shared/`; code set: unauthenticated (401), validation_failed (400), limit_reached (403), not_found (404), translation_unavailable (503), service_unavailable (503), internal (500).
-- A-17: Session token is a Supabase JWT verified locally on every request using `SUPABASE_JWT_SECRET` (HS256, checking sig + exp/aud) — no round-trip to Supabase Auth per request.
-- A-18: The native-language list (Google Translation target languages subset) is defined once in packages/shared, ships in the bundle, and needs no network call. The picker is a searchable autocomplete over this fixed list.
-
-### UX Design Requirements
-
-No separate UX Design document exists for this project. The following UI/UX requirements are derived from the Design Document (dd.md §4.8, §4.9, DD-02, DD-03, DD-07, DD-09) and the visual artifacts in docs/mvp/dd/ (PNG screenshots + drawio flows):
-
-UX-DR1: Phrase card overlay — dark background overlay; phrase text at top; three action buttons: "▶ Play" (dark/gray), "Save" (red/accent), "×" dismiss (right edge). Translation appears below the phrase text with a loading indicator while in flight; a pending indicator replaces it when translation is unavailable. Must not obstruct YouTube video controls. Inline shadow-root rendering (no teleport).
-UX-DR2: Sidebar panel — docked in the YouTube right column above recommendations. Header: "SayAgain" label + sidebar-toggle button (▶) on the right. Cards in reverse-chronological order; each card: phrase text (bold, prominent) → source video title (truncated, secondary/gray) → "▶ Play" button (full-width) + "×" delete. Empty state: "Select a subtitle phrase to save it here." Includes "Current video only" toggle and remaining-card counter for free/anonymous users.
-UX-DR3: Limit-reached notice — non-blocking, shown in the sidebar when the 100-card limit is hit; includes an Upgrade button that routes through sign-in if the user is not signed in, then opens the Stripe Payment Link in a new tab.
-UX-DR4: "Create account / Sign in" nudge — shown in the sidebar for anonymous users; opens the auth page in a new tab.
-UX-DR5: Popup (toolbar icon) — passive hub; shows signed-in email, subscription status, Sign out, and subscription control (Upgrade when free, "Manage subscription" → Stripe Customer Portal when subscribed). Routes to auth page when signed out.
-UX-DR6: Auth page (`auth.html`, dedicated extension page in a new tab) — hosts all auth forms: email sign-up / sign-in, "Continue with Google" button, "Forgot password?" flow, code-entry steps for both email confirmation and password recovery (6-digit code + new password for recovery). No form duplication between sidebar and popup.
-UX-DR7: Settings panel — accessible from the sidebar; contains native language (searchable autocomplete) and hover-to-pause (toggle Switch); changes take effect immediately. Offline read-only for registered users.
-UX-DR8: First-run language prompt — shown on first phrase selection when no native language is set; presents the searchable language list before the phrase card displays a translation. The prompt appears after the card is built (phrase text is known) but before the translation request is sent.
-UX-DR9: All errors and status messages (reconnecting, subtitles not detected, pending translation, unrecoverable sign-out prompt) are surfaced non-blocking in the sidebar — never as modal blockers for capture or replay.
-UX-DR10: Pending-translation indicator — a visual badge on phrase cards with translation_status = pending; disappears automatically when the translation is filled in.
-UX-DR11: Sidebar toggle — the ▶ button in the "SayAgain" header collapses/expands the sidebar panel. The sidebar open/closed state persists across SPA navigation within YouTube.
-UX-DR12: Cross-video replay hint — when Replay is triggered for a card from a different video, the UI gives a brief indication that the page will reload (cross-video replay uses window.location.href full reload; a pre-roll ad may appear).
+- **FR1–FR28** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
+- **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
+- **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
+- **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
+- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-13** (redesign) — `docs/mvp/ux.md`.
+- **UN-xx** (user needs) — `docs/mvp/urs.md`.
+- **DD-xx** (design decisions) — `docs/mvp/dd.md`.
+- **T-xx** (trade-offs/deferrals) — `docs/mvp/considerations.md`.
 
 ### FR Coverage Map
 
-FR1: Epic 1 — детекция выбора текста в субтитрах → phrase card за 500 мс
-FR2: Epic 1 — три действия на карточке: Replay, Save, Dismiss
-FR3: Epic 1 — карточка не перекрывает элементы управления; закрывается кликом/Esc
-FR4: Epic 1 — hover-to-pause: пауза за 300 мс при наведении на субтитры
-FR5: Epic 1 — возобновление воспроизведения при уходе курсора
-FR6: Epic 1 — replay: seek к timestamp ±1 с + возобновление
-FR7: Epic 1 — сохранение фразы с переводом (placeholder), видео, timestamp, датой, статусом
-FR8: Epic 1 — карточки в обратном хронологическом порядке
-FR9: Epic 1 — постоянное удаление карточек
-FR10: Epic 1 — счётчик оставшихся карточек для анонимных/free пользователей
-FR11: Epic 1 — блокировка сохранения + уведомление при достижении лимита
-FR12: Epic 1 — sidebar со всеми карточками + фильтр "current video only" (авто-обновление при SPA навигации)
-FR13: Epic 2 — перевод на карточке при выборе (до сохранения), через backend proxy, кэш
-FR14: Epic 2 — перевод сохраняется с карточкой; повторное открытие без второго API-запроса
-FR15: Epic 2 — сохранение с translation_status=pending если сервис недоступен; авто-retry
-FR16: Epic 2 — визуальный индикатор на карточках в состоянии pending
-FR17: Epic 1 — полная функциональность без аккаунта (local storage)
+FR1: Epic 1 — subtitle text-selection detection → phrase card within 500 ms
+FR2: Epic 1 — three card actions: Replay, Save, Dismiss
+FR3: Epic 1 — card does not obstruct player controls; dismissed by click/Esc
+FR4: Epic 1 — hover-to-pause: pause within 300 ms when hovering subtitles
+FR5: Epic 1 — playback resumes when the cursor leaves
+FR6: Epic 1 — replay: seek to timestamp ±1 s + resume
+FR7: Epic 1 — save phrase with translation (placeholder), video, timestamp, date, status
+FR8: Epic 1 — cards in reverse-chronological order
+FR9: Epic 1 — permanent card deletion
+FR10: Epic 1 — remaining-card counter for anonymous/free users
+FR11: Epic 1 — save blocked + notice when the limit is reached
+FR12: Epic 1 — sidebar with all cards + "current video only" filter (auto-update on SPA navigation)
+FR13: Epic 2 — translation on the card at selection (before save), via backend proxy, cached
+FR14: Epic 2 — translation stored with the card; reopening needs no second API call
+FR15: Epic 2 — save with translation_status=pending when the service is unavailable; auto-retry
+FR16: Epic 2 — visual indicator on cards in the pending state
+FR17: Epic 1 — full functionality without an account (local storage)
 FR18: Epic 3 — email+OTP signup/signin + Google OAuth
-FR19: Epic 3 — сброс пароля через 6-значный OTP-код
-FR20: Epic 3 — first-sign-in: выгрузка локальных карточек в облако (dedup, сохранение id + created_at)
-FR21: Epic 3 — облако — источник истины после входа; офлайн-кэш в chrome.storage.local
-FR22: Epic 3 — прозрачное обновление сессии; выход только при явном Sign out или неустранимой ошибке
-FR23: Epic 1 (локальный pre-check) + Epic 4 (server-side 403 enforcement)
-FR24: Epic 4 — Upgrade → Stripe Payment Link (нужен вход); webhook обновляет статус подписки
-FR25: Epic 4 — Stripe Customer Portal для управления/отмены подписки; webhook обрабатывает результат
-FR26: Epic 4 — окончание подписки → free tier; карточки видны, новые сохранения заблокированы
-FR27: Epic 1 (hover-to-pause, локально) + Epic 2 (native language picker + settings panel) + Epic 3 (cloud sync via /profile)
-FR28: Epic 2 — first-run prompt: выбор языка перевода до первого перевода
+FR19: Epic 3 — password reset via 6-digit OTP code
+FR20: Epic 3 — first sign-in: local cards uploaded to the cloud (dedup, id + created_at preserved)
+FR21: Epic 3 — cloud is the source of truth after sign-in; offline cache in chrome.storage.local
+FR22: Epic 3 — transparent session refresh; sign-out only on explicit Sign out or an unrecoverable failure
+FR23: Epic 1 (local pre-check) + Epic 4 (server-side 403 enforcement)
+FR24: Epic 4 — Upgrade → Stripe Payment Link (sign-in required); webhook updates subscription status
+FR25: Epic 4 — Stripe Customer Portal for managing/cancelling the subscription; webhook handles the result
+FR26: Epic 4 — subscription ends → free tier; cards stay visible, new saves blocked
+FR27: Epic 1 (hover-to-pause, local) + Epic 2 (native language picker + settings panel) + Epic 3 (cloud sync via /profile)
+FR28: Epic 2 — first-run prompt: pick the translation language before the first translation
+
+---
+
+## Redesign Requirements Inventory (Epics 5–7)
+
+Epics 1–4 (all done) delivered the functional MVP behind the **pre-redesign** UI: a docked right-column sidebar, a dark phrase-card overlay, and a toolbar popup (later removed in Story 3.6). The 2026-07 **minimalist redesign** re-skins those surfaces onto real YouTube and adds the rolling-subtitle feature. The redesign components and the subtitle mechanics were prototyped and validated on two exploratory branches (`redesign-ui-visual`, `spike/rolling-subtitles`) but are **not yet wired into the real content-script app**; Epics 5–7 implement that integration.
+
+The redesign introduces **no new backend or data-model requirements** — DD-14 (slide-in cards panel) and DD-16 (rolling strip) are rendering / entry-point / capture-surface changes only; the cards/profile/translation APIs, the storage schema, sync/merge, auth, and subscription logic are all unchanged from Epics 1–4.
+
+Source of truth: SRS §4.1/§4.1a/§4.3/§4.6/§4.10/§4.12/§4.13 and §6 (AC-49…AC-74), DD-14/DD-15/DD-16 (`dd.md`), UX-DR-01…UX-DR-13 (`docs/mvp/ux.md` §1), URS UN-55…UN-59, and the mockups (`docs/mvp/ux.md` §3 + `dd/minimal-design-*.html`).
+
+### Redesign UX Design Requirements
+
+**UX-DR-01…UX-DR-13 are defined in `docs/mvp/ux.md` §1** (on-top-of-native principle; slide-in cards panel; two shadowing pills; capture-popup restyle; instant hover labels; first-capture hint; inline choose-language chip; player banner; footer status; settings/auth/upgrade restyle; state color language; hover-to-pause default On; rolling strip + karaoke).
+
+### Redesign technical decisions
+
+**DD-14, DD-15, DD-16 are defined in `docs/mvp/dd.md`.** In brief, for navigation only: DD-14 — the cards panel is a slide-in overlay (no permanent layout space, no data-model change); DD-15 — control-bar hover label **resolved (Story 5.5) to option (b): inline, rendered above the button, no portal** — DD-03's no-portal rule stays intact; DD-16 — rolling strip with the load-bearing 3-layer fallback floor (json3 → DOM appearance-time source (deferred, T-55) → native captions), rendered in our own overlay, native captions hidden only while the strip has live data, never injecting into the player DOM.
+
+### Redesign-new / changed acceptance criteria
+
+**Defined in `docs/mvp/srs.md` §6.** The redesign changed AC-15 (three-place limit display), AC-37 (settings host), AC-48 (first-run language window) and added AC-63…AC-74.
+
+### Redesign deferrals (stay OUT — considerations T-50…T-53)
+
+Defined in `docs/mvp/considerations.md`: T-50 (dashboard / no-video entry), T-51 (light/dark theme for page-level surfaces), T-52 (microphone / speak-aloud practice — the mockup's voice button is omitted from the pills), T-53 (automatic looping / timing calibration — Loop ships as a plain button).
+
+### Redesign requirement → epic coverage
+
+- **Branch reconciliation** (single CapturePopup / ControlBarPill, spike scaffolding removed) → Epic 5 (Story 5.1)
+- UX-DR-01 → Epic 5 (5.2, 5.3) + Epic 7
+- UX-DR-02 / DD-14 / AC-69 → Epic 5 (5.2, 5.3)
+- UX-DR-04 / AC-65 (Loop) / UN-58 → Epic 5 (5.4)
+- UX-DR-05 / DD-15 / AC-71 → Epic 5 (5.5)
+- UX-DR-09 / AC-70 / AC-61 / card states / AC-66-67 card side / AC-37 host → Epic 5 (5.3)
+- AC-15 (three-place limit) → Epic 5 (5.3, 5.4) + Epic 6 (6.1)
+- UX-DR-08 / AC-68 / UN-57 → Epic 6 (6.1)
+- UX-DR-06 / UX-DR-12 / AC-63 / AC-64 / UN-55 → Epic 6 (6.2)
+- UX-DR-07 / §4.1a / AC-48 / AC-66 / AC-67 / UN-56 → Epic 6 (6.3)
+- UX-DR-10 (settings) / AC-37 / AC-38 / AC-39 → Epic 6 (6.4)
+- UX-DR-10 (auth+upgrade) / AC-72 → Epic 6 (6.5)
+- UX-DR-03 (white pill) / UX-DR-13 / DD-16 / AC-73 / AC-74 / UN-59 → Epic 7
+- UX-DR-11 (state colors / warm-sand) → Epic 6 (6.1) + Epic 7 (7.2)
 
 ## Epic List
 
@@ -159,6 +130,18 @@ Users can create an account and have their phrase collection synced to the cloud
 ### Epic 4: Subscription & Card Limit Upgrade
 Users can upgrade to a paid subscription to remove the 100-card limit and manage or cancel their subscription independently without contacting support.
 **FRs covered:** FR23 (server-side enforcement), FR24, FR25, FR26
+
+### Epic 5: Redesign Mount — Control Bar, Cards Panel & Capture Popup
+The everyday capture-and-manage loop (built in Epics 1–4) now wears the minimalist redesign on real YouTube: the two exploratory branches are reconciled into one clean content-script mount and a single component set, the controls live in the player control bar, the saved-cards surface becomes a slide-in panel that takes no permanent space, and the capture popup is the restyled blue pill (with Loop) wired to the real translate/save pipeline.
+**Requirements covered:** branch reconciliation; UX-DR-01, UX-DR-02, UX-DR-04, UX-DR-05, UX-DR-09; DD-14, DD-15 (open); AC-15 (popup+footer), AC-37 (host), AC-58, AC-61, AC-65, AC-66/67 (card side), AC-69, AC-70, AC-71; UN-58.
+
+### Epic 6: Player Notices, Onboarding & Configuration Surfaces
+The over-video informational and onboarding surfaces plus the restyled standalone pages: player notice banners in the shared color language, the one-time first-capture hint (with hover-to-pause now On by default), the first-run language window and inline choose-language recovery, the settings window with its language sub-screen, and the restyled auth and upgrade full pages.
+**Requirements covered:** UX-DR-06, UX-DR-07, UX-DR-08, UX-DR-10, UX-DR-11 (banner), UX-DR-12; SRS §4.1a, §4.10, §4.12; AC-15 (banner), AC-48, AC-63, AC-64, AC-66, AC-67, AC-68, AC-72; DD-09 (surfaces); UN-55, UN-56, UN-57.
+
+### Epic 7: Rolling Subtitles, Karaoke & Capture-from-Strip
+The plugin's own rolling subtitle strip replaces the native caption line — current line sharp, neighbors dimmed, per-word karaoke following the audio, scroll-back history with a "back to now" control, and capture directly from the strip — all on the mandatory 3-layer fallback floor that is never worse than native, rendered in our own overlay under the masthead without injecting into the player DOM.
+**Requirements covered:** UX-DR-03 (white pill), UX-DR-11 (warm-sand), UX-DR-13; DD-16; SRS §4.13; AC-01 (strip), AC-73, AC-74; UN-59.
 
 ---
 
@@ -950,3 +933,433 @@ So that I am fully in control of my billing.
 
 **Given** the downgrade is applied,
 **Then** no cards are automatically archived or deleted — card archival is a target-stage feature deferred from MVP.
+
+---
+
+## Epic 5: Redesign Mount — Control Bar, Cards Panel & Capture Popup
+
+The everyday capture-and-manage loop (built in Epics 1–4) now wears the minimalist redesign on real YouTube: the two exploratory branches are reconciled into one clean content-script mount and a single component set, the controls live in the player control bar, the saved-cards surface becomes a slide-in panel that takes no permanent space, and the capture popup is the restyled blue pill (with Loop) wired to the real translate/save pipeline.
+
+> This epic re-skins existing behavior — capture, save, translate, replay, the card list, sign-in state, and the card limit are already implemented (Epics 1–4). No backend, data-model, storage, sync, auth, or subscription logic changes here. Capture in this epic works from the **native caption line**; capture from the rolling strip reuses the same capture popup in Epic 7 (Story 7.5).
+
+### Story 5.1: Reconcile Exploratory Branches into One Clean Mount
+
+As a developer,
+I want the `redesign-ui-visual` UI work and the `spike/rolling-subtitles` work merged onto `redesign-integration` behind a single component set (one CapturePopup, one ControlBarPill) with the spike scaffolding removed,
+So that every later redesign story builds on one clean, buildable content-script mount instead of two divergent prototypes.
+
+**Acceptance Criteria:**
+
+**Given** the two exploratory branches,
+**When** they are reconciled onto `redesign-integration`,
+**Then** the extension builds for Chrome (MV3) and Firefox and mounts its shadow-root UI on `youtube.com/watch*` with no duplicate or orphaned mounts.
+
+**Given** the reconciled tree,
+**Then** exactly **one** CapturePopup component and **one** ControlBarPill component exist; the visual-branch and spike-branch duplicates are removed and the surrounding surfaces import the single canonical component.
+
+**Given** spike scaffolding (demo/state toggles, hardcoded transcript fixtures, standalone prototype entrypoints, mock data),
+**When** the content script is built,
+**Then** that scaffolding is deleted from the shipped extension; only production wiring to the real stores/adapters/background worker remains.
+
+**Given** all Epic 1–4 behavior (capture, translate, save, replay, sync, auth, subscription enforcement),
+**When** the reconciled build runs,
+**Then** the prior acceptance behavior still holds — no functional regression is introduced by the merge.
+
+**Given** the shadow-root mount,
+**Then** styles stay scoped (no leak into the YouTube page) and overlays render inline per DD-03 (no `Teleport`/portal), with the single exception still under review in DD-15 (Story 5.5).
+
+**Given** the reconciled content script and a YouTube SPA navigation between videos,
+**When** the URL changes,
+**Then** the UI re-initializes correctly without a full page reload (existing SPA-nav contract preserved).
+
+---
+
+### Story 5.2: Control-Bar Controls Mount & Cards Button
+
+As a language learner,
+I want a Cards button in YouTube's player control bar that shows how many cards I have and opens my cards panel,
+So that I reach my collection from the player without any permanent extension chrome.
+
+**Acceptance Criteria:**
+
+**Given** a YouTube watch page,
+**When** the content script mounts,
+**Then** a **Cards button** is injected into the player control bar, carrying a **count badge** with the user's saved-card count.
+
+**Given** cards are saved or deleted,
+**When** the count changes,
+**Then** the Cards button badge updates immediately.
+
+**Given** the Cards button,
+**When** it is clicked,
+**Then** the cards panel opens; clicking it again (or the panel's Close) closes the panel.
+
+**Given** a wide player width,
+**Then** the plugin controls sit in the right cluster near the native buttons (autoplay, CC, settings, theater, fullscreen); at a narrow player width (~≤520 px) they move to the top-left corner of the player, per `minimal-design-mockup-responsive.html`.
+
+**Given** YouTube re-renders or resizes the control bar (fullscreen / theater / resize) or the user navigates via SPA,
+**When** the layout changes,
+**Then** the Cards button persists or is re-injected and its count stays correct without a page reload.
+
+**Given** the redesign injects controls into the native control bar,
+**Then** the exact injection point and the handling of the hover-label overflow (DD-15) are aligned with the finalized subtitle-spike outcome (DD-16 / §Control-bar controls placement); this story establishes the injection harness the "back to now" and whole-line pill (Epic 7) also use.
+
+---
+
+### Story 5.3: Slide-In Cards Panel — Container, Header, Footer & Card States
+
+As a language learner,
+I want my saved cards in a panel that slides in over the video (or over the page recommendations on a full watch page) and gives its space back when closed,
+So that I can browse, filter, replay, and delete cards without the plugin taking permanent room.
+
+**Acceptance Criteria:**
+
+**Given** the Cards button is clicked on the watch player,
+**When** the panel opens,
+**Then** it slides in from the right **over the video**, reserves **no permanent layout space**, and slides out on close (DD-14, UX-DR-02).
+
+**Given** a full watch page (not fullscreen player),
+**When** the panel opens,
+**Then** it slides in from the **page's right edge over the recommendations** (`minimal-design-fullpage-mockup.html`).
+
+**Given** the panel is open,
+**Then** its header contains: the **Current-video-only** filter, **Settings** (gear), **Account** (Sign-in link / avatar dropdown per DD-09), and **Close**.
+
+**Given** cards exist,
+**When** the panel renders,
+**Then** cards appear in reverse-chronological order; clicking a card seeks to its timestamp and plays it (same-video) or navigates to it (cross-video, full reload); a delete control removes a card permanently.
+
+**Given** the Current-video-only filter is ON and the user navigates to a different video via SPA navigation,
+**When** the URL changes,
+**Then** the list auto-updates to show only cards for the new video without a page reload.
+
+**Given** a card whose translation was deferred because no language was set,
+**Then** it shows **"Set language to translate"** and is filled with a translation once a language is chosen (pairs with the choose-language chip, Story 6.3).
+
+**Given** the panel footer,
+**Then** it shows a status line with fixed priority **limit → no-subtitles → offline**; in the normal ("auto") state it shows the card count with a quiet **Go Pro** next to it (hidden at 0 cards).
+
+**Given** anonymous or free registered users,
+**Then** the footer shows the remaining cards toward the 100-card limit and the count updates as cards are saved or deleted.
+
+---
+
+### Story 5.4: Redesigned Capture Popup Wired to Translate & Save (with Loop)
+
+As a language learner,
+I want the restyled blue capture popup to appear when I select subtitle text, showing my phrase, its live translation, and Play again / Loop / Save / Dismiss actions,
+So that I can act on a phrase in the new design using the real translation and save pipeline.
+
+**Acceptance Criteria:**
+
+**Given** a YouTube video with subtitles and I select text in the native caption line,
+**When** the selection completes,
+**Then** the **blue-tinted capture-popup pill** opens within 500 ms showing the selected phrase as plain text.
+
+**Given** the capture popup is open and a native language is set,
+**When** it renders,
+**Then** the translation area shows a loading spinner and is replaced by the translation text within 2 s (within 500 ms when cached), fetched via the background worker → real `POST /translate`.
+
+**Given** the capture popup,
+**Then** it exposes four actions — **Play again** (replay), **Loop**, **Save**, and a muted **Dismiss/Close** — with no text labels on the icon buttons beyond the hover labels (Story 5.5); the mockup's voice/microphone button is **omitted** (T-52).
+
+**Given** a long phrase and/or translation,
+**Then** the popup wraps up to **3 lines at a fixed ~330 px width**, does not obstruct YouTube video controls, and is dismissed on a single click outside it or on Esc.
+
+**Given** I press **Save**,
+**When** the write runs,
+**Then** the card is saved through the existing local-first + sync pipeline (translation stored if already loaded, else `translation_status = pending`), and the save confirmation is shown only after the local write completes.
+
+**Given** I press **Loop**,
+**When** the action runs,
+**Then** the phrase replays repeatedly (seek + play) until I stop it; Loop is a plain-button repeat with **no** automatic looping or timing calibration (T-53).
+
+**Given** the 100-card limit is reached,
+**When** the popup is shown,
+**Then** **Save is dimmed** with a quiet "You've saved 100 cards" line + Go Pro, while **Play again and Loop stay active** (part of the coordinated three-place limit display, AC-15).
+
+**Given** no native language is set,
+**Then** in place of the translation the popup shows a quiet **"Choose language"** chip and the user can still Save (full first-run / recovery behavior in Story 6.3).
+
+---
+
+### Story 5.5: Instant Hover Labels & DD-15 Portal Decision
+
+As a language learner,
+I want an instant styled label under each icon button when I hover,
+So that I learn what a control does without waiting for the slow native tooltip.
+
+**Acceptance Criteria:**
+
+**Given** an icon button in the capture-popup pill, the control-bar pill, or the cards-panel header,
+**When** I hover it,
+**Then** a styled label appears **instantly** next to the button — **below** for mid-player surfaces (the capture popup) and **above** for bottom control-bar surfaces so it stays within the player clip (DD-15 (b), no portal) — with the native `title` tooltip retained as the accessibility baseline (UX-DR-05, AC-71).
+
+**Given** the bottom control-bar pill's label must overflow the player,
+**When** DD-15 is resolved via a small prototype,
+**Then** one of two mechanisms is chosen and documented: **(a)** a narrowly-relaxed **controlled portal** for this one non-interactive, style-self-contained label (it carries no focus, no outside-click, no cross-boundary `aria` id references — the reasons DD-03 exists do not apply), or **(b)** an **inline** rendering positioned to read without escaping the player clip.
+
+**Given** the chosen mechanism,
+**Then** the control-bar label renders correctly over the player edge without breaking shadow-root style scoping, focus management, or outside-click behavior elsewhere in the UI.
+
+**Given** DD-15 is currently marked "decision needed",
+**Then** this story carries that open decision to resolution; until resolved the control-bar hover label's rendering mechanism is treated as unfinalized. *(Open decision surfaced for the reviewer.)*
+
+---
+
+## Epic 6: Player Notices, Onboarding & Configuration Surfaces
+
+The over-video informational and onboarding surfaces plus the restyled standalone pages: player notice banners in the shared color language, the one-time first-capture hint (with hover-to-pause now On by default), the first-run language window and inline choose-language recovery, the settings window with its language sub-screen, and the restyled auth and upgrade full pages.
+
+> The auth flows (Epic 3) and the upgrade / billing logic (Epic 4) are unchanged — Story 6.5 is a presentation restyle only. The settings values and their cloud sync (Epic 2 / 3.7) are unchanged — Story 6.4 restyles the surface.
+
+### Story 6.1: Player Notice Banners
+
+As a language learner,
+I want a short banner over the video when something needs my attention or a save succeeds,
+So that I always know the state of capture without opening anything.
+
+**Acceptance Criteria:**
+
+**Given** the shared state color language (UX-DR-11),
+**When** a banner is shown top-center over the player (styled like YouTube's own notices),
+**Then** each state uses its color: **no-subtitles = amber** (blocks capture, stays until subtitles are available, **text-only — no "turn on CC" button**), **limit-reached = amber + Go Pro**, **offline = gray** (may auto-clear on reconnect), **saved = green**.
+
+**Given** a successful save,
+**When** the card is written,
+**Then** the green **"Saved"** banner appears and **auto-hides after ~2 s**.
+
+**Given** this video has no detectable subtitles,
+**When** the content script probes for captions,
+**Then** the no-subtitles state is surfaced in **both** the player banner ("No subtitles here — turn on subtitles to save phrases") **and** the cards-panel footer ("No subtitles here"), and capture is blocked.
+
+**Given** the 100-card limit is reached,
+**Then** the limit is shown coordinated in **three places** — the capture popup, the cards-panel footer, and a player banner — all amber + Go Pro, using the shared wording ("one language") across popup, footer, and banner (AC-15).
+
+**Given** the extension goes offline and later reconnects,
+**When** connectivity changes,
+**Then** the gray offline banner appears while offline and may auto-clear on reconnect.
+
+---
+
+### Story 6.2: First-Capture Hint & Hover-to-Pause Default On
+
+As a first-time language learner,
+I want a one-time hint inviting me to select a phrase from the subtitles, and the video to pause when I hover subtitles by default,
+So that I discover the core capture gesture and the moving subtitle can actually be selected.
+
+**Acceptance Criteria:**
+
+**Given** first playback with no prior save,
+**When** the video plays,
+**Then** a one-time **soft-blue coach pill "Select a phrase to save it"** with a text-caret icon and an arrow toward the subtitle appears and gently bobs.
+
+**Given** the first-capture hint,
+**When** the user makes their first save **or** dismisses it (X),
+**Then** it disappears **permanently**, never reappears, and leaves **no permanent UI** at rest (AC-64).
+
+**Given** a fresh install,
+**Then** hover-to-pause is **On by default** (changed from the pre-redesign Off default) (AC-63, UX-DR-12).
+
+**Given** hover-to-pause is On,
+**When** the cursor enters the subtitle area,
+**Then** the video pauses (existing hover-to-pause behavior) so the moving subtitle can be selected; turning it off in settings restores non-pausing behavior.
+
+---
+
+### Story 6.3: First-Run Language Window & Inline Choose-Language Recovery
+
+As a language learner who hasn't set a translation language,
+I want to be asked once on my first selection, and if I skip it, an inline way to choose later without being trapped,
+So that I set my language smoothly and never hit a dead-end.
+
+**Acceptance Criteria:**
+
+**Given** no native language is set and I select a phrase for the first time,
+**When** the capture would normally trigger a translation,
+**Then** a **"Choose your language" window** opens over the video instead — a searchable list (type to filter), each language in its native script + English name with a check on the current one, offering only translatable languages — before any translation is shown (AC-48).
+
+**Given** I pick a language in the first-run window and confirm,
+**When** the selection is saved,
+**Then** the capture popup shows the translation in that language, and subsequent selections open the capture popup directly.
+
+**Given** the first-run window,
+**When** I Close it or press Esc,
+**Then** I am **not trapped**: the capture popup still opens and lets me save (AC-48, §4.1a).
+
+**Given** no language is set and the first-run window was skipped,
+**When** I select a phrase,
+**Then** the capture popup shows a quiet **"Choose language"** chip in place of the translation; tapping it opens the language picker; I can still Save the card (AC-66).
+
+**Given** a card was saved before a language was set,
+**Then** the cards panel shows **"Set language to translate"** on it, and it is filled with a translation once the language is chosen (AC-67).
+
+---
+
+### Story 6.4: Settings Window Restyle
+
+As a language learner,
+I want settings as a centered in-page window over a dimmed background, opened from the cards-panel gear, with a language sub-screen,
+So that I can configure the extension while watching without leaving YouTube.
+
+**Acceptance Criteria:**
+
+**Given** the cards-panel header gear,
+**When** I click it,
+**Then** settings open as a **centered in-page window over a dimmed background** (AC-37).
+
+**Given** the settings window,
+**Then** it contains the **native-language** picker and a **Pause-on-hover** toggle; choosing a language opens a **language sub-screen inside the window** with a back arrow (search + filter, native script + English name, check on current, only translatable languages).
+
+**Given** I change a setting,
+**When** the change is applied,
+**Then** it takes effect immediately without a page reload (AC-38) and persists across reloads and browser restarts (AC-39).
+
+**Given** a registered user who is offline,
+**When** the settings window is open,
+**Then** the controls are **read-only** (dimmed) with a footer note "Not synced · Settings work when you're online"; anonymous users' local settings stay editable offline (existing 3.7 behavior, restyled).
+
+---
+
+### Story 6.5: Restyled Auth & Upgrade Full Pages
+
+As a language learner,
+I want the auth and upgrade experiences as standalone full pages in the new style,
+So that signing in and upgrading feel like a coherent part of the redesigned product.
+
+**Acceptance Criteria:**
+
+**Given** `auth.html`,
+**When** it opens in a new tab,
+**Then** it is a **standalone full page** in the redesign style hosting all existing states — sign in / sign up / Continue with Google / Forgot password? / email-code / reset (code + new password) / success — with **no functional change** to the Epic 3 flows.
+
+**Given** the upgrade page,
+**When** it opens,
+**Then** it is a **standalone full page** with a **single primary CTA** reflecting three account states: **guest → "Sign in and get Pro"** (routes to auth first), **free → "Get Pro"** (opens the Stripe Payment Link), **Pro → "Pro is active" + "Manage subscription"** (opens the Stripe Customer Portal) — presentation only, no new billing logic (Epic 4 unchanged) (AC-72).
+
+**Given** the upgrade page copy,
+**Then** the **$3/month price** and the **"What you get with Pro"** copy are treated as **[PLACEHOLDER]** pending a product decision, must be finalized before release, and must **not** read as gating cloud storage (which is available to free registered users too). *(Open decisions surfaced for the reviewer: price and the cloud-storage wording.)*
+
+---
+
+## Epic 7: Rolling Subtitles, Karaoke & Capture-from-Strip
+
+The plugin's own rolling subtitle strip replaces the native caption line — current line sharp, neighbors dimmed, per-word karaoke following the audio, scroll-back history with a "back to now" control, and capture directly from the strip — all on the mandatory 3-layer fallback floor that is never worse than native, rendered in our own overlay under the masthead without injecting into the player DOM.
+
+> Timing data already exists in memory (the json3 parse behind today's replay head-start, DD 4.3 / A-11). The risk is lifecycle/layout and the missing-track case, not the timing math. The **exact strip anchoring/scroll mechanism is finalized from the subtitle spike outcome** (DD-16); the requirements-level behavior and the 3-layer fallback floor are fixed. Spike outcome (per DD-16): render in our own overlay, hide native captions **only while our strip shows**, place the strip **under the masthead via z-index**, and **do NOT inject into the player DOM**.
+
+### Story 7.1: Rolling Subtitle Strip Rendering & Anchoring
+
+As a language learner,
+I want the subtitles shown as a readable strip in place of the native line,
+So that I can follow along and pick any phrase from it.
+
+**Acceptance Criteria:**
+
+**Given** live json3 caption data for the current video,
+**When** the strip renders,
+**Then** the plugin shows its **own rolling strip** — the current line sharp, neighbor lines dimmed — and the native caption line is hidden **only while the strip has live data**.
+
+**Given** the strip,
+**Then** it renders in the **plugin's own shadow-root overlay host** — inserted as a child of `#movie_player` in the caption layer but **never mutating YouTube's own nodes** (our host + shadow only), which is what "not injected into the player DOM" means per the endorsed spike outcome — and sits **under the YouTube masthead via z-index** (caption-layer z-index 20: over the video, under the chrome/menus), per DD-16. *(Implemented: the host rides the player into fullscreen and scrolls under the masthead natively because it lives inside the player.)*
+
+**Given** lifecycle/layout events — seek, ads, fullscreen / theater / resize, live streams, auto-translated tracks, and SPA navigation,
+**When** any of them occur,
+**Then** the strip survives (repositions / re-initializes) without crashing or freezing, per the anchoring/scroll mechanism finalized from the subtitle spike. *(Mechanism source: spike outcome, DD-16.)*
+
+**Given** a YouTube SPA navigation to a new video,
+**When** the URL changes,
+**Then** the strip re-initializes for the new video and does not show the previous video's lines.
+
+---
+
+### Story 7.2: Karaoke Word-Highlight & Transcript Store
+
+As a language learner,
+I want the current word highlighted as it is spoken,
+So that I can follow the audio word by word.
+
+**Acceptance Criteria:**
+
+**Given** auto-generated (ASR / json3 per-word) captions,
+**When** playback advances,
+**Then** the current word is highlighted with a **warm-sand `#ecc79c` pill** as it is spoken (UX-DR-11, UX-DR-13).
+
+**Given** manual captions where per-word timing is unavailable,
+**When** playback advances,
+**Then** the highlight degrades to a **line-level** highlight (AC-73).
+
+**Given** the transcript store,
+**When** the user navigates to a new video,
+**Then** it **drops the previous video's words** and **caps the scroll-back history buffer**, keeping the content script within the **≤50 MB** budget on a 1-hour video with **no visible jank** (performance NFR).
+
+---
+
+### Story 7.3: Three-Layer Fallback Floor (Never Worse Than Native)
+
+As a language learner,
+I want the strip to never leave me worse off than the native captions,
+So that a missing or unusual caption track never gives me a blank or frozen strip.
+
+**Acceptance Criteria:**
+
+**Given** the layered floor **json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions**,
+**When** the strip initializes,
+**Then** the highest available layer is used. *(Implemented: Layer 1 (json3) and Layer 3 (native) ship; the middle **Layer 2 (DOM caption-appearance-time source) is deferred — T-55**. The never-worse-than-native guarantee is fully intact without it: without json3 the floor falls straight through to native, so the strip simply doesn't draw and the viewer keeps YouTube's own captions. Layer 2 is an enhancement — our line-level strip on non-json3 tracks — not a safety layer.)*
+
+**Given** a miss — the caption track was not observed, is not json3, or the video has no captions,
+**When** the strip cannot get live data,
+**Then** the native caption line is **kept or restored** and the strip is **never shown blank or frozen** (AC-74).
+
+**Given** a video with no captions at all,
+**When** capture is attempted,
+**Then** capture is blocked and the **"no subtitles" player notice** (Story 6.1, §4.12) covers it.
+
+**Given** the strip regains live data (e.g. after a seek or a track finally loads),
+**When** data becomes available,
+**Then** the native line is re-hidden and the strip resumes — the switch between layers never leaves both hidden or both shown.
+
+---
+
+### Story 7.4: History Scroll / Click & "Back to Now"
+
+As a language learner,
+I want to scroll or click back through earlier lines and easily return to the live line,
+So that I can re-read what was said without losing my place.
+
+**Acceptance Criteria:**
+
+**Given** the rolling strip,
+**When** I scroll or click an earlier (dimmed) line,
+**Then** I move through the history buffer; clicking a line seeks the player to that line's moment.
+
+**Given** I have scrolled off the live line,
+**When** the strip is no longer on "now",
+**Then** a **"back to now"** control turns to the **blue accent color** (not amber) and, when used, returns the strip to the live line.
+
+**Given** the redesign's low-harm power-feature stance on scroll discovery,
+**Then** the only affordances added are the **dimmed neighbor lines** and **click-a-line-to-seek** — no extra chrome (chevrons / coach text) is added for scrolling.
+
+---
+
+### Story 7.5: Capture-from-Strip & White Control-Bar Pill
+
+As a language learner,
+I want to select a phrase from the strip exactly as from the native line, and to act on the whole current line from the control bar,
+So that the strip is a first-class capture surface.
+
+**Acceptance Criteria:**
+
+**Given** the rolling strip,
+**When** I select a phrase from it,
+**Then** the **capture popup (Story 5.4) opens exactly as it does from the native caption line**, floating over the strip, with the **blue pill acting on the picked fragment** (AC-01, AC-73).
+
+**Given** the **white control-bar pill**,
+**When** I use it,
+**Then** it acts on the **whole current line** (as distinct from the blue fragment pill) (UX-DR-03).
+
+**Given** selection from the strip,
+**Then** the same drag-vs-selection handling and timestamp resolution as native-line capture apply, so capture works reliably from the strip.
+
+**Given** the mockup's voice/microphone button,
+**Then** it is **omitted** from the pills (T-52).

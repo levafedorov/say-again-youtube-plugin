@@ -1,3 +1,4 @@
+> **Historical — promoted into docs/mvp/dd.md (DD-03).** Kept because it is cited from frozen stage docs / story files.
 Updated: 2026-06-07
 
 # Shadow Root & Vue Teleport — Issue and Fix

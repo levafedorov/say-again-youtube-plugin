@@ -1,0 +1,90 @@
+import { test, expect } from './fixtures'
+import { seedCards, makeCard, makeCards, storageSet, backendState, configureBackend } from './helpers'
+
+// Story 3.5 data-loss fix (2026-07-21): the sign-in merge re-uploads local cards on
+// EVERY actual sign-in, not just the first. Without it, cards saved while signed-out —
+// or written outside the outbox (a bulk import, which is how the bug reproduced) — were
+// never re-uploaded on a later sign-in, and the sign-in hydrate (cloud-authoritative)
+// silently wiped them. This drives a REAL sign-in through the auth page.
+test.describe('sign-in merge — no data loss (3.5 fix)', () => {
+  test('an already-merged account re-uploads its local cards on sign-in', async ({ context, extensionId, request }) => {
+    // Mark user-1 already merged → the OLD one-shot merge would short-circuit and skip
+    // the upload. Seed local cards with NO outbox ops (as a bulk import leaves them), so
+    // the only thing that can carry them to the cloud is the re-runnable merge.
+    await storageSet(context, { 'merged-user-ids': ['user-1'] })
+    await seedCards(context, makeCards(3, { translation: 'x', translation_status: 'done', translation_lang: 'es' }))
+
+    const page = await context.newPage()
+    await page.goto(`chrome-extension://${extensionId}/auth.html`)
+    await page.getByPlaceholder('name@email.com').fill('user@example.com')
+    await page.getByPlaceholder('Password').fill('password123')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByRole('heading', { name: "You're in" })).toBeVisible()
+
+    // The re-runnable merge bulk-uploaded the local cards despite the account already
+    // being merged — so the subsequent hydrate can't wipe them.
+    await expect
+      .poll(async () => (await backendState(request)).received.bulk.map((c) => (c as { id: string }).id).sort())
+      .toEqual(['seed-0001', 'seed-0002', 'seed-0003'])
+  })
+})
+
+// 2026-07-22 fix: a free account must never exceed its 100-card limit after a sign-in
+// merge. Before the fix, the bulk-upload path ignored the limit, so "cards already in
+// the cloud" + "incoming local cards" could push a free account past 100. Now the
+// server (mirrored here by the fake backend) keeps existing cloud cards and fills only
+// the remaining free slots with the NEWEST incoming local cards.
+test.describe('sign-in merge — free-account card limit (100)', () => {
+  test('cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    // 60 cards already in the cloud (as if synced from another device), older timestamps.
+    const cloud = Array.from({ length: 60 }, (_, i) =>
+      makeCard(i + 1, {
+        id: `cloud-${String(i + 1).padStart(4, '0')}`,
+        video_id: 'CLOUD',
+        video_title: 'Cloud Video',
+        video_url: 'https://www.youtube.com/watch?v=CLOUD',
+        phrase_text: `cloud phrase ${i + 1}`,
+        created_at: new Date(Date.UTC(2025, 0, 1, 0, 0, i + 1)).toISOString(),
+        translation: 'x',
+        translation_status: 'done',
+        translation_lang: 'es',
+      }),
+    )
+    await configureBackend(request, { cards: cloud })
+
+    // 60 local cards (newer timestamps than the cloud set): seed-0001..seed-0060.
+    await seedCards(context, makeCards(60, { translation: 'x', translation_status: 'done', translation_lang: 'es' }))
+
+    const page = await context.newPage()
+    await page.goto(`chrome-extension://${extensionId}/auth.html`)
+    await page.getByPlaceholder('name@email.com').fill('user@example.com')
+    await page.getByPlaceholder('Password').fill('password123')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByRole('heading', { name: "You're in" })).toBeVisible()
+
+    // The sign-in bulk-upload fires asynchronously; poll the fake backend until the
+    // cloud settles. We assert the CLOUD state (not the local deck) because the
+    // cloud-authoritative down-sync hydrate is alarm-driven and NOT observable in an
+    // e2e window — the cap is applied server-side on the bulk, which IS observable.
+    await expect.poll(async () => (await backendState(request)).cardIds.length).toBe(100)
+
+    const s = await backendState(request)
+    // The client shipped all 60 local cards (newest-first) — the server did the capping.
+    expect(s.received.bulk).toHaveLength(60)
+
+    const cloudIds = new Set(s.cardIds)
+    // All 60 pre-existing cloud cards are kept.
+    expect(cloudIds.has('cloud-0001')).toBe(true)
+    expect(cloudIds.has('cloud-0060')).toBe(true)
+    // The 40 free slots go to the NEWEST local cards (seed-0021..seed-0060).
+    expect(cloudIds.has('seed-0060')).toBe(true) // newest local kept
+    expect(cloudIds.has('seed-0021')).toBe(true) // boundary kept
+    // The 20 oldest local cards did not fit and were never stored in the cloud.
+    expect(cloudIds.has('seed-0020')).toBe(false)
+    expect(cloudIds.has('seed-0001')).toBe(false)
+  })
+})

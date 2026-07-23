@@ -14,14 +14,18 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   // Playwright starts the fake backend before the tests and stops it after, so
-  // the whole suite runs from one command. It listens on :3000 (the port the
-  // extension is built to call); `reuseExistingServer: false` means the run fails
-  // fast if something else already holds :3000 rather than testing against it.
+  // the whole suite runs from one command. It listens on the DEDICATED e2e port
+  // :3100 (the port the e2e build is built to call) — deliberately NOT :3000, so a
+  // real dev backend on :3000 and this harness can run at the same time.
+  // `reuseExistingServer: false` means the run fails fast if something else already
+  // holds :3100 rather than testing against it.
   webServer: {
     // cwd defaults to this config file's directory (e2e/), so the path is
-    // relative to e2e/.
+    // relative to e2e/. FAKE_BACKEND_PORT is passed explicitly (the server also
+    // defaults to 3100) so the port lives in one obvious place.
     command: 'node fake-backend/server.mjs',
-    url: 'http://localhost:3000/__test/health',
+    env: { FAKE_BACKEND_PORT: '3100' },
+    url: 'http://localhost:3100/__test/health',
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',

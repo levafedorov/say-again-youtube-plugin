@@ -28,7 +28,7 @@ const cardsItem = storage.defineItem<StoredCard[]>('local:cards', {
 // when a new mount's read resolved against the pre-write snapshot). See T-29.
 let writeChain: Promise<unknown> = Promise.resolve()
 
-function enqueue(op: () => Promise<void>): Promise<void> {
+function enqueue<T>(op: () => Promise<T>): Promise<T> {
   // Run `op` after the current tail settles (success or failure), then keep the
   // chain alive with a swallowed copy so one failed write can't wedge the queue.
   const run = writeChain.then(op, op)
@@ -75,6 +75,32 @@ export function update(id: string, patch: Partial<StoredCard>): Promise<void> {
 // AC7). The existing cards-repository.watch in App.vue picks up the change.
 export function setAll(cards: StoredCard[]): Promise<void> {
   return enqueue(() => cardsItem.setValue(cards))
+}
+
+// Story 6.3 (AC-67): stamp a just-chosen language onto every card saved before any
+// language was set (translation_lang=null, still pending) — in ONE read-modify-write
+// through the same chain, so it's a single storage event even for many cards (no
+// per-card watch storm racing concurrent add/delete). Status stays pending; the
+// background retry then translates them (it skips null-lang cards but not lang'd ones).
+// No write when nothing matches, so it's a cheap no-op once every card has a language.
+// Returns the cards that were stamped so the caller can up-sync the change to the
+// cloud (a registered user's next hydration would otherwise overwrite the local stamp
+// with the still-null cloud row and the card would be stuck forever).
+export function stampLanguageOnPending(lang: string): Promise<StoredCard[]> {
+  return enqueue(async () => {
+    const cards = await cardsItem.getValue()
+    const stamped: StoredCard[] = []
+    const next = cards.map((c) => {
+      if (c.translation_lang === null && c.translation_status === 'pending') {
+        const updated = { ...c, translation_lang: lang }
+        stamped.push(updated)
+        return updated
+      }
+      return c
+    })
+    if (stamped.length > 0) await cardsItem.setValue(next)
+    return stamped
+  })
 }
 
 // Wraps the defined item's .watch so callers never import wxt/storage directly

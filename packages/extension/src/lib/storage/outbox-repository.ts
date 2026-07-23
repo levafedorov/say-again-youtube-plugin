@@ -50,8 +50,26 @@ export function dequeue(op: OutboxOp): Promise<void> {
   return enqueueWrite(async () => {
     const ops = await outboxItem.getValue()
     if (op.kind === 'create') {
+      // Remove only the create we ACTUALLY sent — matched by the mutable translation
+      // fields, not by id alone. Between the SyncEngine's queue snapshot and this
+      // dequeue, a concurrent retry pass can coalesce a NEWER create for the same id
+      // (same card, now with the finished translation) into the queue. An id-only
+      // filter would wrongly drop that fresh op, so the cloud would keep the
+      // translation-less card and the next hydrate would flip it back to
+      // "Translating…". Matching the translation fields leaves the newer create queued
+      // to be sent on the next pass. (The immutable fields are identical for one id, so
+      // comparing the translation trio uniquely identifies the sent version.)
       await outboxItem.setValue(
-        ops.filter((o) => !(o.kind === 'create' && o.card.id === op.card.id)),
+        ops.filter(
+          (o) =>
+            !(
+              o.kind === 'create' &&
+              o.card.id === op.card.id &&
+              o.card.translation === op.card.translation &&
+              o.card.translation_status === op.card.translation_status &&
+              o.card.translation_lang === op.card.translation_lang
+            ),
+        ),
       )
     } else {
       await outboxItem.setValue(

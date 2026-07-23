@@ -50,6 +50,9 @@ importers:
       '@say-again/shared':
         specifier: workspace:*
         version: link:../shared
+      '@tabler/icons-vue':
+        specifier: ^3.44.0
+        version: 3.44.0(vue@3.5.38(typescript@5.9.3))
       lucide-vue-next:
         specifier: ^0.474.0
         version: 0.474.0(vue@3.5.38(typescript@5.9.3))
@@ -877,6 +880,14 @@ packages:
 
   '@swc/helpers@0.5.23':
     resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
+
+  '@tabler/icons-vue@3.44.0':
+    resolution: {integrity: sha512-mABxdhq3SWo2ZI77w/t0reiOGNim/SEDSlfMT5PeiWA3cZwnZoQUYRiq/X6SgeTaA7LzCTX0IuvQWVf4RWOvsg==}
+    peerDependencies:
+      vue: '>=3.0.1'
+
+  '@tabler/icons@3.44.0':
+    resolution: {integrity: sha512-Wn0AOZG9sg0L+bjfMqq4eNhC6pQjIrk94LvvWYNYkY8KH8wC3YILRzQlrnVJc4FUeMxH/AK97QsYCX35H3LndA==}
 
   '@tanstack/virtual-core@3.17.1':
     resolution: {integrity: sha512-VZyW2Uiml5tmBZwPGrSD3Sz73OxzljQMCmzYHsUTPEuTsERf5xwa+uWb01xEzkz3ZSYTjj8NEb/mKHvgKxyZdA==}
@@ -3347,6 +3358,13 @@ snapshots:
   '@swc/helpers@0.5.23':
     dependencies:
       tslib: 2.8.1
+
+  '@tabler/icons-vue@3.44.0(vue@3.5.38(typescript@5.9.3))':
+    dependencies:
+      '@tabler/icons': 3.44.0
+      vue: 3.5.38(typescript@5.9.3)
+
+  '@tabler/icons@3.44.0': {}
 
   '@tanstack/virtual-core@3.17.1': {}
 

@@ -1,5 +1,28 @@
 # Say Again YouTube Plugin — Claude Instructions
 
+## Карта проекта — где что лежит (читать первым)
+
+Ствол — `main`. Правила процесса — `docs/DEV_RULES.md` (как планируется, ветвится,
+ревьюится и вливается работа); правила документации — `docs/DOC_RULES.md`.
+
+Полная карта документации и таблица владения идентификаторами — `docs/README.md`.
+Короткая версия:
+
+| Что ищешь | Где лежит |
+|---|---|
+| Бизнес-требования | `docs/brs.md` |
+| Требования пользователя / системы (UN, FR, NFR, A, AC) | `docs/mvp/urs.md`, `docs/mvp/srs.md` |
+| Архитектура и дизайн-решения (DD-xx) | `docs/mvp/dd.md` + диаграммы/макеты в `docs/mvp/dd/` |
+| UX-требования и карта макетов (UX-DR-xx) | `docs/mvp/ux.md` |
+| Принятые компромиссы (T-xx) | `docs/mvp/considerations.md` |
+| Известные баги (KI-xx) | `docs/mvp/known-issues.md` |
+| Отложенные долги (DW-xx) | `_bmad-output/implementation-artifacts/deferred-work.md` |
+| Полное видение продукта (не MVP) | `docs/target/` |
+| Эпики и разбивка на истории | `_bmad-output/planning-artifacts/epics.md` |
+| Статусы историй (генерируется, руками не править) | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
+| Журнал решений и истории проекта | `_bmad-output/decision-log.md` |
+| Что покрывают e2e-тесты | `packages/extension/e2e/COVERAGE.md` |
+
 ## MCP Usage Rules
 
 When uncertain how to use a library, framework, or API — **always look it up via MCP before writing code**. Do not rely on training data for API details, config options, or version-specific behavior.
@@ -47,10 +70,10 @@ When uncertain how to use a library, framework, or API — **always look it up v
 - `pnpm --filter @say-again/extension e2e` — прогнать (если расширение уже собрано).
 - `HEADED=1 …` — с видимым браузером. Первый раз: `pnpm --filter @say-again/extension exec playwright install chromium`.
 
-Playwright сам стартует фейк-бэкенд (`e2e/fake-backend/server.mjs`) на `localhost:3000` и сам его гасит.
+Playwright сам стартует фейк-бэкенд (`e2e/fake-backend/server.mjs`) на `localhost:3100` (отдельный порт — НЕ 3000, чтобы e2e и настоящий бэкенд для ручных тестов работали одновременно) и сам его гасит. E2E-сборка (`--mode e2e`) лежит в своей папке `.output/chrome-mv3-e2e` и стучится на 3100; ручная/продакшн-сборка — `.output/chrome-mv3` на 3000. Ничего вручную поднимать/останавливать не надо.
 
 **Правила при работе с этими тестами:**
 - Что какой тест проверяет — смотри `e2e/COVERAGE.md` (таблица «файл → тест → история»). Как устроен харнесс и неочевидные факты — `e2e/README.md`.
 - Каждый новый тест **описывает сценарий** понятным заголовком (что делает пользователь → что должен увидеть), как в существующих спеках.
 - Добавляешь фичу, которая ходит на бэкенд, — добавь эндпоинт в фейк-бэкенд (со скриптуемыми режимами через `/__test/config`) и тест на клиентское поведение.
-- Харнесс покрывает клиентские потоки. Настоящие внешние сервисы (почта Supabase, Google OAuth, реальная оплата/отмена Stripe, RLS) и поломки от смены вёрстки YouTube остаются **ручными/канареечными** — см. `docs/mvp/considerations.md`.
+- Харнесс покрывает клиентские потоки. Настоящие внешние сервисы (почта Supabase, Google OAuth, реальная оплата/отмена Stripe, RLS) и поломки от смены вёрстки YouTube остаются **ручными/канареечными** — см. `docs/mvp/dd.md` (DD-11, включая отложенный план канареечных тестов).

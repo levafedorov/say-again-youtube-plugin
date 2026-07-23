@@ -3,22 +3,36 @@ import { defineConfig } from 'wxt'
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-vue'],
-  // Manifest is a FUNCTION so it is built after .env files are loaded (T-32):
-  // the backend origin in host_permissions is derived from the same
-  // WXT_BACKEND_URL the runtime reads (src/lib/config.ts, same localhost
-  // fallback). A hardcoded origin that drifts from the env var silently blocks
-  // background fetches — no CORS error, just a network failure.
-  manifest: () => {
+  // Run the dev server / HMR on 3001 so `wxt dev` never collides with the dev backend
+  // (tsx on :3000). Does NOT affect BACKEND_URL; this is only WXT's own HMR/reload server.
+  dev: { server: { port: 3001 } },
+  // Per-mode output folders so the e2e build (`--mode e2e`) lands in its OWN dir and
+  // never overwrites the production bundle a human has loaded for manual testing:
+  //   production → .output/chrome-mv3   (unchanged — the manual-testing bundle)
+  //   e2e        → .output/chrome-mv3-e2e
+  //   dev        → .output/chrome-mv3-dev
+  // Together with the e2e build's WXT_BACKEND_URL=:3100, this makes the e2e stack
+  // (fake backend :3100 + chrome-mv3-e2e) fully independent of the dev stack (real
+  // backend :3000 + chrome-mv3) — both run at the same time, no port/folder collision.
+  outDirTemplate: '{{browser}}-mv{{manifestVersion}}{{modeSuffix}}',
+  // Manifest is a FUNCTION so it is built after mode-specific .env files are loaded
+  // (T-32, CI/CD prereq P1): the backend origin in host_permissions is derived from
+  // the same WXT_BACKEND_URL the runtime reads (src/lib/config.ts). A hardcoded origin
+  // that drifts from the env var silently blocks background fetches — no CORS error,
+  // just a network failure. The mode-aware fallback keeps the e2e stack on :3100 and
+  // everything else on :3000 when the env var is absent.
+  manifest: ({ mode }) => {
     const backendOrigin = new URL(
-      import.meta.env.WXT_BACKEND_URL ?? 'http://localhost:3000',
+      import.meta.env.WXT_BACKEND_URL ??
+        (mode === 'e2e' ? 'http://localhost:3100' : 'http://localhost:3000'),
     ).origin
     return {
       name: 'SayAgain',
       description: 'Capture and replay phrases from YouTube subtitles',
       permissions: ['storage', 'alarms', 'identity'],
       // Backend origin added in Story 2.2 (T-31): host_permissions grant lets the
-      // background service-worker fetch POST /translate without a CORS preflight.
-      // Scoped to backend origin only (NFR16); never <all_urls>.
+      // background service-worker fetch the backend without a CORS preflight. Scoped to
+      // the backend origin only (NFR16); never <all_urls>.
       host_permissions: ['*://*.youtube.com/*', `${backendOrigin}/*`],
       browser_specific_settings: {
         gecko: { id: 'say-again@example.com', strict_min_version: '109.0' },

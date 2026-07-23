@@ -1,5 +1,27 @@
 # Say Again YouTube Plugin — Claude Instructions
 
+## Карта проекта — где что лежит (читать первым)
+
+Ствол — `main`. Правила процесса — `docs/DEV_RULES.md` (как планируется, ветвится,
+ревьюится и вливается работа); правила документации — `docs/DOC_RULES.md`.
+
+| Что ищешь | Где лежит |
+|---|---|
+| Бизнес-требования | `docs/brs.md` |
+| Требования пользователя / системы (MVP) | `docs/mvp/urs.md`, `docs/mvp/srs.md` |
+| Архитектура и дизайн-решения (DD-xx) | `docs/mvp/dd.md` + диаграммы в `docs/mvp/dd/` |
+| Принятые компромиссы (T-xx), известные баги | `docs/mvp/considerations.md` |
+| Полное видение продукта (не MVP) | `docs/target/` |
+| Эпики и разбивка на истории | `_bmad-output/planning-artifacts/epics.md` |
+| Статусы историй | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
+| Файлы историй, ретро, отложенная работа | `_bmad-output/implementation-artifacts/` |
+| План реконструкции процесса | `_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md` |
+| Что покрывают e2e-тесты | `packages/extension/e2e/COVERAGE.md` |
+
+Важно: идентификаторы FR-xx / NFR-xx / A-xx / UX-DR-xx пока определены **только** в
+`epics.md` (перенос в `srs.md` — фаза 4 реконструкции). Встретил `NFR13` или `A-17` —
+ищи там.
+
 ## MCP Usage Rules
 
 When uncertain how to use a library, framework, or API — **always look it up via MCP before writing code**. Do not rely on training data for API details, config options, or version-specific behavior.

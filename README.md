@@ -32,7 +32,7 @@ accepted trade-offs). The e2e harness is documented in `packages/extension/e2e/R
 
 ### Prerequisites
 
-- Node.js 18+ and `pnpm`
+- Node.js 24 and `pnpm` 10 (what CI runs; anything recent works for local dev)
 - A Chromium-based browser (Chrome / Edge / Brave). Firefox is a supported target via
   WXT but the primary manual flow is Chromium.
 - Backend secrets (Supabase / Google / Stripe) in `packages/backend/.env`, and the

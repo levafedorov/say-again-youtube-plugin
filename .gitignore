@@ -17,3 +17,6 @@ google-services-key-*.json
 *gcp*.json
 *service-account*.json
 *credentials*.json
+
+# Local scratch (Lev's screenshots for agent review) — never ship
+temp/

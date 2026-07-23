@@ -77,6 +77,16 @@ so that I can re-practice a phrase with its translation without re-capturing or 
 - Verification: typecheck ✓; unit 362/362 ✓; `deck-replay.spec.ts` 4/4 ✓; full e2e suite 131/131 ✓.
 - One e2e iteration: the pending-translation test raced the background retry (echoed translation substring-matched the row) — fixed with `exact: true` + race-tolerant assertions.
 
+## Post-review fix — hydration/ad resilience (2026-07-23)
+
+Manual testing (Lev) surfaced that on a real watch page the cross-video replica **flashed and vanished**: it appeared, then YouTube's hydration (URL churn dropping `?t=`, adding params) and the pre-roll ad each rebuilt the whole content-script app (`wxt:locationchange` → remount), tearing the just-opened card down with the one-shot record already consumed. Two-layer fix (DD-17 updated):
+
+- **`pending-card-replay-latch.ts` (new)** — an in-memory `ReplayLatch` that survives app re-mounts within one document (gone after a full reload). The first mount consumes the storage record and sets the latch; every later remount re-opens the replica from the latch until the user dismisses it. One-shot on a plain reload still holds (latch gone + record consumed).
+- **Ad-aware opener** — `resolvePendingReplay` → `armPendingReplay` polls (`PENDING_REPLAY_POLL_MS`) and opens the card only once the real target video is on screen: `adapter.getCurrentVideoId()` matches, `!adapter.isAdPlaying()`, player present, `document.readyState === 'complete'`. So the card appears **after** the ad, not over it. The one-time replay fires only on the first open (`latch.opened`), so a later remount never yanks playback back.
+- **Latch retirement** — the `selectedPhrase` watcher clears the latch the moment the user dismisses the card (→ null) or captures a different phrase, so it never fights the user.
+- Tests: `pending-card-replay-latch.test.ts` (unit); `deck-replay.spec.ts` gains "the replica survives a hydration remount and appears only AFTER the ad" (simulates the ad via the `ad-showing` class + a `history.replaceState` remount). typecheck ✓, unit 366 ✓, deck-replay 5/5 ✓.
+
 ## Change Log
 
 - 2026-07-23 — Story implemented on `story/8-2-deck-replay-opens-card` (stacked on 8.1); Status → review.
+- 2026-07-23 — Post-review fix: hydration/ad-remount resilience (in-memory latch + ad-aware opener); DD-17/AC-77 updated.

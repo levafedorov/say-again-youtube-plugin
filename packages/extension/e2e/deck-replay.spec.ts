@@ -112,6 +112,50 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     await expect(popup(page)).toHaveCount(0)
   })
 
+  test('the replica survives a hydration remount and appears only AFTER the ad', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await seedCards(context, [
+      makeCard(1, {
+        phrase_text: 'cross video phrase',
+        video_id: 'OTHER_VID',
+        video_url: `https://www.youtube.com/watch?v=OTHER_VID&fixture=${FIXTURE}`,
+        timestamp_seconds: 30,
+        translation: 'перевод через перезагрузку',
+        translation_status: 'done',
+        translation_lang: 'ru',
+      }),
+    ])
+
+    const page = await openWatch(FIXTURE) // a DIFFERENT video
+    await openPanel(page)
+    await page.getByText('cross video phrase').click()
+    await page.waitForURL(/v=OTHER_VID/)
+    await expect(popup(page)).toBeVisible() // opened by the latch on first mount
+
+    // Simulate what YouTube actually does while hydrating: (1) a pre-roll ad starts,
+    // and (2) the watch URL churns — our content script rebuilds the whole app on that
+    // `wxt:locationchange`. The in-memory latch must survive the remount, and the
+    // ad-gate must keep the card hidden until the ad clears.
+    await page.evaluate(() => {
+      document.getElementById('movie_player')!.classList.add('ad-showing')
+      // A history change WXT observes → the content script remounts the Vue app.
+      history.replaceState(null, '', location.pathname + location.search + '&pp=hydrate')
+    })
+    // While the ad is showing, the remounted app must NOT re-open the card.
+    await expect(popup(page)).toHaveCount(0)
+    // Give the ad-aware poll a moment; it must still hold the card back.
+    await page.waitForTimeout(600)
+    await expect(popup(page)).toHaveCount(0)
+
+    // Ad ends → the poll re-opens the replica by itself (no user action, no new nav).
+    await page.evaluate(() => document.getElementById('movie_player')!.classList.remove('ad-showing'))
+    await expect(popup(page)).toBeVisible()
+    await expect(popup(page)).toContainText('перевод через перезагрузку')
+  })
+
   test('a card with a pending translation falls back to the normal translate flow', async ({
     openWatch,
     context,

@@ -103,6 +103,9 @@ export default defineContentScript({
       getOption?: (module: string, option: string, args?: unknown) => unknown
       setOption?: (module: string, option: string, value: unknown) => void
       loadModule?: (module: string) => void
+      // Undocumented: returns the CURRENTLY SELECTED audio track. Shape is
+      // version-unstable, so getCurrentAudioLanguage() below reads it defensively.
+      getAudioTrack?: () => unknown
     }
 
     const getMoviePlayer = (): PlayerApi | null => {
@@ -112,12 +115,115 @@ export default defineContentScript({
       return null
     }
 
-    const pickAsrTrack = (tracklist: CaptionTrack[]): CaptionTrack | undefined => {
+    // --- Detect the language of the CURRENTLY PLAYING audio track ---------------
+    // A multi-audio video (original + dubs) has several ASR caption tracks — one per
+    // audio-track language. We must pick the ASR track whose language MATCHES what the
+    // user is HEARING, otherwise the karaoke strip runs a different language than the
+    // audio. YouTube's audio-track API is undocumented and its object shape drifts
+    // between player versions, so every read below is best-effort and any failure /
+    // unknown shape returns `undefined` — which makes pickAsrTrack fall back to the
+    // previous "first ASR" behavior (single-audio videos are therefore untouched).
+
+    // BCP-47-ish language tag: en, en-US, pt-BR, zh-Hans, ...
+    const LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/
+    // YouTube encodes the language inside opaque ids/xtags as a `lang=xx` segment,
+    // e.g. "251;lang=es-419;..." — pull it out when a clean field isn't present.
+    const langFromXtags = (s: unknown): string | undefined => {
+      if (typeof s !== 'string') return undefined
+      const m = s.match(/[;&]?lang=([a-zA-Z][\w-]*)/)
+      return m?.[1]
+    }
+
+    // Source A: defensively extract a language code from the getAudioTrack() object.
+    const langFromAudioTrackObj = (t: unknown): string | undefined => {
+      if (!t || typeof t !== 'object') return undefined
+      const o = t as Record<string, unknown>
+      for (const k of ['languageCode', 'lang', 'languageName']) {
+        const v = o[k]
+        if (typeof v === 'string' && LANG_RE.test(v)) return v
+      }
+      const fromId = langFromXtags(o.id) ?? langFromXtags(o.xtags)
+      if (fromId) return fromId
+      try {
+        return langFromXtags(JSON.stringify(o))
+      } catch {
+        return undefined
+      }
+    }
+
+    // Source B: fall back to the page-level player response, mapping the audio track to
+    // its caption track. Well-documented shape, but describes the DEFAULT audio track
+    // (fine for "select at start"; we don't chase mid-video audio switches).
+    const audioLangFromInitialResponse = (activeId?: unknown): string | undefined => {
+      try {
+        const r = (window as unknown as { ytInitialPlayerResponse?: Record<string, unknown> })
+          .ytInitialPlayerResponse
+        const renderer = (
+          r?.captions as { playerCaptionsTracklistRenderer?: Record<string, unknown> } | undefined
+        )?.playerCaptionsTracklistRenderer
+        const audio = renderer?.audioTracks as
+          | Array<Record<string, unknown>>
+          | undefined
+        const caps = renderer?.captionTracks as Array<{ languageCode?: string }> | undefined
+        if (!Array.isArray(audio) || !Array.isArray(caps)) return undefined
+        const defaultIdx =
+          typeof renderer?.defaultAudioTrackIndex === 'number'
+            ? (renderer.defaultAudioTrackIndex as number)
+            : 0
+        const at =
+          (activeId != null &&
+            audio.find((a) => a?.id === activeId || a?.audioTrackId === activeId)) ||
+          audio[defaultIdx] ||
+          audio[0]
+        const indices = at?.captionTrackIndices as number[] | undefined
+        const capIdx =
+          indices?.[0] ?? (at?.defaultCaptionTrackIndex as number | undefined)
+        const code = capIdx != null ? caps[capIdx]?.languageCode : undefined
+        return typeof code === 'string' ? code : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    const getCurrentAudioLanguage = (player: PlayerApi): string | undefined => {
+      let track: unknown
+      try {
+        track = player.getAudioTrack?.()
+      } catch {
+        /* ignore — undocumented API */
+      }
+      const direct = langFromAudioTrackObj(track)
+      if (direct) return direct
+      const activeId =
+        track && typeof track === 'object'
+          ? ((track as Record<string, unknown>).id ??
+            (track as Record<string, unknown>).audioTrackId)
+          : undefined
+      return audioLangFromInitialResponse(activeId)
+    }
+
+    const baseLang = (c?: string): string => (c ?? '').toLowerCase().split('-')[0]
+
+    const pickAsrTrack = (
+      tracklist: CaptionTrack[],
+      audioLang?: string,
+    ): CaptionTrack | undefined => {
       if (!Array.isArray(tracklist) || tracklist.length === 0) return undefined
-      // ORIGINAL-language auto-generated track → gives per-word timing (karaoke).
-      const asr = tracklist.find((t) => t?.kind === 'asr')
+      const asr = tracklist.filter((t) => t?.kind === 'asr')
       // No ASR: fall back to the first/default (manual) track — line-level karaoke.
-      return asr ?? tracklist[0]
+      if (asr.length === 0) return tracklist[0]
+      // Single audio (one ASR track): unchanged behavior — don't even read the audio API.
+      if (asr.length === 1) return asr[0]
+      // Multi-audio: prefer the ASR track whose language matches the current audio.
+      if (audioLang) {
+        const want = audioLang.toLowerCase()
+        const exact = asr.find((t) => (t.languageCode ?? '').toLowerCase() === want)
+        if (exact) return exact
+        const base = asr.find((t) => baseLang(t.languageCode) === baseLang(audioLang))
+        if (base) return base
+      }
+      // Audio language unknown or no match → first ASR (previous behavior).
+      return asr[0]
     }
 
     // Bounded retry: at mount the player element may not be upgraded yet, or the
@@ -292,7 +398,15 @@ export default defineContentScript({
         retry()
         return
       }
-      const track = pickAsrTrack(tracklist)
+      // Read the current audio-track language so a multi-audio video selects the ASR
+      // subtitle that matches what the user hears (best-effort; undefined → first ASR).
+      let audioLang: string | undefined
+      try {
+        audioLang = getCurrentAudioLanguage(player)
+      } catch {
+        audioLang = undefined
+      }
+      const track = pickAsrTrack(tracklist, audioLang)
       if (!track) {
         autoEnableInFlight.delete(videoId)
         return

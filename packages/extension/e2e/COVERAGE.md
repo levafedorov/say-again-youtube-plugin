@@ -39,6 +39,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
 | `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 | `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext | The "No subtitles here" player banner and no-subtitles footer state. |
+| `youtube-watch-player-multiaudio.html` | Player + a **scriptable mock** of the caption/audio JS API (`getOption`/`setOption`/`getAudioTrack`), reading its scenario from `window.__SA_E2E` and recording the selected track into `window.__saSelectedTrack` | Auto-enable ASR track selection by audio-track language (`auto-captions.spec.ts`). |
 
 ## Coverage by story
 
@@ -290,6 +291,17 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 | strip › the white control-bar pill offers whole-line controls while the strip is live (7.5) | While the strip draws, the ControlBarPill (Back to now / Play again / Loop) is Teleported into the control bar via the shared useControlBarHost. |
 | strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
 | strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
+
+### Auto-enable captions — ASR track by audio-track language — `auto-captions.spec.ts`
+A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable must pick the ASR subtitle whose language matches the CURRENTLY PLAYING audio track, so the karaoke strip runs the same language the user hears — not just the first ASR. Drives the REAL main-world sniffer against the `youtube-watch-player-multiaudio` mock: a test sets `window.__SA_E2E = { tracks, audio }` (+ optional `ytInitialPlayerResponse`), fires `request-auto-captions` (as App.vue does on mount), and asserts `window.__saSelectedTrack.languageCode`.
+| Test | Verifies |
+|---|---|
+| auto-captions › multi-audio: exact language match | Spanish audio + tracklist [en, es] → the **es** ASR is selected (the old code picked the first, en). |
+| auto-captions › multi-audio: base-language match | en-US audio (no exact entry) matches the plain **en** ASR (`en-US` ↔ `en`). |
+| auto-captions › multi-audio: no match falls back to the first ASR | fr audio with no fr ASR → the first ASR (**en**), never empty. |
+| auto-captions › multi-audio: language from the xtags-style id | No `languageCode` field, only an id carrying `lang=es` → the defensive parse recovers **es**. |
+| auto-captions › multi-audio: source-B fallback via ytInitialPlayerResponse | No usable `getAudioTrack()`; the default audio track maps through `playerCaptionsTracklistRenderer.audioTracks` to the **es** caption track. |
+| auto-captions › single-audio regression | One ASR track + no audio API data → the sole ASR (**en**) is selected unchanged (single-audio videos untouched). |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

@@ -1,10 +1,12 @@
 name: CI
 
+# mvp-code-qa removed from triggers 2026-07-23: the reconstruction made main
+# the only trunk and deleted that branch (docs/DEV_RULES.md §3).
 on:
   push:
-    branches: [main, mvp-code-qa]
+    branches: [main]
   pull_request:
-    branches: [main, mvp-code-qa]
+    branches: [main]
 
 jobs:
   ci:

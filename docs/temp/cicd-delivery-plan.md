@@ -171,9 +171,17 @@ Decision revised 2026-07-22 (Lev: recurring delivery must be one button, no
 manual SQL steps). Migrations follow the official Supabase multi-environment
 flow (docs: Deployment → Managing Environments):
 
-- Migration files live in `supabase/migrations/<timestamp>_<name>.sql`
-  (moved from `packages/backend/migrations/001|002|005_*.sql`; content
-  unchanged, timestamps preserve the original order).
+- Migration files live in `supabase/migrations/<timestamp>_<name>.sql`.
+  The set was completed during the 2026-07-23 audit: the repo had only
+  001/002/005, but the dev DB's migration history also contained
+  003_videos_cards, 003b_cards_fk_index and 004_merge_profile_settings —
+  applied via MCP but never committed. They were recovered verbatim from
+  `supabase_migrations.schema_migrations` (without them the first prod
+  deploy would have created half the schema and then crashed on the
+  cards-cascade migration). File timestamps now equal the dev history
+  versions (except 001, which predates history tracking), and 001 now
+  enables RLS explicitly instead of relying on the platform's ensure_rls
+  event trigger.
 - The deploy workflow runs `supabase link --project-ref <prod>` +
   `supabase db push` **before** building/deploying the image: one button
   ships schema + code, and new code never meets an old schema. `db push`
@@ -182,9 +190,9 @@ flow (docs: Deployment → Managing Environments):
   migrations is a no-op for the DB — including the very first press, which
   bootstraps the empty prod DB with all three files.
 - Per release rule collapses to: merge the migration file, press the button.
-- Caveat: the DEV project got its schema manually before this tooling; if we
-  ever point the CLI at dev, mark existing files as applied first
-  (`supabase migration repair`) instead of re-running them.
+- Caveat: if we ever point the CLI at dev, first mark 001 as applied
+  (`supabase migration repair --status applied 20260601000000`) — it is the
+  only file absent from the dev history; all other filenames already match.
 
 ## 6. CD extension: Chrome Web Store
 

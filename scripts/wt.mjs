@@ -14,7 +14,7 @@
 // `done`: refuses if the worktree is dirty or the branch is not merged into main.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, symlinkSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, copyFileSync, lstatSync, readdirSync } from 'node:fs';
 import { dirname, resolve, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,8 +22,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NAMESPACES = ['story/', 'spike/', 'docs/', 'chore/'];
 const ENV_FILES = ['packages/backend/.env', 'packages/extension/.env'];
 
-const git = (args, opts = {}) =>
-  execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', ...opts }).trim();
+const git = (args, opts = {}) => {
+  const out = execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', ...opts });
+  return typeof out === 'string' ? out.trim() : ''; // stdio:'inherit' yields null
+};
 const fail = (msg) => { console.error(`wt: ${msg}`); process.exit(1); };
 
 const [cmd, branch, ...flags] = process.argv.slice(2);
@@ -52,12 +54,24 @@ if (cmd === 'new') {
     ? ['worktree', 'add', dir, branch]
     : ['worktree', 'add', dir, '-b', branch, 'main'], { stdio: 'inherit', encoding: undefined });
 
-  // Vendored skill library: junction, not copy, not commit (DEV_RULES §1.3).
+  // Vendored skill library: junction per skill, not copy, not commit (DEV_RULES §1.3).
+  // Per-skill (not whole-dir) because the Claude Code harness materializes its own
+  // project skills (doc-checker, doc-rules, …) into a new worktree's .claude/skills
+  // concurrently — we link only what is missing and never fight it.
   const skillsSrc = join(ROOT, '.claude', 'skills');
   if (existsSync(skillsSrc)) {
-    mkdirSync(join(dir, '.claude'), { recursive: true });
-    symlinkSync(skillsSrc, join(dir, '.claude', 'skills'), 'junction');
-    console.log('wt: linked .claude/skills');
+    const skillsDst = join(dir, '.claude', 'skills');
+    mkdirSync(skillsDst, { recursive: true });
+    let linked = 0;
+    for (const entry of readdirSync(skillsSrc)) {
+      const target = join(skillsSrc, entry);
+      const link = join(skillsDst, entry);
+      if (!lstatSync(target).isDirectory()) continue;
+      if (lstatSync(link, { throwIfNoEntry: false })) continue; // harness got there first — fine
+      symlinkSync(target, link, 'junction');
+      linked++;
+    }
+    console.log(`wt: linked ${linked} skills from .claude/skills`);
   }
 
   // Local secrets are gitignored and unrecoverable — carry them over.

@@ -339,7 +339,7 @@ All secrets and environment-specific values are injected as environment variable
 | `SUPABASE_URL` | Supabase project URL (Postgres + Auth via `@supabase/supabase-js`). |
 | `SUPABASE_SECRET_KEY` | Server-side secret key for all data access behind the API (DD-05); never shipped to the client. |
 | `SUPABASE_JWKS_URL` | JWKS endpoint used to verify the session JWT locally on every request (asymmetric keys, §5.2 — T-38; no `SUPABASE_JWT_SECRET`). |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path to the Google Cloud service-account key for Translation (DD-13). |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path to the Google Cloud service-account key for Translation (DD-13). **Optional, not validated at startup** (CI/CD prereq P3): the Google client resolves credentials via ADC — from this var locally, from the attached service account on Cloud Run, where the var is absent. |
 | `GCP_PROJECT_ID` | Google Cloud project hosting the Translation API. |
 | `STRIPE_SECRET_KEY` | Stripe API key for the `stripe` SDK (webhook, status mapping, Customer Portal sessions). |
 | `STRIPE_WEBHOOK_SECRET` | Verifies `POST /webhooks/stripe` signatures (§5.3). |

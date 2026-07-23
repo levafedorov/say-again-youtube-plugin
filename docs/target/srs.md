@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-06-14 | **Status:** Draft
+**Updated:** 2026-07-23 | **Status:** Draft
 
 ---
 
@@ -230,12 +230,11 @@ The system shall expose a user-configurable settings panel accessible from both 
 | Capture mode | Phrase only / With context | Phrase only |
 | Context window | 1–5 sentences before and after | 1 sentence each side |
 | Post-replay behavior | Pause after replay / Continue playing | Continue playing |
-| Hover-to-pause | On / Off | Off |
+| Hover-to-pause | On / Off | On *(default flipped Off→On in the MVP redesign — a moving subtitle can't be selected otherwise; UX-DR-12)* |
 | Daily review limit | 5–100 cards / Unlimited | 20 cards |
 
 - The native language setting controls the target language for all translations displayed in the extension.
-- If no native language is configured, the system shall detect the user's browser language via `navigator.language` and pre-fill it as the suggested native language on first phrase selection. The user must confirm or change it before proceeding.
-- If the detected browser language cannot be mapped to a supported language, the system shall prompt the user to select from the supported language list without a pre-filled suggestion.
+- If no native language is configured, the system shall prompt the user on their first phrase selection to choose the translation language from the supported-language list (searchable, type to filter) before a translation is shown. There is no automatic detection or pre-filled suggestion. *(Corrected 2026-07-23: the earlier `navigator.language` pre-fill was rejected during MVP — the translation language is always chosen by the user, no browser/video language detection; see `docs/mvp/dd.md` §9 and `docs/temp/video-language-detection.md`.)*
 - The context window setting shall only apply when capture mode is set to "With context".
 
 ---
@@ -336,7 +335,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
 | AC-40 | The context window setting is inactive when capture mode is set to "Phrase only". |
-| AC-48 | On first phrase selection with no native language configured, the extension pre-fills the detected browser language and prompts the user to confirm or change it before the phrase card completes. |
+| AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the searchable supported-language list before the phrase card completes; no automatic detection or pre-fill. *(Corrected 2026-07-23 — see §4.10.)* |
 | AC-41 | The session start screen displays the number of cards due today and an editable field for the session card count, pre-filled with the daily review limit setting. |
 | AC-42 | When the daily review limit is reached, the session ends automatically even if more due cards remain. |
 | AC-43 | Upon session completion, a summary screen displays the total cards reviewed and the count of each rating given. |

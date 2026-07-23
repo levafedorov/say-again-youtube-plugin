@@ -162,7 +162,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
 import { SUPPORTED_LANGUAGES, type SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import CapturePopup, {
@@ -207,7 +207,11 @@ import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
 import { useTranslation } from '../../lib/translation/use-translation'
-import type { TranslationSnapshot } from '../../lib/storage/card'
+import type { StoredCard, TranslationSnapshot } from '../../lib/storage/card'
+import {
+  consumePendingCardReplay,
+  setPendingCardReplay,
+} from '../../lib/storage/pending-card-replay-repository'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
@@ -270,7 +274,7 @@ const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
 const authStore = useAuthStore()
-const { translationState, translate, resetTranslation } = useTranslation()
+const { translationState, translate, resetTranslation, presetTranslation } = useTranslation()
 // Worker→content push listener (AC15): the only push in the otherwise-pull model.
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
@@ -444,7 +448,10 @@ function onFirstCaptureHintDismiss() {
 // unavailable" on a failed/offline translate (worker 503) — parity with the MVP card,
 // not a silent blank line; otherwise the translated text.
 const captureTranslationState = computed<CaptureTranslationState>(() => {
-  if (!settingsStore.nativeLanguage) return 'no-language'
+  // Story 8.2 edge: a deck replica carries its stored translation even when no native
+  // language is set NOW — don't let the "Choose language" chip mask it.
+  if (!settingsStore.nativeLanguage && !selectedPhrase.value?.preset?.translation)
+    return 'no-language'
   const status = translationState.value.status
   if (status === 'loading') return 'loading'
   if (status === 'error') return 'error'
@@ -623,18 +630,63 @@ function onCardsRetry(id: string) {
   browser.runtime.sendMessage(msg).catch((err) => console.error('[SayAgain] retry translation failed', err))
 }
 
+// Story 8.2 (FR29): open the capture popup as a REPLICA of a saved card — the same
+// selectedPhrase path as a live capture, with the stored translation carried as a
+// preset (the watcher below shows it with NO translate call, T-59) and the saved
+// (green-check) state. x/y are unused by the popup (it self-centres in the caption
+// layer), so 0/0 is safe for a synthetic phrase.
+function openCardReplica(card: StoredCard) {
+  selectedPhrase.value = {
+    text: card.phrase_text,
+    timestamp: card.timestamp_seconds,
+    x: 0,
+    y: 0,
+    preset: {
+      translation: card.translation_status === 'done' ? card.translation : null,
+      lang: card.translation_lang,
+      cardId: card.id,
+    },
+  }
+}
+
+// Cross-video arrival (DD-17): the player <video> may not be ready the moment the
+// destination page mounts, so retry the one-time replay briefly before giving up.
+// Giving up is benign — the popup is already open and ?t= positioned the video near
+// the moment; the user can press Play again. Stops the moment the user moves on.
+function replayPendingCard(card: StoredCard, attempt = 0) {
+  if (selectedPhrase.value?.preset?.cardId !== card.id) return
+  if (replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) return
+  if (attempt >= 4) return
+  setTimeout(() => replayPendingCard(card, attempt + 1), 500)
+}
+
 // Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
-function onCardsPlay(id: string) {
+// Story 8.2 (AC-76/AC-77): playing a card also reopens it as a capture-popup replica —
+// same video synchronously; cross video through the one-shot storage handoff (DD-17).
+async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    // Same video: replay the saved fragment ONCE, then leave it paused at the end
-    // (redesign #2 — the user resumes). No player video → the same non-blocking notice.
+    // Same video: open the replica, then replay the saved fragment ONCE and leave it
+    // paused at the end (redesign #2 — the user resumes). The replay starts AFTER the
+    // selectedPhrase watcher's flush: its stopLoop() would otherwise kill the
+    // just-started playback. No player video → the same non-blocking notice.
+    openCardReplica(card)
+    await nextTick()
     if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
       uiStore.flash("Couldn't replay — player not found.")
     }
   } else {
+    // Cross video: write the one-shot handoff FIRST — awaited, so the record lands
+    // before the full-reload navigation tears the page down (DD-17). A failed write
+    // still navigates (the old behavior): the video opens at the moment, just without
+    // the auto-opened card.
+    try {
+      await setPendingCardReplay({ cardId: card.id, videoId: card.video_id, setAt: Date.now() })
+    } catch (err) {
+      console.error('[SayAgain] failed to write the pending card replay', err)
+    }
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
   }
 }
@@ -715,17 +767,27 @@ watch(selectedPhrase, (newPhrase) => {
   clearSaveFeedback()
   resetTranslation()
   firstRunLanguageOpen.value = false
-  // New/cleared selection → this phrase is no longer "saved" (reset the green-check state).
-  cardSaved.value = false
+  // New/cleared selection → this phrase is no longer "saved" (reset the green-check
+  // state). A deck replica (Story 8.2) IS the saved card, so it opens already-saved —
+  // the popup shows the green check and its own `saved` guard blocks a duplicate save.
+  cardSaved.value = !!newPhrase?.preset
   // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
   // strip capture. A new native capture leaves this false (only onStripCapture
   // sets it), so the native path's hover behavior is unchanged.
   if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
   // Opening the capture card means the user has learned the select-to-save gesture, so
-  // retire the first-capture coach hint right here — not only on the first save (redesign fix).
-  uiStore.markFirstCaptureHintDone()
-  if (settingsStore.nativeLanguage) {
+  // retire the first-capture coach hint right here — not only on the first save (redesign
+  // fix). A deck replica is NOT that gesture (the card may have synced from another
+  // device), so it leaves the hint alone.
+  if (!newPhrase.preset) uiStore.markFirstCaptureHintDone()
+  if (newPhrase.preset?.translation) {
+    // Story 8.2 (FR29/T-59): a deck replica with a stored translation shows it with NO
+    // translate call — even when its stored language differs from the current native
+    // language. A replica whose translation is still pending (preset.translation null)
+    // falls through to the normal flow below.
+    presetTranslation(newPhrase.preset.translation)
+  } else if (settingsStore.nativeLanguage) {
     // AC 8: language already set — translate immediately, no window
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
   } else if (!uiStore.firstRunLanguagePrompted) {
@@ -809,7 +871,25 @@ onMounted(() => {
   noSubsTimer = setTimeout(() => {
     if (!transcriptStore.captured) noSubsSettled.value = true
   }, NO_SUBS_SETTLE_MS)
-  phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
+  phrasesStore
+    .hydrate()
+    .then(async () => {
+      // Story 8.2 (AC-77, DD-17): a cross-video "play again" left a one-shot handoff
+      // record before its full-reload navigation — consume it (clear-first, videoId +
+      // TTL guarded in the repository) and reopen the card replica. A deleted card or
+      // a mismatched/stale record drops silently — never a spontaneous popup.
+      const rec = await consumePendingCardReplay(mountVideoId)
+      if (!rec) return
+      const card = phrasesStore.cards.find((c) => c.id === rec.cardId)
+      if (!card) return
+      openCardReplica(card)
+      // Same flush discipline as the same-video path: start the replay after the
+      // selectedPhrase watcher ran (its stopLoop() would kill the playback), with a
+      // brief bounded retry while the player <video> finishes appearing.
+      await nextTick()
+      replayPendingCard(card)
+    })
+    .catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
   // translation resolves → watch fires here → store updates → sidebar re-renders
   // reactively without a reload (AC 3, AC 6). Unwatch in onUnmounted.

@@ -67,6 +67,8 @@ intent (Lev)
   - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
   - `spike/<slug>` — throwaway (§8). Messy commits are fine.
   - `docs/<slug>` — documentation-only work.
+  - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
+    CI, tooling, reconstruction phases).
 - **One story = one branch = one worktree = one commit** on merge, `--no-ff`.
   Review fixes stay on the branch.
 - Worktrees live at `../say-again-<branch-slug>`. Created only via `wt new`, never by hand.

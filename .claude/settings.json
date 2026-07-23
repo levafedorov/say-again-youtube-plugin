@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git ls-remote:*)",
+      "Bash(git fetch:*)",
+      "Bash(node scripts/wt.mjs list)",
+      "Bash(node scripts/sprint-index.mjs --check)",
+      "Bash(pnpm typecheck:*)",
+      "Bash(pnpm test:*)",
+      "Bash(pnpm --filter:*)",
+      "Bash(python _bmad/scripts/resolve_customization.py:*)",
+      "Bash(python _bmad/scripts/resolve_config.py:*)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*gcp*.json)",
+      "Read(**/*service-account*.json)",
+      "Read(**/*credentials*.json)",
+      "Read(**/google-services-key-*.json)"
+    ]
+  }
+}

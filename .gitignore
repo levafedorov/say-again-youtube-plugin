@@ -8,6 +8,8 @@ _bmad/config.user.toml
 # .claude: ignore everything EXCEPT the project-authored skills (commit what we
 # author, ignore what we install — the 59 vendored bmad-* skills stay out).
 /.claude/*
+!/.claude/settings.json
+!/.claude/agents
 !/.claude/skills
 /.claude/skills/*
 !/.claude/skills/doc-rules

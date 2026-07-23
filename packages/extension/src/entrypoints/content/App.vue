@@ -31,6 +31,8 @@
         :looping="loopActive"
         :saved="cardSaved"
         :precise-timing="capturePreciseTiming"
+        :words="captureKaraoke?.dispWords ?? null"
+        :karaoke-index="captureKaraokeIndex"
         @play-again="onPlay"
         @loop="toggleLoop"
         @save="onSave"
@@ -185,7 +187,9 @@ import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
+import { phraseKaraoke } from '../../lib/capture/phrase-karaoke'
 import { useLoop } from '../../lib/player-ui/use-loop'
+import { useFragmentKaraoke } from '../../lib/player-ui/use-fragment-karaoke'
 import {
   createMainWorldBodyTimingSource,
   requestBufferedTranscript,
@@ -506,6 +510,26 @@ function toggleLoop() {
   if (!phrase) return
   toggleFragmentLoop(phrase.timestamp, fragmentEndSec(phrase.text, phrase.timestamp))
 }
+
+// Story 8.3 (FR30, AC-78): the captured phrase's per-word karaoke timeline for the
+// in-card sand highlight. A computed, so a deck replica (Story 8.2) that opened
+// BEFORE the destination transcript arrived gains the karaoke the moment the words
+// land. Gated on perWord — a line-level track has no per-word signal (the pure
+// module also guards a degenerate all-equal timeline). All mismatches → undefined →
+// the popup renders the plain phrase (never a misaligned highlight).
+const captureKaraoke = computed(() => {
+  const phrase = selectedPhrase.value
+  if (!phrase || !transcriptStore.perWord) return undefined
+  return phraseKaraoke(phrase.text, transcriptStore.words, phrase.timestamp * 1000)
+})
+// The highlight clock runs only while the fragment is replaying/looping; during the
+// loop's silent gap the player clock rests just before the segment end, so the pill
+// rests on the last word — the shadowing beat. Inactive → −1 (no pill).
+const { karaokeIndex: captureKaraokeIndex } = useFragmentKaraoke(
+  adapter,
+  fragmentPlaybackActive,
+  () => captureKaraoke.value?.startsMs,
+)
 
 // A modal capture surface being open forces the video paused REGARDLESS of the
 // hover-to-pause setting (redesign fix): the capture popup (selectedPhrase) so you can

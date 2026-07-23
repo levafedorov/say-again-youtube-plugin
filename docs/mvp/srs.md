@@ -78,7 +78,7 @@ The system shall detect text selection within the subtitles (the native caption 
 
 - The system shall trigger the capture popup within 500 ms of text selection in an active subtitle.
 - The capture popup shall expose four actions: **Play again (replay), Loop, Save, and Dismiss**. Loop replays the phrase repeatedly until the user stops it.
-- The capture popup's action pill shall be **tinted blue** to tie it visually to the highlighted selection (as distinct from the white control-bar pill that acts on the whole line, §4.13). No text labels are added to the icon buttons beyond the instant hover labels (DD UX-DR-05).
+- The capture popup's action pill shall be **tinted blue** to tie it visually to the highlighted selection (as distinct from the white control-bar pill that acts on the whole line, §4.13). No text labels are added to the icon buttons beyond the instant hover labels (UX-DR-05, `ux.md`).
 - The capture popup shall wrap a long phrase and its translation up to **3 lines** at a fixed width (~330 px).
 - The capture popup shall not obstruct YouTube video controls.
 - The system shall dismiss the capture popup on a single click outside it or on Esc keypress.
@@ -90,7 +90,7 @@ The system shall detect text selection within the subtitles (the native caption 
 - If no native language is set, the capture popup shall still open on selection and let the user save; in place of the translation it shall show a quiet **"Choose language"** chip (not a blocking window). Tapping the chip opens the language picker; the card is saved and its translation filled once a language is chosen (pairs with the "Set language to translate" card state, §4.3).
 
 **Instant hover labels**
-- Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header shall show an **instant styled label below the button on hover**, with the native `title` tooltip kept as the accessibility baseline (DD UX-DR-05).
+- Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header shall show an **instant styled label on hover** — below the button for mid-player surfaces (capture popup), above the button for bottom control-bar surfaces (below again in the narrow placement) per DD-15 — with the native `title` tooltip kept as the accessibility baseline (UX-DR-05, `ux.md`).
 
 **First-capture hint (onboarding)**
 - On first playback, the system shall show a **one-time** first-capture hint — a soft blue coach pill "Select a phrase to save it" with a text-caret icon and an arrow toward the subtitle, gently bobbing — that invites the user to the core capture gesture.
@@ -185,7 +185,7 @@ The system shall expose a user-configurable settings surface accessible while wa
 
 ### 4.12 Player Notices
 
-The system shall show a **banner notice over the player** (top center, styled like YouTube's own notices) for these states, using the shared state color language (DD UX-DR-11):
+The system shall show a **banner notice over the player** (top center, styled like YouTube's own notices) for these states, using the shared state color language (UX-DR-11, `ux.md`):
 
 - **No subtitles** — amber; blocks capture; stays until subtitles are available. Text only, no "turn on CC" button.
 - **Limit reached** — amber, with Go Pro.
@@ -196,13 +196,13 @@ The system shall show a **banner notice over the player** (top center, styled li
 
 ### 4.13 Rolling Subtitles & Karaoke
 
-The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The exact strip anchoring/scroll mechanism (how the strip sits under the header and scrolls with the player) is **to be finalized from the subtitle spike outcome** (see DD); the requirements below are surface-neutral.
+The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The strip anchoring/scroll mechanism is **finalized and shipped — defined in DD-16** (own shadow host inside `#movie_player`, finalized from the spike outcome); the requirements below are surface-neutral.
 
 - **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
 - **Karaoke word-highlight.** On auto-generated (ASR) captions the current word shall be highlighted (warm-sand `#ecc79c` pill) as it is spoken. On manual captions, per-word timing may be unavailable; the system shall degrade to a **line-level** highlight.
 - **Capture from the strip.** Selecting a phrase from the rolling strip shall open the capture popup exactly as selecting from the native caption line does (§4.1). The capture popup floats over the strip.
 - **Whole-line shadowing.** A **white control-bar pill** shall act on the whole current line (as distinct from the blue capture-popup pill that acts on a picked fragment).
-- **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → line-level strip from caption appearance time → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`). A no-captions video is covered by the "no subtitles" player notice (§4.12).
+- **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`); the study's middle layer — a line-level strip from caption appearance time — is a **deferred enhancement, not a safety layer** (T-55, DD-16): without json3 the user simply sees YouTube's normal captions. A no-captions video is covered by the "no subtitles" player notice (§4.12).
 
 ---
 
@@ -281,7 +281,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-68 | The player banner shows the no-subtitles / limit / offline / saved states with the correct color; the "saved" banner auto-hides after ~2 s; the no-subtitles banner is text-only (no "turn on CC" button). |
 | AC-69 | The cards panel slides in over the video (and over page recommendations on a full watch page), takes no permanent layout space, and is opened/closed from a control-bar Cards button that shows the card count. |
 | AC-70 | The cards-panel footer status follows the priority limit → no-subtitles → offline. |
-| AC-71 | Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header show an instant styled label below the button on hover, with the native `title` tooltip kept as the accessibility baseline. |
+| AC-71 | Icon buttons in the capture popup pill, the control-bar pill, and the cards-panel header show an instant styled label on hover — below the button on mid-player surfaces, above it on the bottom control bar (below in the narrow placement, DD-15) — with the native `title` tooltip kept as the accessibility baseline. |
 | AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
 | AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
 | AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |
@@ -331,7 +331,7 @@ Derived/architectural requirements established during solutioning. This register
 
 - **A-01:** Use WXT as the extension builder targeting MV3 (Chrome) and Firefox from one codebase, with shadow-root UI helper; Vue 3 + Pinia + TypeScript for the extension package.
 - **A-02:** Use Reka UI (v2.x) as unstyled headless primitives (Switch, language selector, confirmation dialog, first-run modal) for behavior and accessibility only; CSS Modules injected into the shadow root for all styling — no utility framework.
-- **A-03:** No component in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (capture popup, first-run prompt, delete confirmation) must be rendered inline inside the full-viewport shadow host using `position: fixed` with viewport coordinates. (See dd.md DD-03; the control-bar hover label stayed inline per DD-15 (b).)
+- **A-03:** No content leaves plugin-owned containers: portalling to `document.body` or any DOM the plugin does not own is forbidden. The one sanctioned `<Teleport>` pattern is teleporting into the plugin's *own* caption-layer / control-bar shadow hosts inside `#movie_player` — the rolling strip, capture popup, player banner, first-capture hint, and settings/first-run windows all mount this way (see dd.md DD-03; the control-bar hover label stayed inline per DD-15 (b)). *(Corrected 2026-07-23: the original blanket Teleport ban with all overlays inline in the full-viewport host predates the caption-layer hosts; DD-03 defines the current rule.)*
 - **A-04:** Monorepo with pnpm workspaces: packages/extension, packages/backend, packages/shared. Shared TypeScript types for the API contract; if the backend changes and the extension is not updated the compiler catches it.
 - **A-05:** Node.js 24 + Hono backend service is the single API the extension calls. It handles all networked operations: auth, card sync, translation, Stripe webhook, billing-portal session creation.
 - **A-06:** Request validation in the backend uses Zod 4 Mini, imported from **`zod/mini`** (standalone `zod@4`); schemas live in packages/shared and are imported by both packages. Types are derived from schemas — one definition for both runtime validation and static types. *(Corrected 2026-07-23: the earlier `zod/v4-mini` import path was superseded by the standalone Zod 4 package's `zod/mini`.)*

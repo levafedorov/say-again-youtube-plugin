@@ -210,8 +210,8 @@ const props = withDefaults(
 
 // Field values are OWNED BY THE PARENT (the auth entrypoint) via v-model, so the
 // existing Epic 3 handlers keep the logic verbatim; this component only renders and
-// two-way-binds them. All default to '' so the redesign-preview (which binds none)
-// still renders uncontrolled-looking empty fields.
+// two-way-binds them. All default to '' so a host that binds none of them still
+// renders uncontrolled-looking empty fields.
 const email = defineModel<string>('email', { default: '' })
 const password = defineModel<string>('password', { default: '' })
 const confirmPassword = defineModel<string>('confirmPassword', { default: '' })

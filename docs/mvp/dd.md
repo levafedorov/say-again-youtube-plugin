@@ -135,6 +135,10 @@ Two sign-in methods are offered, both via Supabase Auth:
 **Anchoring (finalized from the spike, shipped in Epics 5–7):** the strip renders in its **own shadow host inside `#movie_player`** (never mutating YouTube's nodes), through the shared caption-layer host (`use-caption-layer-host.ts` — also used by the capture popup and player banner) with copied CSS and `MutationObserver` re-attach; it survives seek, fullscreen/theater/resize, and SPA navigation. The strip's interactive zone is confined to the text width (the band beside the text is click-through). The transcript store drops the previous video's words on navigation and caps the scroll-back history buffer (40k words / 5k cues — memory NFR; DOM virtualization stays deferred, T-54).
 **Rationale:** the timing data already exists in memory (the json3 parse behind the replay head-start); the risk was lifecycle/layout and the missing-track case, not the timing math — the shipped host mechanism plus the fallback floor address both, per `docs/temp/rolling-subtitles-feasibility.md`.
 
+### DD-17 — One-shot reload-surviving handoff for cross-video deck replay
+**Decision:** Cross-video "play again" from the cards panel keeps the full-page reload (`window.location.href` with `?t=`, T-10) and passes the "reopen this card" intent through a **one-shot `browser.storage.local` record** — `local:pendingCardReplay` `{ cardId, videoId, setAt }` — written (and awaited) immediately before navigation and consumed on content-script mount. Consumption is **clear-first**: the record is deleted before any checks, so it can never fire twice; it is then honored only when its `videoId` matches the mounted video and it is younger than a short TTL (2 minutes) — otherwise it is silently dropped. On the destination, the popup is prefilled from the stored card through the **same `SelectedPhrase` path as a live capture**, extended with an optional `preset` (stored translation + language + card id): the single `selectedPhrase` watcher in `content/App.vue` remains the only place that decides translate-vs-preset (one enforcement boundary), and `CapturePopup` stays presentational.
+**Rationale:** the in-memory one-shot intent pattern (`pending-upgrade.ts`) does not survive a full reload, and `?t=` alone can only position the video — it cannot open UI. A storage one-shot mirrors the existing `local:*` repository pattern, survives the reload, and its clear-first + videoId + TTL guards make a stale or mismatched record harmless: a plain reload never spontaneously opens a card (AC-77).
+
 ---
 
 ## 4. Frontend Design
@@ -251,10 +255,10 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
 
 ### 4.10 UX Design Requirements (redesign)
 
-The UX Design Requirements **UX-DR-01…UX-DR-13** are defined in `docs/mvp/ux.md` (one
+The UX Design Requirements **UX-DR-01…UX-DR-16** are defined in `docs/mvp/ux.md` (one
 definition site), together with the mockup inventory and the "what to look at" map that
 used to live in `dd/MOCKUPS-MAP.md`. They complement the technical decisions
-(DD-01…DD-16) and the system features (SRS §4).
+(DD-01…DD-17) and the system features (SRS §4).
 
 **Theme:** anything over the dark video (player, subtitles, pills, capture popup, in-player cards) is always dark and does not switch theme. A light/dark theme toggle for page-level surfaces (the page-level cards panel, dashboard) is **out of this pass** (T-51).
 

@@ -1,0 +1,40 @@
+# Team override for bmad-code-review (committed — applies to everyone).
+# Merges over the skill's customize.toml per BMad rules:
+#   persistent_facts (array): append • on_complete (scalar): override wins.
+# Process law: docs/DEV_RULES.md. Origin of branch-per-story: Epic 1 retrospective
+# (_bmad-output/implementation-artifacts/epic-1-retro-2026-06-21.md).
+
+[workflow]
+
+persistent_facts = [
+  """
+  Branch-per-story (DEV_RULES sections 3 and 9): each story is reviewed on its
+  own branch `story/<story_key>` — the branch name is exactly the sprint key,
+  no abbreviations. The diff base is the trunk `main` (NOT any other branch).
+  All review-fix commits stay on the story branch.
+  """,
+  """
+  Finding disposition (DEV_RULES section 9): every finding ends in exactly one
+  of — fixed on this branch, a DW-xx entry in
+  _bmad-output/implementation-artifacts/deferred-work.md, a KI-xx known issue,
+  or dismissed with a written reason. Nothing is left implicit.
+  """,
+]
+
+on_complete = """
+Branch-per-story close-out (DEV_RULES sections 3, 6 and 9):
+If the review outcome is Approved / closed AND every fix action item is resolved:
+1. Set the story file's `Status:` line to `done` (on the story branch, part of
+   the final commit).
+2. Merge the story branch into the trunk: from a worktree with `main` checked
+   out and clean, `git merge --no-ff story/<story_key>`. This merge IS what
+   marks the story done.
+3. On `main`, refresh the status index: `node scripts/sprint-index.mjs` (or a
+   hand edit of sprint-status.yaml until that script exists).
+4. Prune: `node scripts/wt.mjs done story/<story_key>` removes the story
+   worktree (if any) and deletes the branch locally and on origin. Pruning is
+   part of merging, not "later".
+Do NOT push unless the user explicitly asks.
+If the outcome is Changes Requested / Blocked, do NOT merge — leave the story
+branch in place for fixes (re-run dev-story on it, then review again).
+"""

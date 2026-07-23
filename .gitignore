@@ -2,7 +2,9 @@ node_modules
 .agents/
 .output
 .wxt
-/_bmad
+# BMAD engine config, our custom overrides and scripts are SOURCE — committed.
+# Personal settings stay out (see also _bmad/custom/.gitignore for *.user.toml).
+_bmad/config.user.toml
 /.claude
 packages/*/dist
 

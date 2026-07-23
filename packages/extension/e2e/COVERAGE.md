@@ -291,6 +291,15 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 | strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
 | strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
 
+### Story 9.1 — theme follows YouTube — `theme.spec.ts`
+YouTube marks dark mode with the `dark` attribute on `<html>`; the snapshot pages ship WITHOUT it, so the harness default is exactly YouTube's light mode. Tests flip the attribute via `page.evaluate` — the same signal a real theme switch produces (no reload; the extension's MutationObserver reacts live). Colors are asserted as computed values of the shared `--sa-*` tokens (`theme-tokens.css`): panel `#181818` dark / `#fff` light, settings sheet `#202020`.
+| Test | Verifies |
+|---|---|
+| theme › no dark attribute → the cards panel renders light (AC-79) | Default (light) page: the open panel's deck computes `data-sa-theme="light"`, white background, near-black text. |
+| theme › html[dark] set before opening → the cards panel renders dark (AC-79) | With `html[dark]`, the panel opens in the dark palette — no regression vs the pre-theme look. |
+| theme › flipping YouTube theme re-colors the OPEN panel live, both ways (AC-79) | Toggling the attribute with the panel open re-colors it in place (light→dark→light), proving the MutationObserver path — no remount. |
+| theme › the settings window over the player stays dark in light theme (AC-80) | On a light page, the watch-page settings sheet keeps the dark palette (`data-sa-theme="dark"` hard-bound — over-video surfaces never theme). |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |

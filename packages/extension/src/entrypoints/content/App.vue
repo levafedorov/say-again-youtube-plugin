@@ -66,7 +66,12 @@
          both wired to the settings store so changes apply instantly (AC-38) and persist
          (AC-39). Offline (registered) → read-only + "Not synced" footer (Story 3.7). -->
     <Teleport v-if="popupMountEl && settingsWindowOpen" :to="popupMountEl">
+      <!-- data-sa-theme="dark" (hard, not the live theme): on the watch page the
+           settings window sits OVER the dark player, and over-video surfaces never
+           theme (SRS §4.15, AC-80) — like YouTube's own player menus. The dashboard
+           renders the same window with the live theme instead (Story 9.2). -->
       <SettingsWindow
+        data-sa-theme="dark"
         :open="settingsWindowOpen"
         :native-language-code="settingsStore.nativeLanguage"
         :hover-to-pause="settingsStore.hoverToPause"
@@ -132,7 +137,9 @@
       :enter-from-class="$style.slideHidden"
       :leave-to-class="$style.slideHidden"
     >
-      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide">
+      <!-- data-sa-theme drives the shared --sa-* tokens (DD-18): the panel is a
+           page-level surface, so it follows YouTube's live theme (AC-79). -->
+      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
         <CardsPanel
           :account="cardsAccount"
           :cards="cardsPanelCards"
@@ -172,6 +179,11 @@ import FirstRunLanguageWindow, {
   type LanguageOption,
 } from '../../components/redesign/FirstRunLanguageWindow.vue'
 import SettingsWindow from '../../components/redesign/SettingsWindow.vue'
+// Shared theme tokens (DD-18) — one plain-CSS definition site for the --sa-*
+// palette. Imported once here; WXT injects it into the say-again-ui shadow root
+// and the caption-layer hosts copy it into theirs (readMainShadowCss).
+import '../../lib/theme/theme-tokens.css'
+import { useYouTubeTheme } from '../../lib/theme/use-youtube-theme'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
 import CardsPanel, {
   type CardsPanelCard,
@@ -266,6 +278,8 @@ function applyRetryState(state: TranslationRetryState) {
   stalledIds.value = next
 }
 const adapter = new YouTubePlayerAdapter()
+// Live YouTube theme ('dark' | 'light') for the page-level surfaces (DD-18).
+const { theme: youTubeTheme } = useYouTubeTheme()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()

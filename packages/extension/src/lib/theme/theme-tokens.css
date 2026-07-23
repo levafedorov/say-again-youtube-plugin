@@ -1,0 +1,96 @@
+/* Shared theme tokens (DD-18, SRS §4.15) — the ONE definition site for every
+   theme-dependent color on the page-level surfaces (CardsPanel, SettingsWindow,
+   dashboard). Components consume var(--sa-*) only; no per-component palettes.
+
+   How it reaches every surface: this file is part of the content-entry CSS
+   bundle, so WXT injects it into the main `say-again-ui` shadow root, and the
+   caption-layer hosts copy that same CSS into their own shadow roots
+   (use-caption-layer-host.ts readMainShadowCss) — one stylesheet, all roots.
+
+   Dark values are declared on :host as well, so any component inside a plugin
+   shadow root sees the dark palette even with no [data-sa-theme] ancestor
+   (over-video surfaces, previews). Themed surfaces bind an explicit
+   data-sa-theme="dark" | "light" on their own root element (never absent):
+   ancestor selectors cannot cross shadow/teleport boundaries, per-root
+   attributes can (DD-18).
+
+   Dark = the shipped palette (minimal-design-deck.html). Light = the mockup
+   light palettes (fullpage-mockup/dashboard: #fff / #e5e5e5 / #f2f2f2 /
+   #0f0f0f / #606060) + derived values for the greys the mockups don't define —
+   the derived set is subject to Lev's live visual review (Story 9.1).
+   State colors (amber attention, green success, warm-sand karaoke) are theme-
+   invariant (UX-DR-11) except the amber TEXT tint, which needs a darker tone
+   to stay readable on white. */
+
+:host,
+[data-sa-theme] {
+  /* surfaces */
+  --sa-bg: #181818; /* panel background */
+  --sa-sheet-bg: #202020; /* settings sheet */
+  --sa-menu-bg: #222; /* dropdown menu */
+  --sa-input-bg: #161616; /* search box */
+  --sa-card-hover: #242424; /* card row hover */
+  --sa-row-hover: #2a2a2a; /* menu/settings/list row hover */
+
+  /* accent */
+  --sa-accent: #3ea6ff; /* identical in both themes */
+  --sa-accent-soft: #8cc8ff; /* soft accent (Go Pro, set-language) */
+
+  /* text */
+  --sa-text: #fff; /* primary text */
+  --sa-text-strong: #eee; /* row/menu-item text */
+  --sa-text-2: #8a8a8a; /* secondary (translations, pending) */
+  --sa-text-3: #777; /* tertiary (placeholders, english names) */
+  --sa-meta: #6a6a6a; /* card meta line */
+  --sa-soft-text: #cfcfcf; /* empty-state/footer first lines */
+
+  /* icons & muted */
+  --sa-icon: #888;
+  --sa-icon-hover: #bbb;
+  --sa-muted: #9a9a9a; /* footer notes, loaders */
+  --sa-empty-icon: #5a5a5a;
+
+  /* lines */
+  --sa-border: #333;
+  --sa-sep: #3a3a3a;
+  --sa-foot-border: #2c2c2c;
+
+  /* controls */
+  --sa-switch-off: #444;
+
+  /* state colors (theme-invariant except the amber text tint) */
+  --sa-amber: #e0a030;
+  --sa-amber-text: #e0c48a;
+}
+
+[data-sa-theme='light'] {
+  --sa-bg: #fff;
+  --sa-sheet-bg: #fff;
+  --sa-menu-bg: #fff;
+  --sa-input-bg: #f2f2f2;
+  --sa-card-hover: #f2f2f2;
+  --sa-row-hover: #f2f2f2;
+
+  /* #8cc8ff is illegible on white — soft accent collapses to the plain accent. */
+  --sa-accent-soft: #3ea6ff;
+
+  --sa-text: #0f0f0f;
+  --sa-text-strong: #0f0f0f;
+  --sa-text-2: #606060;
+  --sa-text-3: #808080;
+  --sa-meta: #909090;
+  --sa-soft-text: #404040;
+
+  --sa-icon: #606060;
+  --sa-icon-hover: #0f0f0f;
+  --sa-muted: #606060;
+  --sa-empty-icon: #c0c0c0;
+
+  --sa-border: #e5e5e5;
+  --sa-sep: #e5e5e5;
+  --sa-foot-border: #e5e5e5;
+
+  --sa-switch-off: #ccc;
+
+  --sa-amber-text: #b07d10;
+}

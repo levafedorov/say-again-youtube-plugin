@@ -1,10 +1,13 @@
 <template>
   <!-- Redesign "Cards" panel — PRESENTATIONAL ONLY. Driven entirely by props,
        communicates via typed emits. No store reads, no backend, no hydrate().
-       Visual target: docs/mvp/dd/minimal-design-deck.html. Palette lives as local
-       CSS custom properties on .deck (the extension has no shared token system).
-       Icons: @tabler/icons-vue — the redesign standard, matching the wireframes
-       (the mockup's Tabler CDN is blocked in the extension, so we bundle it). -->
+       Visual target: docs/mvp/dd/minimal-design-deck.html. Colors come from the
+       shared --sa-* theme tokens (lib/theme/theme-tokens.css, DD-18): the container
+       binds data-sa-theme="dark" | "light" on an ancestor (or this root) and the
+       panel re-colors with YouTube's theme; with no attribute the tokens' :host
+       defaults keep it dark. Icons: @tabler/icons-vue — the redesign standard,
+       matching the wireframes (the mockup's Tabler CDN is blocked in the
+       extension, so we bundle it). -->
   <div :class="$style.deck">
     <!-- ---------- header ---------- -->
     <div :class="$style.dhead">
@@ -394,22 +397,12 @@ onUnmounted(() => {
 
 <style module>
 .deck {
-  /* Palette (from minimal-design-deck.html) — local tokens, no global system. */
-  --bg: #181818;
-  --accent: #3ea6ff;
-  --accent-soft: #8cc8ff;
-  --icon: #888;
-  --text: #fff;
-  --card-hover: #242424;
-  --menu-bg: #222;
-  --border: #333;
-  --sep: #3a3a3a;
-
+  /* Colors: shared --sa-* tokens only (theme-tokens.css, DD-18) — no local palette. */
   position: relative;
   box-sizing: border-box;
   width: 300px;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--sa-bg);
+  color: var(--sa-text);
   border-radius: 12px;
   padding: 14px;
   display: flex;
@@ -427,12 +420,12 @@ onUnmounted(() => {
 }
 
 .brandIcon {
-  color: var(--text);
+  color: var(--sa-text);
 }
 
 .title {
   font-size: 14px;
-  color: var(--text);
+  color: var(--sa-text);
   font-weight: 500;
 }
 
@@ -445,19 +438,19 @@ onUnmounted(() => {
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--icon);
+  color: var(--sa-icon);
   display: flex;
   align-items: center;
   padding: 0;
 }
 
 .hbtn:hover {
-  color: #bbb;
+  color: var(--sa-icon-hover);
 }
 
 .hbtnOn,
 .hbtnOn:hover {
-  color: var(--accent);
+  color: var(--sa-accent);
 }
 
 /* Instant hover label (UX risk 2.1) — styled tooltip below the button, not the
@@ -486,7 +479,7 @@ onUnmounted(() => {
 
 .guest {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--sa-accent);
   font-size: 12px;
   background: none;
   border: none;
@@ -512,7 +505,7 @@ onUnmounted(() => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--sa-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -528,15 +521,15 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #9a9a9a;
+  color: var(--sa-muted);
 }
 
 .menu {
   position: absolute;
   top: 34px;
   right: 0;
-  background: var(--menu-bg);
-  border: 0.5px solid var(--border);
+  background: var(--sa-menu-bg);
+  border: 0.5px solid var(--sa-border);
   border-radius: 10px;
   padding: 5px;
   min-width: 180px;
@@ -555,27 +548,27 @@ onUnmounted(() => {
   gap: 9px;
   padding: 8px 10px;
   border-radius: 7px;
-  color: #eee;
+  color: var(--sa-text-strong);
   font-size: 13px;
 }
 
 .mi:hover {
-  background: #2d2d2d;
+  background: var(--sa-row-hover);
 }
 
 .miAccent {
-  color: var(--accent-soft);
+  color: var(--sa-accent-soft);
 }
 
 .menuEmail {
   padding: 8px 10px 6px;
   font-size: 11px;
-  color: var(--icon);
+  color: var(--sa-icon);
 }
 
 .msep {
   height: 0.5px;
-  background: var(--sep);
+  background: var(--sa-sep);
   margin: 4px 6px;
 }
 
@@ -610,11 +603,11 @@ onUnmounted(() => {
 }
 
 .card:hover {
-  background: var(--card-hover);
+  background: var(--sa-card-hover);
 }
 
 .cardIcon {
-  color: var(--icon);
+  color: var(--sa-icon);
   margin-top: 2px;
   flex-shrink: 0;
 }
@@ -627,21 +620,21 @@ onUnmounted(() => {
 .p1 {
   margin: 0;
   font-size: 12px;
-  color: var(--text);
+  color: var(--sa-text);
   line-height: 1.35;
 }
 
 .p2 {
   margin: 3px 0 0;
   font-size: 11px;
-  color: #8a8a8a;
+  color: var(--sa-text-2);
   line-height: 1.35;
 }
 
 .meta {
   margin: 3px 0 0;
   font-size: 10px;
-  color: #6a6a6a;
+  color: var(--sa-meta);
   display: flex;
   align-items: flex-start;
   gap: 4px;
@@ -679,7 +672,7 @@ onUnmounted(() => {
 .pending {
   margin: 3px 0 0;
   font-size: 11px;
-  color: #8a8a8a;
+  color: var(--sa-text-2);
   display: flex;
   align-items: flex-start;
   gap: 5px;
@@ -687,7 +680,7 @@ onUnmounted(() => {
 
 .spin {
   animation: spin 0.9s linear infinite;
-  color: #8a8a8a;
+  color: var(--sa-text-2);
   margin-top: 1px;
 }
 
@@ -700,7 +693,7 @@ onUnmounted(() => {
 .setLang {
   margin: 3px 0 0;
   font-size: 11px;
-  color: var(--accent-soft);
+  color: var(--sa-accent-soft);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -711,7 +704,7 @@ onUnmounted(() => {
 .failed {
   margin: 3px 0 0;
   font-size: 11px;
-  color: #e0a030;
+  color: var(--sa-amber);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -721,7 +714,7 @@ onUnmounted(() => {
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--accent);
+  color: var(--sa-accent);
   font-size: 11px;
   padding: 0;
   margin-left: 2px;
@@ -736,7 +729,7 @@ onUnmounted(() => {
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--icon);
+  color: var(--sa-icon);
   padding: 0;
   margin-top: 2px;
   opacity: 0;
@@ -748,7 +741,7 @@ onUnmounted(() => {
 }
 
 .cardDelete:hover {
-  color: #fff;
+  color: var(--sa-text);
 }
 
 /* ---------- empty ---------- */
@@ -763,20 +756,20 @@ onUnmounted(() => {
 }
 
 .emptyIcon {
-  color: #5a5a5a;
+  color: var(--sa-empty-icon);
   margin-bottom: 12px;
 }
 
 .emptyL1 {
   margin: 0;
   font-size: 13px;
-  color: #cfcfcf;
+  color: var(--sa-soft-text);
 }
 
 .emptyL2 {
   margin: 6px 0 0;
   font-size: 11px;
-  color: var(--icon);
+  color: var(--sa-icon);
   line-height: 1.5;
   max-width: 210px;
 }
@@ -785,7 +778,7 @@ onUnmounted(() => {
 .foot {
   margin-top: 10px;
   padding-top: 9px;
-  border-top: 0.5px solid #2c2c2c;
+  border-top: 0.5px solid var(--sa-foot-border);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -794,12 +787,12 @@ onUnmounted(() => {
 
 .count {
   font-size: 11px;
-  color: var(--icon);
+  color: var(--sa-icon);
 }
 
 .footNote {
   font-size: 11px;
-  color: #9a9a9a;
+  color: var(--sa-muted);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -810,7 +803,7 @@ onUnmounted(() => {
   border: none;
   cursor: pointer;
   font-size: 11px;
-  color: var(--accent-soft);
+  color: var(--sa-accent-soft);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -818,11 +811,11 @@ onUnmounted(() => {
 }
 
 .limitIcon {
-  color: #e0a030;
+  color: var(--sa-amber);
 }
 
 .limitText {
   font-size: 11px;
-  color: #e0c48a;
+  color: var(--sa-amber-text);
 }
 </style>

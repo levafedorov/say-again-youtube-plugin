@@ -34,7 +34,7 @@ Per DEV_RULES §2, this document **defines no requirements — it cites them**. 
 - **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
 - **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
-- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-15** (redesign) — `docs/mvp/ux.md`.
+- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-18** (redesign) — `docs/mvp/ux.md`.
 - **UN-xx** (user needs) — `docs/mvp/urs.md`.
 - **DD-xx** (design decisions) — `docs/mvp/dd.md`.
 - **T-xx** (trade-offs/deferrals) — `docs/mvp/considerations.md`.
@@ -94,7 +94,7 @@ Source of truth: SRS §4.1/§4.1a/§4.3/§4.8/§4.10/§4.12/§4.13 and §6 (AC-4
 
 ### Redesign deferrals (stay OUT — considerations T-52…T-53)
 
-Defined in `docs/mvp/considerations.md`: T-52 (microphone / speak-aloud practice — the mockup's voice button is omitted from the pills), T-53 (automatic looping / timing calibration — Loop ships as a plain button). *(T-50 (dashboard) and T-51 (theme) were closed 2026-07-23 and became Epic 8.)*
+Defined in `docs/mvp/considerations.md`: T-52 (microphone / speak-aloud practice — the mockup's voice button is omitted from the pills), T-53 (automatic looping / timing calibration — Loop ships as a plain button). *(T-50 (dashboard) and T-51 (theme) were closed 2026-07-23 and became Epic 9.)*
 
 ### Redesign requirement → epic coverage
 
@@ -143,9 +143,10 @@ The over-video informational and onboarding surfaces plus the restyled standalon
 The plugin's own rolling subtitle strip replaces the native caption line — current line sharp, neighbors dimmed, per-word karaoke following the audio, scroll-back history with a "back to now" control, and capture directly from the strip — all on the mandatory 3-layer fallback floor that is never worse than native, rendered in our own overlay under the masthead without injecting into the player DOM.
 **Requirements covered:** UX-DR-03 (white pill), UX-DR-11 (warm-sand), UX-DR-13; DD-16; SRS §4.13; AC-01 (strip), AC-73, AC-74; UN-59.
 
-### Epic 8: Theme Following & Dashboard
+### Epic 9: Theme Following & Dashboard
 The extension's page-level surfaces automatically match YouTube's light/dark theme (no toggle of our own), and the cards collection becomes reachable from YouTube pages with no video open — a right-edge tab with a compact count slides the cards panel in over the home feed, search, or a channel page.
-**Requirements covered:** UN-60, UN-61; UX-DR-14, UX-DR-15; DD-17, DD-18; SRS §4.14, §4.15; AC-75, AC-76, AC-77, AC-78, AC-79.
+**Requirements covered:** UN-60, UN-61; UX-DR-17, UX-DR-18; DD-18, DD-19; SRS §4.14, §4.15; AC-79, AC-80, AC-81, AC-82, AC-83.
+*(Numbered Epic 9 — Epic 8 "Strip Legibility & Deck Replay Deepening" was claimed by the parallel subtitle-polish track the same week.)*
 
 ---
 
@@ -1372,13 +1373,13 @@ So that the strip is a first-class capture surface.
 
 ---
 
-## Epic 8: Theme Following & Dashboard
+## Epic 9: Theme Following & Dashboard
 
 The extension's page-level surfaces automatically match YouTube's light/dark theme, and the cards collection becomes reachable from YouTube pages with no video open. Closes redesign deferrals T-50/T-51 (considerations.md, closed 2026-07-23).
 
-> No backend, data-model, or sync changes. Story 8.1 is styles + one observer composable; Story 8.2 adds a second thin content-script surface reusing the existing presentational CardsPanel. 8.2 builds on 8.1 (dashboard surfaces are born themed), so the stories are serialized.
+> No backend, data-model, or sync changes. Story 9.1 is styles + one observer composable; Story 9.2 adds a second thin content-script surface reusing the existing presentational CardsPanel. 9.2 builds on 9.1 (dashboard surfaces are born themed), so the stories are serialized.
 
-### Story 8.1: Theme Follows YouTube
+### Story 9.1: Theme Follows YouTube
 
 As a language learner,
 I want the extension's page-level surfaces to match the light/dark theme I use on YouTube,
@@ -1388,7 +1389,7 @@ So that the plugin looks native instead of clashing with the page.
 
 **Given** YouTube in light mode (no `dark` attribute on the page root),
 **When** I open the cards panel,
-**Then** it renders in the light palette (per the `fullpage-mockup`/`dashboard` mockup light values) with the accent unchanged (AC-75).
+**Then** it renders in the light palette (per the `fullpage-mockup`/`dashboard` mockup light values) with the accent unchanged (AC-79).
 
 **Given** YouTube in dark mode,
 **When** I open the cards panel,
@@ -1396,21 +1397,21 @@ So that the plugin looks native instead of clashing with the page.
 
 **Given** the cards panel (or settings on the dashboard) is open,
 **When** I flip YouTube's theme in YouTube's own menu,
-**Then** the open surface re-colors live — no remount, reload, or flicker of the wrong theme on first paint (AC-75).
+**Then** the open surface re-colors live — no remount, reload, or flicker of the wrong theme on first paint (AC-79).
 
 **Given** the over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, settings window on a watch page) and the auth/upgrade tab pages,
 **When** YouTube is in light mode,
-**Then** they stay dark (AC-76).
+**Then** they stay dark (AC-80).
 
 **Given** the extension's stylesheets,
-**Then** all theme-dependent colors are defined once in a shared token block (`--sa-*`, DD-17) and components consume only tokens — no per-component palette duplication remains in the themed surfaces.
+**Then** all theme-dependent colors are defined once in a shared token block (`--sa-*`, DD-18) and components consume only tokens — no per-component palette duplication remains in the themed surfaces.
 
 **Given** the extension's settings storage,
-**Then** no theme preference is stored anywhere — the theme is derived from YouTube's page state alone (DD-17).
+**Then** no theme preference is stored anywhere — the theme is derived from YouTube's page state alone (DD-18).
 
 ---
 
-### Story 8.2: Dashboard — Cards Deck from No-Video Pages
+### Story 9.2: Dashboard — Cards Deck from No-Video Pages
 
 As a language learner,
 I want a visible way into my saved cards on YouTube pages where no video is open,
@@ -1420,29 +1421,29 @@ So that I can review my collection without first opening some video.
 
 **Given** a `www.youtube.com` page without a watch player (home feed, search results, a channel page),
 **When** the content script mounts,
-**Then** a right-edge tab appears at mid-height — cards icon + compact count, accent-blue in both themes, present even at 0 cards (no number rendered at 0) (AC-77).
+**Then** a right-edge tab appears at mid-height — cards icon + compact count, accent-blue in both themes, present even at 0 cards (no number rendered at 0) (AC-81).
 
 **Given** a watch page, a Shorts page, an embed, or a non-`www` YouTube subdomain,
-**Then** no dashboard tab appears (the watch page keeps its control-bar Cards button; the others get nothing) (AC-77, DD-18).
+**Then** no dashboard tab appears (the watch page keeps its control-bar Cards button; the others get nothing) (AC-81, DD-19).
 
 **Given** the saved-card count,
-**Then** the tab shows it compactly — exact below 1 000, `1.2k` for 1 000–9 999, `15k` for 10 000–999 999, `1.2m` from 1 000 000 — while the panel and the control-bar badge keep the full number (AC-78).
+**Then** the tab shows it compactly — exact below 1 000, `1.2k` for 1 000–9 999, `15k` for 10 000–999 999, `1.2m` from 1 000 000 — while the panel and the control-bar badge keep the full number (AC-82).
 
 **Given** the tab,
 **When** I click it,
-**Then** the cards panel slides in from the page's right edge over the feed — the same panel as the watch page, minus the "Current video only" filter — and closes from its X (or the tab) (AC-79).
+**Then** the cards panel slides in from the page's right edge over the feed — the same panel as the watch page, minus the "Current video only" filter — and closes from its X (or the tab) (AC-83).
 
 **Given** the panel is open on the dashboard,
 **When** I click a saved card,
-**Then** the browser navigates to that card's video at its timestamp and plays it (existing cross-video `navigateTo` path) (AC-79).
+**Then** the browser navigates to that card's video at its timestamp and plays it (existing cross-video `navigateTo` path) (AC-83).
 
 **Given** the panel header's gear,
 **When** I click it on a dashboard page,
-**Then** the settings window opens centered over the page, fully functional without a player, themed per YouTube (AC-79, AC-75).
+**Then** the settings window opens centered over the page, fully functional without a player, themed per YouTube (AC-83, AC-79).
 
 **Given** the dashboard panel's open state,
 **When** I reload or navigate among no-video pages,
-**Then** the open/closed state persists (its own device-local key, independent of the watch-page panel state) (AC-79, DD-18).
+**Then** the open/closed state persists (its own device-local key, independent of the watch-page panel state) (AC-83, DD-19).
 
 **Given** account actions in the panel (sign in, Go Pro, manage subscription, sign out),
 **When** used from the dashboard,

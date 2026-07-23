@@ -5,14 +5,14 @@ UX requirements and the mockup map for the MVP. This document is the **definitio
 
 Two id series exist:
 
-- **UX-DR-01…UX-DR-15** (dashed, zero-padded) — the 2026-07 **minimalist redesign** (UX-DR-14/15 added 2026-07-23 by the Epic 8 theme + dashboard pass). These are the current, binding UX requirements.
+- **UX-DR-01…UX-DR-18** (dashed, zero-padded) — the 2026-07 **minimalist redesign** (UX-DR-17/15 added 2026-07-23 by the Epic 9 theme + dashboard pass). These are the current, binding UX requirements.
 - **UX-DR1…UX-DR12** (no dash) — the **pre-redesign** UI delivered by Epics 1–4. Kept for traceability because Epic 1–4 story files cite them; where the redesign changed a surface, the redesign series governs.
 
 ---
 
-## 1. Redesign UX Design Requirements (UX-DR-01…UX-DR-15)
+## 1. Redesign UX Design Requirements (UX-DR-01…UX-DR-18)
 
-Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural decisions they depend on (DD-14, DD-15, DD-16, DD-17, DD-18) are defined in `dd.md`.
+Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural decisions they depend on (DD-14, DD-15, DD-16, DD-18, DD-19) are defined in `dd.md`.
 
 | ID | UX design requirement | Source |
 |---|---|---|
@@ -29,8 +29,9 @@ Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural d
 | UX-DR-11 | **State color language** — amber = attention/blocked, gray = passive info, green = success, blue = action/accent; warm-sand `#ecc79c` for the karaoke word pill; one shared wording across popup, footer, and banner. | Shared principles (§3) |
 | UX-DR-12 | **Hover-to-pause default On** — pairs with the first-capture hint so the moving subtitle can actually be selected (SRS §4.10). | `first-capture-hint.html` |
 | UX-DR-13 | **Rolling subtitle strip + karaoke** — the plugin's own strip replaces the native line (current line sharp, neighbors dimmed, scroll/click history, blue "back to now"), per-word karaoke on ASR / line-level on manual captions, capture directly from the strip. Requirements-level only; the anchoring/scroll mechanism and the never-worse-than-native fallback floor are governed by DD-16 (SRS §4.13). | `mockup.html`; `docs/temp/rolling-subtitles-feasibility.md` |
-| UX-DR-14 | **Theme follows YouTube** — page-level surfaces (cards panel, dashboard, settings outside the player) automatically match YouTube's light/dark theme, switching live with no toggle of our own; over-video surfaces and the auth/upgrade tab pages stay dark; the settings window over the player stays dark like YouTube's own player menus (DD-17, SRS §4.15). The mockups' "theme" button is a demo affordance, not shipped UI. | `fullpage-mockup.html`, `dashboard.html` (light palettes); shared principles (§3) |
-| UX-DR-15 | **Dashboard tab + deck** — on no-video `www.youtube.com` pages, a right-edge tab (cards icon + compact count `1.2k`/`15k`/`1.2m`, accent-blue in both themes, shown even at 0 cards, no number at 0) slides the cards panel in over the page; same panel as the watch page minus the "current video only" filter; card click navigates to the video; gear opens settings without a player (DD-18, SRS §4.14). | `dashboard.html` |
+| UX-DR-14…16 | *Reserved — being defined by the in-flight Epic 8 subtitle-polish track (solid plates, deck-replay replica, in-card karaoke); the rows land when that track merges.* | — |
+| UX-DR-17 | **Theme follows YouTube** — page-level surfaces (cards panel, dashboard, settings outside the player) automatically match YouTube's light/dark theme, switching live with no toggle of our own; over-video surfaces and the auth/upgrade tab pages stay dark; the settings window over the player stays dark like YouTube's own player menus (DD-18, SRS §4.15). The mockups' "theme" button is a demo affordance, not shipped UI. | `fullpage-mockup.html`, `dashboard.html` (light palettes); shared principles (§3) |
+| UX-DR-18 | **Dashboard tab + deck** — on no-video `www.youtube.com` pages, a right-edge tab (cards icon + compact count `1.2k`/`15k`/`1.2m`, accent-blue in both themes, shown even at 0 cards, no number at 0) slides the cards panel in over the page; same panel as the watch page minus the "current video only" filter; card click navigates to the video; gear opens settings without a player (DD-19, SRS §4.14). | `dashboard.html` |
 
 ### Open UX questions
 
@@ -73,7 +74,7 @@ The UI text is in **friendly, simple English (A2 level)** — the app interface 
 - **Two shadowing pills:** one on the selection popup (for a specific fragment) and one in the player control bar (for whole lines).
 - **Rolling subtitles** in place of the native line: the current line is sharp on black, neighbors are dimmed; click/scroll to move through history; a "back to now" button returns to the live line. **UX risk 2.2 (scroll):** the "back to now" arrow turns _blue_ (accent, not amber) the moment you scroll off the live line, so peripheral vision catches that a way back exists and appears exactly when needed. The scroll gesture itself is hinted only by the visible dimmed neighbor lines (a "there's a list here" signal) and the always-available click-a-line-to-seek — discovering scroll is a low-harm power feature, so no extra chrome (chevrons/coach text) is added.
 - **Word highlight** as a "pill" in the "warm sand" color (`#ecc79c`) — karaoke that follows the voice.
-- **Theme:** anything over the dark video (player, subtitles, pills, popup, in-player cards) does not change theme; anything over the YouTube page (page-level cards panel, dashboard) switches with the theme — **automatically, following YouTube's own theme** (UX-DR-14, DD-17). The mockups' "theme" button is a demo affordance for flipping the preview; the shipped product has no theme control of its own.
+- **Theme:** anything over the dark video (player, subtitles, pills, popup, in-player cards) does not change theme; anything over the YouTube page (page-level cards panel, dashboard) switches with the theme — **automatically, following YouTube's own theme** (UX-DR-17, DD-18). The mockups' "theme" button is a demo affordance for flipping the preview; the shipped product has no theme control of its own.
 - **State color language:** amber = attention/blocked, gray = passive info (offline), green = success, blue = action/accent.
 - **Instant labels under the pills (UX risk 2.1):** icon buttons in the pills show a styled label on hover — instant and on-brand, an upgrade over the slow native `title` tooltip (kept as the a11y baseline). Applied to the capture popup pill (`capture`), the control-bar pill (`mockup`), and the cards-panel header icons — filter, settings, close (`deck`). **Stale mockup note:** the `mockup` file draws the bottom control-bar label spilling *through* the player edge like a portaled tooltip (the player edge is drawn as a dashed boundary and the video/cards are clipped to an inner layer). Production does **not** use a portal — DD-15 was resolved to option (b): the control-bar label renders inline **above** the button so it stays within the player clip. The abstract "target" icon for "Back to now" was swapped to a back-arrow (`arrow-back-up`) across the player mockups. The other abstract icon — "This video only" — should also swap to a funnel/filter icon so it reads without hovering.
 
@@ -82,7 +83,7 @@ The UI text is in **friendly, simple English (A2 level)** — the app interface 
 - **`minimal-design-mockup.html`** — the base and most complete over-video interaction. Shows: rolling subtitles + karaoke, both pills, the selection popup with translation (spinner → text), and the cards panel sliding in over the video. Has a theme toggle (page around it; the player and in-player cards stay dark over the video). Not covered: the YouTube page context, responsive, detailed cards states (see `deck`).
 - **`minimal-design-mockup-responsive.html`** — the plugin among native YouTube buttons (autoplay, CC, HD settings, theater, fullscreen) + responsive. Wide window — the pill/cards sit in the right cluster; narrow — they move to the top-left corner of the player, and the subtitle zone drops closer to the timeline. The switch is by real player width (~520px) + manual modes. Theme toggle.
 - **`minimal-design-fullpage-mockup.html`** — the plugin in the context of a full YouTube watch page: header, player, info, recommendations. Key point: **the cards panel slides in from the right edge of the whole page**, over the recommendations. Theme toggle: the page and the panel switch together, the player stays dark.
-- **`minimal-design-dashboard.html`** — the way into your cards when no video is open (the home feed). A tab on the right edge opens the cards over the feed. **Short counter** for big numbers (1.2k / 15k / 1.2m). Theme toggle: the page and cards go light/dark, the tab stays blue. *(Shipped by Epic 8 — UX-DR-15, SRS §4.14.)*
+- **`minimal-design-dashboard.html`** — the way into your cards when no video is open (the home feed). A tab on the right edge opens the cards over the feed. **Short counter** for big numbers (1.2k / 15k / 1.2m). Theme toggle: the page and cards go light/dark, the tab stays blue. *(Shipped by Epic 9 — UX-DR-18, SRS §4.14.)*
 
 ### Components with all states (each folded into one file)
 
@@ -104,7 +105,7 @@ The UI text is in **friendly, simple English (A2 level)** — the app interface 
 - Full over-video experience → `minimal-design-mockup.html`
 - Fitting into native buttons + responsive → `minimal-design-mockup-responsive.html`
 - The plugin in the context of the whole page → `minimal-design-fullpage-mockup.html`
-- Getting into cards with no video open (UX-DR-15) → `minimal-design-dashboard.html`
+- Getting into cards with no video open (UX-DR-18) → `minimal-design-dashboard.html`
 - The whole cards panel (header, account, footer statuses, cards, empty) → `minimal-design-deck.html`
 - Capture (length, loading, limit) → `minimal-design-capture.html`
 - Capture with no language set (UX risk 1.3) → `minimal-design-capture-no-language.html`

@@ -38,7 +38,7 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — Loop and repeat ship as plain buttons only (T-53)
 
-*(The dashboard (T-50) and theme switching (T-51) left this list on 2026-07-23 — now in scope: §4.14 / §4.15, AC-75…AC-79, Epic 8.)*
+*(The dashboard (T-50) and theme switching (T-51) left this list on 2026-07-23 — now in scope: §4.14 / §4.15, AC-79…AC-83, Epic 9.)*
 
 ---
 
@@ -208,7 +208,7 @@ The system shall render its **own rolling subtitle strip** in place of the nativ
 
 ### 4.14 Dashboard (cards entry with no video open)
 
-The system shall provide an entry into the cards panel on YouTube pages where no video is open (UN-60), per `minimal-design-dashboard.html` and DD-18.
+The system shall provide an entry into the cards panel on YouTube pages where no video is open (UN-60), per `minimal-design-dashboard.html` and DD-19.
 
 - **Where.** All `www.youtube.com` pages without a watch player — the home feed, search results, channel pages, subscription/feed pages. Excluded: `/watch` (the control-bar Cards button already serves it), `/shorts`, `/embed`, `/live`, and non-`www` subdomains (YouTube Music, Studio).
 - **The tab.** A small tab sits at the vertical middle of the page's right edge: the cards icon over the **compact card count**. It is accent-blue with white content in **both** themes (the one deliberate non-theming surface on the page — it is the brand-colored entry point). The tab is shown even at 0 cards (discoverability; no number is rendered at 0), and remains visible behind the opened panel.
@@ -219,7 +219,7 @@ The system shall provide an entry into the cards panel on YouTube pages where no
 
 ### 4.15 Theme following
 
-The system shall render its **page-level surfaces** in the theme YouTube itself is using (UN-61), with **no user-facing theme setting** (DD-17).
+The system shall render its **page-level surfaces** in the theme YouTube itself is using (UN-61), with **no user-facing theme setting** (DD-18).
 
 - **Signal.** YouTube marks dark mode with the `dark` attribute on the page's root element. The system shall read it at mount and observe changes live: flipping YouTube's theme re-colors open extension surfaces immediately, without remount or reload.
 - **What switches.** The cards panel (watch page and dashboard), the dashboard surface, and the settings window **when opened outside the player** (on the dashboard).
@@ -307,11 +307,12 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
 | AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
 | AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |
-| AC-75 | Page-level surfaces (cards panel, dashboard panel, settings opened on the dashboard) render light when YouTube's root element has no `dark` attribute and dark when it does; flipping YouTube's theme while a surface is open re-colors it live, with no remount, reload, or user-facing theme setting. |
-| AC-76 | Over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window on a watch page) stay dark in both YouTube themes; the auth and upgrade tab pages stay dark. |
-| AC-77 | On `www.youtube.com` pages without a watch player (home feed, search, channels, feeds — not `/watch`, `/shorts`, `/embed`, `/live`, and not other subdomains), a right-edge tab shows the cards icon with the compact count, stays accent-blue in both themes, is present even at 0 cards (no number rendered at 0), and opens/closes the cards panel. |
-| AC-78 | The compact count formats as: exact below 1 000; `1.2k` (one decimal, `.0` dropped) for 1 000–9 999; `15k` (rounded thousands) for 10 000–999 999; `1.2m` from 1 000 000. Compact is used only on the dashboard tab — the panel and the control-bar badge keep the full number. |
-| AC-79 | The dashboard panel is the watch-page cards panel minus the "Current video only" filter; clicking a card navigates to the card's video at its timestamp; the gear opens settings without a player; the panel's open state persists across reloads and SPA navigation and is independent of the watch-page panel state. |
+| AC-75…AC-78 | *Reserved — being defined by the in-flight Epic 8 subtitle-polish track (`story/8-1`…`8-3` branches: solid plates, deck replay, in-card karaoke); the rows land when that track merges.* |
+| AC-79 | Page-level surfaces (cards panel, dashboard panel, settings opened on the dashboard) render light when YouTube's root element has no `dark` attribute and dark when it does; flipping YouTube's theme while a surface is open re-colors it live, with no remount, reload, or user-facing theme setting. |
+| AC-80 | Over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window on a watch page) stay dark in both YouTube themes; the auth and upgrade tab pages stay dark. |
+| AC-81 | On `www.youtube.com` pages without a watch player (home feed, search, channels, feeds — not `/watch`, `/shorts`, `/embed`, `/live`, and not other subdomains), a right-edge tab shows the cards icon with the compact count, stays accent-blue in both themes, is present even at 0 cards (no number rendered at 0), and opens/closes the cards panel. |
+| AC-82 | The compact count formats as: exact below 1 000; `1.2k` (one decimal, `.0` dropped) for 1 000–9 999; `15k` (rounded thousands) for 10 000–999 999; `1.2m` from 1 000 000. Compact is used only on the dashboard tab — the panel and the control-bar badge keep the full number. |
+| AC-83 | The dashboard panel is the watch-page cards panel minus the "Current video only" filter; clicking a card navigates to the card's video at its timestamp; the gear opens settings without a player; the panel's open state persists across reloads and SPA navigation and is independent of the watch-page panel state. |
 
 ---
 

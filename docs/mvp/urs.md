@@ -167,4 +167,4 @@ Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53)
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — loop and repeat ship as plain buttons only (T-53)
 
-*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 8.)*
+*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 9.)*

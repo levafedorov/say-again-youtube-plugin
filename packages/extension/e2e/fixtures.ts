@@ -2,10 +2,12 @@ import { test as base, chromium, type BrowserContext, type Page } from '@playwri
 import path from 'node:path'
 import fs from 'node:fs'
 
-// The WXT build output for Chrome (Manifest V3). `wxt build` must run first;
-// the context fixture asserts this with a clear message rather than a cryptic
-// "extension failed to load".
-const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3')
+// The WXT build output for Chrome (Manifest V3). The e2e build (`--mode e2e`) goes
+// to its OWN folder `chrome-mv3-e2e` so it never overwrites the dev/production
+// `chrome-mv3` bundle a human has loaded for manual testing. `wxt build --mode e2e`
+// must run first; the context fixture asserts this with a clear message rather than
+// a cryptic "extension failed to load".
+const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3-e2e')
 const PAGES_DIR = path.resolve(__dirname, 'pages')
 
 // A youtube.com/watch URL — the content script matches `*://*.youtube.com/*`,
@@ -33,7 +35,7 @@ export const test = base.extend<{
   // spec's own beforeEach, so a beforeEach may still configure the backend after.
   autoResetBackend: [
     async ({ request }, use) => {
-      await request.post('http://localhost:3000/__test/reset').catch(() => {})
+      await request.post('http://localhost:3100/__test/reset').catch(() => {})
       await use()
     },
     { auto: true },
@@ -41,9 +43,9 @@ export const test = base.extend<{
   context: async ({}, use) => {
     if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
       throw new Error(
-        `Built extension not found at ${EXTENSION_PATH}.\n` +
-          'Build it first: `pnpm --filter @say-again/extension build` ' +
-          '(or run `pnpm --filter @say-again/extension e2e:build`).',
+        `Built e2e extension not found at ${EXTENSION_PATH}.\n` +
+          'Build it first: `pnpm --filter @say-again/extension e2e:build` ' +
+          '(the `--mode e2e` build that targets the fake backend on :3100).',
       )
     }
 

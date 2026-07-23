@@ -32,7 +32,7 @@ vi.mock('wxt/storage', () => ({
   },
 }))
 
-import { getAll, add, remove, update, setAll, watch } from './cards-repository'
+import { getAll, add, remove, update, setAll, watch, stampLanguageOnPending } from './cards-repository'
 
 function makeCard(id: string): StoredCard {
   return {
@@ -146,6 +146,61 @@ describe('setAll()', () => {
     await setAll([makeCard('x')])
     await pending
     expect((await getAll()).map((c) => c.id)).toEqual(['x'])
+  })
+})
+
+describe('stampLanguageOnPending() — Story 6.3 AC-67 back-fill', () => {
+  beforeEach(() => {
+    store = []
+    watchCallbacks.clear()
+  })
+
+  it('stamps the language onto null-lang pending cards and returns them', async () => {
+    await setAll([makeCard('a'), makeCard('b')]) // both null-lang pending
+    const stamped = await stampLanguageOnPending('ru')
+
+    expect(stamped.map((c) => c.id).sort()).toEqual(['a', 'b'])
+    expect(stamped.every((c) => c.translation_lang === 'ru')).toBe(true)
+    // Persisted: a fresh read sees the stamped language, status still pending.
+    const cards = await getAll()
+    expect(cards.every((c) => c.translation_lang === 'ru' && c.translation_status === 'pending')).toBe(true)
+  })
+
+  it('leaves cards that already have a language OR are done untouched', async () => {
+    const withLang = { ...makeCard('a'), translation_lang: 'en' } // already lang'd
+    const done = { ...makeCard('b'), translation_status: 'done' as const, translation: 'x' }
+    const stuck = makeCard('c') // null-lang pending — the only target
+    await setAll([withLang, done, stuck])
+
+    const stamped = await stampLanguageOnPending('ru')
+
+    expect(stamped.map((c) => c.id)).toEqual(['c'])
+    const cards = await getAll()
+    expect(cards.find((c) => c.id === 'a')?.translation_lang).toBe('en') // unchanged
+    expect(cards.find((c) => c.id === 'b')?.translation_lang).toBeNull() // unchanged
+    expect(cards.find((c) => c.id === 'c')?.translation_lang).toBe('ru') // stamped
+  })
+
+  it('is a no-op (returns [], no write/watch) when nothing matches', async () => {
+    const done = { ...makeCard('a'), translation_status: 'done' as const, translation: 'x', translation_lang: 'en' }
+    await setAll([done])
+    const received: StoredCard[][] = []
+    watch((cards) => received.push(cards))
+
+    const stamped = await stampLanguageOnPending('ru')
+
+    expect(stamped).toEqual([])
+    expect(received).toHaveLength(0) // no setValue → no watch event
+  })
+
+  it('writes ONCE for many stamped cards (single storage event, not per-card)', async () => {
+    await setAll([makeCard('a'), makeCard('b'), makeCard('c')])
+    const received: StoredCard[][] = []
+    watch((cards) => received.push(cards))
+
+    await stampLanguageOnPending('ru')
+
+    expect(received).toHaveLength(1) // one batched write, not three
   })
 })
 

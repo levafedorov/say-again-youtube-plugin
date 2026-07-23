@@ -47,7 +47,7 @@ When uncertain how to use a library, framework, or API — **always look it up v
 - `pnpm --filter @say-again/extension e2e` — прогнать (если расширение уже собрано).
 - `HEADED=1 …` — с видимым браузером. Первый раз: `pnpm --filter @say-again/extension exec playwright install chromium`.
 
-Playwright сам стартует фейк-бэкенд (`e2e/fake-backend/server.mjs`) на `localhost:3000` и сам его гасит.
+Playwright сам стартует фейк-бэкенд (`e2e/fake-backend/server.mjs`) на `localhost:3100` (отдельный порт — НЕ 3000, чтобы e2e и настоящий бэкенд для ручных тестов работали одновременно) и сам его гасит. E2E-сборка (`--mode e2e`) лежит в своей папке `.output/chrome-mv3-e2e` и стучится на 3100; ручная/продакшн-сборка — `.output/chrome-mv3` на 3000. Ничего вручную поднимать/останавливать не надо.
 
 **Правила при работе с этими тестами:**
 - Что какой тест проверяет — смотри `e2e/COVERAGE.md` (таблица «файл → тест → история»). Как устроен харнесс и неочевидные факты — `e2e/README.md`.

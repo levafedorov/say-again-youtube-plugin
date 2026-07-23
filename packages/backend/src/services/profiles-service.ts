@@ -6,11 +6,11 @@ import type {
   ProfileUpdateRequest,
   GetProfileResponse,
 } from '@say-again/shared'
+// Free-tier card limit (DD §6). An `active` subscription → unlimited (null). Sourced
+// from the shared package so backend and extension share ONE limit constant.
+import { FREE_CARD_LIMIT } from '@say-again/shared'
 import type { ProfilesRepository } from '../providers/profiles-repository.js'
 import { notFound, serviceUnavailable } from './errors.js'
-
-// Free-tier card limit (DD §6). An `active` subscription → unlimited (null).
-const FREE_CARD_LIMIT = 100
 
 // PostgREST "no rows returned" from .single(). A missing profile row is a
 // provisioning inconsistency (the T-37 trigger should always create it), NOT a

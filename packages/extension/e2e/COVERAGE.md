@@ -10,10 +10,12 @@ live YouTube. Storage assertions read/seed `chrome.storage.local` through the
 extension's service worker (in place of manual DevTools inspection).
 
 Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
-starts automatically (`webServer` in the config) on `localhost:3000` — the port
-the extension is built to call. It returns scripted responses; tests configure it
-per-case with `configureBackend(request, …)` and it's reset before every test.
-No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
+starts automatically (`webServer` in the config) on `localhost:3100` — the port
+the **e2e** build (`--mode e2e`, loaded from `.output/chrome-mv3-e2e`) is built to
+call. It is deliberately NOT `:3000`, so a real dev backend on `:3000` and this
+harness run at the same time with no collision. It returns scripted responses;
+tests configure it per-case with `configureBackend(request, …)` and it's reset
+before every test. No Supabase/Google/Stripe, no manual launch — one command.
 
 ## Shared helpers (`helpers.ts`)
 
@@ -21,10 +23,10 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
 | `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
-| `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` stops the first-run prompt whose backdrop would block the Save/Play buttons. |
+| `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
-| `openSidebar` | Open the sidebar (idempotent — already-open after a reload is fine). |
-| `selectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word) and wait for the phrase card. |
+| `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
+| `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
 
 ## Fixtures (`pages/`)
 
@@ -35,6 +37,7 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | `youtube-watch-player-novideo.html` | `#movie_player` + caption, **no** `<video>` | Replay-failure path (seek finds no video). |
 | `youtube-watch-player-playing.html` | Player + caption + a `<video>` playing a live canvas MediaStream | Hover-to-pause behavior (real, shared paused state). |
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
+| `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 
 ## Coverage by story
 
@@ -66,30 +69,33 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | Test | Verifies |
 |---|---|
 | save › Save writes a full card record | Persisted `local:cards` record has phrase/platform/video_id/title/url/id/created_at. |
-| save › Save shows a brief on-screen confirmation | **`test.fixme` — KI-1**: the "Saved." banner never paints (see considerations.md). Flip to `test` when fixed. |
-| save › a saved card survives a page reload | Card still in storage + sidebar after reload. |
+| save › Save shows a brief on-screen confirmation | **KI-1 FIXED (Story 6.1)**: the PlayerBanner 'saved' notice ("Saved!") paints after a Save — the `bannerSaved` flag lives outside the clearSelection reset that used to swallow it. |
+| save › a saved card survives a page reload | The persisted count survives the reload (durability); the card's re-render is covered by cards-panel.spec. |
 | save › a card saved on another video records that video id | Two saves on different `?v=` → two distinct `video_id`s. |
-| save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored exactly; rendered as literal text in the sidebar. |
+| save › dangerous characters are stored verbatim and rendered as text | `< > & "` stored EXACTLY (verbatim). The literal-text render is covered by cards-panel.spec "dangerous characters … render as literal text". |
 
-### Story 1.5 — sidebar list & interactions — `sidebar.spec.ts`
+### Story 1.5 — card list & interactions — `cards-panel.spec.ts`
+The legacy `sidebar.spec.ts` was **retired with the sidebar (T-56, 2026-07-22)**; its
+list/empty/delete/filter/cross-video-nav/open-state-persist/XSS-render coverage now lives
+in `cards-panel.spec.ts` (see "Stories 5.2 / 5.3" below).
+
+### Story 1.6 — settings & hover behavior — `settings-window.spec.ts`, `hover.spec.ts`
+The legacy `settings.spec.ts` was retired with the sidebar; the fresh-install hover-ON
+default + toggle-OFF-persist-across-reload coverage moved to `settings-window.spec.ts`.
 | Test | Verifies |
 |---|---|
-| sidebar › shows saved cards newest-first | Seeded cards render in reverse-chronological order. |
-| sidebar › empty-state message when there are no cards | "Select a subtitle phrase to save it here." |
-| sidebar › deleting a card removes it from the list and storage | Delete button removes the card from the DOM and `local:cards`. |
-| sidebar › current-video-only filter shows only this video’s cards and persists | Filter narrows the list to the current `?v=`; `local:ui.current_video_only` persisted. |
-| sidebar › sidebar open state is restored after a reload | `local:ui.sidebar_open` persisted; sidebar re-opens on reload. |
-| sidebar › Play on a card from another video navigates to that video | Cross-video Play → full navigation to that video's URL. |
-| sidebar › dangerous characters in a card render as literal text | Seeded `< > & "` renders as text in the sidebar. |
-
-### Story 1.6 — settings panel & hover behavior — `settings.spec.ts`, `hover.spec.ts`
-| Test | Verifies |
-|---|---|
-| settings › opens with hover-to-pause OFF by default | Settings panel shows "Hover to pause"; the Reka switch is unchecked. |
-| settings › toggling hover-to-pause persists and survives reload | Toggle → switch checked + `local:settings.hover_to_pause = true`; restored ON after reload. |
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
-| hover › an open first-run prompt keeps the video paused after the cursor leaves the caption (2.6) | The open first-run prompt is a second "keep paused" source; dismissing it resumes playback. |
+| hover › an open first-run language window keeps the video paused after the cursor leaves the caption (2.6 / 6.3) | The open first-run language window is a second "keep paused" source; closing it resumes playback. |
+
+### Story 1.7 — card limit & enforcement — `limit.spec.ts`
+Retired the legacy sidebar coupling (T-56): the steady-state footer count/limit wording is
+covered by `cards-panel.spec.ts`; here are the reactive-on-delete + capture-popup paths.
+| Test | Verifies |
+|---|---|
+| limit › the footer count updates immediately on delete | Open the panel + inject a transcript → footer "3/100 cards"; delete a card → "2/100 cards" on the spot. |
+| limit › Save is blocked at 100 cards — no new write | At the cap the capture popup relabels Save "Limit reached" (disabled) + "You've saved 100 cards"; Play again stays enabled; no 101st card written. |
+| limit › deleting one card re-enables Save | Delete a card via the panel (→ 99), then a fresh capture + Save brings it back to 100. |
 
 ## Notes on media
 
@@ -110,37 +116,67 @@ No Supabase/Google/Stripe, no manual launch — the whole suite is one command.
 | translation › saving after the translation loads stores it as done | Save after the translation arrives → stored card has `translation` + `translation_status: done`. |
 | translation › saving while the translation is still loading stores it as pending | Save during a delayed translation → stored card is `pending`, `translation: null`, save-time `translation_lang` recorded. |
 
-### Story 2.4 — first-run language prompt — `firstrun.spec.ts`
+### Story 6.3 — first-run language window & choose-language recovery — `firstrun.spec.ts`
+Replaces the MVP Story 2.4 prompt. No native language seeded → the FIRST no-language
+capture opens the "Choose your language" window over the video instead of translating.
 | Test | Verifies |
 |---|---|
-| firstrun › opens on the first capture and sends no translation request | No native language → the first capture opens the prompt; no `/translate` call. |
-| firstrun › confirming a language closes the prompt and translates in that language | Pick a language in the picker + Confirm → prompt closes, translation fires in that language. |
-| firstrun › dismissing the prompt keeps the card and sends no request | Dismiss → prompt closes, phrase card stays, no `/translate` call. |
+| firstrun › opens on the first no-language capture and sends no translation request | The window shows INSTEAD of the capture popup (mutually exclusive); no `/translate` call (AC-48). |
+| firstrun › choosing a language closes the window and translates the phrase in it | Filter + click a language row → window closes, translation fires in that language. |
+| firstrun › closing the window is not a trap: the popup opens with the chip and Save still works | Close (X) → the capture popup appears with the "Choose language" chip; Save stores the card with no language, no `/translate` (AC-66). |
+| firstrun › after a skip, the next selection opens the popup chip directly, not the window | Skip once → a later selection goes straight to the popup chip (the window is a one-time prompt, persisted). |
+| firstrun › the chip re-opens the same language window (AC-66 recovery) | Tapping the popup's "Choose language" chip re-opens the window. |
+| firstrun › AC-67: a card saved before a language was set fills in once a language is chosen | A seeded no-language card shows "Set language to translate"; choosing a language back-fills it and the background retry translates it (`[ru] …`). |
 
-### Story 2.5 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+### Story 5.5 — instant hover labels (title a11y baseline) — `hover-labels.spec.ts`
+AC-71: icon buttons carry the styled instant `.tip` label (CSS opacity-on-hover, not headless-assertable) plus a native `title` as the accessibility baseline. Tests assert the titles on the live surfaces. DD-15 resolved (b): the control-bar label renders above the button (inline, no portal).
 | Test | Verifies |
 |---|---|
-| keyboard › typing in the language picker does not leak keys to the page | Keys typed in the picker `<input>` are stopped at the `.overlay` guard — a page `document` keydown listener never sees them (so YouTube shortcuts don't fire). |
+| hover-labels › the control-bar Cards button carries a Cards title (DD-15 surface) | The Teleported control-bar Cards button has `title="Cards"` (the label renders above it — DD-15 b). |
+| hover-labels › the cards-panel header buttons carry titles | "This video only" / "Settings" / "Close" header buttons each carry their `title`. |
+| hover-labels › the capture popup pill buttons carry titles | Play again / Loop / Save / Close (Esc) popup-pill buttons each carry their `title`. |
+
+### Story 6.4 — settings window — `settings-window.spec.ts`
+The redesign settings window (a centered in-page window over a dimmed backdrop) opened from the CardsPanel gear, wired to the real settings store.
+| Test | Verifies |
+|---|---|
+| settings-window › the cards-panel gear opens the settings window over a dimmed background (AC-37) | Panel gear → dialog "Settings" with the native-language row + the Pause-on-hover toggle. |
+| settings-window › choosing a language in the sub-screen applies + persists it (AC-38 / AC-39) | The "Your language" row opens the search sub-screen; picking a language shows it in native script + writes `local:settings.native_language`. |
+| settings-window › toggling Pause on hover applies + persists it | The switch flips + writes `local:settings.hover_to_pause`. |
+| settings-window › opens with Pause on hover ON by default; toggling OFF persists across a reload (6.2 AC-63) | Fresh install → the switch is checked (6.2 default ON); toggle OFF → `hover_to_pause=false`; after reload the switch is restored OFF. (Migrated from the retired settings.spec — note the panel re-opens from persisted state, so Settings is opened directly after reload.) |
+| settings-window › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language `ru` + hover ON → the settings window shows the switch checked + the language row "Русский" (Story 3.7 down-sync; migrated from signed-in.spec). |
+| settings-window › the language sub-screen lists only translatable languages (no fi/el/he/vi) | Searching "Finnish" → "Nothing found" (untranslatable, removed with DEFAULT_LANGUAGES); "German" still resolves. |
+| settings-window › the sub-screen back arrow returns to the main settings view | Back → the toggle is shown again and the search box is gone. |
+| settings-window › Esc closes the settings window | Escape (focus on the gear) closes the window (onEscape settingsWindowOpen branch). |
+| settings-window › opening settings while the first-run window is up shows only one dialog (mutual exclusion) | With the first-run window open, clicking the panel gear shows the settings dialog and hides "Choose your language" (no double-modal). |
+| settings-window › a registered user who is offline sees read-only controls + a "Not synced" note | `seedSignedIn` + `profileGet: unavailable` → dimmed/disabled controls + the "Not synced · Settings work when you're online" footer (Story 3.7 AC4, restyled). |
+
+### Story 2.5 / 6.3 / 6.4 — keyboard isolation for picker inputs — `keyboard.spec.ts`
+| Test | Verifies |
+|---|---|
+| keyboard › typing in the first-run language window search does not leak keys to the page (6.3) | The redesign window is teleported OUT of the `.overlay` guard, so it isolates keys itself — `k`/`f` typed in its search never reach the page document. (The retired sidebar picker's `.overlay`-guard test was removed with the sidebar; this + the settings-window test cover the same "search doesn't leak keys" behavior.) |
+| keyboard › typing in the settings window language search does not leak keys to the page (6.4) | Same isolation for the Story 6.4 settings window's language sub-screen search — `k`/`f` never reach the page document. |
 | keyboard › keys typed outside a SayAgain input do reach the page | Keys typed with focus on a page element are NOT stopped — the page listener receives them. |
 
-### Stories 3.6 / 3.7 — signed-in account & cloud settings — `signed-in.spec.ts`
-A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+### Stories 3.6 / 3.7 / 4.x — signed-in account menu — `signed-in.spec.ts`
+On the redesign CardsPanel account menu (the sidebar's SidebarAccount was retired,
+T-56). A session is seeded straight into storage (`seedSignedIn`) — no real auth flow.
+The cloud-settings down-sync + read-only offline coverage moved to `settings-window.spec.ts`.
 | Test | Verifies |
 |---|---|
-| signed-in › signed out shows the Sign in / Sign up entry | Anonymous → the sidebar header shows the sign-in entry. |
-| signed-in › a free account shows the menu with Go Pro and Sign out | Free session → "Account menu" → email + "Go Pro" + "Sign out", no "Manage subscription". |
-| signed-in › a pro account shows Manage subscription (not Go Pro) and the PRO badge | Pro session (cloud profile active) → "Pro account menu" → "Manage subscription", no "Go Pro". |
-| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → header reverts to sign-in and `local:cards` is emptied (DD-09). |
-| signed-in › cloud settings appear after sign-in (down-sync) | `GET /profile` returns native language + hover-to-pause → the settings panel reflects them. |
-| signed-in › settings go read-only when the profile is unreachable (offline) | `GET /profile` 503 → "Settings are read-only while offline." + disabled switch. |
+| signed-in › signed out shows a Sign in entry | Anonymous → the CardsPanel guest state shows the "Sign in" button. |
+| signed-in › a free account menu shows the email, Go Pro and Sign out (no Manage subscription) | Free session → the "Account" button → email + "Go Pro" + "Sign out", no "Manage subscription". |
+| signed-in › a pro account menu shows Manage subscription, not Go Pro | Pro session (cloud profile active) → the "Account" menu → "Manage subscription", no "Go Pro". (The redesign account menu has no PRO badge — dropped with the sidebar's.) |
+| signed-in › signing out reverts to signed-out and clears the card cache | Sign out → the guest "Sign in" returns and `local:cards` is emptied (DD-09). |
 
 ### Story 3.6 — token refresh on 401 — `refresh.spec.ts`
-The fake backend rejects the seeded token until a refresh happens.
+The fake backend rejects the seeded token until a refresh happens; the signed-in vs
+signed-out signal is the CardsPanel account surface ("Account" vs guest "Sign in").
 | Test | Verifies |
 |---|---|
-| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → user stays signed in, no prompt. |
-| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out (header reverts). |
-| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, keeps working on cache. |
+| refresh › an expired token is transparently refreshed once and the user stays signed in | Mount 401s → one single-flight `/auth/refresh` → the "Account" button stays (signed in), no second refresh. |
+| refresh › a definitively rejected refresh signs the user out | Refresh 401 → forced sign-out → the guest "Sign in" (scoped to `say-again-ui` so it doesn't collide with the session-lost banner's Sign in). |
+| refresh › an unreachable refresh keeps the user working | Refresh 503 → NO sign-out, the "Account" button stays. |
 | refresh › a retry still 401 after a successful refresh signs out with no second refresh | Retry still 401 → sign-out; exactly one refresh (loop guard). |
 
 ### Story 3.4 — cloud card sync — `cards.spec.ts`
@@ -148,23 +184,111 @@ The fake backend rejects the seeded token until a refresh happens.
 |---|---|
 | cards › an anonymous save never calls the cloud | An anonymous save writes locally only — no `POST /cards`. |
 
-### Stories 3.1 / 3.3 — auth page — `auth.spec.ts`
+### Stories 3.1 / 3.3 — auth page (Story 6.5 restyle) — `auth.spec.ts`
 The auth page (`chrome-extension://<id>/auth.html`) drives its own forms against
-the fake backend. (Real Supabase auth — email OTP, Google — stays manual.)
+the fake backend, now against the redesign AuthPage DOM (placeholders +
+`role="alert"`). (Real Supabase auth — email OTP, Google — stays manual.)
 | Test | Verifies |
 |---|---|
 | auth › sign-in with rejected credentials shows an error | Backend 401 → the sign-in form shows an error. |
-| auth › a successful sign-in reaches the signed-in view | Backend returns a session → forwarded to the worker → "Вы вошли". |
-| auth › sign-up advances to the email-confirmation step | Sign-up success → the confirm-email step with the pending email. |
+| auth › a successful sign-in reaches the success view | Backend returns a session → forwarded to the worker → "You're in". |
+| auth › sign-up advances to the email-confirmation step | Sign-up success (password + matching Confirm) → the confirm-email step with the pending email. |
+| auth › sign-up with a mismatched confirmation is blocked before the backend | Confirm password differs → an error shows and the flow never advances (no account made). |
 | auth › a wrong confirmation code shows an error | Confirm-email 401 → error on the code form. |
-| auth › the forgot-password flow advances to the recovery step | Password-reset request → the new-password (recovery) step. |
+| auth › the forgot-password flow advances to the new-password step | Password-reset request → the new-password step. |
+| auth › reset: mismatched new passwords are blocked and never reach success | Repeat-password differs → an error shows and the reset never sets a password. |
+| auth › the sign-in button is disabled until the form is valid | Empty / short-password form keeps Sign in disabled; a valid email + 8+-char password enables it (Epic 3 client gating restored). |
 
 ### Stories 4.2 / 4.3 — upgrade & subscription management — `billing.spec.ts`
+The happy-path "pro opens the portal" lives in redesign-cards-panel.spec (below); these
+are the two failure branches, on the redesign surfaces (the sidebar was retired).
 | Test | Verifies |
 |---|---|
-| billing › a pro user opens the Stripe billing portal in a new tab | "Manage subscription" → `POST /billing/portal` → a new tab opens at the returned URL. |
-| billing › no billing account (404) shows a non-blocking error and opens no tab | Portal 404 → "Couldn't open subscription management — try again."; no portal tab. |
-| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | With no `WXT_STRIPE_PAYMENT_LINK` in the build, Upgrade → "Upgrade is temporarily unavailable." |
+| billing › a 404 from the portal shows the generic "try again" notice and opens no tab | Pro account menu → "Manage subscription" with `billing.mode: not_found` → "Couldn't open subscription management — try again."; no portal tab. |
+| billing › Upgrade shows a non-blocking unavailable notice when no payment link is configured | No `WXT_STRIPE_PAYMENT_LINK` in the build; anonymous at the 100-card cap → the player banner's Go Pro → "Upgrade is temporarily unavailable." |
+
+### Redesign surfaces — Manage subscription, session-lost banner, Retry — `redesign-cards-panel.spec.ts`
+Flows the shipping redesign exposes (the legacy MVP sidebar carried them before it was
+retired, T-56): the control-bar Cards button → `CardsPanel` account menu + the
+`PlayerBanner`. The account button is `aria-label="Account"` (use `exact`).
+| Test | Verifies |
+|---|---|
+| redesign › a pro user opens the Stripe billing portal from the cards-panel account menu (4.3) | Pro session (cloud profile active) → panel account menu → "Manage subscription" → `POST /billing/portal` → a new tab at the returned URL. |
+| redesign › a free user sees Go Pro, not Manage subscription | Free session → the account menu shows "Go Pro" and NO "Manage subscription". |
+| redesign › a portal failure shows a non-blocking notice and opens no tab | Portal 503 → "Subscription management is temporarily unavailable — try again in a moment." + no portal tab (`uiStore.flash`, matching the legacy copy). |
+| redesign › an involuntary sign-out shows the "session ended" banner; dismiss clears it (AC15) | Sign in cleanly, flip auth to `reject-always` + `refreshMode: unauthenticated`, then a `window.focus` re-pull → the profile 401 → refresh 401 → involuntary sign-out → broadcast('expired') → the player banner "Your session ended — sign in again"; its X clears it. Triggered on a foreground return (not the mount pull) so the content listener is registered before the broadcast. |
+| redesign › the banner Sign in action opens the auth page in a new tab | The banner's "Sign in" → the worker opens `auth.html` in a new tab (reuses `openCardsAuth`). |
+| redesign › a card at the retry cap shows "Translation failed" + Retry, and Retry re-translates it | Seed a pending card AND its `translation-retry` entry at `attempts: 6` in ONE atomic write (a later write races the worker's watch-triggered pass) → the panel shows "Translation failed" + Retry; Retry → `translate/retry` → the worker clears the entry + runs a pass → `[es] …` fills in. |
+
+### Story 3.5 — sign-in merge, no data loss — `merge.spec.ts`
+The sign-in merge re-uploads local cards on EVERY actual sign-in (not one-shot), so
+signed-out / bulk-imported cards reach the cloud before the sign-in hydrate can wipe them.
+Drives a REAL sign-in through the auth page. (This bulk fires synchronously on
+`session-established`, so — unlike the alarm-driven steady-state sync — it IS observable.)
+| Test | Verifies |
+|---|---|
+| merge › an already-merged account re-uploads its local cards on sign-in | Seed `merged-user-ids: ['user-1']` (so the OLD one-shot merge would skip) + local cards with NO outbox ops → a real sign-in → the fake backend's `received.bulk` contains all the seeded card ids (the re-runnable merge carried them up despite the account already being merged). |
+| merge › cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped | 2026-07-22 free-account limit fix: seed 60 cloud cards (older) + 60 local (newer) → a real sign-in → after merge + hydrate, local converges to EXACTLY 100 (60 cloud kept + newest 40 local), and the 20 oldest local cards are dropped. The fake backend mirrors the real server's keep-newest-within-limit bulk backstop. |
+
+### Stories 5.2 / 5.3 — control-bar Cards button & slide-in panel — `cards-panel.spec.ts`
+The redesign's Cards button is Teleported into the player's control bar by
+`useControlBarHost` (open shadow DOM → Playwright pierces it). The `CardsPanel` it
+toggles reads the SAME real cards / filter / limit / offline state the MVP Sidebar
+does. All against the `youtube-watch-player-cards` snapshot. Footer/count/offline
+states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-body`
+`window.postMessage` (the snapshot ships none, so the footer defaults to "No subtitles here").
+| Test | Verifies |
+|---|---|
+| 5.2 › the Cards button appears in the control bar with a count badge | Button (aria-label "Cards") is injected into the control bar; badge shows the seeded card count ("3"). |
+| 5.2 › clicking the button opens the panel; clicking again closes it | First click opens the panel (a seeded phrase shows); a second click on the same button toggles it shut. |
+| 5.2 › the panel Close button (X) shuts the panel | The panel's Close control (aria-label "Close") removes the panel + its card text from the DOM. |
+| 5.3 › shows seeded cards newest-first | Newest card renders geometrically above the oldest (the panel has no list role). |
+| 5.3 › deleting a card removes it from the list and from storage | The first Delete control (aria-label "Delete card") removes the newest card from the DOM and shrinks `local:cards` 3→2. |
+| 5.3 › clicking a card from another video navigates to that video | A card whose `video_id` ≠ the current video → click → full navigation to that video's URL (mirrors the sidebar Play test). |
+| 5.3 › "This video only" filter narrows the list to the current video | The header focus button (aria-label "This video only") hides other-video cards, keeps this video's. |
+| 5.3 › footer normal: "N/100 cards" count when a transcript is present | With a captured transcript and under the limit → footer shows the auto count "3/100 cards". |
+| 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. |
+| 5.3 › footer limit: "You've saved 100 cards" even with a transcript | 100 cards + a transcript → the `limit` status beats `auto`; footer shows the limit line. |
+| 5.3 › footer offline: signed-in + translate 503 → "Server problem" | Signed-in, native-language profile, `translate: unavailable` (503), a selection translates and gets a 503 → footer shows "Server problem" (backend reached; NOT "Not synced"). |
+| 5.3 › footer offline: signed-in + translate network error → "Not synced" | Signed-in, `translate: network` (no connectivity), a selection fails with `network_error` → footer shows "Not synced" (cards sync when back online). |
+| 5.3 › footer offline: anonymous + failed translate → plain "Offline" | Anonymous, `translate: network`, a selection fails with a network error → footer shows a plain "Offline" (NOT "Not synced" — an anon never syncs). |
+| 5.3 › empty + filter ON → "No cards from this video" | No cards + the filter on → the "none in this video" empty hint. |
+| 5.3 › empty + filter OFF → "Your saved cards will be here" | No cards + the filter off → the onboarding empty hint. |
+| 5.2/5.3 › many cards: footer stays on screen and the list scrolls | 30 cards → the footer stays within the viewport (not pushed off-screen) and the card list is the scroll container. |
+| 5.2/5.3 › a narrow player floats the Cards button to the top-left corner | Shrinking the player below 520px moves the button host from `.ytp-right-controls` to `#movie_player` (absolute top:10px/left:10px). |
+
+### Story 6.1 — player notice banner — `player-banner.spec.ts`
+One notice at a time inside the player, chosen by fixed priority: saved → session-lost → limit → no-subtitles → server-problem → offline.
+| Test | Verifies |
+|---|---|
+| player-banner › a Save raises the "Saved!" notice, which auto-hides (~2s) | After a real Save the PlayerBanner 'saved' notice paints, then self-dismisses. |
+| player-banner › at the 100-card cap the "limit" notice offers Go Pro | Seeding 100 cards (`atLimit`) → "You've saved 100 cards" + a Go Pro button. |
+| player-banner › a signed-in user whose translate 503s sees the "Server problem" notice | `seedSignedIn` + a native-language profile + `translate: unavailable` (503) → a selection translates and gets a 503 (backend reached) → "Server problem" (NOT "Offline"). |
+| player-banner › a signed-in user whose translate hits a network error sees a plain "Offline" notice | Same, but `translate: network` (socket aborted → `network_error`) → a plain "Offline" (same wording as anon), NOT "Server problem". 2026-07-22: network_error and 503 are now split. |
+| player-banner › an anonymous user whose translate fails offline sees a plain "Offline" notice | Anonymous + `translate: network` + a native language → a selection fails with a network error → a plain "Offline" banner; an anon never shows "Server problem". |
+| player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
+
+### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`
+A one-time "Select a phrase to save it" pill in the player's caption layer, shown only before the first save and only with a live transcript to point at; retires permanently on first save or dismiss (persisted).
+| Test | Verifies |
+|---|---|
+| first-capture-hint › shows the coach pill for a first-time user once a transcript is live | No cards + no transcript → hidden; injecting a transcript → the pill appears. |
+| first-capture-hint › dismissing the hint (X) hides it, and it stays gone after a reload | Clicking Dismiss hides it; `firstCaptureHintDone` is persisted, so re-opening the watch page (with a transcript) never brings it back. |
+| first-capture-hint › never shows for a returning user who already has saved cards | Seeding cards (prior saves) → the hint stays hidden even with a live transcript (the gesture is already learned). |
+| first-capture-hint › the first save retires the hint (AC-64) | On a caption fixture with a live transcript the hint shows; a real capture+Save (first card) retires it. |
+| first-capture-hint › does not resurrect after the user deletes every card | Seed one card (hint already retired), delete it via the panel back to zero cards → the persisted flag keeps the hint from returning. |
+
+### Epic 7 — rolling subtitle strip — `strip.spec.ts`
+OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
+| Test | Verifies |
+|---|---|
+| strip › renders our own strip with the transcript lines when a matching transcript is live (7.1) | No strip lines before a transcript; after posting a matching-videoId transcript the strip draws OUR line inside the player. |
+| strip › the strip stays off (native kept) when the transcript is for a different video (floor, 7.3) | A transcript posted with a mismatched videoId never draws (never-worse-than-native floor). |
+| strip › ASR captions get the warm-sand karaoke pill; it advances with the clock (7.2) | At t=0.6s the sand pill is on "charlie"; stepping to 0.9s moves it to "delta". |
+| strip › clicking a line seeks the player to that line's moment (7.4) | Clicking the second line (cue start 2000ms) seeks `video.currentTime` to ~2s. |
+| strip › the white control-bar pill offers whole-line controls while the strip is live (7.5) | While the strip draws, the ControlBarPill (Back to now / Play again / Loop) is Teleported into the control bar via the shared useControlBarHost. |
+| strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
+| strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 
@@ -172,11 +296,14 @@ the fake backend. (Real Supabase auth — email OTP, Google — stays manual.)
 |---|---|
 | `GET /__test/health` | Readiness probe (Playwright waits on it). |
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
-| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`. |
-| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503; `delay` → wait then ok. |
-
-Add endpoints here as more Epic 2–4 flows get covered (profile, cards, auth
-refresh, billing).
+| `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
+| `GET /__test/state` | Read `{ counts, received, cardIds }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
+| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok. |
+| `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
+| `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
+| `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
+| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
+| `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
 ## Not automatable here (by design)
 
@@ -186,10 +313,11 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their
   value IS the live integration; the fake backend only proves the client reacts
   correctly to a given response.
-- **Background SyncEngine timing** — the signed-in cloud card UPLOAD / HYDRATE
-  (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously on
-  save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
-  tests. (The anonymous local-only path IS covered above.)
+- **Background SyncEngine timing** — the signed-in steady-state cloud card UPLOAD /
+  HYDRATE (POST/GET `/cards`) fires on the worker's alarm schedule, not synchronously
+  on save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
+  tests. (The anonymous local-only path IS covered above, and the SIGN-IN merge bulk —
+  which fires synchronously on `session-established` — is covered by `merge.spec.ts`.)
 - **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
   over minutes; unit-tested (`retry-pending`).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.

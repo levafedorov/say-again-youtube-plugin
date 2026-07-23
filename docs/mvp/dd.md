@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-06-21 | **Status:** Approved
+**Updated:** 2026-07-14 | **Status:** Approved
 
 ---
 
@@ -49,7 +49,7 @@ See `dd/01-system-architecture.drawio`.
 **Primitive needs:** a Switch (hover-to-pause), a language selector, a first-run modal, a delete confirmation.
 
 ### DD-03 — Shadow-root UI rule: no `Teleport`, no portal
-**Decision:** No component mounted in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (phrase card, first-run prompt, delete confirmation) are rendered **inline** inside the full-viewport shadow host using `position: fixed` with viewport coordinates. Reka UI primitives are configured with portalling disabled and used only for in-place behavior.
+**Decision:** No component mounted in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (capture popup, first-run prompt, delete confirmation) are rendered **inline** inside the full-viewport shadow host using `position: fixed` with viewport coordinates. (The redesign's control-bar hover label is the one candidate exception under review — see DD-15.) Reka UI primitives are configured with portalling disabled and used only for in-place behavior.
 **Rationale:** content portalled to `document.body` escapes the shadow root and loses its scoped styles. Shadow-DOM correctness is broader than the teleport target — focus trapping, outside-click detection, and `aria-*` id references can also break across the shadow boundary. Rendering inline keeps content, styles, and focus inside one boundary.
 
 ### DD-04 — All backend logic through one Node.js 24 service
@@ -68,12 +68,12 @@ Two sign-in methods are offered, both via Supabase Auth:
 ### DD-06 — Stripe via hosted Payment Link, managed via Customer Portal
 **Decision:** Upgrade opens a Stripe **Payment Link** (no in-extension card form). A Stripe webhook → Node → Supabase updates subscription status. Upgrade **requires a signed-in account**: the extension appends `?client_reference_id=<user_id>` to the link so the webhook can tie the payment back to the user (see §5, DD-09); a signed-out user is routed to the auth page first.
 
-**Managing / cancelling** a subscription is delegated to the **Stripe Customer Portal** — there is no in-extension billing UI. A "Manage subscription" control (sidebar + popup, DD-09) calls Node (`POST /billing/portal`), which creates a Stripe billing-portal session for the caller's stored `stripe_customer_id` (§6) and returns the one-time URL; the extension opens it in a new tab. The user cancels there; Stripe then fires `customer.subscription.deleted` / `.updated`, which the **existing** webhook (§5.3) maps to `canceled` — so cancellation needs no new server logic beyond creating the portal session.
+**Managing / cancelling** a subscription is delegated to the **Stripe Customer Portal** — there is no in-extension billing UI. A "Manage subscription" control (cards panel, DD-09) calls Node (`POST /billing/portal`), which creates a Stripe billing-portal session for the caller's stored `stripe_customer_id` (§6) and returns the one-time URL; the extension opens it in a new tab. The user cancels there; Stripe then fires `customer.subscription.deleted` / `.updated`, which the **existing** webhook (§5.3) maps to `canceled` — so cancellation needs no new server logic beyond creating the portal session.
 **Rationale:** validates willingness to pay and lets users self-serve cancellation without building any billing UI. No PCI surface in the extension; Stripe owns the entire payment and cancellation flow.
 
 ### DD-07 — Styling via CSS Modules, injected into the shadow root
 **Decision:** Component styles use **CSS Modules** (scoped, no global leakage). The compiled CSS is injected into the **shadow root** (via WXT's shadow-root UI), never `document.head`. No utility framework.
-**Rationale:** Reka UI is unstyled, so we own styling. The UI surface is small (phrase card, sidebar, toggle, language selector, two small modals); CSS Modules keep styles local and readable inside the shadow boundary.
+**Rationale:** Reka UI is unstyled, so we own styling. The UI surface is small (capture popup, cards panel, toggle, language selector, two small modals); CSS Modules keep styles local and readable inside the shadow boundary.
 
 ### DD-08 — Tree-shakeable icons
 **Decision:** If icons are needed, use a per-icon ESM import set (e.g. `lucide-vue-next`); no icon fonts or barrel imports.
@@ -81,9 +81,9 @@ Two sign-in methods are offered, both via Supabase Auth:
 
 ### DD-09 — Account UX across two surfaces (popup removed in Story 3.6)
 **Decision:** Account features are split across two surfaces:
-- **Sidebar** (on YouTube, fully under our control) — every message we need to show proactively: the card counter, the limit-reached notice, the account nudge, the **Upgrade** button (opens the Stripe Payment Link in a new tab; **requires a signed-in account**, so for a signed-out user it routes to the auth page first, then opens the link with the user's `client_reference_id` — see DD-06, §5). The sidebar header contains a **profile icon** with three states: (1) not signed in → text link "Sign in / Sign up" that opens `auth.html`; (2) signed in, free → profile icon + dropdown: "Sign out", "Go Pro" (stub, Epic 4); (3) subscribed → distinct pro icon + dropdown: "Sign out". The sidebar reads session state via `auth/get-session` message to the background worker (pull on open, after sign-out, after `session-established`) — never reads `chrome.storage.local` directly (NFR13).
-- **Auth page** (`auth.html` in a new tab) — the one place authentication lives: email/password sign up / sign in, **Continue with Google** (OAuth), **Forgot password?**, and password-recovery (all DD-05); on first sign-in it runs the local→cloud upload.
-**Rationale:** the popup extension page cannot be shown automatically (e.g. on hitting the card limit), so all account messaging moved to the sidebar which is always visible on YouTube. Removing the popup eliminates a redundant surface; the sidebar profile icon gives the same sign-in/sign-out access without requiring a separate click on the toolbar icon. On Sign out, the local card cache is cleared and the on-page list empties; signing back in re-hydrates it from the cloud.
+- **Cards panel** (on YouTube, fully under our control — formerly "sidebar", DD-14) — every message we need to show proactively: the card counter, the limit-reached notice, the account nudge, the **Upgrade** button (opens the standalone upgrade page / Stripe Payment Link in a new tab; **requires a signed-in account**, so for a signed-out user it routes to the auth page first, then opens the link with the user's `client_reference_id` — see DD-06, §5). The cards-panel header contains a **profile icon** with three states: (1) not signed in → text link "Sign in / Sign up" that opens `auth.html`; (2) signed in, free → profile icon + dropdown: "Sign out", "Go Pro" (stub, Epic 4); (3) subscribed → distinct pro icon + dropdown: "Sign out". The panel reads session state via `auth/get-session` message to the background worker (pull on open, after sign-out, after `session-established`) — never reads `chrome.storage.local` directly (NFR13). The three-state profile-icon model is retained from the pre-redesign design; only its styling and its host surface (docked sidebar → slide-in cards panel) change.
+- **Auth page** (`auth.html` in a new tab) — the one place authentication lives: email/password sign up / sign in, **Continue with Google** (OAuth), **Forgot password?**, and password-recovery (all DD-05); on first sign-in it runs the local→cloud upload. Restyled as a standalone full page (UX-DR-10).
+**Rationale:** the popup extension page cannot be shown automatically (e.g. on hitting the card limit), so all account messaging lives in the cards panel, which is summoned on YouTube. Removing the popup eliminates a redundant surface; the cards-panel profile icon gives the same sign-in/sign-out access without requiring a separate click on the toolbar icon. On Sign out, the local card cache is cleared and the on-page list empties; signing back in re-hydrates it from the cloud.
 
 ### DD-10 — Monorepo with pnpm workspaces
 **Decision:** Extension and backend live in one repository, structured as a **pnpm workspace monorepo** with three packages:
@@ -119,15 +119,32 @@ Two sign-in methods are offered, both via Supabase Auth:
 **Decision:** The MVP translates through **Google Cloud Translation API v2 (Basic)** via the official `@google-cloud/translate` Node SDK, called **only** from the `TranslationProvider` boundary (§5.2). The server holds the credentials; the extension never sees them. The fixed supported-language list in `shared/` (§4.4) is the subset of Google's translation target languages we expose.
 **Rationale:** broad target-language coverage (~135 languages) so the native-language list can stay wide for learners whose own language is anything; low cost ($20 per million characters) — negligible for short subtitle selections, which are length-capped by Zod (DD-12); an official, maintained Node SDK; results are deterministic per `(text, targetLang)`, matching the immutable `translations` cache (§6); and built-in **budget caps + billing alerts** (Cloud Budgets) that satisfy the spend-cap control in §9. The provider stays swappable (DD-04, §5.2): replacing it touches only this one adapter, so the choice is reversible if quality or price disappoints.
 
+### DD-14 — Cards panel is a slide-in overlay, not a docked column
+**Decision:** The saved-cards surface (formerly "sidebar", now the **cards panel**) renders **inline inside the shadow host** (DD-03 still holds — inline, `position: fixed`, no teleport) but **animates in/out and reserves no permanent layout space**. It slides in over the video from the right on the watch player, and from the page's right edge over the recommendations on a full watch page. It is opened/closed from a **Cards button in the player control bar** carrying a count badge. The term "sidebar" is replaced by "cards panel" throughout the design.
+**Rationale:** the redesign's on-top-of-native principle (UX-DR-01) — the plugin adds no permanent chrome; the panel is summoned on demand and gives its space back. No data-model or storage change; this is a rendering/animation and entry-point change only.
+
+### DD-15 — Hover-label overflow vs the no-portal rule (DD-03) — decision needed
+**Decision (open):** UX-DR-05 requires an instant hover label rendered **below** each icon button. On the bottom control-bar pill, that label must **overflow the player**, which the mockups illustrate as a portaled tooltip — and this **conflicts with DD-03 ("no `Teleport`, no portal")**. Two candidate resolutions, to be settled by a small prototype:
+- **(a)** Relax DD-03 narrowly for this one **non-interactive, style-self-contained** label rendered through a controlled portal (it carries no focus, no outside-click, no `aria` id references across the boundary — the reasons DD-03 exists do not apply to it).
+- **(b)** Keep it inline: render the label within the player-overlay layer without leaving the shadow host (e.g. position it so it reads without needing to escape the player clip).
+**Status:** **decision needed** (see §9). A prototype is recommended before committing. Until resolved, treat the control-bar hover label's rendering mechanism as unfinalized.
+
+**Control-bar controls placement.** The redesigned pills, the Cards button, and the "back to now" control live **in YouTube's player control bar**. How our controls are injected into the native control bar — and how the hover-label overflow is handled (the reason a portal is even discussed, DD-15) — is an architecture point **to finalize from the subtitle spike outcome**, together with the rolling-strip anchoring (DD-16).
+
+### DD-16 — Rolling subtitle strip: requirements-level here, anchoring finalized from the spike
+**Decision:** The plugin renders its **own rolling subtitle strip** that replaces the native caption line, with a per-word karaoke highlight and capture-from-strip (SRS §4.13). The **layered fallback floor** is load-bearing and is fixed here: **json3 (per-word karaoke) → DOM caption-appearance-time source (line-level strip + line highlight) → native captions (never a frozen/blank strip)**; the native line is hidden **only while the strip has live data**. This floor is what makes replacing the native line safe — validated by `docs/temp/rolling-subtitles-feasibility.md` (conditional GO on exactly this 3-layer floor).
+**To finalize from the subtitle spike outcome:** the exact **strip anchoring/scroll mechanism** — how the strip is positioned under the header, how it scrolls with the player, and how it survives the lifecycle/layout edge cases (seek, ads, fullscreen/theater/resize, live streams, auto-translated tracks, SPA navigation) — is being finalized in the subtitle spike and is **not fixed here**; only the requirements-level behavior and the fallback floor above are. The transcript store must drop the previous video's words on navigation and cap the scroll-back history buffer (memory NFR).
+**Rationale:** the timing data already exists in memory (the json3 parse behind today's replay head-start); the risk is lifecycle/layout and the missing-track case, not the timing math — so the requirement is stated surface-neutrally and the mechanism is deferred to the spike, per the feasibility study.
+
 ---
 
 ## 4. Frontend Design
 
 ### 4.1 Entrypoints (WXT)
-- **Content script** (`youtube.com/watch*`) — capture, replay, sidebar phrase list, settings panel, first-run language prompt. Also hosts all **proactive** account messaging (DD-09): card counter, limit-reached notice, account nudge, Upgrade button (requires sign-in), and the sidebar header **profile icon** (three states: not signed in / free / pro — see DD-09). Mounts the shadow-root UI.
+- **Content script** (`youtube.com/watch*`) — capture, replay, the **rolling subtitle strip** (DD-16), the **cards panel** (DD-14), settings window, first-run language prompt, the first-capture hint, and the over-video **player notices** (SRS §4.12). Injects the redesigned **control-bar controls** (Cards button, pills, "back to now" — DD-15). Also hosts all **proactive** account messaging (DD-09): card counter, limit-reached notice, account nudge, Upgrade button (requires sign-in), and the cards-panel header **profile icon** (three states: not signed in / free / pro — see DD-09). Mounts the shadow-root UI.
 - **Background service worker** — owns the Supabase session/auth token, hosts the **SyncEngine** and **MergeService** (§4.7), routes translation requests to the backend, and brokers `chrome.storage` access. Keeping network + token logic here keeps secrets/tokens out of the page context.
-- **Popup** — removed in Story 3.6. The toolbar icon no longer serves as an account hub; the sidebar profile icon is the sole auth entry point.
-- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for authentication. It hosts: the email + password **sign up / sign in** forms, a **"Continue with Google"** button (launches the OAuth web-auth flow, DD-05), a **"Forgot password?"** flow, and the **code-entry** steps for both email confirmation and password recovery (the user pastes the 6-digit code Supabase emailed; for recovery they also type the new password — DD-05). On first sign-in it triggers the local→cloud upload (§4.7). Reachable from both the sidebar and the popup. The page does **not** own the session: on a successful sign-in (email/password **or** Google) it hands the returned tokens to the background worker via `chrome.runtime` messaging, and the worker is the sole owner that persists them to `chrome.storage.local` (§8) — the token never lives in two places. After an email/password sign-up the page shows the code-entry step rather than signing the user in (DD-05).
+- **Popup** — removed in Story 3.6. The toolbar icon no longer serves as an account hub; the cards-panel profile icon is the sole auth entry point.
+- **Auth page** (`auth.html`, a dedicated extension page opened in a new tab) — the single home for authentication. It hosts: the email + password **sign up / sign in** forms, a **"Continue with Google"** button (launches the OAuth web-auth flow, DD-05), a **"Forgot password?"** flow, and the **code-entry** steps for both email confirmation and password recovery (the user pastes the 6-digit code Supabase emailed; for recovery they also type the new password — DD-05). On first sign-in it triggers the local→cloud upload (§4.7). Reachable from the cards panel (the popup was removed in Story 3.6). The page does **not** own the session: on a successful sign-in (email/password **or** Google) it hands the returned tokens to the background worker via `chrome.runtime` messaging, and the worker is the sole owner that persists them to `chrome.storage.local` (§8) — the token never lives in two places. After an email/password sign-up the page shows the code-entry step rather than signing the user in (DD-05).
 
 ### 4.2 VideoPlayerAdapter
 A `VideoPlayerAdapter` interface isolates all YouTube-specific DOM/player logic from platform-agnostic business logic:
@@ -149,7 +166,7 @@ interface VideoPlayerAdapter {
   getSubtitleSelectableCss(): string
 }
 ```
-The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, sidebar, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller (e.g. `seekTo` returns `boolean`) — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present. The caption-DOM methods (`getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`) are the seam used by the capture subsystem (§4.3) and by the deferred DOM word-index fallback (considerations T-24); subtitle-area tests go through them rather than a single `getSubtitleContainer`.
+The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, cards panel, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller (e.g. `seekTo` returns `boolean`) — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present. The caption-DOM methods (`getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`) are the seam used by the capture subsystem (§4.3) and by the deferred DOM word-index fallback (considerations T-24); subtitle-area tests go through them rather than a single `getSubtitleContainer`.
 
 ### 4.3 Capture subsystem
 
@@ -173,9 +190,9 @@ The local layer is `chrome.storage.local` for everyone — the 100-card free cap
 **Schema versioning & migration.** Every `chrome.storage.local` payload carries a `schema_version` integer. On startup the background worker compares it to the build's current version and, if older, runs ordered idempotent migration steps (`vN → vN+1`) before any store reads the data. Migrations are forward-only and never drop a field without moving its data, so existing cards and settings survive an extension update (Reliability NFR). The version is bumped whenever the persisted card or settings shape changes.
 
 ### 4.6 Translation client
-On phrase-card open, the client requests a translation via the background worker → `POST /translate`. The translation is persisted with the card on save, so reopening a saved card shows it instantly without another request. If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later — driven by the background worker's periodic `chrome.alarms` wake-up (§4.7) and on reconnect: each pass re-requests `POST /translate` for every `pending` card using that card's stored `translation_lang`, with the capped backoff of §4.9, and flips the card to `done` (updating the sidebar) on success. The translation API **key is never in the client** — see §8.
+On capture-popup open, the client requests a translation via the background worker → `POST /translate`. The translation is persisted with the card on save, so reopening a saved card shows it instantly without another request. If the backend is unavailable the card is saved with `translation_status = pending` and a retry fills it in later — driven by the background worker's periodic `chrome.alarms` wake-up (§4.7) and on reconnect: each pass re-requests `POST /translate` for every `pending` card using that card's stored `translation_lang`, with the capped backoff of §4.9, and flips the card to `done` (updating the cards panel) on success. The translation API **key is never in the client** — see §8.
 
-The target language is fixed at capture in the card's `translation_lang`. Changing the native language later does **not** re-translate already-saved cards — each keeps the translation captured at save time (the sidebar may therefore show a mix of languages). A `pending` card's retry uses the card's stored `translation_lang`, **not** the current setting, so a card dispatched before a language change is still filled in the language the user expected when they saved it.
+The target language is fixed at capture in the card's `translation_lang`. Changing the native language later does **not** re-translate already-saved cards — each keeps the translation captured at save time (the cards panel may therefore show a mix of languages). A `pending` card's retry uses the card's stored `translation_lang`, **not** the current setting, so a card dispatched before a language change is still filled in the language the user expected when they saved it.
 
 ### 4.7 Sync and merge
 Two separate modules in the background worker sit on top of the storage repository (§4.5) and reach the cloud **only through the Node backend** (never Supabase directly). They are split because they differ in lifecycle and algorithm: a one-shot set reconciliation vs. a continuous operation stream.
@@ -200,19 +217,31 @@ Two separate modules in the background worker sit on top of the storage reposito
 
 ### 4.8 UI reference
 
-The screenshots below are the visual reference for the core surfaces; exact copy and styling may be refined during implementation. They show the two base surfaces; on top of these, the UI also carries the sidebar's **"Current video only"** filter (§4.3), the **remaining-card counter** and **limit-reached notice**, the **"Create account / Sign in"** and **Upgrade** controls (DD-09, §4.1), the **settings panel** and **first-run language selector** (§4.1), and the phrase card's **auto-translation** with its **pending-translation indicator** (§4.6).
+**The minimalist redesign is the current visual reference.** The clickable mockups in `dd/minimal-design-*.html` and their index `dd/MOCKUPS-MAP.md` are the source of truth for the redesigned surfaces; the UX Design Requirements in §4.10 (UX-DR-01…UX-DR-12) capture the locked decisions. Exact copy and styling may be refined during implementation.
 
-**Phrase card** — appears over the video when the user selects subtitle text; shows the selected phrase and the Play (replay), Save, and dismiss (✕) actions (§4.1).
+The three earlier screenshots (`dd/ui-card.png`, `dd/ui-sidepanel-with-cards.png`, `dd/ui.png`) are **superseded** and no longer describe the design:
+- `dd/ui-card.png` ("Phrase card overlay") → superseded by the **capture popup** (`minimal-design-capture.html`).
+- `dd/ui-sidepanel-with-cards.png` ("panel **docked in the YouTube right column**") → superseded by the slide-in **cards panel** (`minimal-design-deck.html`, `minimal-design-mockup.html`).
+- `dd/ui.png` ("panel **docked above the recommendations**") → superseded by `minimal-design-fullpage-mockup.html`.
 
-![Phrase card overlay on selected subtitle text](dd/ui-card.png)
+The panel no longer **docks**; the "docked in the right column" / "docked above the recommendations" wording is removed (DD-14). Map of surfaces to mockups:
 
-**Sidebar with saved cards** — the SayAgain panel docked in the YouTube right column; each card shows the phrase, its source video title, and the Play (replay) and delete (✕) actions (§4.3).
+| Surface | Mockup |
+|---|---|
+| Full over-video experience (rolling strip, both pills, capture popup, panel slide-in) | `minimal-design-mockup.html` |
+| Fitting into native buttons + responsive | `minimal-design-mockup-responsive.html` |
+| Whole watch-page context (panel over recommendations) | `minimal-design-fullpage-mockup.html` |
+| Cards panel — header, account, footer statuses, card states | `minimal-design-deck.html` |
+| Capture popup — length, loading, limit, blue pill | `minimal-design-capture.html` |
+| Capture with no language set (choose-language chip) | `minimal-design-capture-no-language.html` |
+| Settings — language sub-screen, pause-on-hover, offline | `minimal-design-settings.html` |
+| Player notice banner | `minimal-design-player-banner.html` |
+| First-capture hint | `minimal-design-first-capture-hint.html` |
+| First-run language window | `minimal-design-first-run-language.html` |
+| Upgrade-to-Pro page | `minimal-design-upgrade.html` |
+| Auth (sign in / sign up / code / reset / success) | `minimal-design-auth.html` |
 
-![Sidebar panel listing saved phrase cards](dd/ui-sidepanel-with-cards.png)
-
-**In-page layout** — both surfaces in context: the panel docked above the recommendations (empty state) and the phrase card over the player.
-
-![SayAgain panel and phrase card in the YouTube watch page](dd/ui.png)
+(`minimal-design-dashboard.html` shows the deferred dashboard — T-50, out of this pass.)
 
 ### 4.9 Error handling
 
@@ -233,10 +262,32 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
   - `internal` (500) / unexpected → a non-blocking message; the data is already safe locally.
 - **Retry with backoff.** The outbox flush and the translation retry use **exponential backoff with a capped number of attempts**, so a persistent backend or vendor outage does not hammer the server — this matters most for the paid `/translate`. Retries resume on reconnect.
 - **Unexpected runtime & DOM errors (the YouTube DOM is the fragile boundary).** The `VideoPlayerAdapter` (§4.2) isolates all live-DOM access and fails predictably (`null` / typed failure, never a raw throw into the caller), so the business logic degrades instead of crashing. As a backstop for genuinely unanticipated throws after a YouTube layout change there are **global error nets**: Vue's `app.config.errorHandler` for the shadow-root UI, and `error` / `unhandledrejection` listeners in both the content script and the background worker. Per-feature `try/catch` around DOM operations means one broken operation disables only its own feature, not the whole UI.
-  - *Contained blast radius:* capture/replay are platform-coupled and may degrade, but the sidebar and saved cards come from the local cache (§4.5), independent of the live DOM — a DOM break **never risks saved data**. The extension shows a degraded message ("Subtitles not detected" / "Capture temporarily unavailable") and keeps the rest working.
+  - *Contained blast radius:* capture/replay are platform-coupled and may degrade, but the cards panel and saved cards come from the local cache (§4.5), independent of the live DOM — a DOM break **never risks saved data**. The extension shows a degraded message ("No subtitles here" / "Capture temporarily unavailable") and keeps the rest working.
   - *Detection:* on mount and on SPA navigation the adapter probes for its required anchors (player, caption container); if absent it enters degraded mode rather than wiring handlers that will throw.
   - *Reporting:* for MVP the global nets log locally; an external error-reporting service is deferred (`considerations.md`).
-- **Surfacing.** Errors are shown **non-blocking** in the sidebar (our fully controlled surface, DD-09): a short message for failures, the `pending` indicator on a card awaiting translation, and a sign-in prompt on an unrecoverable session loss. Nothing blocks capture or replay.
+- **Surfacing.** Errors are shown **non-blocking** in the cards panel and, where over-video visibility matters, the player notices (DD-09, SRS §4.12): a short message for failures, the `pending` indicator on a card awaiting translation, and a sign-in prompt on an unrecoverable session loss. Nothing blocks capture or replay.
+
+### 4.10 UX Design Requirements (redesign)
+
+The minimalist redesign locks the following visual/behavior decisions. Source of truth: `dd/MOCKUPS-MAP.md` + the `dd/minimal-design-*.html` mockups. These complement the technical decisions (DD-01…DD-16) and the system features (SRS §4).
+
+| ID | UX design requirement | Source |
+|---|---|---|
+| UX-DR-01 | **On-top-of-native principle** — the plugin lives on top of native YouTube, not as a separate app: controls sit in the player control bar, the capture popup inherits the subtitle style, and the cards panel takes **no permanent space**. | `MOCKUPS-MAP.md` shared principles; all mockups |
+| UX-DR-02 | **Cards panel = slide-in overlay** — slides in from the right over the video (`mockup.html`) and from the page's right edge over the recommendations on a full watch page (`fullpage-mockup.html`); opened/closed from a control-bar Cards button with a count badge (DD-14). | `mockup.html`, `fullpage-mockup.html`, `deck.html` |
+| UX-DR-03 | **Two shadowing pills** — a **blue** capture-popup pill acts on the picked fragment; a **white** control-bar pill shadows whole lines. The whole-line target and the "back to now" control depend on the rolling-subtitle model (DD-16). The mockup's **Voice/microphone button is omitted** (T-52). | `mockup.html`, `capture.html` |
+| UX-DR-04 | **Capture popup restyle** — pill actions Play again / Loop / Save + a muted Close; blue tint ties it to the selection; ~330 px, wraps up to 3 lines; translation loads spinner → text. | `capture.html` |
+| UX-DR-05 | **Instant hover labels under pills** — a styled label below each icon button on hover, with the native `title` kept as the a11y baseline. On the bottom control bar the label must overflow the player — **this conflicts with DD-03's no-portal rule and is resolved by DD-15 (decision needed)**. Applied to the capture popup pill, the control-bar pill, and the cards-panel header icons. | `MOCKUPS-MAP.md` risk 2.1 |
+| UX-DR-06 | **First-capture hint** — one-time soft-blue coach pill "Select a phrase to save it" with a text-caret icon and an arrow to the subtitle; bobs; gone for good after the first save or X; no permanent UI at rest. | `first-capture-hint.html` |
+| UX-DR-07 | **Inline choose-language chip** — when no language is set the capture popup shows a quiet "Choose language" chip where the translation would be (not a blocking window); saved cards show "Set language to translate"; no dead-end. | `capture-no-language.html`, `deck.html` |
+| UX-DR-08 | **Player banner** — top-center over-video notice (like YouTube's own), states no-subtitles / limit / offline / saved; saved auto-hides ~2 s; the no-subtitles banner is text-only (no "turn on CC" button). | `player-banner.html` |
+| UX-DR-09 | **Cards-panel footer status** — quiet always-on indicator (count / limit / no-subtitles / offline) with priority limit → subtitles → offline; a quiet Go Pro next to the count in the normal state (hidden at 0 cards). | `deck.html` |
+| UX-DR-10 | **Settings / auth / upgrade restyle** — settings as a centered in-page window over a dimmed background with a language sub-screen (back arrow); auth (`auth.html`) and upgrade (`upgrade.html`) as standalone full pages in the same style. | `settings.html`, `auth.html`, `upgrade.html` |
+| UX-DR-11 | **State color language** — amber = attention/blocked, gray = passive info, green = success, blue = action/accent; warm-sand `#ecc79c` for the karaoke word pill; one shared wording across popup, footer, and banner. | `MOCKUPS-MAP.md` |
+| UX-DR-12 | **Hover-to-pause default ON** — pairs with the first-capture hint so the moving subtitle can actually be selected (SRS §4.10). | `first-capture-hint.html` |
+| UX-DR-13 | **Rolling subtitle strip + karaoke** — the plugin's own strip replaces the native line (current sharp, neighbors dimmed, scroll/click history, blue "back to now"), per-word karaoke on ASR / line-level on manual, capture directly from the strip. Requirements-level only; anchoring/scroll mechanism and the never-worse-than-native fallback floor are governed by DD-16. | `mockup.html`, `MOCKUPS-MAP.md`; `docs/temp/rolling-subtitles-feasibility.md` |
+
+**Theme:** anything over the dark video (player, subtitles, pills, capture popup, in-player cards) is always dark and does not switch theme. A light/dark theme toggle for page-level surfaces (the page-level cards panel, dashboard) is **out of this pass** (T-51).
 
 ---
 
@@ -417,20 +468,22 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 - Backend down → still capture & save with `translation_status = pending`; retry later.
 - Supabase (store) down → backend returns `service_unavailable`; the extension runs fully on the local cache (cards + last cached profile), queued writes retry on reconnect, no local loss. Token verification is local, so signed-in usage continues — only sign-in / refresh need Supabase Auth.
 - Session token expired → the background worker refreshes it transparently via `/auth/refresh`; only an unrecoverable refresh failure signs the user out to anonymous mode (§4.9).
-- Subtitles not detected → sidebar shows "Subtitles not detected".
+- Subtitles not detected → the cards-panel footer ("No subtitles here") and a player banner (SRS §4.12) both surface it.
 
 ---
 
 ## 9. Known Risks & Open Questions
 
 - **Translation language is always chosen by the user** — no browser/video language detection. On first phrase selection the user picks the translation language from the supported list, once. This sidesteps the same-language problem (e.g. an English viewer on an English video getting an English-to-English translation).
-- **Ads on cross-video replay** — clicking a sidebar card from a *different* video may trigger a pre-roll. Same-video replay is smooth. Consider surfacing a small "from another video" hint. We do **not** control YouTube ad behavior.
+- **Ads on cross-video replay** — clicking a cards-panel card from a *different* video may trigger a pre-roll. Same-video replay is smooth. Consider surfacing a small "from another video" hint. We do **not** control YouTube ad behavior.
 - **Smooth SPA cross-video navigation is not achievable** from a content script (`isTrusted` gate). Full reload is the accepted behavior.
 - **Reka UI shadow-DOM behavior** — validate the Dialog focus trap on the real shadow-root mount early; fall back to hand-rolled primitives (`position: fixed` inside the shadow host, native `<select>` for language) if it misbehaves across the shadow boundary.
 - **YouTube DOM is the most fragile dependency.** A layout change can break capture/replay. It is contained by the `VideoPlayerAdapter` boundary, graceful degradation, and global error nets (§4.9); persisted data is decoupled, so it is never at risk. Caught via manual testing (DD-11); external error reporting is deferred (`considerations.md`).
 - **Auth confirmation/reset use OTP codes (resolved), but require email-template config.** Email-confirmation and password-reset links cannot open a `chrome-extension://…/auth.html` URL — browsers block navigation to extension pages from the open web, and Supabase has no hosted "set new password" UI. We sidestep this with **6-digit OTP codes** entered in the auth page (DD-05, T-22), so no hosted page is needed. The one requirement: the Supabase "Confirm signup" and "Reset password" email templates must be edited to emit the code (`{{ .Token }}`) instead of the default link — confirm this during setup.
 - **OAuth web-auth-flow parity.** Google sign-in relies on `identity.launchWebAuthFlow` (CON-10). Chrome and Firefox both support it, but the redirect URL shape differs slightly per browser; validate both early and confirm each redirect is in Supabase's allowlist.
 - **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), and a **monthly spend cap + billing alert on the translation vendor account** (Google Cloud Budgets, DD-13). Per-IP rate limiting and per-account quotas are deferred (`considerations.md`).
+- **Hover-label portal vs DD-03 — decision needed (DD-15).** The control-bar hover label must overflow the player, which the mockups render as a portaled tooltip — conflicting with DD-03's no-portal rule. Resolve by either narrowly relaxing DD-03 for this one non-interactive, style-self-contained label through a controlled portal, or by an inline solution. A small prototype is recommended before committing.
+- **Rolling-strip anchoring is being finalized in the subtitle spike (DD-16).** The requirements-level behavior and the 3-layer fallback floor are fixed, but the exact strip anchoring/scroll mechanism and its survival across the lifecycle/layout edge cases (seek, ads, fullscreen/theater/resize, live streams, auto-translated tracks, SPA navigation) are the dominant residual risk. They are to finalize from the subtitle spike outcome; the acceptance bar is in `docs/temp/rolling-subtitles-feasibility.md`.
 
 ---
 

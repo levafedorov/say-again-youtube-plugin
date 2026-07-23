@@ -25,3 +25,21 @@ export function getRetryState(): Promise<TranslationRetryState> {
 export function setRetryState(state: TranslationRetryState): Promise<void> {
   return retryItem.setValue(state)
 }
+
+// Reactively observe the backoff bookkeeping across contexts (the retry pass runs in
+// the worker; the content sidebar watches to derive which cards have exhausted their
+// retries → "Translation failed"). Returns an unwatch fn (mirrors cardsRepo.watch).
+export function watchRetryState(cb: (state: TranslationRetryState) => void): () => void {
+  return retryItem.watch(cb)
+}
+
+// Drop one card's backoff entry so it becomes eligible for an immediate retry again
+// (attempts reset to 0). Used by the worker's manual "Retry" path — after clearing,
+// the caller runs a fresh pass. No-op if the card has no entry.
+export async function clearRetryEntry(id: string): Promise<void> {
+  const state = await retryItem.getValue()
+  if (!(id in state)) return
+  const next = { ...state }
+  delete next[id]
+  await retryItem.setValue(next)
+}

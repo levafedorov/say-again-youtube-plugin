@@ -15,13 +15,21 @@ test.describe('translation on the phrase card (2.2)', () => {
     await expect(page.getByText('[en] Hello there general Kenobi')).toBeVisible()
   })
 
-  test('a backend 503 shows "Translation unavailable" and does not block Save', async ({ openWatch, request }) => {
+  test('a backend 503 shows "Translation unavailable" and does not block Save', async ({ openWatch, request, context }) => {
     await configureBackend(request, { translate: { mode: 'unavailable' } })
     const page = await openWatch('youtube-watch-player')
     await selectCaption(page)
 
-    await expect(page.getByText('Translation unavailable')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    // Story 5.4: a failed/offline translate surfaces a quiet "Translation unavailable"
+    // in the popup (parity with the MVP card), not a silent blank line; the phrase +
+    // actions stay usable and Save still writes the card (pending).
+    const popup = page.getByRole('dialog', { name: 'Saved phrase' })
+    await expect(popup.getByText('Translation unavailable')).toBeVisible()
+    await expect(popup.getByText('[en] Hello there general Kenobi')).toHaveCount(0)
+    const save = popup.getByRole('button', { name: 'Save' })
+    await expect(save).toBeVisible()
+    await save.click()
+    await expect.poll(async () => (await readCards(context)).length).toBe(1)
   })
 
   test('saving after the translation loads stores it as done', async ({ openWatch, context }) => {

@@ -10,8 +10,13 @@ export interface Settings {
 
 export const SETTINGS_SCHEMA_VERSION = 2
 
-// Off default is mandated by SRS §4.6 / DD §4.8 and by AC 1.
+// Redesign default (Story 6.2, AC-63 / UX-DR-12): hover-to-pause is ON by default
+// on a fresh install — the rolling subtitle line moves, so pausing on hover is what
+// makes a phrase selectable. This is the fallback for an ABSENT record only; an
+// anonymous user who has explicitly toggled it keeps their stored value, and a
+// registered user's value comes from their /profile (Epic 3.7), untouched here.
+// (Supersedes the pre-redesign Off default that SRS §4.6 / DD §4.8 / AC 1 mandated.)
 export const SETTINGS_DEFAULT: Settings = {
-  hover_to_pause: false,
+  hover_to_pause: true,
   native_language: null,
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createCardsService } from './cards-service.js'
+import { createCardsService, selectBulkCardsWithinLimit } from './cards-service.js'
 import type { CardsRepository } from '../providers/cards-repository.js'
 import type { ProfilesService } from './profiles-service.js'
 import { serviceUnavailable } from './errors.js'
@@ -17,6 +17,24 @@ const MOCK_CARD: Card = {
   translation: null,
   translation_status: 'pending',
   translation_lang: null,
+}
+
+// Distinct card factory for the bulk-limit tests: each `i` gives a unique natural key
+// (timestamp + phrase). `createdAt` drives the newest-first overflow selection.
+function makeCard(i: number, createdAt = '2026-01-01T00:00:00.000Z'): Card {
+  return {
+    id: `a1b2c3d4-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    platform: 'youtube',
+    video_id: 'v1',
+    video_title: 'V',
+    video_url: 'https://www.youtube.com/watch?v=v1',
+    phrase_text: `phrase ${i}`,
+    timestamp_seconds: i,
+    created_at: createdAt,
+    translation: null,
+    translation_status: 'pending',
+    translation_lang: null,
+  }
 }
 
 function makeRepo(overrides: Partial<CardsRepository> = {}): CardsRepository {
@@ -167,27 +185,123 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
 })
 
 describe('CardsService.bulkCreate', () => {
-  it('delegates to repository.bulkCreate with userId and cards (AC2/AC7)', async () => {
+  it('pro account (card_limit null): delegates the whole payload, no limit query (AC2/AC7)', async () => {
     const repo = makeRepo()
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(null) })
     await service.bulkCreate('user-123', [MOCK_CARD])
     expect(repo.bulkCreate).toHaveBeenCalledWith('user-123', [MOCK_CARD])
+    // Unlimited → the existing-cards probe is never issued.
+    expect(repo.listByUser).not.toHaveBeenCalled()
   })
 
   it('empty array does not throw (no-op success)', async () => {
-    const repo = makeRepo({ bulkCreate: vi.fn(async () => {}) })
+    const repo = makeRepo({ listByUser: vi.fn(async () => []), bulkCreate: vi.fn(async () => {}) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
     await expect(service.bulkCreate('user-123', [])).resolves.toBeUndefined()
   })
 
   it('maps repo error to serviceUnavailable (AC8)', async () => {
     const repo = makeRepo({
+      listByUser: vi.fn(async () => []),
       bulkCreate: vi.fn(async () => { throw new Error('db down') }),
     })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
     await expect(service.bulkCreate('user-123', [MOCK_CARD])).rejects.toMatchObject({
       code: 'service_unavailable',
     })
+  })
+})
+
+describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', () => {
+  it('free account: existing cloud cards + incoming are trimmed to the cap, keeping the newest (no overshoot)', async () => {
+    // 50 already in the cloud, 100 distinct incoming → only 50 free slots remain, so
+    // exactly 50 incoming are stored → final cloud count = 100, never over.
+    const existing = Array.from({ length: 50 }, (_, i) => makeCard(1000 + i))
+    // Distinct, strictly-increasing created_at so "newest" is unambiguously higher i.
+    const incoming = Array.from({ length: 100 }, (_, i) =>
+      makeCard(
+        i,
+        `2026-02-01T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+      ),
+    )
+    const repo = makeRepo({ listByUser: vi.fn(async () => existing) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
+
+    await service.bulkCreate('user-123', incoming)
+
+    const stored = (repo.bulkCreate as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    expect(stored).toHaveLength(50)
+    // The 50 free slots go to the newest incoming = i=50..99; i=0..49 are dropped.
+    const storedIds = new Set(stored.map((c) => c.id))
+    expect(storedIds.has(makeCard(99).id)).toBe(true) // newest kept
+    expect(storedIds.has(makeCard(50).id)).toBe(true) // boundary kept
+    expect(storedIds.has(makeCard(49).id)).toBe(false) // just past the cap, dropped
+    expect(storedIds.has(makeCard(0).id)).toBe(false) // oldest dropped
+  })
+
+  it('account already at the cap: nothing is inserted (empty bulk)', async () => {
+    const existing = Array.from({ length: 100 }, (_, i) => makeCard(1000 + i))
+    const repo = makeRepo({ listByUser: vi.fn(async () => existing) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
+
+    await service.bulkCreate('user-123', [makeCard(1), makeCard(2)])
+
+    expect(repo.bulkCreate).toHaveBeenCalledWith('user-123', [])
+  })
+
+  it('incoming cards already stored (same natural key) do not consume free slots', async () => {
+    // Existing has 99 cards; one incoming duplicates an existing card, one is new. Only
+    // the genuinely-new card is inserted (the duplicate is a no-op, not a slot spend).
+    const existing = Array.from({ length: 99 }, (_, i) => makeCard(i))
+    const duplicate = makeCard(0) // same natural key as an existing card
+    const fresh = makeCard(500)
+    const repo = makeRepo({ listByUser: vi.fn(async () => existing) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
+
+    await service.bulkCreate('user-123', [duplicate, fresh])
+
+    const stored = (repo.bulkCreate as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    expect(stored).toEqual([fresh])
+  })
+
+  it('a failing existing-cards precheck maps to serviceUnavailable (503), not a partial upload', async () => {
+    const repo = makeRepo({
+      listByUser: vi.fn(async () => { throw new Error('db down') }),
+    })
+    const service = createCardsService({
+      repository: repo,
+      profilesService: makeProfilesService(100),
+      logger: { error: vi.fn() },
+    })
+    await expect(service.bulkCreate('user-123', [makeCard(1)])).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+    expect(repo.bulkCreate).not.toHaveBeenCalled()
+  })
+})
+
+describe('selectBulkCardsWithinLimit (pure)', () => {
+  it('returns [] when the account is already at or over the limit', () => {
+    const existing = Array.from({ length: 100 }, (_, i) => makeCard(i))
+    expect(selectBulkCardsWithinLimit(existing, [makeCard(500)], 100)).toEqual([])
+  })
+
+  it('fills only the remaining slots with the newest incoming', () => {
+    const existing = [makeCard(1), makeCard(2)] // 2 used, 1 slot left at limit 3
+    const incoming = [
+      makeCard(10, '2026-01-01T00:00:00.000Z'),
+      makeCard(11, '2026-03-01T00:00:00.000Z'), // newest
+      makeCard(12, '2026-02-01T00:00:00.000Z'),
+    ]
+    const result = selectBulkCardsWithinLimit(existing, incoming, 3)
+    expect(result).toEqual([makeCard(11, '2026-03-01T00:00:00.000Z')])
+  })
+
+  it('drops incoming duplicates of existing cards and intra-payload duplicates', () => {
+    const existing = [makeCard(1)]
+    const incoming = [makeCard(1), makeCard(2), makeCard(2)] // dup-of-existing + intra-dup
+    const result = selectBulkCardsWithinLimit(existing, incoming, 100)
+    expect(result).toEqual([makeCard(2)])
   })
 })
 

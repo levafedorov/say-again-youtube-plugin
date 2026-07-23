@@ -14,6 +14,55 @@ export const useUiStore = defineStore('ui', () => {
   // (like sidebarOpen). Not persisted — no AC requires it.
   const settingsOpen = ref(false)
 
+  // Open/closed state of the redesign slide-in Cards panel (Story 5.2), toggled by the
+  // control-bar Cards button and read by content/App.vue to slide the CardsPanel in/out.
+  // PERSISTED (redesign fix) so the deck stays open/closed across the per-/watch re-mount
+  // when navigating between videos.
+  const cardsPanelOpen = ref(false)
+  function setCardsPanelOpen(value: boolean) {
+    cardsPanelOpen.value = value
+    persist()
+  }
+  function toggleCardsPanel() {
+    cardsPanelOpen.value = !cardsPanelOpen.value
+    persist()
+  }
+
+  // Story 6.2 (AC-64): the one-time first-capture coach hint. `done` is persisted —
+  // once the user saves their first card or dismisses the hint (X), it never shows
+  // again on this device. Idempotent: writing true when already true is a harmless
+  // fire-and-forget persist, so App.vue's count watcher can call it freely.
+  const firstCaptureHintDone = ref(false)
+  function markFirstCaptureHintDone() {
+    if (firstCaptureHintDone.value) return
+    firstCaptureHintDone.value = true
+    persist()
+  }
+
+  // Story 6.3 (AC-48 / AC-66): whether the one-time first-run language window has
+  // been shown. Persisted so a reload doesn't re-open the window; after it's shown,
+  // a no-language selection uses the capture popup's "Choose language" chip instead.
+  const firstRunLanguagePrompted = ref(false)
+  function markFirstRunLanguagePrompted() {
+    if (firstRunLanguagePrompted.value) return
+    firstRunLanguagePrompted.value = true
+    persist()
+  }
+
+  // Redesign fix: a brief blue flash on the control-bar Cards button right after a save,
+  // for the same ~2s the "Saved!" banner shows — a quick confirmation that the card
+  // landed in the deck. Ephemeral (not persisted). Re-arming resets the timer.
+  const cardsSavedFlash = ref(false)
+  let cardsSavedFlashTimer: ReturnType<typeof setTimeout> | null = null
+  function flashCardsSaved() {
+    if (cardsSavedFlashTimer !== null) clearTimeout(cardsSavedFlashTimer)
+    cardsSavedFlash.value = true
+    cardsSavedFlashTimer = setTimeout(() => {
+      cardsSavedFlash.value = false
+      cardsSavedFlashTimer = null
+    }, 2000)
+  }
+
   // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
   // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
   // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
@@ -37,6 +86,9 @@ export const useUiStore = defineStore('ui', () => {
     const state = await repo.getState()
     sidebarOpen.value = state.sidebar_open
     currentVideoOnly.value = state.current_video_only
+    firstCaptureHintDone.value = state.first_capture_hint_done
+    firstRunLanguagePrompted.value = state.first_run_language_prompted
+    cardsPanelOpen.value = state.cards_panel_open // persist the deck across nav
     settingsOpen.value = false
   }
 
@@ -48,6 +100,9 @@ export const useUiStore = defineStore('ui', () => {
       .setState({
         sidebar_open: sidebarOpen.value,
         current_video_only: currentVideoOnly.value,
+        first_capture_hint_done: firstCaptureHintDone.value,
+        first_run_language_prompted: firstRunLanguagePrompted.value,
+        cards_panel_open: cardsPanelOpen.value,
       })
       .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
   }
@@ -71,11 +126,20 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen,
     currentVideoOnly,
     settingsOpen,
+    cardsPanelOpen,
+    firstCaptureHintDone,
+    firstRunLanguagePrompted,
+    cardsSavedFlash,
+    flashCardsSaved,
     flashNotice,
     flash,
     hydrate,
     toggleSidebar,
     setCurrentVideoOnly,
     toggleSettings,
+    setCardsPanelOpen,
+    toggleCardsPanel,
+    markFirstCaptureHintDone,
+    markFirstRunLanguagePrompted,
   }
 })

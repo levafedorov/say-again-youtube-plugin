@@ -10,6 +10,17 @@ export interface TranslateMessage {
   targetLang: SupportedLanguageCode
 }
 
+// Manual "Retry" for a card whose background translation exhausted its automatic
+// retries (attempts >= MAX_ATTEMPTS) and is stuck rendering "Translating…". The worker
+// resets the card's backoff entry and runs an immediate pass. Fire-and-forget from the
+// content side (the visual updates reactively via the retry-state watcher).
+export interface TranslateRetryMessage {
+  type: 'translate/retry'
+  id: string
+}
+
+export type TranslateRetryResponse = { ok: boolean }
+
 export type TranslateMessageResponse =
   | { ok: true; translation: string }
   | { ok: false; code: ErrorCode | 'network_error' }

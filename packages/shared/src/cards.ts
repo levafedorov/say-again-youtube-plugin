@@ -19,9 +19,23 @@ export const CardSchema = z.object({
 
 export type Card = z.infer<typeof CardSchema>
 
-// Bulk upload payload for POST /cards/bulk (Story 3.5, first-sign-in merge).
-// An array of Cards capped at the 100-card free limit — an over-cap or abusive
-// payload is rejected as validation_failed before the service ever runs (AC9).
-export const BulkCardsRequestSchema = z.array(CardSchema).check(z.maxLength(100))
+// Free/anon card limit — the SINGLE source for the "100" policy constant, imported by
+// both the backend (ProfilesService derives card_limit from it) and the extension
+// (phrases store count/limit + the sign-in merge). Kept here in `shared` so raising the
+// tier is a one-line change that every surface follows (avoids the drift where one
+// surface silently keeps the old value).
+export const FREE_CARD_LIMIT = 100
+
+// Max cards accepted in ONE POST /cards/bulk request (the first-sign-in merge payload).
+// Derived from FREE_CARD_LIMIT so it is ALWAYS >= the free limit: if it were a smaller
+// hardcoded value, raising the free tier above it would make a first-sign-in merge get
+// silently truncated by the schema below — before the server-side keep-newest backstop
+// ever runs — which would look like a merge bug, not a constant mismatch.
+export const MAX_BULK_CARDS = FREE_CARD_LIMIT
+
+// Bulk upload payload for POST /cards/bulk (Story 3.5, first-sign-in merge). An array of
+// Cards capped at MAX_BULK_CARDS — an over-cap or abusive payload is rejected as
+// validation_failed before the service ever runs (AC9).
+export const BulkCardsRequestSchema = z.array(CardSchema).check(z.maxLength(MAX_BULK_CARDS))
 
 export type BulkCardsRequest = z.infer<typeof BulkCardsRequestSchema>

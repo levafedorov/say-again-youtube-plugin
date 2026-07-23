@@ -55,9 +55,6 @@ function makeAdapter(opts: { paused?: boolean } = {}) {
     getCurrentVideoInfo: () => ({ platform: 'youtube', videoId: '', videoTitle: '', videoUrl: '' }),
     navigateTo: () => {},
     getPlayerRoot: () => null,
-    getCaptionSegment: () => null,
-    isCaptionSegment: () => false,
-    findCaptionSegments: () => [],
     getSubtitleSelectableCss: () => '',
   }
   return adapter as typeof adapter & VideoPlayerAdapter
@@ -201,6 +198,74 @@ describe('useHoverToPause', () => {
 
     open.value = true
     await nextTick()
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  // Redesign #1: an active loop/replay OWNS playback — hovering the subs must not pause it.
+  it('does not pause on hover while a loop/replay is active (playback has priority)', () => {
+    const playbackActive = ref(true)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() =>
+      useHoverToPause(adapter, () => true, () => false, () => false, () => false, () => playbackActive.value),
+    )
+
+    // Hovering the subtitle would normally pause — but the active loop/replay suppresses it.
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('after a loop/replay takes over and leaves the video paused, cursor-leave does not resume it', async () => {
+    const playbackActive = ref(false)
+    let paused = false
+    const adapter = Object.assign(makeAdapter(), {
+      isPaused: () => paused,
+      pause: vi.fn(() => {
+        paused = true
+        return true
+      }),
+      play: vi.fn(() => {
+        paused = false
+        return true
+      }),
+    })
+    const unmount = mountComposable(() =>
+      useHoverToPause(adapter, () => true, () => false, () => false, () => false, () => playbackActive.value),
+    )
+
+    // Hover pauses the playing video.
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).toHaveBeenCalledOnce()
+    expect(paused).toBe(true)
+
+    // A replay takes over (playback owns the player), then finishes — leaving the video
+    // paused at the segment end (its own pause).
+    playbackActive.value = true
+    await nextTick()
+    playbackActive.value = false
+    await nextTick()
+
+    // Cursor leaves the subtitle. The replay's "stays paused" must stand — no hover resume
+    // (previously a short replay left a stale pausedByHover that resumed here).
+    listeners.mouseout(out(inside, outside))
+    expect(adapter.play).not.toHaveBeenCalled()
+    expect(paused).toBe(true)
+
+    unmount()
+  })
+
+  it('an active loop/replay overrides even a forced pause source (capture surface)', () => {
+    const playbackActive = ref(true)
+    const adapter = makeAdapter()
+    const unmount = mountComposable(() =>
+      // forcePause() is true (a capture card is open) but a loop/replay is running…
+      useHoverToPause(adapter, () => true, () => false, () => false, () => true, () => playbackActive.value),
+    )
+    // …so nothing is held — the loop/replay drives the player.
+    listeners.mouseover(over(inside))
     expect(adapter.pause).not.toHaveBeenCalled()
 
     unmount()

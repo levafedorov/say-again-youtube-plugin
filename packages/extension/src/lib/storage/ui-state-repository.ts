@@ -7,7 +7,7 @@ import { UI_STATE_DEFAULT, UI_STATE_SCHEMA_VERSION, type UiState } from './ui-st
 // so any future migration runs before the store reads (migrate-before-read, A-12).
 const uiItem = storage.defineItem<UiState>('local:ui', {
   fallback: UI_STATE_DEFAULT,
-  version: UI_STATE_SCHEMA_VERSION, // 4 — added cards_panel_open (redesign persist fix)
+  version: UI_STATE_SCHEMA_VERSION, // 5 — added dashboard_open (Story 9.2)
   migrations: {
     // v2 (Story 6.2): add first_capture_hint_done. Existing installs default to
     // false; the store's mount-time watcher then marks it done immediately for any
@@ -19,6 +19,9 @@ const uiItem = storage.defineItem<UiState>('local:ui', {
     3: (old: Record<string, unknown>) => ({ ...old, first_run_language_prompted: false }),
     // v4 (redesign): add cards_panel_open (persist the deck open/closed across nav).
     4: (old: Record<string, unknown>) => ({ ...old, cards_panel_open: false }),
+    // v5 (Story 9.2): add dashboard_open — the dashboard deck's own persisted
+    // open/closed state, independent of the watch-page panel's (DD-19).
+    5: (old: Record<string, unknown>) => ({ ...old, dashboard_open: false }),
   },
 })
 

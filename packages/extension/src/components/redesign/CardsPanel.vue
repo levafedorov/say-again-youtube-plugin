@@ -15,10 +15,13 @@
       <span :class="$style.title">Cards</span>
       <span :class="$style.spacer" />
 
-      <!-- "This video only" filter — icon turns accent blue when on. -->
+      <!-- "This video only" filter — icon turns accent blue when on. Hidden on the
+           dashboard (filterAvailable=false, Story 9.2): with no video open there is
+           no "this video" to filter by. -->
       <!-- AC-71: instant styled `.tip` on hover; native `title` (same text) kept as the
            accessibility baseline. -->
       <button
+        v-if="filterAvailable"
         type="button"
         :class="[$style.hbtn, filtered && $style.hbtnOn]"
         aria-label="This video only"
@@ -270,6 +273,9 @@ const props = withDefaults(
     account: AccountState
     cards: CardsPanelCard[]
     filtered: boolean
+    /** Whether the "This video only" filter button is offered at all — false on the
+        dashboard, where no current video exists (Story 9.2, AC-83). */
+    filterAvailable?: boolean
     footerStatus: FooterStatus
     /** Why the list is empty — chooses the onboarding vs "none in this video" hint. */
     emptyReason?: EmptyReason
@@ -284,6 +290,7 @@ const props = withDefaults(
     pro?: boolean
   }>(),
   {
+    filterAvailable: true,
     emptyReason: 'onboarding',
     email: 'flsfedorovlev@gmail.com',
     avatarLabel: 'L',

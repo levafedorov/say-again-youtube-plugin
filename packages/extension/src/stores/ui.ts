@@ -28,6 +28,20 @@ export const useUiStore = defineStore('ui', () => {
     persist()
   }
 
+  // Story 9.2 (AC-83): the DASHBOARD deck's open/closed state — its own persisted
+  // key, independent of cardsPanelOpen (a deck left open on a watch page must not
+  // surprise-open over the home feed, and vice versa — DD-19). Toggled by the
+  // right-edge DashboardTab; read by DashboardApp to slide the panel in/out.
+  const dashboardOpen = ref(false)
+  function setDashboardOpen(value: boolean) {
+    dashboardOpen.value = value
+    persist()
+  }
+  function toggleDashboard() {
+    dashboardOpen.value = !dashboardOpen.value
+    persist()
+  }
+
   // Story 6.2 (AC-64): the one-time first-capture coach hint. `done` is persisted —
   // once the user saves their first card or dismisses the hint (X), it never shows
   // again on this device. Idempotent: writing true when already true is a harmless
@@ -89,6 +103,7 @@ export const useUiStore = defineStore('ui', () => {
     firstCaptureHintDone.value = state.first_capture_hint_done
     firstRunLanguagePrompted.value = state.first_run_language_prompted
     cardsPanelOpen.value = state.cards_panel_open // persist the deck across nav
+    dashboardOpen.value = state.dashboard_open // persist the dashboard deck too (9.2)
     settingsOpen.value = false
   }
 
@@ -103,6 +118,7 @@ export const useUiStore = defineStore('ui', () => {
         first_capture_hint_done: firstCaptureHintDone.value,
         first_run_language_prompted: firstRunLanguagePrompted.value,
         cards_panel_open: cardsPanelOpen.value,
+        dashboard_open: dashboardOpen.value,
       })
       .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
   }
@@ -127,6 +143,7 @@ export const useUiStore = defineStore('ui', () => {
     currentVideoOnly,
     settingsOpen,
     cardsPanelOpen,
+    dashboardOpen,
     firstCaptureHintDone,
     firstRunLanguagePrompted,
     cardsSavedFlash,
@@ -139,6 +156,8 @@ export const useUiStore = defineStore('ui', () => {
     toggleSettings,
     setCardsPanelOpen,
     toggleCardsPanel,
+    setDashboardOpen,
+    toggleDashboard,
     markFirstCaptureHintDone,
     markFirstRunLanguagePrompted,
   }

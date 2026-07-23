@@ -222,10 +222,7 @@ import { useTranslation } from '../../lib/translation/use-translation'
 import type { TranslationSnapshot } from '../../lib/storage/card'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
-import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
-import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
-import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
-import { useUpgradeActivationPoll } from '../../lib/profile/use-upgrade-activation-poll'
+import { useAccountActions } from '../../lib/cards/use-account-actions'
 
 const degraded = ref(false)
 // Story 6.3: whether the redesign first-run language window is open (replaces the MVP
@@ -537,26 +534,17 @@ useHoverToPause(
 // on Go Pro re-pulls the profile on a bounded schedule until the account reads Pro, so a
 // paid user flips to Pro on their own without a manual reload (fixes the single-pull race
 // the foreground refresh alone loses). `activatingPro` drives the banner notice.
-const { activating: activatingPro, arm: armProActivation, poke: pokeProActivation } =
-  useUpgradeActivationPoll({
-    refresh: () => authStore.refresh(),
-    isActive: () => authStore.isPro,
-  })
-
-// Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
-// paying in the Stripe tab, switching back to YouTube reflects pro without a manual
-// reload. The trigger lives entirely in the composable (the single seam) — see its
-// architecture note; this call only says WHAT to do on foreground. refresh()
-// short-circuits for a signed-out user, so this is a cheap no-op when anonymous.
-// While a post-upgrade activation poll is running, `poke()` it instead so the return
-// runs one immediate re-pull (and doesn't double up with the poll's own refresh).
-useForegroundRefresh(() => {
-  if (activatingPro.value) {
-    pokeProActivation()
-    return
-  }
-  authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
-})
+// The shared account-actions seam (Story 9.2 extraction): Sign in / Go Pro /
+// Manage subscription / Sign out + the post-upgrade activation poll and the
+// foreground profile re-pull. One implementation for both containers (this watch
+// App and DashboardApp) — the flows and failure copy cannot drift.
+const accountActions = useAccountActions({ authStore, uiStore })
+const activatingPro = accountActions.activating
+// Template handler names kept (CapturePopup / PlayerBanner / CardsPanel bind them).
+const openCardsAuth = accountActions.openAuth
+const onCardsUpgrade = accountActions.upgrade
+const onCardsManageSubscription = accountActions.manageSubscription
+const onCardsSignOut = accountActions.signOut
 
 // ---- Story 5.2: control-bar Cards button + slide-in CardsPanel --------------------
 // The button (PlayerCardsControl) toggles uiStore.cardsPanelOpen; the panel below
@@ -657,56 +645,8 @@ function onCardsDelete(id: string) {
   phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
 }
 
-// Account actions mirror Sidebar's wiring: Sign in / Go Pro reuse the worker flows;
-// Sign out reuses the store. (openSettings is a Story 6.4 placeholder — see below.)
-function openCardsAuth() {
-  requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
-}
-
-async function onCardsUpgrade() {
-  try {
-    const res = await startUpgrade()
-    if (res.ok) {
-      // Checkout tab opened — start watching for the webhook to activate the account.
-      armProActivation()
-      return
-    }
-    if (res.reason === 'signed-out') setPendingUpgrade()
-    else if (res.reason === 'unavailable') uiStore.flash('Upgrade is temporarily unavailable.')
-    else uiStore.flash("Couldn't start the upgrade — try again.")
-  } catch (err) {
-    console.error('[SayAgain] start upgrade failed', err)
-    uiStore.flash("Couldn't start the upgrade — try again.")
-  }
-}
-
-// Pro-only: open the Stripe Customer Portal (where the user can cancel). The worker
-// mints the one-time portal URL and opens it in a new tab (billing/manage). On failure
-// surface a non-blocking notice — never leave the click silently dead. Copy matches
-// the legacy SidebarAccount so the two account surfaces speak one language: a transient
-// 503/network says "try again in a moment", everything else (incl. a 404 from data
-// drift / a cancel racing the click) shares the generic retry notice.
-async function onCardsManageSubscription() {
-  try {
-    const res = await manageSubscription()
-    if (res.ok) return // the portal tab opened — nothing to show inline.
-    console.error('[SayAgain] manage subscription did not open a tab:', res.reason)
-    uiStore.flash(
-      res.reason === 'unavailable'
-        ? 'Subscription management is temporarily unavailable — try again in a moment.'
-        : "Couldn't open subscription management — try again.",
-    )
-  } catch (err) {
-    console.error('[SayAgain] manage subscription failed', err)
-    uiStore.flash("Couldn't open subscription management — try again.")
-  }
-}
-
-function onCardsSignOut() {
-  // Promise.resolve tolerates a void- or promise-returning signOut without an
-  // unhandled rejection. Story 5.3 routes account actions through one shared surface.
-  Promise.resolve(authStore.signOut()).catch((err) => console.error('[SayAgain] sign out failed', err))
-}
+// (Account actions — Sign in / Go Pro / Manage subscription / Sign out — live in
+// the shared useAccountActions seam above, Story 9.2.)
 
 // Story 6.4 (AC-37): the CardsPanel gear opens the redesign settings window (the MVP
 // Sidebar + its own settings view stay available too — Variant A).
@@ -860,15 +800,7 @@ onMounted(() => {
       // consumePendingUpgrade() clears the flag either way (one-shot).
       authStore
         .refresh()
-        .then(() => {
-          if (consumePendingUpgrade() && authStore.signedIn) {
-            startUpgrade()
-              .then((res) => {
-                if (res.ok) armProActivation() // checkout tab opened → watch for activation
-              })
-              .catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
-          }
-        })
+        .then(() => accountActions.consumePendingUpgradeAfterSessionChange())
         .catch((err) => console.error('[SayAgain] auth re-pull failed', err))
       // Re-hydrate settings from the new session (Story 3.7 AC1): on sign-in an
       // open sidebar picks up the cloud settings + subscription without a reload;

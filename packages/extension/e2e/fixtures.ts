@@ -26,6 +26,7 @@ export const test = base.extend<{
   context: BrowserContext
   extensionId: string
   openWatch: (fixture?: string, videoId?: string) => Promise<Page>
+  openHome: () => Promise<Page>
   autoResetBackend: void
 }>({
   // Auto fixture: reset the fake backend to defaults before EVERY test, in every
@@ -72,6 +73,17 @@ export const test = base.extend<{
       route.fulfill({ contentType: 'text/html', body: fixtureHtml(name) })
     })
 
+    // The home feed (Story 9.2 dashboard surface): serve the local home snapshot
+    // for the bare origin URL — same deterministic-bytes / real-URL trick as
+    // /watch. Only the exact root path is routed (with or without a query), so
+    // /watch and any future page routes stay unaffected.
+    await context.route('https://www.youtube.com/', (route) => {
+      route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
+    })
+    await context.route('https://www.youtube.com/?**', (route) => {
+      route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
+    })
+
     await use(context)
     await context.close()
   },
@@ -92,6 +104,17 @@ export const test = base.extend<{
       if (fixture) params.set('fixture', fixture)
       const page = await context.newPage()
       await page.goto(`https://www.youtube.com/watch?${params.toString()}`)
+      return page
+    })
+  },
+
+  // Open the YouTube home feed (served from the youtube-home snapshot) — the
+  // dashboard surface mounts here (Story 9.2). Mirrors openWatch.
+  openHome: async ({ context, extensionId }, use) => {
+    void extensionId
+    await use(async () => {
+      const page = await context.newPage()
+      await page.goto('https://www.youtube.com/')
       return page
     })
   },

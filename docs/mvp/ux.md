@@ -5,12 +5,12 @@ UX requirements and the mockup map for the MVP. This document is the **definitio
 
 Two id series exist:
 
-- **UX-DR-01…UX-DR-13** (dashed, zero-padded) — the 2026-07 **minimalist redesign**. These are the current, binding UX requirements.
+- **UX-DR-01…UX-DR-16** (dashed, zero-padded) — the 2026-07 **minimalist redesign** (UX-DR-14…16 added by the Epic 8 polish). These are the current, binding UX requirements.
 - **UX-DR1…UX-DR12** (no dash) — the **pre-redesign** UI delivered by Epics 1–4. Kept for traceability because Epic 1–4 story files cite them; where the redesign changed a surface, the redesign series governs.
 
 ---
 
-## 1. Redesign UX Design Requirements (UX-DR-01…UX-DR-13)
+## 1. Redesign UX Design Requirements (UX-DR-01…UX-DR-16)
 
 Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural decisions they depend on (DD-14, DD-15, DD-16) are defined in `dd.md`.
 
@@ -29,6 +29,9 @@ Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural d
 | UX-DR-11 | **State color language** — amber = attention/blocked, gray = passive info, green = success, blue = action/accent; warm-sand `#ecc79c` for the karaoke word pill; one shared wording across popup, footer, and banner. | Shared principles (§3) |
 | UX-DR-12 | **Hover-to-pause default On** — pairs with the first-capture hint so the moving subtitle can actually be selected (SRS §4.10). | `first-capture-hint.html` |
 | UX-DR-13 | **Rolling subtitle strip + karaoke** — the plugin's own strip replaces the native line (current line sharp, neighbors dimmed, scroll/click history, blue "back to now"), per-word karaoke on ASR / line-level on manual captions, capture directly from the strip. Requirements-level only; the anchoring/scroll mechanism and the never-worse-than-native fallback floor are governed by DD-16 (SRS §4.13). | `mockup.html`; `docs/temp/rolling-subtitles-feasibility.md` |
+| UX-DR-14 | **Solid subtitle plates** — every strip line sits on a fully opaque black plate for legibility over bright video; the dimming-with-distance of neighbor lines applies to the **text alpha only** (same curve), never to the plate; the current line stays sharp on the same solid black (refines UX-DR-13; SRS §4.13, AC-75). | `mockup.html` (strip) |
+| UX-DR-15 | **Deck replay reopens the card replica** — playing a saved card opens the capture popup prefilled from the stored card (phrase, stored translation, green saved check) over the video at its moment, same and cross video, with the fragment played once; all normal capture-popup rules apply, and Save shows the already-saved state so a duplicate cannot be created (SRS §4.2, FR29, DD-17). | `deck.html`, `capture.html` |
+| UX-DR-16 | **In-card sand karaoke** — while the popup's fragment is replayed or looped, the phrase inside the capture popup carries the same warm-sand per-word karaoke pill (UX-DR-11 colors) as the strip — a speak-along cue; degrades to the plain phrase when per-word timing is unavailable (SRS §4.13, FR30, AC-78). | `capture.html` |
 
 ### Open UX questions
 

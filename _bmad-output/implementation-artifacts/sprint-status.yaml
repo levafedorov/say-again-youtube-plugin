@@ -77,3 +77,10 @@ development_status:
   7-4-history-scroll-click-and-back-to-now: done
   7-5-capture-from-strip-and-white-control-bar-pill: done
   epic-7-retrospective: optional
+
+  # Epic 8: Strip Legibility & Deck Replay Deepening
+  epic-8: in-progress
+  8-1-solid-subtitle-plates: review
+  8-2-deck-replay-opens-the-card-replica: backlog
+  8-3-in-card-sand-karaoke-during-loop-replay: backlog
+  epic-8-retrospective: optional

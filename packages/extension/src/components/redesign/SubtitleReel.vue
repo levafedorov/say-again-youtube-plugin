@@ -32,7 +32,7 @@
            adds nothing visible. -->
       <template v-for="(line, i) in lines" :key="i"><span
         :class="[$style.line, i === currentIndex ? $style.cur : $style.other]"
-        :style="i === currentIndex ? undefined : { opacity: dimOpacity(i) }"
+        :style="i === currentIndex ? undefined : { color: dimTextColor(i) }"
         @click="onLineClick(i)"
       ><!-- Live line: per-word karaoke when we have real per-word times (ASR);
              otherwise the whole line is simply the sharp current line. A REAL space
@@ -107,9 +107,12 @@ watch(
 )
 
 // Neighbours fade with distance but stay readable, matching the mockup curve.
-function dimOpacity(i: number) {
+// The fade lives on the TEXT color alpha, not on element opacity: the plate must stay
+// fully opaque black (AC-75) so bright video never bleeds through a dimmed line.
+function dimTextColor(i: number) {
   const dv = Math.abs(i - view.value)
-  return Math.max(0.5, 0.98 - dv * 0.12).toFixed(2)
+  const alpha = Math.max(0.5, 0.98 - dv * 0.12).toFixed(2)
+  return `rgba(255, 255, 255, ${alpha})`
 }
 
 // --- Reel positioning ---------------------------------------------------------
@@ -298,17 +301,23 @@ onBeforeUnmount(() => {
   font-weight: 500;
   opacity: 1;
   padding: 0.3em 0.7em;
-  background: rgba(0, 0, 0, 0.95);
-  /* Keep the plate around the text only — not under the transparent hit border (.line). */
+  background: #000;
+  /* Keep the plate around the text only — not under the transparent hit border (.line).
+     With fully opaque plates (AC-75) this clip is load-bearing: without it the plate
+     would paint under the transparent borders and visually merge adjacent lines. */
   background-clip: padding-box;
 }
 
-/* Neighbour lines: ~0.72× the current-line size; padding again in `em`. */
+/* Neighbour lines: ~0.72× the current-line size; padding again in `em`.
+   The plate is fully opaque black (AC-75 / UX-DR-14) so the text stays legible over
+   bright video; the dimming-with-distance lives on the TEXT (inline color alpha from
+   dimTextColor), never on the element — element opacity would make the plate
+   translucent again. */
 .other {
   font-size: calc(var(--sa-strip-font, 17px) * 0.72);
   font-weight: 400;
   padding: 0.15em 0.77em;
-  background: rgba(8, 8, 8, 0.5);
+  background: #000;
   background-clip: padding-box;
 }
 

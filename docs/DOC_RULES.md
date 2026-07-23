@@ -1,6 +1,9 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-06-13
+**Updated:** 2026-07-23
+
+Companion to `DEV_RULES.md` (which governs how work is planned, built and merged).
+The entry point and full document map live in `docs/README.md`.
 
 ---
 
@@ -8,14 +11,22 @@
 
 ```
 docs/
+  README.md           — documentation map: entry point, reading order, ID ownership
   brs.md              — business requirements specification, shared across all stages
-  DOC_RULES.md        — documentation rules
+  DEV_RULES.md        — development process rules
+  DOC_RULES.md        — documentation rules (this file)
   target/             — full product vision, all planned functionality (not yet built)
-  prototype/          — current active stage, subset of target/
-  mvp/                — created when prototype is complete
+  prototype/          — completed stage (frozen)
+  mvp/                — current active stage
   release/            — created when mvp is complete
-  temp/               — future ideas and next-stage plans (short format)
+  temp/               — future ideas, research notes, spike findings (short format)
 ```
+
+Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
+(epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,
+the generated `sprint-status.yaml`, the `deferred-work.md` debt register), plus
+`decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
+only ID namespace defined outside `docs/` is `DW-xx` (deferred work).
 
 ---
 
@@ -37,8 +48,7 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 - `urs.md` — user requirements specification
 - `srs.md` — software requirements specification
-- `dd.md` — design document
-- `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
+- `dd.md` + `dd/` — *optional*: created when target-stage design work actually exists; a stub for symmetry's sake is not required
 
 `target/` does NOT have `considerations.md` — risks and constraints belong in stage-specific folders (`mvp/`, `release/`) or in `temp/`.
 
@@ -50,10 +60,12 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 **`mvp/` and `release/`** use a full document set:
 
 - `urs.md` — user requirements specification
-- `srs.md` — software requirements specification
-- `dd.md` — design document
-- `dd/` — artifacts: diagrams, schemas, and other design artifacts referenced by `dd.md`
-- `considerations.md` — *optional*: risks and constraints specific to this stage; add it only when the stage has risks worth recording
+- `srs.md` — software requirements specification; also the register of FR-xx / NFR-xx / A-xx / AC-xx ids
+- `dd.md` — design document (DD-xx decisions)
+- `dd/` — artifacts: diagrams, mockups, schemas referenced by `dd.md`
+- `ux.md` — *when the stage has designed UX*: UX-DR-xx requirements + the mockup map
+- `considerations.md` — *optional*: deliberate trade-offs (T-xx), forward-looking only
+- `known-issues.md` — *optional*: known defects (KI-xx) that shipped
 - `STAGE_COMPLETE.md` — added when the stage is finished (see Rule 5)
 
 `brs.md` lives in `docs/` root — it is not duplicated per stage.
@@ -64,9 +76,9 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 1. **`Updated:` field** — every document has an `Updated:` date in its header. Update it in the same commit as the content change, always, no exceptions.
 
-2. **`considerations.md` scope** — contains only the risks and constraints relevant to the current stage. Nothing about future stages.
+2. **`considerations.md` scope** — deliberate trade-offs relevant to the current stage, forward-looking (what we gave up, the target approach, when to revisit). It never carries descriptions of removed old behavior, bug reports (→ `known-issues.md`), or future-stage plans (→ `temp/`). And it is never a correction layer: a design doc the code contradicts is fixed in `dd.md` itself (DEV_RULES §7.2).
 
-3. **`temp/` folder** — all future ideas, next-stage plans, and early-stage notes go here in short format. Not in `considerations.md`.
+3. **`temp/` folder** — future ideas, next-stage plans, research notes and spike findings go here in short format. A note whose substance has been absorbed into a real doc gets a one-line `> Historical — absorbed into <where>` banner at the top (kept if cited from frozen docs or story files; deleted otherwise).
 
 4. **No manual version numbers** — git is the version history. Documents do not carry version numbers.
 
@@ -78,6 +90,8 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 8. **`target/` is not a stage** — it is never "completed" and never gets `STAGE_COMPLETE.md`. It is a living vision document that exists alongside all stages.
 
-9. **Structure changes must be mirrored** — any change to the organization or structure of `docs/` must be reflected in both `docs/DOC_RULES.md` and `.claude/skills/doc-rules/SKILL.md` in the same operation. Neither file is the single source of truth — both must stay in sync.
+9. **Structure changes must be mirrored** — any change to the organization or structure of `docs/` must be reflected in both `docs/DOC_RULES.md` and `.claude/skills/doc-rules/SKILL.md` in the same operation. The skill file is a thin pointer to this file plus the trigger description — this file is the single source of truth for the rules themselves.
 
 10. **URS and SRS must stay in sync** — `urs.md` and `srs.md` are updated together. Any user-facing change in `srs.md` must be reflected in `urs.md` (user needs and user stories), and vice versa. A change to one without checking the other is incomplete.
+
+11. **One definition site per ID namespace** — every requirement/decision id (UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW) is defined in exactly one file (see the table in `docs/README.md`); everything else cites it. Adding a namespace means adding it to that table.

@@ -5,22 +5,23 @@
 Ствол — `main`. Правила процесса — `docs/DEV_RULES.md` (как планируется, ветвится,
 ревьюится и вливается работа); правила документации — `docs/DOC_RULES.md`.
 
+Полная карта документации и таблица владения идентификаторами — `docs/README.md`.
+Короткая версия:
+
 | Что ищешь | Где лежит |
 |---|---|
 | Бизнес-требования | `docs/brs.md` |
-| Требования пользователя / системы (MVP) | `docs/mvp/urs.md`, `docs/mvp/srs.md` |
-| Архитектура и дизайн-решения (DD-xx) | `docs/mvp/dd.md` + диаграммы в `docs/mvp/dd/` |
-| Принятые компромиссы (T-xx), известные баги | `docs/mvp/considerations.md` |
+| Требования пользователя / системы (UN, FR, NFR, A, AC) | `docs/mvp/urs.md`, `docs/mvp/srs.md` |
+| Архитектура и дизайн-решения (DD-xx) | `docs/mvp/dd.md` + диаграммы/макеты в `docs/mvp/dd/` |
+| UX-требования и карта макетов (UX-DR-xx) | `docs/mvp/ux.md` |
+| Принятые компромиссы (T-xx) | `docs/mvp/considerations.md` |
+| Известные баги (KI-xx) | `docs/mvp/known-issues.md` |
+| Отложенные долги (DW-xx) | `_bmad-output/implementation-artifacts/deferred-work.md` |
 | Полное видение продукта (не MVP) | `docs/target/` |
 | Эпики и разбивка на истории | `_bmad-output/planning-artifacts/epics.md` |
-| Статусы историй | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
-| Файлы историй, ретро, отложенная работа | `_bmad-output/implementation-artifacts/` |
-| План реконструкции процесса | `_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md` |
+| Статусы историй (генерируется, руками не править) | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
+| Журнал решений и истории проекта | `_bmad-output/decision-log.md` |
 | Что покрывают e2e-тесты | `packages/extension/e2e/COVERAGE.md` |
-
-Важно: идентификаторы FR-xx / NFR-xx / A-xx / UX-DR-xx пока определены **только** в
-`epics.md` (перенос в `srs.md` — фаза 4 реконструкции). Встретил `NFR13` или `A-17` —
-ищи там.
 
 ## MCP Usage Rules
 
@@ -75,4 +76,4 @@ Playwright сам стартует фейк-бэкенд (`e2e/fake-backend/serv
 - Что какой тест проверяет — смотри `e2e/COVERAGE.md` (таблица «файл → тест → история»). Как устроен харнесс и неочевидные факты — `e2e/README.md`.
 - Каждый новый тест **описывает сценарий** понятным заголовком (что делает пользователь → что должен увидеть), как в существующих спеках.
 - Добавляешь фичу, которая ходит на бэкенд, — добавь эндпоинт в фейк-бэкенд (со скриптуемыми режимами через `/__test/config`) и тест на клиентское поведение.
-- Харнесс покрывает клиентские потоки. Настоящие внешние сервисы (почта Supabase, Google OAuth, реальная оплата/отмена Stripe, RLS) и поломки от смены вёрстки YouTube остаются **ручными/канареечными** — см. `docs/mvp/considerations.md`.
+- Харнесс покрывает клиентские потоки. Настоящие внешние сервисы (почта Supabase, Google OAuth, реальная оплата/отмена Stripe, RLS) и поломки от смены вёрстки YouTube остаются **ручными/канареечными** — см. `docs/mvp/dd.md` (DD-11, включая отложенный план канареечных тестов).

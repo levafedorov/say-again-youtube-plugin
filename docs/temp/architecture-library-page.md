@@ -4,7 +4,7 @@ Updated: 2026-06-09
 
 ## Current approach: extension new tab
 
-The library page is implemented as a separate WXT entrypoint that opens in a new browser tab (`chrome-extension://[id]/library.html`).
+PLANNED (not built — UN-05b is out of MVP scope): the library page would be a separate WXT entrypoint opening in a new browser tab (`chrome-extension://[id]/library.html`).
 
 - Shares the same Vue components, Pinia store, and styles as the content script UI.
 - No separate site or hosting required.

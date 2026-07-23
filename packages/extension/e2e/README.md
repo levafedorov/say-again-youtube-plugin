@@ -89,7 +89,7 @@ offline/session-lost signals) — see `COVERAGE.md` for the full per-spec map.
 ## Known issue found here — RESOLVED (Story 6.1)
 
 `save.spec.ts` used to carry one `test.fixme` — the "Saved." confirmation banner
-never painted (KI-1 in `docs/mvp/considerations.md`). Story 6.1 replaced it with
+never painted (KI-1 in `docs/mvp/known-issues.md`). Story 6.1 replaced it with
 the PlayerBanner 'saved' notice ("Saved!"), driven by a `bannerSaved` flag that
 lives outside the clearSelection reset that used to swallow it; the test is now a
 passing regression check.

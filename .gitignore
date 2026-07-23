@@ -5,7 +5,13 @@ node_modules
 # BMAD engine config, our custom overrides and scripts are SOURCE — committed.
 # Personal settings stay out (see also _bmad/custom/.gitignore for *.user.toml).
 _bmad/config.user.toml
-/.claude
+# .claude: ignore everything EXCEPT the project-authored skills (commit what we
+# author, ignore what we install — the 59 vendored bmad-* skills stay out).
+/.claude/*
+!/.claude/skills
+/.claude/skills/*
+!/.claude/skills/doc-rules
+!/.claude/skills/doc-checker
 packages/*/dist
 
 # Secrets — never commit (Story 2.1 testing: Supabase + Google creds)

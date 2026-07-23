@@ -1,11 +1,11 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-07-14 | **Status:** Approved
+**Updated:** 2026-07-23 | **Status:** Approved
 
 ---
 
 ## 1. Scope
 
-This document defines the system requirements for the **MVP stage** of SayAgain. It is a subset of `docs/target/srs.md`. For business objectives see `docs/brs.md`; for MVP user needs and stories see `docs/mvp/urs.md`.
+This document defines the system requirements for the **MVP stage** of SayAgain. It is a subset of `docs/target/srs.md`. For business objectives see `docs/brs.md`; for MVP user needs and stories see `docs/mvp/urs.md`; for UX requirements (UX-DR ids) and the mockup map see `docs/mvp/ux.md`.
 
 Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target/srs.md` for traceability. Gaps in the sequence are deferred features. MVP-specific acceptance criteria are numbered from AC-49.
 
@@ -208,35 +208,34 @@ The system shall render its **own rolling subtitle strip** in place of the nativ
 
 ## 5. Non-functional Requirements
 
+This section is the **definition site for the NFR ids** cited across `epics.md`, the story files, and the design documents. NFR1–NFR18 carry the numbering established during epic planning; NFR19 was added by the redesign pass.
+
 ### Performance
-- The capture popup must appear within 500 ms of text selection.
-- When hover-to-pause is enabled, the video must pause within 300 ms of the cursor entering the subtitle area.
-- Same-video replay: seek must complete and playback must begin within 1 second.
-- Translation must appear in the capture popup within 500 ms for a cached result and within 2 seconds for a fresh request. A loading indicator must be shown while the request is in flight.
-- Steady-state karaoke highlighting (§4.13) must not introduce visible jank and must keep the content-script memory within the ≤50 MB budget on a long (1-hour) video.
-- The content script memory footprint must not exceed 50 MB during a typical YouTube session.
-- All sync and translation API calls must be non-blocking; no background network request may freeze the extension UI.
+- **NFR1:** The capture popup must appear within 500 ms of text selection.
+- **NFR2:** When hover-to-pause is enabled, the video must pause within 300 ms of the cursor entering the subtitle area.
+- **NFR3:** Same-video replay must complete (seek + playback begin) within 1 second.
+- **NFR4:** Translation must appear in the capture popup within 500 ms for a cached result and within 2 seconds for a fresh request. A loading indicator must be shown while the request is in flight.
+- **NFR5:** The content script memory footprint must not exceed 50 MB during a typical YouTube session.
+- **NFR6:** All sync and translation API calls must be non-blocking; no background network request may freeze the extension UI.
+- **NFR19:** Steady-state karaoke highlighting (§4.13) must not introduce visible jank and must keep the content-script memory within the ≤50 MB budget (NFR5) on a long (1-hour) video.
 
 ### Reliability
-- The save confirmation must not be shown until the local storage write (for anonymous users) or the local cache write completes successfully. Cloud sync is fire-and-forget and must not block the confirmation.
-- If the translation service is unavailable, the extension must still allow phrase capture and save; the translation is filled in automatically when the service recovers (see 4.6).
-- If cloud sync is unavailable, the extension must continue to function fully using local storage; sync resumes automatically when connectivity is restored, with no local changes lost.
-- When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay.
-- If the content script cannot detect subtitle elements, the system must surface the state in **both** the cards-panel footer ("No subtitles here") **and** a player banner ("No subtitles here — turn on subtitles to save phrases", §4.12).
-- The extension must handle YouTube DOM changes and SPA navigation without crashing.
-- All existing phrase cards must remain accessible after an extension update; schema changes must be handled via migration without data loss.
+- **NFR7:** The save confirmation must not be shown until the local storage write (for anonymous users) or the local cache write completes successfully. Cloud sync is fire-and-forget and must not block the confirmation.
+- **NFR8:** If cloud sync is unavailable, the extension must continue to function fully using local storage; sync resumes automatically when connectivity is restored, with no local changes lost.
+- **NFR9:** When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay. In particular, if the translation service is unavailable, the extension must still allow phrase capture and save; the translation is filled in automatically when the service recovers (§4.6, FR15).
+- **NFR10:** If the content script cannot detect subtitle elements, the system must surface the state in **both** the cards-panel footer ("No subtitles here") **and** a player banner ("No subtitles here — turn on subtitles to save phrases", §4.12). *(Pre-redesign wording — "the sidebar must display a 'Subtitles not detected' message" — is superseded by these two surfaces.)*
+- **NFR11:** The extension must handle YouTube DOM changes and SPA navigation without crashing; graceful degradation applies per the VideoPlayerAdapter failure contract (dd.md).
+- **NFR12:** All existing phrase cards must remain accessible after an extension update; schema changes must be handled via ordered idempotent migrations without data loss.
 
 ### Security
-- User credentials and auth tokens must not be stored in plaintext. Auth tokens must be stored in `chrome.storage.local` and must not be accessible to page JavaScript.
-- All cloud data in transit must use HTTPS.
-- The extension must request only the minimum browser permissions necessary.
-- The translation API key must not be embedded in client-side code; translation calls must be proxied through the backend.
-- All user-generated content (phrase text, video titles) must be rendered as plain text, never as HTML, to prevent XSS injection into the YouTube page.
-- The user must be informed that selected phrase text is sent to a third-party translation service; this must be disclosed in the privacy policy.
+- **NFR13:** User credentials and auth tokens must not be stored in plaintext. Auth tokens must be stored in `chrome.storage.local`, owned by the background worker, and never accessible to page JavaScript.
+- **NFR14:** All cloud data in transit must use HTTPS. The translation API key must never be embedded in client-side code; translation calls must be proxied through the backend.
+- **NFR15:** All user-generated content (phrase text, video titles) must be rendered as plain text, never as HTML, to prevent XSS injection into the YouTube page.
+- **NFR16:** The extension must request only the minimum browser permissions necessary (including `identity` for the Google OAuth web-auth flow).
+- **NFR17:** The user must be informed that selected phrase text is sent to a third-party translation service; this must be disclosed in the privacy policy.
 
 ### Compatibility
-- The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109).
-- Safari and mobile browsers are out of scope for MVP.
+- **NFR18:** The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109). Safari and mobile browsers are out of scope for MVP.
 
 ---
 
@@ -286,3 +285,65 @@ The system shall render its **own rolling subtitle strip** in place of the nativ
 | AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
 | AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
 | AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |
+
+---
+
+## 7. Functional Requirement Register (FR)
+
+This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
+
+| ID | Requirement | Defined in / see |
+|---|---|---|
+| FR1 | Detect text selection within YouTube subtitle elements (native line or rolling strip) and display the capture popup within 500 ms. | §4.1, AC-01, NFR1 |
+| FR2 | The capture popup exposes the capture actions — since the redesign: Play again, Loop, Save, Dismiss (originally three: Replay, Save, Dismiss). | §4.1, AC-65 |
+| FR3 | The capture popup must not obstruct YouTube video controls and is dismissible via a single outside click or Esc. | §4.1, AC-07 |
+| FR4 | When hover-to-pause is enabled, pause playback within 300 ms of the cursor entering the subtitle area. | §4.1, NFR2, AC-13 |
+| FR5 | Resume playback when the cursor leaves the subtitle area. | §4.1, AC-14 |
+| FR6 | Replay seeks the player to the phrase timestamp (±1 second) and resumes playback. | §4.2, AC-02 |
+| FR7 | Store each saved phrase together with its translation, source video, exact timestamp, save date, and translation status. | §4.3, AC-03 |
+| FR8 | Display saved cards in reverse-chronological order. | §4.3, AC-04 |
+| FR9 | Support permanent deletion of individual cards. | §4.3, AC-06 |
+| FR10 | For anonymous and free registered users, display the remaining card count toward the 100-card limit. | §4.3, AC-61 |
+| FR11 | Block new saves and notify the user when the 100-card limit is reached. | §4.3, AC-15 |
+| FR12 | The cards panel displays saved cards from all videos, with a "Current video only" toggle that filters by the video currently being watched and updates automatically on SPA navigation. | §4.3, AC-58 |
+| FR13 | Translation appears on the capture popup at the moment of selection (before save), rendered in the user's configured native language, fetched via backend proxy and cached. | §4.6, AC-49 |
+| FR14 | The translation is stored alongside the phrase when saved, so reopening a card shows it without a second API call. | §4.6 |
+| FR15 | If the translation service is unavailable at save time, the card is saved immediately with `translation_status = pending`; the system automatically retries and fills in the translation when the service is reachable, using the card's stored `translation_lang`. | §4.6, AC-59 |
+| FR16 | Cards with `translation_status = pending` display a visual indicator until the translation is filled. | §4.6, AC-59 |
+| FR17 | The extension is fully functional without an account, using local browser storage (`chrome.storage.local`). | §4.7, CON-02 |
+| FR18 | Sign-up and sign-in via email + password (with 6-digit OTP email confirmation) and Google OAuth (`chrome.identity.launchWebAuthFlow`). | §4.7, AC-50, AC-56, AC-57 |
+| FR19 | Password reset via a 6-digit OTP recovery code emailed to the user. | §4.7, AC-55 |
+| FR20 | Upon first sign-in, upload all local cards to the cloud account, skipping exact duplicates by `(platform, video_id, timestamp_seconds, phrase_text)`. The client-generated `id` and `created_at` are preserved. | §4.7, AC-20, AC-21 |
+| FR21 | After sign-in, the cloud account is the source of truth; cards load from the cloud on sign-in and stay available offline via local cache. | §4.7 |
+| FR22 | A signed-in session persists across access-token expiry via transparent refresh; the user is signed out only on explicit Sign out or an unrecoverable refresh failure. | §4.7, AC-52 |
+| FR23 | Enforce a 100-card limit for anonymous and free registered users; subscribed users have unlimited storage. | §4.8, CON-08, AC-15 |
+| FR24 | An Upgrade action opens a Stripe hosted Payment Link (requires a signed-in account; a signed-out user is routed to sign-in first). The Stripe webhook updates subscription status in Supabase. | §4.8, AC-51 |
+| FR25 | A subscribed user can open the Stripe Customer Portal from the extension to manage or cancel the subscription; cancellation flows back through the same webhook. | §4.8, AC-54 |
+| FR26 | When a subscription ends, the account reverts to the free tier; existing cards stay viewable and new saves are blocked while over the 100-card limit. | §4.8, AC-53 |
+| FR27 | The settings surface (native language, hover-to-pause) is accessible while watching; changes take effect immediately, persist across reloads, and sync to the cloud for registered users. | §4.10, AC-37, AC-38, AC-39, AC-60 |
+| FR28 | If no native language is configured, prompt the user on first phrase selection to choose from a searchable supported-language list before showing a translation. | §4.10, AC-48 |
+
+---
+
+## 8. Additional Requirements Register (A)
+
+Derived/architectural requirements established during solutioning. This register is the **definition site for the A-xx ids** cited across `epics.md` and the story files; the corresponding design decisions and rationale live in `dd.md`. Entries corrected on 2026-07-23 to match the shipped reality are marked.
+
+- **A-01:** Use WXT as the extension builder targeting MV3 (Chrome) and Firefox from one codebase, with shadow-root UI helper; Vue 3 + Pinia + TypeScript for the extension package.
+- **A-02:** Use Reka UI (v2.x) as unstyled headless primitives (Switch, language selector, confirmation dialog, first-run modal) for behavior and accessibility only; CSS Modules injected into the shadow root for all styling — no utility framework.
+- **A-03:** No component in the shadow root may use Vue `<Teleport>` or any library portal. Overlays (capture popup, first-run prompt, delete confirmation) must be rendered inline inside the full-viewport shadow host using `position: fixed` with viewport coordinates. (See dd.md DD-03; the control-bar hover label stayed inline per DD-15 (b).)
+- **A-04:** Monorepo with pnpm workspaces: packages/extension, packages/backend, packages/shared. Shared TypeScript types for the API contract; if the backend changes and the extension is not updated the compiler catches it.
+- **A-05:** Node.js 24 + Hono backend service is the single API the extension calls. It handles all networked operations: auth, card sync, translation, Stripe webhook, billing-portal session creation.
+- **A-06:** Request validation in the backend uses Zod 4 Mini, imported from **`zod/mini`** (standalone `zod@4`); schemas live in packages/shared and are imported by both packages. Types are derived from schemas — one definition for both runtime validation and static types. *(Corrected 2026-07-23: the earlier `zod/v4-mini` import path was superseded by the standalone Zod 4 package's `zod/mini`.)*
+- **A-07:** Translation via Google Cloud Translation API v2 (Basic) through the `@google-cloud/translate` SDK, called only from the backend TranslationProvider. A `translations` Postgres cache is checked before each vendor call; hits need no revalidation.
+- **A-08:** Vitest is the test runner for both packages. Backend API endpoints: ~80% coverage. Pinia stores + pure composables: ~70% coverage. YouTube-DOM-dependent code against the live site: manual/canary testing. *(Corrected 2026-07-23: the original "Vue components and E2E: skipped" no longer holds — a Playwright e2e harness now runs the built extension in Chromium against local YouTube snapshots and a fake backend; see `packages/extension/e2e/` and its `COVERAGE.md`.)*
+- **A-09:** The background service worker uses `chrome.alarms` for periodic wake-ups (~1 min when work is pending, longer heartbeat when idle) to flush the outbox and retry pending translations; MV3 lifecycle means no long-lived in-memory timers.
+- **A-10:** If icons are needed, use per-icon ESM imports (e.g. lucide-vue-next); no icon fonts or barrel imports (bundle size / memory NFR).
+- **A-11:** The capture subsystem derives the phrase timestamp from the **real spoken time** in YouTube's json3 timedtext track: a `world:MAIN` sniffer forwards the player's timedtext response body to the content script, which parses it and matches the selection to its words, then seeks to the spoken start minus a ~0.3 s head-start (no extra permission; falls back to `currentTime − 0.75 s` if the track is unavailable). Drag conflict resolution: block `mousemove` propagation in capture phase and `preventDefault` on `dragstart` inside the caption area; CSS overrides `user-select`/`cursor` on caption selectors.
+- **A-12:** Local storage schema versioning via `schema_version` integer; on startup the background worker runs ordered idempotent migrations (vN → vN+1) before any store reads data.
+- **A-13:** SyncEngine (continuous outbox in `chrome.storage.local` — coalescing, ordering, idempotency) for steady-state sync; MergeService (one-shot on first sign-in, set reconciliation + non-destructive settings merge) for the initial local→cloud upload.
+- **A-14:** Google OAuth: the extension gets the authorize URL from the backend (`POST /auth/oauth/google`), runs it through `chrome.identity.launchWebAuthFlow`, and hands the returned tokens to the background worker. The background worker is the sole token owner; tokens never live in the page context.
+- **A-15:** Stripe webhook user resolution: `client_reference_id` for first payment (`checkout.session.completed`); `stripe_customer_id` (stored on first checkout) for subsequent events.
+- **A-16:** Backend error contract: one `{ error: { code, message } }` shape defined in `shared/`; code set: unauthenticated (401), validation_failed (400), limit_reached (403), not_found (404), translation_unavailable (503), service_unavailable (503), internal (500).
+- **A-17:** Session token is a Supabase JWT verified **locally** on every request against the project's **JWKS** (asymmetric signing keys, fetched from `SUPABASE_JWKS_URL` and cached via `createRemoteJWKSet`; signature + `exp`/`aud` checked) — no round-trip to Supabase Auth per request. *(Corrected 2026-07-23: the original entry claimed HS256 with `SUPABASE_JWT_SECRET`; the project uses asymmetric keys — see Story 3.1 Dev Agent Record and `packages/backend/src/http/middleware/require-auth.ts`.)*
+- **A-18:** The native-language list (Google Translation target languages subset) is defined once in packages/shared, ships in the bundle, and needs no network call. The picker is a searchable autocomplete over this fixed list.

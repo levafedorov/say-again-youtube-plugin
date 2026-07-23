@@ -1,3 +1,4 @@
+> **Historical — conclusion recorded in docs/mvp/dd.md u00a79.** Kept because it is cited from frozen stage docs / story files.
 # Replay and Ad Interruption Risk
 
 **Created:** 2026-06-11

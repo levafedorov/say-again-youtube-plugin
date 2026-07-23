@@ -1,3 +1,4 @@
+> **Historical — conclusion recorded in docs/mvp/dd.md u00a79.** Kept because it is cited from frozen stage docs / story files.
 Updated: 2026-06-07
 
 # Cross-Video Navigation — Known Limitation

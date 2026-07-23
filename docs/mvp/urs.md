@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-07-14 | **Status:** Approved
+**Updated:** 2026-07-23 | **Status:** Approved
 
 ---
 
@@ -55,6 +55,8 @@ Tiers:
 | UN-57 | While watching, I need clear over-the-video notices when something needs my attention (no subtitles here, card limit reached), when I'm offline, or when a save succeeded — so I'm not left guessing. |
 | UN-58 | I need to repeat (loop) a phrase or the current line on demand, so I can hear it again as many times as I want while deciding or practising. |
 | UN-59 | While watching, I need the subtitles shown as a readable strip — the current line clear, earlier lines available to scroll back through, and the current word highlighted as it is spoken — so I can follow along and pick any phrase to capture from it. |
+| UN-60 | When no video is open — on the YouTube home feed, search results, or a channel page — I need a visible way into my saved cards, so I can review my collection without first opening some video. |
+| UN-61 | I need the extension's page-level surfaces to match the light/dark theme I chose on YouTube, so the plugin looks native instead of clashing with the page. |
 
 ---
 
@@ -85,6 +87,18 @@ Tiers:
 - As a learner, I can toggle "current video only" in the cards panel so the list shows only phrases captured from the video I am currently watching.
 - As a learner, I can click any saved card in the cards panel so the video seeks to the exact timestamp and plays the phrase.
 - As a learner, I can delete a saved card from the cards panel so my collection stays relevant.
+
+**Dashboard flow** (no video open)
+
+- As a learner on the YouTube home feed, search results, or a channel page, I see a small tab at the right edge of the page showing a compact count of my cards, so I know my collection is reachable from here.
+- As a learner, I can click that tab so my cards panel slides in over the page — the same panel I know from the watch page, minus the "current video only" filter (there is no current video).
+- As a learner, I can click a card in that panel so the browser navigates to the card's video at the right moment and plays the phrase.
+- As a learner, I can open settings from the panel header on these pages too, without needing a video player.
+
+**Theme flow**
+
+- As a learner, when I switch YouTube between light and dark, the extension's page-level surfaces (the cards panel, the dashboard tab's panel, settings opened outside the player) switch with it instantly — no reload, no separate setting.
+- As a learner, everything the extension draws over the video itself (subtitle strip, capture popup, control-bar pills, in-player windows) stays dark in both themes, like YouTube's own player controls.
 
 **Player notices flow**
 
@@ -148,9 +162,9 @@ Deferred to later stages (see `docs/target/urs.md`):
 - Live transcript panel with clickable words and search (UN-19, UN-20, UN-21)
 - Safari support (Chrome and Firefox only in MVP)
 
-Deferred from the minimalist redesign pass (see `considerations.md` T-50–T-53):
+Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53):
 
-- Dashboard / opening your cards when no video is playing, from the YouTube home feed (T-50)
-- Light/dark theme switching for page-level surfaces (T-51)
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — loop and repeat ship as plain buttons only (T-53)
+
+*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 8.)*

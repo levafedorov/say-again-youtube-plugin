@@ -1,6 +1,6 @@
 # Documentation Map
 
-Updated: 2026-07-23
+Updated: 2026-07-24
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
@@ -23,7 +23,7 @@ artifacts cite them.
 | What is the business? | `brs.md` |
 | What must the MVP do for the user? | `mvp/urs.md` |
 | What must the system do? (FR/NFR/A/AC/CON registers) | `mvp/srs.md` |
-| How is it designed? (DD-01…16) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
+| How is it designed? (DD-01…25) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
 | What are the UX requirements + mockup map? (UX-DR) | `mvp/ux.md` |
 | What did we deliberately give up? (T-xx) | `mvp/considerations.md` |
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |

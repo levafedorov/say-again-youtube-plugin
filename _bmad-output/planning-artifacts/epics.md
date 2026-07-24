@@ -1567,7 +1567,7 @@ So that the plugin feels like part of the page instead of flashing in early and 
 
 **Given** I move between two no-video pages (home → search → a channel),
 **When** each navigation happens,
-**Then** the right-edge dashboard tab stays mounted the whole time (no teardown, no blink); navigation to or between `/watch` pages keeps the full per-video remount (AC-86, DD-20, DD-19).
+**Then** the right-edge dashboard tab stays mounted the whole time (no teardown, no blink); a watch page whose URL only churns during hydration (same `?v=`) also keeps its app mounted (no deck-replica flicker), and only a navigation to a **different** video does the full per-video remount (AC-86, DD-20, DD-19).
 
 **Given** an unrecognized YouTube layout where neither signal ever appears,
 **Then** the UI still mounts at `document.readyState = 'complete'` or the 5-second hard ceiling — the extension never fails to appear (AC-84, T-60, NFR11).
@@ -1599,3 +1599,20 @@ So that I never capture ad wording or fight the ad.
 **Given** an ad is playing,
 **When** I open the Cards button / cards panel,
 **Then** they remain usable for viewing saved cards — only interaction with the player and its subtitles is suppressed (AC-87, DD-21).
+
+### Story 10.3: Same-Video Hydration Churn Does Not Rebuild the App
+
+As a language learner,
+I want the extension to stop flickering when a video finishes loading,
+So that a card opened from the deck on the new video appears once and stays, instead of blinking out and back in.
+
+> Follow-up completing the DD-20 boundary for watch pages — no new spec ids; it revises the watch clause of AC-86 and DD-20. While YouTube hydrates a watch page it churns the URL several times on the SAME video; rebuilding the whole app on each churn made the auto-opened deck replica (DD-17) flicker out/in/out. The mount now skips the rebuild when `?v=` is unchanged.
+
+**Acceptance Criteria:**
+
+**Given** I open a saved card from the deck for a different video, so the page fully reloads onto that video and the replica opens,
+**When** YouTube churns the watch URL while hydrating (same `?v=`, e.g. dropping `?t=` / adding tracking params) — and even if a mid-roll ad starts,
+**Then** the app is not rebuilt: the replica stays visible the whole time (no out/in/out flicker) and the shadow host is the same element (AC-86, DD-20, DD-17).
+
+**Given** I navigate to a genuinely different video (`?v=` changes),
+**Then** the full per-video remount still happens (the stores reset) exactly as before (AC-86, DD-19).

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed Hydration Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      YouTube /watch snapshot for the mount-readiness boundary (Story 10.1, DD-20).
+      Unlike the other fixtures, this one deliberately:
+        - has NO #movie_player yet (the watch settle signal is absent), and
+        - loads a subresource that NEVER resolves (`e2e-hang.png`, which the spec
+          routes and leaves pending), so the document stays at readyState
+          'interactive' and the readyState fallback in whenYouTubeSettled cannot
+          fire.
+      Together these make "the extension appears before YouTube settled" observable:
+      the UI must stay unmounted until the spec either injects a #movie_player (the
+      signal) or the 5 s hard timeout elapses. Navigate with waitUntil:'domcontentloaded'
+      so page.goto returns even though the load event never fires.
+    -->
+    <div id="page">SayAgain e2e fixture — delayed-hydration watch page (no player yet).</div>
+    <img src="https://www.youtube.com/e2e-hang.png" alt="" width="1" height="1" />
+  </body>
+</html>

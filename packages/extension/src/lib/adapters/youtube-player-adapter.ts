@@ -26,6 +26,12 @@ const LIVE_BADGE_SELECTOR = '.ytp-live-badge'
 // caption intent as `aria-pressed` ("true" = captions on). Reading it lets our strip
 // honor a manual "turn subtitles off" via the native button instead of ignoring it.
 const SUBTITLES_BUTTON_SELECTOR = '.ytp-subtitles-button'
+// YouTube's top chrome (the search/logo/avatar bar). It is the first stable, always-
+// present piece of a no-video page and the readiness signal for the dashboard mount
+// (DD-20): present AND populated means YouTube has hydrated its own UI, so we can
+// paint the dashboard tab without it flashing in first. A bare server-rendered stub
+// has the element but no children, so we require child elements to tell them apart.
+const MASTHEAD_SELECTORS = ['ytd-masthead', '#masthead-container'] as const
 
 // Resolve the element to query from: the element itself, or a text node's parent.
 function elementFor(node: Node | null): Element | null {
@@ -260,6 +266,21 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     const player = this.getPlayerRoot()
     if (!player) return false
     return AD_PLAYER_CLASSES.some((c) => player.classList.contains(c))
+  }
+
+  isMastheadRendered(): boolean {
+    // The no-video "YouTube settled" signal (DD-20). True only when the masthead
+    // element exists AND has been populated with children — a hydrated top bar, not
+    // a bare stub — so the dashboard surface never paints before YouTube's own UI.
+    for (const sel of MASTHEAD_SELECTORS) {
+      try {
+        const el = document.querySelector(sel)
+        if (el && el.childElementCount > 0) return true
+      } catch {
+        // Ignore malformed-selector / detached-DOM edge cases and keep probing.
+      }
+    }
+    return false
   }
 
   isMiniplayer(): boolean {

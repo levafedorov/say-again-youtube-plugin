@@ -16,7 +16,9 @@ test.describe('SayAgain overlay on a YouTube watch page', () => {
     const page = await openWatch()
     // The default snapshot has no player element, so the real
     // YouTubePlayerAdapter reports "no player" and App.vue renders the banner.
-    // This is exactly the kind of on-screen state you verify by hand today.
-    await expect(page.getByText('Subtitles not detected.')).toBeVisible()
+    // Since Story 10.1 (DD-20) the banner is armed behind a ~4 s settle grace (so it
+    // never flashes from a one-shot check before the player hydrates), so allow more
+    // than the default 5 s expect timeout for it to surface here.
+    await expect(page.getByText('Subtitles not detected.')).toBeVisible({ timeout: 10_000 })
   })
 })

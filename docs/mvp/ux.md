@@ -1,11 +1,11 @@
 # UX — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-24 | **Status:** Approved
 
 UX requirements and the mockup map for the MVP. This document is the **definition site for all UX-DR ids** (DEV_RULES §2 pipeline: `docs/mvp/ux.md` — UX requirement — gets a UX-DR-xx). Other documents (`epics.md`, story files, `dd.md`) cite these ids; they do not redefine them.
 
 Two id series exist:
 
-- **UX-DR-01…UX-DR-18** (dashed, zero-padded) — the 2026-07 **minimalist redesign** (UX-DR-14…16 added by the Epic 8 subtitle-polish pass; UX-DR-17/18 added 2026-07-23 by the Epic 9 theme + dashboard pass). These are the current, binding UX requirements.
+- **UX-DR-01…UX-DR-20** (dashed, zero-padded) — the 2026-07 **minimalist redesign** (UX-DR-14…16 added by the Epic 8 subtitle-polish pass; UX-DR-17/18 added 2026-07-23 by the Epic 9 theme + dashboard pass; UX-DR-19/20 added 2026-07-24 by the Epic 10 quiet-load + ad-quiescence pass). These are the current, binding UX requirements.
 - **UX-DR1…UX-DR12** (no dash) — the **pre-redesign** UI delivered by Epics 1–4. Kept for traceability because Epic 1–4 story files cite them; where the redesign changed a surface, the redesign series governs.
 
 ---
@@ -34,6 +34,8 @@ Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural d
 | UX-DR-16 | **In-card sand karaoke** — while the popup's fragment is replayed or looped, the phrase inside the capture popup carries the same warm-sand per-word karaoke pill (UX-DR-11 colors) as the strip — a speak-along cue; degrades to the plain phrase when per-word timing is unavailable (SRS §4.13, FR30, AC-78). | `capture.html` |
 | UX-DR-17 | **Theme follows YouTube** — page-level surfaces (cards panel, dashboard, settings outside the player) automatically match YouTube's light/dark theme, switching live with no toggle of our own; over-video surfaces and the auth/upgrade tab pages stay dark; the settings window over the player stays dark like YouTube's own player menus (DD-18, SRS §4.15). The mockups' "theme" button is a demo affordance, not shipped UI. | `fullpage-mockup.html`, `dashboard.html` (light palettes); shared principles (§3) |
 | UX-DR-18 | **Dashboard tab + deck** — on no-video `www.youtube.com` pages, a right-edge tab (cards icon + compact count `1.2k`/`15k`/`1.2m`, accent-blue in both themes, shown even at 0 cards, no number at 0) slides the cards panel in over the page; same panel as the watch page minus the "current video only" filter; card click navigates to the video; gear opens settings without a player (DD-19, SRS §4.14). | `dashboard.html` |
+| UX-DR-19 | **Quiet load — nothing appears before YouTube** — the extension's own surfaces appear only after YouTube's own UI for that page is on screen (the player on a watch page, the masthead on a no-video page), never flashing in early and then moving or vanishing; the right-edge dashboard tab does not blink off/on when moving between no-video pages, and the "Subtitles not detected." notice never appears just because the player was slow to load (DD-20, SRS §4.16, AC-84…86). | Behavioral — no mockup |
+| UX-DR-20 | **Ad quiescence — hands off the subtitles during ads** — while an ad plays, the subtitle area shows no text cursor and cannot be selected, so no capture popup opens from it; hovering it does not pause the ad; a capture popup already open is left as-is (not torn away); the Cards button and panel stay usable (viewing saved cards is fine — only interacting with the player/subtitles is blocked) (DD-21, SRS §4.16, AC-87, AC-88). | Behavioral — no mockup |
 
 ### Open UX questions
 

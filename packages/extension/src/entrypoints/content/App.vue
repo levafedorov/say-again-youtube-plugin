@@ -280,6 +280,17 @@ let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 // on unmount (this component's poll stops) — but the latch itself survives, so the
 // NEXT mount (a hydration/ad remount) re-arms and re-opens.
 let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
+// Story 10.1 (DD-20): the "Subtitles not detected." notice must not flash from a
+// one-shot check at mount before the player has hydrated, and must never STICK once
+// a player appears. Same 4 s settle-grace concept as NO_SUBS_SETTLE_MS: only surface
+// the notice if the player is STILL absent after the grace; then a self-heal poll
+// clears it the moment a player shows up. With the mount now gated on the player
+// (index.ts), on a real watch page the player is already present here and neither
+// timer ever arms — the notice becomes a genuine "the page settled and there is
+// really no player" statement (timeout/page-complete mounts only).
+const DEGRADED_SETTLE_MS = 4000
+let degradedSettleTimer: ReturnType<typeof setTimeout> | null = null
+let degradedHealTimer: ReturnType<typeof setInterval> | null = null
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
 
@@ -927,10 +938,28 @@ watch(
   },
 )
 
-onMounted(() => {
-  if (!adapter.getPlayerRoot()) {
+// DD-20: arm the degraded-notice settle grace + self-heal (see the timer decls above).
+function armDegradedWatch() {
+  if (adapter.getPlayerRoot()) return // player already present → never degraded
+  degradedSettleTimer = setTimeout(() => {
+    degradedSettleTimer = null
+    if (adapter.getPlayerRoot()) return // player arrived during the grace
     degraded.value = true
-  }
+    // Self-heal: if a player appears later (slow hydration, ad→content swap), clear
+    // the notice and stop polling — it must never persist for the session (AC-85).
+    degradedHealTimer = setInterval(() => {
+      if (!adapter.getPlayerRoot()) return
+      degraded.value = false
+      if (degradedHealTimer !== null) {
+        clearInterval(degradedHealTimer)
+        degradedHealTimer = null
+      }
+    }, PENDING_REPLAY_POLL_MS)
+  }, DEGRADED_SETTLE_MS)
+}
+
+onMounted(() => {
+  armDegradedWatch()
   // Rolling-subtitles Step 3 (nav-gap fix): this component tree is re-created on
   // every SPA navigation to a new /watch page, so its transcript listener attaches
   // AFTER the player may already have fetched (or cache-served) the new video's
@@ -1043,6 +1072,15 @@ onUnmounted(() => {
   if (pendingReplayTimer !== null) {
     clearTimeout(pendingReplayTimer)
     pendingReplayTimer = null
+  }
+  // Story 10.1 (DD-20): tear down the degraded-notice settle grace + self-heal poll.
+  if (degradedSettleTimer !== null) {
+    clearTimeout(degradedSettleTimer)
+    degradedSettleTimer = null
+  }
+  if (degradedHealTimer !== null) {
+    clearInterval(degradedHealTimer)
+    degradedHealTimer = null
   }
   stopLoop()
   clearReplayError()

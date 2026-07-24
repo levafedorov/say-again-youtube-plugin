@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-24 | **Status:** Approved
 
 ---
 
@@ -230,6 +230,18 @@ The system shall render its **page-level surfaces** in the theme YouTube itself 
 - **What stays dark.** Everything over the video: the rolling strip, capture popup, control-bar pills and Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window **when opened on the watch page** (it renders over the dark player, like YouTube's own player menus). The auth and upgrade tab pages also stay dark (they are standalone pages that cannot see YouTube's theme).
 - **Exception.** The dashboard tab stays accent-blue in both themes (§4.14).
 
+### 4.16 Mount readiness & ad quiescence
+
+The system shall not paint its own surfaces before YouTube's own UI for that page has appeared, and shall suppress all subtitle interaction while an ad is playing (UN-62, UN-63, DD-20, DD-21).
+
+- **Mount readiness (UN-62, DD-20).** The content script shall mount its shadow-root UI only after a per-surface **"settled" signal**, a bounded page fallback, or a hard timeout — whichever comes first:
+  - On a `/watch` page the signal is the presence of the **video player root**; on a no-video page it is YouTube's **rendered masthead** (its own top chrome, hydrated with content — not a bare stub).
+  - If the signal never appears (an unrecognized YouTube layout), the system shall fall back to the document's `readyState = 'complete'`; and past a **hard 5-second ceiling** it shall mount regardless. The extension must **never fail to appear** (NFR11).
+  - Within one page-load a surface that has settled once **stays settled**: repeated SPA remounts of the same surface do not re-wait, so the UI never re-hides on navigation. Navigating between two no-video pages shall keep the dashboard surface mounted (no teardown, no blink); `/watch` navigations keep the existing full remount (the load-bearing per-video store reset, DD-19).
+  - The "Subtitles not detected." player notice (§4.12) shall appear only **after** the page has settled and a further short grace with still no player, and shall clear by itself if a player later appears — it must never stick for the session.
+
+- **Ad quiescence (UN-63, DD-21).** While the player is showing an ad (`ad-showing` / `ad-interrupting`), the system shall disable **every path that interacts with the subtitle area**: subtitle text is not selectable, a text selection cannot open the capture popup, hover-to-pause does not hold the ad paused, and playing a saved card for the **currently-open** video defers its seek until the ad ends. A capture popup **already open** when the ad begins is left open (no work is lost). Surfaces that merely display saved cards (the control-bar Cards button and the cards panel) remain usable — only interaction with the player and its subtitles is suppressed.
+
 ---
 
 ## 5. Non-functional Requirements
@@ -320,6 +332,11 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-81 | On `www.youtube.com` pages without a watch player (home feed, search, channels, feeds — not `/watch`, `/shorts`, `/embed`, `/live`, and not other subdomains), a right-edge tab shows the cards icon with the compact count, stays accent-blue in both themes, is present even at 0 cards (no number rendered at 0), and opens/closes the cards panel. |
 | AC-82 | The compact count formats as: exact below 1 000; `1.2k` (one decimal, `.0` dropped) for 1 000–9 999; `15k` (rounded thousands) for 10 000–999 999; `1.2m` from 1 000 000. Compact is used only on the dashboard tab — the panel and the control-bar badge keep the full number. |
 | AC-83 | The dashboard panel is the watch-page cards panel minus the "Current video only" filter; clicking a card navigates to the card's video at its timestamp; the gear opens settings without a player; the panel's open state persists across reloads and SPA navigation and is independent of the watch-page panel state. |
+| AC-84 | While a YouTube page is still loading and its surface signal is not yet present, no SayAgain surface is attached to the page; the surface mounts once the per-surface signal appears (watch: player root; no-video: rendered masthead), or on `document.readyState = 'complete'`, or at a 5-second hard ceiling — whichever is first — so the UI always appears within 5 seconds and never before YouTube's own UI for that page. (UN-62, DD-20) |
+| AC-85 | On a watch page that mounts with no player present yet, "Subtitles not detected." is shown only after a ~4-second settle grace still finds no player, and is cleared automatically if a player subsequently appears; it never persists for the rest of the session. (UN-62, DD-20) |
+| AC-86 | Navigating between two `www.youtube.com` pages without a video keeps the dashboard right-edge tab mounted across the navigation (no teardown, no blink); navigating to or between `/watch` pages keeps the full per-video remount. (UN-62, DD-20, DD-19) |
+| AC-87 | While an ad is playing, subtitle text in the player is not selectable, a drag-selection over it does not open the capture popup, and hovering the subtitle area does not pause the video; when the ad ends all three behave normally again. A capture popup already open when the ad started remains open. (UN-63, DD-21) |
+| AC-88 | While an ad is playing, pressing Play on a saved card for the currently-open video defers the seek until the ad ends and then plays the fragment; cross-video card play is unaffected (it already lands after any pre-roll ad, AC-77). (UN-63, DD-21, DD-17) |
 
 ---
 
@@ -359,6 +376,8 @@ This register is the **definition site for the FR ids** cited across `epics.md` 
 | FR28 | If no native language is configured, prompt the user on first phrase selection to choose from a searchable supported-language list before showing a translation. | §4.10, AC-48 |
 | FR29 | Playing a saved card from the cards panel reopens the capture popup prefilled from the stored card (phrase, stored translation, saved state) at the card's moment — including across a cross-video navigation — with no new translate call. | §4.2, AC-76, AC-77, DD-17, T-59 |
 | FR30 | During capture-popup fragment replay/loop, the popup shows the per-word warm-sand karaoke highlight on the phrase as it is spoken (ASR tracks; degrades to the plain phrase). | §4.13, AC-78, UX-DR-16 |
+| FR31 | Gate the content-script UI mount on a per-surface YouTube-settled signal (watch: player root; no-video: rendered masthead) with a `readyState`-complete fallback and a 5 s hard-timeout backstop; keep a settled surface mounted across same-surface SPA remounts (dashboard→dashboard does not tear down); and surface the no-player notice only after a settle grace, clearing it automatically if a player appears. | §4.16, AC-84, AC-85, AC-86, DD-20 |
+| FR32 | While an ad is playing, suppress all subtitle interaction — the selectable-caption CSS is scoped off, a selection cannot open the capture popup, hover-to-pause does not hold, and same-video card replay defers until the ad ends — without closing a capture popup that was already open. | §4.16, AC-87, AC-88, DD-21 |
 
 ---
 

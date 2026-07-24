@@ -11,7 +11,7 @@ surface:
 
 # Story 10.2: No Subtitle Interaction During Ads
 
-Status: review
+Status: done
 
 > Branches off `story/10-1-flicker-free-mount-readiness-gate` (baseline above), not
 > `main` — 10.2 stacks on 10.1 (they touch nearby seams in `App.vue` and the adapter).

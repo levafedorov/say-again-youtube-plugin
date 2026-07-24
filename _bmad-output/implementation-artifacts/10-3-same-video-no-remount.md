@@ -7,7 +7,7 @@ surface:
 
 # Story 10.3: Same-Video Hydration Churn Does Not Rebuild the App
 
-Status: review
+Status: done
 
 > Follow-up to Story 10.1 completing the DD-20 mount boundary for watch pages — no new
 > spec ids; it revises the watch clause of AC-86 and the DD-20 note. Branches off the

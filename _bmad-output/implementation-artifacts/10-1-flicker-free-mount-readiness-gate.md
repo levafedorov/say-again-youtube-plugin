@@ -12,7 +12,7 @@ surface:
 
 # Story 10.1: YouTube-Settled Mount Boundary
 
-Status: review
+Status: done
 
 ## Story
 

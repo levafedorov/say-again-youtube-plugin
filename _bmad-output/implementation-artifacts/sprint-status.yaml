@@ -90,3 +90,10 @@ development_status:
   9-1-theme-follows-youtube: review
   9-2-dashboard-cards-deck: review
   epic-9-retrospective: optional
+
+  # Epic 10: Quiet Load & Ad Quiescence
+  epic-10: done
+  10-1-flicker-free-mount-readiness-gate: done
+  10-2-ad-quiet-subtitle-interactions: done
+  10-3-same-video-no-remount: done
+  epic-10-retrospective: optional

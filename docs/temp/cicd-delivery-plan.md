@@ -205,8 +205,10 @@ flow (docs: Deployment → Managing Environments):
 3. **One-time CWS registration — manual (Lev):** developer account ($5
    one-time), then the first listing: name, description, icons, screenshots,
    category, and a **privacy policy URL** — required for extensions requesting
-   `storage`/`identity`; this asset does not exist yet and must be prepared
-   (a simple hosted page is enough). First review takes days.
+   `storage`/`identity`. DONE (2026-07-24): initial policy live at
+   `https://levafedorov.github.io/say-again-privacy-policy/` (repo
+   `say-again-privacy-policy`, GitHub Pages, HTTPS 200); Lev does a final
+   content pass before submission. First review takes days.
 4. **Versioning:** bump the extension `version` (currently `0.0.1`) before
    every zip intended for the store; patch bump per upload is enough.
 5. **Post-publish loop closure:** the published extension gets its permanent

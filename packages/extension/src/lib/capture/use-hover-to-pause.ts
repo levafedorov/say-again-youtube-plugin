@@ -51,6 +51,10 @@ export function useHoverToPause(
   // over our rolling strip / its capture popup (Step A). BUT an active loop/replay wins
   // over all of that — it owns playback, so we hold nothing while it runs.
   function shouldHoldPaused() {
+    // While an ad is playing, hold nothing — hovering the subtitle area (or an open
+    // capture surface) must never pause the ad (DD-21, AC-87). Checked first so ads
+    // win over every hold source.
+    if (adapter.isAdPlaying()) return false
     if (playbackActive()) return false
     return forcePause() || (enabled() && (insideSubtitle || interactionOpen() || extraInside()))
   }

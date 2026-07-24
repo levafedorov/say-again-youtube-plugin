@@ -291,6 +291,12 @@ let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
 const DEGRADED_SETTLE_MS = 4000
 let degradedSettleTimer: ReturnType<typeof setTimeout> | null = null
 let degradedHealTimer: ReturnType<typeof setInterval> | null = null
+// Story 10.2 (DD-21): a same-video card "play" pressed while an ad is showing must not
+// seek the ad's <video>; the seek is deferred until the ad ends. Bounded by
+// REPLAY_LATCH_TTL_MS so a stuck ad never spins forever; cleared on unmount and reset
+// by a newer click.
+let cardsPlayAdTimer: ReturnType<typeof setTimeout> | null = null
+let cardsPlayAdDeadline = 0
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
 
@@ -801,18 +807,51 @@ function armPendingReplay(latch: ReplayLatch) {
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
 // Story 8.2 (AC-76/AC-77): playing a card also reopens it as a capture-popup replica —
 // same video synchronously; cross video through the one-shot storage handoff (DD-17).
+// Open the replica, then replay the saved fragment ONCE and leave it paused at the end
+// (redesign #2 — the user resumes). The replay starts AFTER the selectedPhrase watcher's
+// flush: its stopLoop() would otherwise kill the just-started playback. No player video
+// → the same non-blocking notice.
+async function openSameVideoReplica(card: StoredCard) {
+  openCardReplica(card)
+  await nextTick()
+  if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
+    uiStore.flash("Couldn't replay — player not found.")
+  }
+}
+
+// Story 10.2 (DD-21, AC-88): the same-video card was played during an ad. Poll until the
+// ad ends (player back, no ad) and only then open the replica + replay the fragment, so
+// we never seek the ad's <video>. Bounded by REPLAY_LATCH_TTL_MS; cancelled if the user
+// navigates to a different video, and reset if a different card is played meanwhile.
+function deferSameVideoReplay(card: StoredCard) {
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
+  }
+  cardsPlayAdDeadline = Date.now() + REPLAY_LATCH_TTL_MS
+  const attempt = () => {
+    cardsPlayAdTimer = null
+    if (adapter.getCurrentVideoInfo().videoId !== card.video_id) return // navigated away
+    if (Date.now() >= cardsPlayAdDeadline) return // stuck ad — give up quietly
+    if (adapter.isAdPlaying() || !adapter.getPlayerRoot()) {
+      cardsPlayAdTimer = setTimeout(attempt, PENDING_REPLAY_POLL_MS)
+      return
+    }
+    void openSameVideoReplica(card)
+  }
+  attempt()
+}
+
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    // Same video: open the replica, then replay the saved fragment ONCE and leave it
-    // paused at the end (redesign #2 — the user resumes). The replay starts AFTER the
-    // selectedPhrase watcher's flush: its stopLoop() would otherwise kill the
-    // just-started playback. No player video → the same non-blocking notice.
-    openCardReplica(card)
-    await nextTick()
-    if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
-      uiStore.flash("Couldn't replay — player not found.")
+    // Same video. If an ad is showing we must not seek the ad's <video> — defer the
+    // replica open + fragment replay until the ad ends (DD-21, AC-88). Otherwise open now.
+    if (adapter.isAdPlaying()) {
+      deferSameVideoReplay(card)
+    } else {
+      await openSameVideoReplica(card)
     }
   } else {
     // Cross video: write the one-shot handoff FIRST — awaited, so the record lands
@@ -1081,6 +1120,11 @@ onUnmounted(() => {
   if (degradedHealTimer !== null) {
     clearInterval(degradedHealTimer)
     degradedHealTimer = null
+  }
+  // Story 10.2 (DD-21): stop the same-video ad-defer poll.
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
   }
   stopLoop()
   clearReplayError()

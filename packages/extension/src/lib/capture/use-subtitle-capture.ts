@@ -57,6 +57,12 @@ export function useSubtitleCapture(
   }
 
   function handleMouseUp() {
+    // While an ad is playing, no subtitle interaction (DD-21, AC-87). This is the
+    // ONE place a native-caption selection becomes a selectedPhrase, so guarding it
+    // here covers the whole downstream pipeline (popup open, translate, save) — the
+    // selectable-caption CSS is also ad-scoped, but this backs up a selection begun
+    // just before the ad (or via triple-click).
+    if (adapter.isAdPlaying()) return
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed) return
     const range = selection.getRangeAt(0)

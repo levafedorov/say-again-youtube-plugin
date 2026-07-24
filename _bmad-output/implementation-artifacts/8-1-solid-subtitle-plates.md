@@ -10,7 +10,7 @@ surface:
 
 # Story 8.1: Solid Subtitle Plates
 
-Status: review
+Status: done
 
 ## Story
 

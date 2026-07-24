@@ -11,7 +11,7 @@ surface:
 
 # Story 8.3: In-Card Sand Karaoke During Loop/Replay
 
-Status: review
+Status: done
 
 ## Story
 

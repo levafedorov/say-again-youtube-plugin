@@ -10,7 +10,7 @@ surface:
 
 # Story 8.2: Deck Replay Opens the Card Replica
 
-Status: review
+Status: done
 
 ## Story
 

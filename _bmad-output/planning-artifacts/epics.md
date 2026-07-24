@@ -30,7 +30,7 @@ This document provides the complete epic and story breakdown for Say Again Youtu
 
 Per DEV_RULES §2, this document **defines no requirements — it cites them**. Definition sites:
 
-- **FR1–FR28** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
+- **FR1–FR30** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
 - **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
 - **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
@@ -69,6 +69,8 @@ FR25: Epic 4 — Stripe Customer Portal for managing/cancelling the subscription
 FR26: Epic 4 — subscription ends → free tier; cards stay visible, new saves blocked
 FR27: Epic 1 (hover-to-pause, local) + Epic 2 (native language picker + settings panel) + Epic 3 (cloud sync via /profile)
 FR28: Epic 2 — first-run prompt: pick the translation language before the first translation
+FR29: Epic 8 — deck replay reopens the capture popup as a prefilled card replica (same and cross video, no translate call)
+FR30: Epic 8 — in-card per-word karaoke during capture-popup fragment replay/loop
 
 ---
 
@@ -143,10 +145,14 @@ The over-video informational and onboarding surfaces plus the restyled standalon
 The plugin's own rolling subtitle strip replaces the native caption line — current line sharp, neighbors dimmed, per-word karaoke following the audio, scroll-back history with a "back to now" control, and capture directly from the strip — all on the mandatory 3-layer fallback floor that is never worse than native, rendered in our own overlay under the masthead without injecting into the player DOM.
 **Requirements covered:** UX-DR-03 (white pill), UX-DR-11 (warm-sand), UX-DR-13; DD-16; SRS §4.13; AC-01 (strip), AC-73, AC-74; UN-59.
 
+### Epic 8: Strip Legibility & Deck Replay Deepening
+Post-redesign polish that deepens the practice loop: the strip's history/upcoming lines become fully legible over bright video (solid black plates, text-only dimming), playing a saved card from the deck reopens the capture popup as a prefilled replica of that card at its moment — same and cross video, without a new translate call — and the in-card phrase gains the same warm-sand karaoke speak-along cue during loop/replay.
+**Requirements covered:** UX-DR-14, UX-DR-15, UX-DR-16; FR29, FR30; DD-17; SRS §4.2, §4.13; AC-75, AC-76, AC-77, AC-78; T-59; UN-06, UN-58, UN-59.
+
 ### Epic 9: Theme Following & Dashboard
 The extension's page-level surfaces automatically match YouTube's light/dark theme (no toggle of our own), and the cards collection becomes reachable from YouTube pages with no video open — a right-edge tab with a compact count slides the cards panel in over the home feed, search, or a channel page.
 **Requirements covered:** UN-60, UN-61; UX-DR-17, UX-DR-18; DD-18, DD-19; SRS §4.14, §4.15; AC-79, AC-80, AC-81, AC-82, AC-83.
-*(Numbered Epic 9 — Epic 8 "Strip Legibility & Deck Replay Deepening" was claimed by the parallel subtitle-polish track the same week.)*
+*(Numbered Epic 9 — this theme + dashboard track was originally drafted as Epic 8, renumbered when the parallel subtitle-polish track claimed Epic 8 the same week.)*
 
 ---
 
@@ -1370,6 +1376,84 @@ So that the strip is a first-class capture surface.
 
 **Given** the mockup's voice/microphone button,
 **Then** it is **omitted** from the pills (T-52).
+
+---
+
+## Epic 8: Strip Legibility & Deck Replay Deepening
+
+Post-redesign polish that deepens the practice loop. The strip's history/upcoming lines become fully legible over bright video (solid black plates, text-only dimming — UX-DR-14, AC-75). Playing a saved card from the deck reopens the capture popup as a prefilled replica of that card at its moment — same and cross video, with the stored translation and no new translate call (FR29, UX-DR-15, DD-17, T-59, AC-76/AC-77). And the in-card phrase gains the same warm-sand karaoke speak-along cue during loop/replay (FR30, UX-DR-16, AC-78).
+
+### Story 8.1: Solid Subtitle Plates
+
+As a language learner,
+I want the history and upcoming subtitle lines to sit on solid black plates,
+So that the strip stays readable over bright video scenes.
+
+**Acceptance Criteria:**
+
+**Given** the rolling strip with a live transcript,
+**When** I look at a non-current (history/upcoming) line,
+**Then** it sits on a **fully opaque black plate** — no element-level transparency — while the text alone dims with distance on the existing curve, and the current line remains visually distinct (AC-75, UX-DR-14).
+
+**Given** the strip's existing interactions,
+**When** I use karaoke, drag-selection, line click/seek, wheel history scroll, hover-to-pause, and "back to now",
+**Then** they all behave exactly as before (regression: AC-73, AC-74 stay intact).
+
+---
+
+### Story 8.2: Deck Replay Opens the Card Replica
+
+As a language learner,
+I want playing a saved card to bring back the full capture card at its moment,
+So that I can re-practice a phrase with its translation without re-capturing or re-translating it.
+
+**Acceptance Criteria:**
+
+**Given** a saved card from the video I am watching,
+**When** I click it in the cards panel,
+**Then** the fragment replays once **and** the capture popup opens prefilled with the card's phrase and stored translation in the saved (green-check) state, with **no translate request** (AC-76, FR29, UX-DR-15).
+
+**Given** a saved card from a different video,
+**When** I click it in the cards panel,
+**Then** the page navigates to that video at the card's moment and, after load, the same prefilled popup opens automatically and the fragment plays once, with **no translate request**; the handoff is **one-shot** — a subsequent plain reload does not reopen the card (AC-77, DD-17).
+
+**Given** the reopened card replica,
+**When** I use Play again / Loop / Close / Esc,
+**Then** all normal capture-popup rules apply, and Save shows the already-saved state so no duplicate card can be created (UX-DR-15).
+
+**Given** a card whose stored translation is still pending (null),
+**When** its replica opens,
+**Then** the normal translate flow runs instead (spinner → text / error) (FR29 edge; §4.6 pending path).
+
+**Given** a card whose stored `translation_lang` differs from my current native language,
+**When** its replica opens,
+**Then** the stored translation is shown as-is with no API call (T-59).
+
+---
+
+### Story 8.3: In-Card Sand Karaoke During Loop/Replay
+
+As a language learner,
+I want the phrase inside the capture card to light up word-by-word while the fragment plays,
+So that I know exactly what to speak along, like in the subtitles.
+
+**Acceptance Criteria:**
+
+**Given** an open capture popup on a per-word (ASR) transcript,
+**When** Play again or Loop runs,
+**Then** the word being spoken is highlighted inside the popup with the **warm-sand karaoke pill** (UX-DR-11 colors), advancing word-by-word (AC-78, FR30, UX-DR-16).
+
+**Given** the replay pause or the loop's silent gap,
+**When** the fragment is not audibly playing,
+**Then** the highlight rests on the phrase's last word; when no fragment playback is active at all, no highlight is shown (AC-78).
+
+**Given** a line-level transcript, an unmatched phrase, or display words that cannot be paired one-to-one with timed words,
+**When** the popup is open,
+**Then** the plain phrase is shown with no highlight — a misaligned highlight is never shown (AC-78 degrade).
+
+**Given** a deck-replica card (Story 8.2) opened before the destination video's transcript has arrived,
+**When** the per-word transcript becomes available,
+**Then** the in-card karaoke starts working automatically; until then the card degrades gracefully (plain phrase).
 
 ---
 

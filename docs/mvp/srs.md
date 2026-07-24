@@ -104,6 +104,9 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 
 - The system shall seek the player to the phrase timestamp (±1 second) and resume playback.
 - The system shall never re-download or buffer video content independently of YouTube's player.
+- **Deck replay reopens the card replica (FR29).** Playing a saved card from the cards panel shall reopen the capture popup **prefilled from the stored card** — phrase, stored translation, saved (green-check) state — over the video at the card's moment, and play the saved fragment once. This holds for same-video replay and for cross-video replay (which keeps the full page reload); the stored translation is displayed with **no new translate request** (§4.6 stores the translation precisely so reopening needs no second API call; language-change behavior is T-59). A card whose stored translation is still pending falls back to the normal translate flow (AC-76, AC-77).
+- The cross-video reopen handoff shall be **one-shot** (DD-17): a plain reload of a video shall never spontaneously reopen a card.
+- The reopened card replica obeys all normal capture-popup rules (Play again / Loop / Close / Esc); its Save control shows the already-saved state, so a duplicate card cannot be created from it (UX-DR-15).
 
 ### 4.3 Cards Panel
 
@@ -200,10 +203,11 @@ The system shall show a **banner notice over the player** (top center, styled li
 
 The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The strip anchoring/scroll mechanism is **finalized and shipped — defined in DD-16** (own shadow host inside `#movie_player`, finalized from the spike outcome); the requirements below are surface-neutral.
 
-- **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
+- **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. Every strip line shall sit on a **fully opaque black plate** (no element-level transparency), so the text stays legible over bright video; the dimming of neighbor lines applies to the **text only** (its alpha falls with distance from the viewed line), never to the plate (AC-75). The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
 - **Karaoke word-highlight.** On auto-generated (ASR) captions the current word shall be highlighted (warm-sand `#ecc79c` pill) as it is spoken. On manual captions, per-word timing may be unavailable; the system shall degrade to a **line-level** highlight.
 - **Capture from the strip.** Selecting a phrase from the rolling strip shall open the capture popup exactly as selecting from the native caption line does (§4.1). The capture popup floats over the strip.
 - **Whole-line shadowing.** A **white control-bar pill** shall act on the whole current line (as distinct from the blue capture-popup pill that acts on a picked fragment).
+- **In-card karaoke during fragment playback.** While the capture popup's fragment is being replayed or looped (Play again / Loop, §4.1), the phrase **inside the popup** shall carry the same per-word warm-sand karaoke highlight as the strip, advancing with the audio as a speak-along cue (AC-78, UX-DR-16). Per-word (ASR) tracks only; whenever the phrase cannot be matched one-to-one to timed words, the popup shall show the plain phrase — a misaligned highlight shall never be shown.
 - **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`); the study's middle layer — a line-level strip from caption appearance time — is a **deferred enhancement, not a safety layer** (T-55, DD-16): without json3 the user simply sees YouTube's normal captions. A no-captions video is covered by the "no subtitles" player notice (§4.12).
 
 ### 4.14 Dashboard (cards entry with no video open)
@@ -307,7 +311,10 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
 | AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
 | AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |
-| AC-75…AC-78 | *Reserved — being defined by the in-flight Epic 8 subtitle-polish track (`story/8-1`…`8-3` branches: solid plates, deck replay, in-card karaoke); the rows land when that track merges.* |
+| AC-75 | Non-current (history/upcoming) strip lines sit on a fully opaque black plate — computed background `rgb(0,0,0)` with no element-level opacity below 1 — while the dimming-with-distance look is preserved by fading the text alpha only; the current line stays visually distinct (sharp, larger, solid black). |
+| AC-76 | Same video: clicking a saved card in the cards panel replays its fragment once and opens the capture popup prefilled with the card's phrase and stored translation in the saved (green-check) state, issuing no translate request. |
+| AC-77 | Cross video: clicking a saved card navigates to the card's video at its moment; after the page loads, the same prefilled popup opens automatically and the fragment plays once, issuing no translate request; the handoff is one-shot — a subsequent plain reload of that video does not reopen the card. |
+| AC-78 | While the capture popup's fragment is replayed or looped on a per-word (ASR) transcript, the word being spoken is highlighted inside the popup with the warm-sand karaoke pill, advancing word-by-word and resting on the last word during the replay pause / loop gap; with no per-word match the plain phrase is shown and no highlight appears. |
 | AC-79 | Page-level surfaces (cards panel, dashboard panel, settings opened on the dashboard) render light when YouTube's root element has no `dark` attribute and dark when it does; flipping YouTube's theme while a surface is open re-colors it live, with no remount, reload, or user-facing theme setting. |
 | AC-80 | Over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window on a watch page) stay dark in both YouTube themes; the auth and upgrade tab pages stay dark. |
 | AC-81 | On `www.youtube.com` pages without a watch player (home feed, search, channels, feeds — not `/watch`, `/shorts`, `/embed`, `/live`, and not other subdomains), a right-edge tab shows the cards icon with the compact count, stays accent-blue in both themes, is present even at 0 cards (no number rendered at 0), and opens/closes the cards panel. |
@@ -318,7 +325,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 
 ## 7. Functional Requirement Register (FR)
 
-This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
+This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
 
 | ID | Requirement | Defined in / see |
 |---|---|---|
@@ -350,6 +357,8 @@ This register is the **definition site for the FR ids** cited across `epics.md` 
 | FR26 | When a subscription ends, the account reverts to the free tier; existing cards stay viewable and new saves are blocked while over the 100-card limit. | §4.8, AC-53 |
 | FR27 | The settings surface (native language, hover-to-pause) is accessible while watching; changes take effect immediately, persist across reloads, and sync to the cloud for registered users. | §4.10, AC-37, AC-38, AC-39, AC-60 |
 | FR28 | If no native language is configured, prompt the user on first phrase selection to choose from a searchable supported-language list before showing a translation. | §4.10, AC-48 |
+| FR29 | Playing a saved card from the cards panel reopens the capture popup prefilled from the stored card (phrase, stored translation, saved state) at the card's moment — including across a cross-video navigation — with no new translate call. | §4.2, AC-76, AC-77, DD-17, T-59 |
+| FR30 | During capture-popup fragment replay/loop, the popup shows the per-word warm-sand karaoke highlight on the phrase as it is spoken (ASR tracks; degrades to the plain phrase). | §4.13, AC-78, UX-DR-16 |
 
 ---
 

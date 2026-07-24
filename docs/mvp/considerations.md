@@ -402,6 +402,17 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 ---
 
+## Epic 8 trade-offs (2026-07-23)
+
+### T-59 — Deck replay shows the stored translation even after a language change
+
+- **Choice:** Reopening a saved card from the deck (FR29, AC-76/AC-77) always shows the **stored** translation and never issues a translate request — even when the card's `translation_lang` differs from the user's *current* native language. Lev's explicit constraint: deck replay must not call the translate API; the translation the user saved is the translation they see.
+- **What we give up:** After switching the native language, replayed older cards show their translation in the previous language, with no mismatch indicator. Recovery is natural: re-capturing the phrase from the strip produces a fresh translation in the current language.
+- **Full / target approach:** Detect the mismatch and offer an explicit, user-triggered "retranslate" affordance on the reopened card (still no automatic call), served from the backend translation cache where possible.
+- **Revisit when:** Users report confusion after changing their native language, or a retranslate affordance is planned for the deck.
+
+---
+
 ## Resolved
 
 Former trade-off rows whose recorded limitation has since been fixed. Kept as one-line records; the ids stay reserved.

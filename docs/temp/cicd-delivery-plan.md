@@ -257,7 +257,9 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 9. Post-publish: prod extension ID → OAuth/redirect updates → full prod pass —
    mixed.
 10. Deferred backlog: lint, Workload Identity Federation, Secret Manager,
-    CWS publish automation, custom SMTP sender.
+    CWS publish automation. (Custom SMTP is NOT deferred — Resend is a launch
+    requirement, configured in phase 3; the built-in Supabase sender caps at a
+    few emails/hour and would block real signups.)
 
 ## 9. Verification per phase
 

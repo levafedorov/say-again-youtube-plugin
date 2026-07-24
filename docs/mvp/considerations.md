@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-24 | **Status:** Approved
 
 ---
 
@@ -410,6 +410,17 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 - **What we give up:** After switching the native language, replayed older cards show their translation in the previous language, with no mismatch indicator. Recovery is natural: re-capturing the phrase from the strip produces a fresh translation in the current language.
 - **Full / target approach:** Detect the mismatch and offer an explicit, user-triggered "retranslate" affordance on the reopened card (still no automatic call), served from the backend translation cache where possible.
 - **Revisit when:** Users report confusion after changing their native language, or a retranslate affordance is planned for the deck.
+
+---
+
+## Epic 10 trade-offs (2026-07-24)
+
+### T-60 — "YouTube settled" is a heuristic, not a guaranteed event
+
+- **Choice:** The mount-readiness boundary (DD-20) waits on **specific DOM signals** — the video player root on `/watch`, YouTube's rendered masthead on no-video pages — with `document.readyState = 'complete'` as a fallback and a hard 5-second timeout as the absolute backstop. There is no official "YouTube has finished hydrating" event to key on, so we approximate it with the same markers our already-safe surfaces use.
+- **What we give up:** On an unrecognized YouTube layout (an A/B experiment that renames or restructures these elements) the signal never fires, so the surface mounts only at the `readyState` fallback or the 5 s ceiling — i.e. it can appear later than ideal, or briefly over a page that has not visually settled. The extension still always appears (the timeout guarantees it), but the "no flicker" promise degrades to "no worse than mounting at page load" for that variant.
+- **Full / target approach:** Broaden the signal set as new layouts are observed (canary tests, DD-11), and/or add a short `requestAnimationFrame` "two frames painted" confirmation on top of the DOM signal. A `MutationObserver`-based settle detector was considered and rejected for now — harder to unit-test with fake timers, for no perceptible gain once a concrete DOM signal exists.
+- **Revisit when:** Canary/manual testing shows the tab or a surface flashing on a YouTube layout the signals don't recognize, or the 5 s backstop is ever actually hit on a normal connection.
 
 ---
 

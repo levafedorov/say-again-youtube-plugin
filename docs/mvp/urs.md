@@ -57,7 +57,7 @@ Tiers:
 | UN-59 | While watching, I need the subtitles shown as a readable strip — the current line clear, earlier lines available to scroll back through, and the current word highlighted as it is spoken — so I can follow along and pick any phrase to capture from it. |
 | UN-60 | When no video is open — on the YouTube home feed, search results, or a channel page — I need a visible way into my saved cards, so I can review my collection without first opening some video. |
 | UN-61 | I need the extension's page-level surfaces to match the light/dark theme I chose on YouTube, so the plugin looks native instead of clashing with the page. |
-| UN-62 | When a YouTube page opens or I move between pages, I need the extension's own on-screen parts to appear only after the page has loaded and settled — never flashing in early and then jumping or disappearing — so the plugin feels like part of the page instead of a glitch. |
+| UN-62 | When a YouTube page opens or I move between pages, I need the extension's own on-screen parts to appear only after the page has loaded and settled — never flashing in early and then jumping or disappearing — so the plugin feels like part of the page instead of a glitch. Switching to another video must bring the extension with me promptly and only once, and even if YouTube changes how it works internally the extension must keep following me between pages rather than going dead. |
 | UN-63 | While an ad is playing, I need the extension to leave the subtitles alone — I must not be able to select or save a "phrase" from ad text, and hovering must not pause the ad — so I never capture ad wording or fight the ad. |
 
 ---

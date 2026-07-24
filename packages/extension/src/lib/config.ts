@@ -11,3 +11,8 @@ export const BACKEND_URL: string =
 // injects WXT_STRIPE_PAYMENT_LINK (no .env in the repo — same as WXT_BACKEND_URL, T-32).
 export const STRIPE_PAYMENT_LINK: string =
   import.meta.env.WXT_STRIPE_PAYMENT_LINK ?? ''
+
+// True in dev builds only. Gates chatty diagnostics that would be noise in a user's
+// console — never behavior. There is no production counterpart on purpose: the
+// extension ships no runtime escape hatches (see the dev-only transcript overlay).
+export const IS_DEV: boolean = import.meta.env.DEV

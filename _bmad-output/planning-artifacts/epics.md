@@ -1616,3 +1616,68 @@ So that a card opened from the deck on the new video appears once and stays, ins
 
 **Given** I navigate to a genuinely different video (`?v=` changes),
 **Then** the full per-video remount still happens (the stores reset) exactly as before (AC-86, DD-19).
+
+## Epic 11: Native SPA Navigation Trigger with Poll Fallback
+
+**Goal:** Route in-page navigation from YouTube's own `yt-navigate-finish` event instead of
+inferring it from a once-a-second URL poll, behind a navigation-source seam — and keep the
+poll permanently armed as a watchdog so navigation still works if that event ever disappears.
+
+**Why now:** the poll was never a navigation signal, only a proxy for one. It fires on every
+cosmetic URL rewrite YouTube performs while hydrating a watch page and is up to a second late,
+which is the root cause the Epic 10 guards (dashboard→dashboard, same-`?v=`) were built to
+paper over. A spike on live YouTube (2026-07-24) confirmed the event is catchable from the
+isolated world, fires exactly once per real navigation, and is silent on churn. It also makes
+SPA navigation deterministically drivable in e2e for the first time, which closes the
+"not automatable" gap on AC-86.
+
+**Spec ids:** new FR33, AC-89, DD-22, T-61; revised UN-62, SRS §4.16, DD-11/DD-17/DD-19/DD-20.
+No backend, storage, schema, or manifest change. Canary coverage of the event itself is
+deliberately deferred (DW-58).
+
+### Story 11.1: Navigation Trigger Seam — Native Event with Watchdog Fallback
+
+As a language learner,
+I want the extension to notice instantly and exactly once when I switch to another video,
+So that it never lags behind the page and never flickers while a page finishes loading.
+
+**Acceptance Criteria:**
+
+**Given** I click a recommendation and YouTube switches video without reloading the page,
+**When** YouTube announces the finished navigation,
+**Then** the extension re-mounts for the new video once, right away — and the URL watchdog
+noticing the same change a moment later does nothing (AC-89, DD-22).
+
+**Given** YouTube is still hydrating a watch page and keeps rewriting the URL on the SAME video,
+**When** those rewrites happen,
+**Then** nothing is torn down or rebuilt: YouTube announces no navigation, and the same-`?v=`
+guard absorbs whatever the watchdog reports (AC-86, AC-89, DD-22).
+
+**Given** a build of YouTube that no longer fires the navigation announcement,
+**When** I navigate between pages,
+**Then** the extension still follows me — the destination surface mounts within about three
+seconds — and one warning line is written to the browser console (AC-89, DD-22, T-61).
+
+**Given** any of the above,
+**When** the extension decides to mount,
+**Then** the readiness gate still applies (AC-84) and a different video still does the full
+per-video remount that resets the stores (AC-86, DD-19, DD-20).
+
+### Story 11.2: Synthetic SPA Navigation in E2E; Coverage Truth Restored
+
+As the team,
+We want automated tests to drive real in-page navigation,
+So that the no-blink and no-remount promises are proven by CI instead of by hand.
+
+**Acceptance Criteria:**
+
+**Given** the e2e harness,
+**When** a spec simulates a YouTube in-page navigation (URL change + the navigation event),
+**Then** the extension re-mounts for the new video with no page load, and the deck tab survives
+a no-video → no-video navigation without blinking (AC-86, AC-89) — the case previously recorded
+as impossible to automate.
+
+**Given** a simulated navigation where the event is deliberately NOT fired,
+**When** only the URL changes,
+**Then** the destination still mounts through the watchdog, proving the fallback path in CI
+(AC-89, DD-22).

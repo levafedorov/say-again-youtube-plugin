@@ -150,7 +150,7 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     await expect(popup(page)).toHaveCount(0)
   })
 
-  test('the replica survives a hydration remount and appears only AFTER the ad', async ({
+  test('a same-video hydration churn does NOT rebuild the app — the open deck replica stays put (no flicker, Story 10.3)', async ({
     openWatch,
     context,
   }) => {
@@ -171,26 +171,35 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     await openPanel(page)
     await page.getByText('cross video phrase').click()
     await page.waitForURL(/v=OTHER_VID/)
-    await expect(popup(page)).toBeVisible() // opened by the latch on first mount
+    await expect(popup(page)).toBeVisible() // opened on the first mount
 
-    // Simulate what YouTube actually does while hydrating: (1) a pre-roll ad starts,
-    // and (2) the watch URL churns — our content script rebuilds the whole app on that
-    // `wxt:locationchange`. The in-memory latch must survive the remount, and the
-    // ad-gate must keep the card hidden until the ad clears.
+    // The shadow host as it stands now — a full app rebuild would REPLACE this element.
+    const hostBefore = await page.locator('say-again-ui').elementHandle()
+
+    // What YouTube actually does while hydrating a watch page: it churns the URL on the
+    // SAME video (adds a tracking param), reported as a `wxt:locationchange`; and a
+    // mid-roll ad may start. Before Story 10.3 each churn rebuilt the whole app — tearing
+    // the replica down and reopening it (the visible out/in/out flicker). Now a same-video
+    // churn is a no-op for the mount, so nothing is torn down.
     await page.evaluate(() => {
       document.getElementById('movie_player')!.classList.add('ad-showing')
-      // A history change WXT observes → the content script remounts the Vue app.
       history.replaceState(null, '', location.pathname + location.search + '&pp=hydrate')
     })
-    // While the ad is showing, the remounted app must NOT re-open the card.
-    await expect(popup(page)).toHaveCount(0)
-    // Give the ad-aware poll a moment; it must still hold the card back.
-    await page.waitForTimeout(600)
-    await expect(popup(page)).toHaveCount(0)
 
-    // Ad ends → the poll re-opens the replica by itself (no user action, no new nav).
-    await page.evaluate(() => document.getElementById('movie_player')!.classList.remove('ad-showing'))
+    // The replica stays visible the whole time (no flicker), the count never drops to 0,
+    // and the shadow host is the very SAME element — proof the app was not rebuilt.
     await expect(popup(page)).toBeVisible()
+    await page.waitForTimeout(600)
+    await expect(popup(page)).toHaveCount(1)
+    const sameHost = await page.evaluate(
+      (before) => before === document.querySelector('say-again-ui'),
+      hostBefore,
+    )
+    expect(sameHost).toBe(true)
+
+    // The already-open popup is not torn away by the mid-roll ad (Story 10.2, AC-87) and
+    // still shows the stored translation.
+    await page.evaluate(() => document.getElementById('movie_player')!.classList.remove('ad-showing'))
     await expect(popup(page)).toContainText('перевод через перезагрузку')
   })
 

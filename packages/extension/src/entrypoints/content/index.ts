@@ -30,6 +30,16 @@ function surfaceFor(url: string): Surface {
   return 'dashboard'
 }
 
+// The `?v=` video id of a watch URL ('' if absent/unparseable). Used to tell a real
+// video change from YouTube's hydration URL churn on the SAME video (DD-20).
+function watchVideoId(url: string): string {
+  try {
+    return new URL(url).searchParams.get('v') ?? ''
+  } catch {
+    return ''
+  }
+}
+
 type ShadowUi = Awaited<ReturnType<typeof createShadowRootUi>>
 
 let activeUi: ShadowUi | undefined
@@ -41,6 +51,10 @@ let mountSeq = 0
 // Lets the locationchange handler keep a mounted dashboard in place across no-video
 // navigations instead of tearing it down and blinking the tab (DD-20).
 let mountedSurface: 'watch' | 'dashboard' | null = null
+// The `?v=` of the currently-mounted watch app ('' when not on a watch page). Lets the
+// locationchange handler tell a real video change from YouTube's same-video hydration
+// URL churn, and skip the rebuild for the latter (DD-20).
+let mountedVideoId = ''
 
 // One shared adapter for the whole entrypoint — used for the readiness signal
 // (DD-20) and the injected selectable-caption CSS.
@@ -62,9 +76,21 @@ export default defineContentScript({
       // Dashboard→dashboard navigation (home → search → a channel): leave the
       // mounted dashboard app in place so its right-edge tab doesn't blink off and
       // back on with every step. Safe because the dashboard app reads nothing from
-      // the URL — its state is storage-driven (DD-19/DD-20). Watch navigations and
-      // any surface change still do the full teardown + remount below.
+      // the URL — its state is storage-driven (DD-19/DD-20).
       if (surface === 'dashboard' && mountedSurface === 'dashboard' && activeUi) return
+      // Watch→SAME watch: while hydrating a watch page YouTube churns the URL several
+      // times WITHOUT changing the video (drops ?t=, adds tracking params like &pp=).
+      // Rebuilding the whole app on each churn tears down and reopens every surface —
+      // most re-anchor invisibly, but the auto-opened deck replica (DD-17) visibly
+      // flickers out/in/out. Skip the rebuild when the `?v=` is unchanged; only a
+      // genuinely DIFFERENT video needs the load-bearing per-video remount (DD-19).
+      if (
+        surface === 'watch' &&
+        mountedSurface === 'watch' &&
+        activeUi &&
+        watchVideoId(newUrl.href) === mountedVideoId
+      )
+        return
       if (surface) mountUi(ctx, surface)
       else removeUi()
     })
@@ -117,6 +143,7 @@ async function mountUi(ctx: ContentScriptContext, surface: 'watch' | 'dashboard'
 
     activeUi = ui
     mountedSurface = surface
+    mountedVideoId = surface === 'watch' ? watchVideoId(window.location.href) : ''
     ui.mount()
   } catch (err) {
     console.error('[SayAgain] failed to mount UI', err)
@@ -128,6 +155,7 @@ function removeUi() {
   activeUi?.remove()
   activeUi = undefined
   mountedSurface = null
+  mountedVideoId = ''
 }
 
 function injectSubtitleStyles(ctx: ContentScriptContext) {

@@ -97,3 +97,9 @@ development_status:
   10-2-ad-quiet-subtitle-interactions: done
   10-3-same-video-no-remount: done
   epic-10-retrospective: optional
+
+  # Epic 11: Native SPA Navigation Trigger with Poll Fallback
+  epic-11: in-progress
+  11-1-native-navigation-trigger: review
+  11-2-synthetic-spa-navigation-in-e2e-coverage-truth-restored: backlog
+  epic-11-retrospective: optional

@@ -30,3 +30,6 @@ google-services-key-*.json
 
 # Local scratch (Lev's screenshots for agent review) — never ship
 /temp/
+
+# Playwright MCP session artifacts
+.playwright-mcp/

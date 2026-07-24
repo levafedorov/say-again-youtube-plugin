@@ -56,6 +56,16 @@ function selectedLang(page: Page): Promise<string | undefined> {
   )
 }
 
+// The full record of the selected track (languageCode + translationLanguage), for asserting
+// that the ORIGINAL language is forced (translationLanguage explicitly null, never absent).
+function selectedTrack(
+  page: Page,
+): Promise<{ languageCode?: string; translationLanguage?: unknown } | undefined> {
+  return page.evaluate(
+    () => (window as unknown as { __saSelectedTrack?: { languageCode?: string; translationLanguage?: unknown } }).__saSelectedTrack,
+  )
+}
+
 test.describe('auto-enable captions: pick the ASR track matching the audio', () => {
   test('multi-audio: exact language match — Spanish audio → Spanish ASR, not the first (English) ASR', async ({
     openWatch,
@@ -99,19 +109,49 @@ test.describe('auto-enable captions: pick the ASR track matching the audio', () 
     await expect.poll(() => selectedLang(page), { timeout: 10_000 }).toBe('en')
   })
 
-  test('multi-audio: language read from the xtags-style id when there is no clean field', async ({
+  test('multi-audio: real getAudioTrack shape — language read from the "<lang>.<n>" id, not the caption URL', async ({
     openWatch,
     context,
   }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    const page = await openWatch(FIXTURE, 'MULTI_XTAGS')
+    const page = await openWatch(FIXTURE, 'MULTI_REALSHAPE')
     await waitForApp(page)
 
-    // No languageCode field — only an opaque id carrying `lang=es`. The defensive parse
-    // must still recover "es".
-    await runAutoEnable(page, { tracks: [asr('en'), asr('es')], audio: { id: '251;lang=es;xtags=…' } }, 'MULTI_XTAGS')
+    // The REAL getAudioTrack() object (verified live): no top-level languageCode; the code
+    // lives in a nested audio-track id "es-US.4" under an obfuscated key, and the object
+    // ALSO carries a caption-track URL with `&lang=en&`. The parse must read the AUDIO id
+    // (es-US → base es), NOT the caption URL (which would wrongly yield en).
+    await runAutoEnable(
+      page,
+      {
+        tracks: [asr('en'), asr('es')],
+        audio: {
+          id: '251;ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlcy1VUw',
+          fz: { name: 'Spanish (US) original', id: 'es-US.4', isDefault: true },
+          captionTracks: [{ languageCode: 'en', kind: 'asr', url: 'https://www.youtube.com/api/timedtext?v=X&kind=asr&lang=en&fmt=json3' }],
+        },
+      },
+      'MULTI_REALSHAPE',
+    )
 
     await expect.poll(() => selectedLang(page), { timeout: 10_000 }).toBe('es')
+  })
+
+  test('forces the ORIGINAL language: the selected track has translationLanguage cleared (no auto-translate)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE, 'FORCE_ORIGINAL')
+    await waitForApp(page)
+
+    // YouTube auto-translates captions to the viewer's preferred subtitle language (e.g. an
+    // English ASR served as lang=en&tlang=ar → Arabic). The sniffer must select the track
+    // with translationLanguage EXPLICITLY null so YouTube fetches the untranslated body.
+    await runAutoEnable(page, { tracks: [asr('en')], audio: { languageCode: 'en' } }, 'FORCE_ORIGINAL')
+
+    await expect.poll(() => selectedTrack(page).then((t) => t?.translationLanguage), { timeout: 10_000 }).toBeNull()
+    expect(await selectedLang(page)).toBe('en')
   })
 
   test('multi-audio: source-B fallback — no getAudioTrack, language taken from ytInitialPlayerResponse', async ({

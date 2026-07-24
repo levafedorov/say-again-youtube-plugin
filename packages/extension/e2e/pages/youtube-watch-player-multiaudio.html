@@ -56,7 +56,13 @@
           // The sniffer clears the track with `{}` (off) then re-selects the picked
           // track (on). Record only the real selection so the assertion is stable.
           if (module === 'captions' && option === 'track' && value && value.languageCode) {
-            window.__saSelectedTrack = { languageCode: value.languageCode, kind: value.kind }
+            window.__saSelectedTrack = {
+              languageCode: value.languageCode,
+              kind: value.kind,
+              // 'translationLanguage' key must be present and null → forced original
+              // (no auto-translation). Distinguish "explicitly null" from "absent".
+              translationLanguage: 'translationLanguage' in value ? value.translationLanguage : 'ABSENT',
+            }
           }
         }
       })()

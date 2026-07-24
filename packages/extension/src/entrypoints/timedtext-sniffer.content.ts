@@ -126,29 +126,33 @@ export default defineContentScript({
 
     // BCP-47-ish language tag: en, en-US, pt-BR, zh-Hans, ...
     const LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/
-    // YouTube encodes the language inside opaque ids/xtags as a `lang=xx` segment,
-    // e.g. "251;lang=es-419;..." — pull it out when a clean field isn't present.
-    const langFromXtags = (s: unknown): string | undefined => {
-      if (typeof s !== 'string') return undefined
-      const m = s.match(/[;&]?lang=([a-zA-Z][\w-]*)/)
-      return m?.[1]
-    }
+    // YouTube's audio track carries its language in an id shaped `<lang>.<n>` — e.g.
+    // "en-US.4" (original) or "ar.10" (auto-dub) — nested under an OBFUSCATED key that
+    // drifts between player versions (seen as `fz`). We match the VALUE pattern, not the
+    // key, so a minifier rename can't break it. Verified live on a real multi-audio video
+    // (getAudioTrack() has NO top-level languageCode; the readable code lives only here).
+    const AUDIO_TRACK_ID_RE = /"([a-z]{2,3}(?:-[A-Za-z0-9]+)?)\.\d+"/
 
-    // Source A: defensively extract a language code from the getAudioTrack() object.
+    // Source A: extract the language code from the getAudioTrack() object.
     const langFromAudioTrackObj = (t: unknown): string | undefined => {
       if (!t || typeof t !== 'object') return undefined
       const o = t as Record<string, unknown>
+      // A clean field if a (future) player version exposes one.
       for (const k of ['languageCode', 'lang', 'languageName']) {
         const v = o[k]
         if (typeof v === 'string' && LANG_RE.test(v)) return v
       }
-      const fromId = langFromXtags(o.id) ?? langFromXtags(o.xtags)
-      if (fromId) return fromId
+      // Otherwise the `<lang>.<n>` audio-track id. NOTE: do NOT fall back to scanning the
+      // whole object for `lang=` — the nested caption-track URLs carry `&lang=en&`, which
+      // would misreport the CAPTION language as the AUDIO language (that bug picked "en"
+      // for every audio track, dub or not).
       try {
-        return langFromXtags(JSON.stringify(o))
+        const m = JSON.stringify(o).match(AUDIO_TRACK_ID_RE)
+        if (m) return m[1]
       } catch {
-        return undefined
+        /* ignore — fall through to undefined */
       }
+      return undefined
     }
 
     // Source B: fall back to the page-level player response, mapping the audio track to
@@ -406,11 +410,18 @@ export default defineContentScript({
       } catch {
         audioLang = undefined
       }
-      const track = pickAsrTrack(tracklist, audioLang)
-      if (!track) {
+      const picked = pickAsrTrack(tracklist, audioLang)
+      if (!picked) {
         autoEnableInFlight.delete(videoId)
         return
       }
+      // Force the ORIGINAL spoken language: clear any translation. YouTube auto-translates
+      // captions to the viewer's preferred subtitle language (account/locale) — e.g. an
+      // English ASR served as `lang=en&tlang=ar` → the strip shows Arabic though the audio
+      // is English. Our strip is for the ORIGINAL words (language learning), never a
+      // machine translation. Selecting the track with translationLanguage:null makes YouTube
+      // fetch the untranslated body (verified live: the timedtext request drops `tlang`).
+      const track: CaptionTrack = { ...picked, translationLanguage: null }
       // Player + tracklist are ready; hand off to the self-verifying force-fetch. It
       // replicates the user's manual off→on toggle to make YouTube re-request the
       // timedtext body (merely re-selecting a cached/already-on track issues NO network

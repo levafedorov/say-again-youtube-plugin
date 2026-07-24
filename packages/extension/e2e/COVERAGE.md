@@ -299,7 +299,8 @@ A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable mu
 | auto-captions › multi-audio: exact language match | Spanish audio + tracklist [en, es] → the **es** ASR is selected (the old code picked the first, en). |
 | auto-captions › multi-audio: base-language match | en-US audio (no exact entry) matches the plain **en** ASR (`en-US` ↔ `en`). |
 | auto-captions › multi-audio: no match falls back to the first ASR | fr audio with no fr ASR → the first ASR (**en**), never empty. |
-| auto-captions › multi-audio: language from the xtags-style id | No `languageCode` field, only an id carrying `lang=es` → the defensive parse recovers **es**. |
+| auto-captions › multi-audio: real getAudioTrack shape | Real object (no top-level languageCode; language in a nested `"<lang>.<n>"` id like `es-US.4`, plus a caption URL carrying `&lang=en&`) → the parse reads the AUDIO id (**es**), not the caption URL. |
+| auto-captions › forces the ORIGINAL language | The selected track has `translationLanguage` EXPLICITLY null → YouTube fetches the untranslated body (defeats account/locale auto-translate, e.g. English ASR served as `tlang=ar`). |
 | auto-captions › multi-audio: source-B fallback via ytInitialPlayerResponse | No usable `getAudioTrack()`; the default audio track maps through `playerCaptionsTracklistRenderer.audioTracks` to the **es** caption track. |
 | auto-captions › single-audio regression | One ASR track + no audio API data → the sole ASR (**en**) is selected unchanged (single-audio videos untouched). |
 

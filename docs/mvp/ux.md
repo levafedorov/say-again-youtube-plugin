@@ -104,6 +104,10 @@ The UI text is in **friendly, simple English (A2 level)** — the app interface 
 - **`minimal-design-upgrade.html`** — **the upgrade-to-Pro page** (SRS §4.8), a standalone full page. Hero (icon, price, CTA), plan comparison (100 vs ∞), "What you get with Pro", FAQ, a Stripe trust line. Three user states change only the CTA: guest → "Sign in and get Pro" (sign in first), free → "Get Pro · opens Stripe" (hosted Payment Link), Pro → "Pro is active" + "Manage subscription" (Stripe Customer Portal). Important: payment and billing don't live in our app — payment and management happen on external Stripe hosted pages; a webhook flips the status. Placeholders (tracked in SRS §4.8): the $3/month price is a placeholder; "All your cards in the cloud" is also available to free registered users in the MVP — remove/reword so it doesn't sound like a Pro-only perk.
 - **`minimal-design-auth.html`** — **the full auth flow** (SRS §4.7), a standalone full page. States: sign in (Google + email/password, "Forgot password?"), sign up (email + password + confirm + Google), email code (6 boxes), reset password (2 steps: code by email → code + new password with repeat), success (account created / you're in / password changed — green badge). Same style as the upgrade page. The guest CTA from the Pro page and "Sign in" from the cards panel lead here.
 
+### Target-stage (not MVP)
+
+- **`minimal-design-review.html`** — **SRS review flow**, a target-stage / vision feature, **out of MVP scope** (spaced repetition is deferred; see `docs/temp/srs-algorithm.md`, `dd.md §10`, consideration T-8). Not part of the MVP inventory above. Shows: a launch icon (brain + blue "due" badge) in the cards-panel header; a start screen ("12 due · how many to review?", default from settings, per target URS); the review card built like a game card (Hearthstone/Gwent feel, but minimal) — a **YouTube iframe on top** playing the saved moment, interaction **below**; two card states (listen → "Show answer" → phrase + translation + Again/Hard/Good/Easy with intervals, Anki-style color muted to a thin top bar); a session summary with a rating breakdown. Architecture baked in: the card carries its **own iframe player** (SRS CON-05), so a session across cards from different videos does not trigger YouTube cross-video navigation (a content script can't do it without a full reload — `docs/temp/cross-video-navigation.md`); the same component works over YouTube and on the future library page (`docs/temp/architecture-library-page.md`). Launch placement: the entry is prominent (icon + due badge) because review is the core learning loop, not a helper — the "quiet at rest" rule is relaxed, but it disappears / says "all caught up" when nothing is due. Not covered yet: cram mode (`srs-cram-mode.md`), "video deleted → text-only card", offline review (text without player), the full library page.
+
 ### What to look at for which task
 
 - Full over-video experience → `minimal-design-mockup.html`
@@ -120,6 +124,7 @@ The UI text is in **friendly, simple English (A2 level)** — the app interface 
 - The upgrade-to-Pro page → `minimal-design-upgrade.html`
 - Auth (sign in / sign up / code / reset / success) → `minimal-design-auth.html`
 - Light theme of any page-level mockup → the "theme" button inside the file (no more `-light` files)
+- SRS review flow (target-stage, not MVP) → `minimal-design-review.html`
 
 ### Consolidation history
 

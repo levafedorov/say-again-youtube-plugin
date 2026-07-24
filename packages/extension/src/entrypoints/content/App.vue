@@ -188,6 +188,7 @@ import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { phraseKaraoke } from '../../lib/capture/phrase-karaoke'
+import { findSelectionEndMs } from '../../lib/capture/timedtext'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import { useFragmentKaraoke } from '../../lib/player-ui/use-fragment-karaoke'
 import {
@@ -687,14 +688,38 @@ function openCardReplica(card: StoredCard) {
   }
 }
 
-// Cross-video arrival (DD-17): the player <video> may not be ready the moment the
-// destination page mounts, so retry the one-time replay briefly before giving up.
-// Giving up is benign — the popup is already open and ?t= positioned the video near
-// the moment; the user can press Play again. Stops the moment the user moves on.
+// The precise spoken end (sec) of the card's PHRASE in the current transcript, or
+// undefined when it can't be placed — either yet (the destination transcript is still
+// loading) or at all (manual / line-level captions). This is exactly resolveLoopEnd's
+// per-word branch; surfacing it lets the cross-video replay tell a real phrase end from
+// resolveLoopEnd's whole-line FALLBACK, so it can wait for the timing instead of
+// replaying the entire caption line.
+function precisePhraseEndSec(card: StoredCard): number | undefined {
+  const endMs = findSelectionEndMs(transcriptStore.words, card.phrase_text, card.timestamp_seconds * 1000)
+  return endMs !== undefined && endMs / 1000 > card.timestamp_seconds ? endMs / 1000 : undefined
+}
+
+// Cross-video arrival (DD-17): on the destination page the transcript lands AFTER the
+// video is ready, so replaying immediately would use resolveLoopEnd's fallback — the
+// whole caption line — instead of the saved phrase. WAIT (bounded) for the per-word
+// timing so the replay covers exactly the phrase and then pauses, like Loop / Play
+// again. The card is open meanwhile, which force-pauses the video, so waiting costs the
+// user nothing. On a manual / line-level track (never precise) or once the deadline
+// passes, replay with the fallback end — still better than nothing. Also keeps retrying
+// while the player <video> is briefly missing. Stops the moment the user moves on.
 function replayPendingCard(card: StoredCard, attempt = 0) {
   if (selectedPhrase.value?.preset?.cardId !== card.id) return
-  if (replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) return
-  if (attempt >= 4) return
+  const MAX_REPLAY_ATTEMPTS = 16 // ~8s at 500ms — enough for the destination transcript to land
+  const preciseEnd = precisePhraseEndSec(card)
+  // Hold off while the transcript is still loading (no precise end yet) — but not past
+  // the deadline, so a captionless / line-level video still replays (with the fallback).
+  if (preciseEnd === undefined && attempt < MAX_REPLAY_ATTEMPTS) {
+    setTimeout(() => replayPendingCard(card, attempt + 1), 500)
+    return
+  }
+  const end = preciseEnd ?? fragmentEndSec(card.phrase_text, card.timestamp_seconds)
+  if (replayFragment(card.timestamp_seconds, end)) return
+  if (attempt >= MAX_REPLAY_ATTEMPTS) return
   setTimeout(() => replayPendingCard(card, attempt + 1), 500)
 }
 

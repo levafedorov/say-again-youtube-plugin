@@ -38,6 +38,9 @@ Tiers:
 | UN-05 | I need to see my saved phrases while watching a video without leaving YouTube. |
 | UN-06 | I need to replay any saved phrase directly from my phrase list, returning to the original video moment. |
 | UN-07 | I need to remove saved phrases I no longer want. |
+| UN-10 | I need to review my saved phrases on a spaced repetition schedule so I can retain them over time. |
+| UN-23 | I need to control how many cards I review in each session so I can fit review into the time I have available. |
+| UN-25 | I need to be able to review my saved phrases even when I don't have an internet connection. |
 | UN-12 | I need to see a translation of the selected phrase in my native language as soon as the capture popup opens, so I understand its meaning without leaving the video. |
 | UN-22 | I need to configure my native language in settings so that all translations are displayed in the language I understand. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
@@ -59,6 +62,7 @@ Tiers:
 | UN-61 | I need the extension's page-level surfaces to match the light/dark theme I chose on YouTube, so the plugin looks native instead of clashing with the page. |
 | UN-62 | When a YouTube page opens or I move between pages, I need the extension's own on-screen parts to appear only after the page has loaded and settled — never flashing in early and then jumping or disappearing — so the plugin feels like part of the page instead of a glitch. |
 | UN-63 | While an ad is playing, I need the extension to leave the subtitles alone — I must not be able to select or save a "phrase" from ad text, and hovering must not pause the ad — so I never capture ad wording or fight the ad. |
+| UN-64 | When I review, I need each card to play its own moment right where I am — without jumping me from video to video or reloading the page — so one session can mix cards from different videos. |
 
 ---
 
@@ -96,6 +100,21 @@ Tiers:
 - As a learner, I can click that tab so my cards panel slides in over the page — the same panel I know from the watch page, minus the "current video only" filter (there is no current video).
 - As a learner, I can click a card in that panel so the browser navigates to the card's video at the right moment and plays the phrase.
 - As a learner, I can open settings from the panel header on these pages too, without needing a video player.
+
+**Spaced repetition flow**
+
+- As a learner, I see a review button in the cards panel header with a badge telling me how many cards are due today, so the review loop is something I notice rather than something I have to go looking for.
+- As a learner, I press it and a small start screen appears inside the panel: how many cards are due, a stepper for how many I want to do now, and Start.
+- As a learner, when nothing is due, that same button opens an "all caught up" screen telling me when the next card comes back — I am never dropped into an empty session.
+- As a learner, when a card opens it immediately plays the moment I saved, and I see nothing but my progress through the session and a "Show answer" button — so I listen first and try to understand before I see the words.
+- As a learner, I can replay or loop the moment as many times as I like before revealing the answer.
+- As a learner, when I press "Show answer" I see the phrase, its translation, the video title and the timestamp, plus four buttons — Again, Hard, Good, Easy — each showing when that choice will bring the card back.
+- As a learner, the next card starts playing straight away after I rate, even when it comes from a different video, and my YouTube page is not reloaded or navigated anywhere.
+- As a learner, if the card's video was deleted or made private, or I am offline, the card still works: it shows the phrase as text and I can still rate it.
+- As a learner, I can abort a session at any point; everything I already rated stays rated.
+- As a learner, when the session ends I see how many cards I reviewed and the breakdown of the ratings I gave, so I can see how it went.
+- As a learner with no internet, I can still review: the queue and the schedule come from the cards already on my device, and my ratings reach my account by themselves once I am back online.
+- As a learner reviewing on two devices, the rating I gave most recently is the one that counts.
 
 **Theme flow**
 
@@ -160,7 +179,6 @@ Deferred to later stages (see `docs/target/urs.md`):
 - Full-screen library page with search and video filter (UN-05b)
 - Context window / capture mode configuration (UN-08)
 - Post-replay behavior toggle (UN-09)
-- Spaced repetition review and session controls (UN-10, UN-23, UN-25)
 - Export to CSV / Anki (UN-11)
 - Review statistics (UN-24)
 - 30-day card recovery / archival after cancellation (UN-18)
@@ -172,4 +190,4 @@ Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53)
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — loop and repeat ship as plain buttons only (T-53)
 
-*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 9.)*
+*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 9. Spaced repetition review and session controls (UN-10, UN-23, UN-25) left it on 2026-07-24 — now in scope as SRS §4.17 and Epic 12. Review **statistics** (UN-24), export (UN-11) and the library page (UN-05b) stay deferred, and so does a configurable daily review limit (T-62).)*

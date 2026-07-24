@@ -12,7 +12,7 @@ surface:
 
 # Story 10.1: YouTube-Settled Mount Boundary
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -43,15 +43,15 @@ so that the plugin feels like part of the page instead of flashing in early and 
 
 ## Tasks / Subtasks
 
-- [ ] `src/lib/youtube/youtube-settled.ts` — `whenYouTubeSettled` + injectable `createSettleGate({ signal, readyState, pollMs, timeoutMs })`; per-surface latch `Set`; `resetSettleLatchForTests()`.
-- [ ] `youtube-settled.test.ts` (vitest, fake timers): sync-signal (no timer), late-signal poll, `page-complete`, `timeout`, latch reuse same surface, latch NOT shared across surfaces.
-- [ ] `youtube-player-adapter.ts` — `MASTHEAD_SELECTORS` consts + `isMastheadRendered()`.
-- [ ] `entrypoints/content/index.ts` — module-level `adapter`; `await whenYouTubeSettled(surface, adapter)` in `mountUi` + early `seq !== mountSeq` bail; current-surface tracking + dashboard→dashboard skip in the locationchange handler.
-- [ ] `entrypoints/content/App.vue` — degraded settle grace + self-heal poll + `onUnmounted` cleanup (degraded block only; nothing else in App.vue).
-- [ ] `e2e/pages/youtube-watch-delayed.html` — no `#movie_player`, plus a withheld subresource so `readyState` stays `interactive`.
-- [ ] `e2e/settle.spec.ts` — no-early-paint (quiet window + inject player), hard-timeout fallback + degraded self-heal, dashboard no-blink (same DOM node across a pushState nav).
-- [ ] `smoke.spec.ts` — bump the degraded-banner assertion timeout (now ~4 s).
-- [ ] `e2e/COVERAGE.md` — row for `settle.spec.ts`.
+- [x] `src/lib/youtube/youtube-settled.ts` — `whenYouTubeSettled` + injectable `createSettleGate({ signal, isComplete, pollMs, timeoutMs })`; per-surface latch `Set`; `resetSettleLatchForTests()`.
+- [x] `youtube-settled.test.ts` (vitest, fake timers, 8): sync-signal (no timer), sync page-complete, late-signal poll, `timeout`, signal-beats-complete, latch reuse same surface, latch NOT shared across surfaces, dashboard-on-masthead.
+- [x] `youtube-player-adapter.ts` — `MASTHEAD_SELECTORS` consts + `isMastheadRendered()`.
+- [x] `entrypoints/content/index.ts` — module-level `adapter`; `await whenYouTubeSettled(surface, adapter)` in `mountUi` + early `seq !== mountSeq` bail; current-surface tracking + dashboard→dashboard skip in the locationchange handler.
+- [x] `entrypoints/content/App.vue` — degraded settle grace + self-heal poll + `onUnmounted` cleanup (degraded block only; nothing else in App.vue).
+- [x] `e2e/pages/youtube-watch-delayed.html` — no `#movie_player`, plus a withheld subresource so `readyState` stays `interactive`.
+- [x] `e2e/settle.spec.ts` — no-early-paint (quiet window + inject player), hard-timeout fallback + degraded self-heal. (Dashboard no-blink is MANUAL — WXT patches history in the isolated world, so Playwright can't drive in-page SPA nav; noted in COVERAGE.md.)
+- [x] `smoke.spec.ts` — degraded-banner assertion timeout bumped to 10 s (now behind the ~4 s grace).
+- [x] `e2e/COVERAGE.md` — row + section for `settle.spec.ts`; manual no-blink note.
 
 ## Dev Notes
 
@@ -86,3 +86,4 @@ so that the plugin feels like part of the page instead of flashing in early and 
 ## Change Log
 
 - 2026-07-24 — Story drafted (planning docs pass, Epic 10).
+- 2026-07-24 — Implemented on `story/10-1-flicker-free-mount-readiness-gate`; unit (8) + full e2e (157) green; typecheck clean. Status → review. Dashboard no-blink verified path is manual (documented WXT SPA-nav limitation).

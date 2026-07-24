@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — SRS review flow (mockup, target-stage)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 18px; max-width:360px; text-align:center;}
+
+  .deck{position:relative; width:340px; background:#181818; border-radius:12px; padding:14px; display:flex; flex-direction:column; min-height:250px;}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:14px; color:#fff; font-weight:500;}
+  .spacer{flex:1;}
+  .hbtn{cursor:pointer; color:#888; display:flex;}
+  .review-ic{position:relative; cursor:pointer; color:#8cc8ff; display:flex;}
+  .review-ic .badge{position:absolute; top:-5px; right:-7px; background:#3ea6ff; color:#fff; font-size:9px; min-width:14px; height:14px; border-radius:999px; display:flex; align-items:center; justify-content:center; padding:0 3px;}
+  .guest{cursor:pointer; color:#3ea6ff; font-size:12px;}
+  .card{display:flex; align-items:center; gap:8px; padding:8px 7px; border-radius:8px;}
+  .card i{font-size:14px; color:#888;}
+  .p1{margin:0; font-size:12px; color:#fff;} .p2{margin:1px 0 0; font-size:10px; color:#888;}
+  .foot{margin-top:auto; padding-top:9px; border-top:0.5px solid #2c2c2c;}
+  .foot span{font-size:11px; color:#888;}
+
+  .modal{display:none; position:absolute; inset:-14px; background:rgba(0,0,0,0.55); z-index:20; align-items:center; justify-content:center; border-radius:12px;}
+  .sheet{width:290px; max-width:94%;}
+
+  .rbtn{flex:1; cursor:pointer; text-align:center; border-radius:9px; padding:8px 4px; background:#1f1f22; border-top:2px solid var(--rc);}
+  .rbtn:hover{background:#2a2a2e;}
+  .rbtn .rl{font-size:12px; color:#eee;} .rbtn .ri{font-size:9px; color:#888; margin-top:1px;}
+  .primary{cursor:pointer; background:#3ea6ff; color:#fff; border-radius:10px; padding:11px; text-align:center; font-size:14px; font-weight:500; display:flex; align-items:center; justify-content:center; gap:7px;}
+  .step{width:28px; height:28px; border-radius:8px; background:#2a2a2e; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px;}
+  .note{font-size:13px; color:#aaa; margin:14px 0 0; max-width:360px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>SRS review flow <span style="font-size:12px; color:#e0a030;">· target-stage (not MVP)</span></h1>
+  <p class="sub">Launch icon in the cards panel → session start → card (video moment on top, ratings below) → summary. Card feel like a game card (Hearthstone/Gwent), but minimal.</p>
+
+  <div class="deck">
+    <div class="dhead">
+      <i class="ti ti-cards" style="font-size:17px;"></i>
+      <span class="t">Cards</span>
+      <span class="spacer"></span>
+      <span class="review-ic" onclick="openReview()" title="Review"><i class="ti ti-brain" style="font-size:18px;"></i><span class="badge">12</span></span>
+      <span class="hbtn"><i class="ti ti-focus-2" style="font-size:16px;"></i></span>
+      <span class="hbtn"><i class="ti ti-settings" style="font-size:16px;"></i></span>
+      <span class="guest">Sign in</span>
+      <span class="hbtn"><i class="ti ti-x" style="font-size:17px;"></i></span>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:2px;">
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">un día de descanso · CDT Day 51</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">el sonido de los ochenta · Flash FM</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">quedarse sin hacer nada · Warn You</p></div></div>
+    </div>
+    <div class="foot"><span>14/100 cards</span></div>
+
+    <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+  </div>
+
+  <p class="note" id="desc">Tap the brain icon (badge 12) in the header to start review.</p>
+
+<script>
+  var total=12, cur=1, want=10, state='start', revealed=false;
+  var sheet=document.getElementById('sheet');
+  function openReview(){ state='start'; document.getElementById('modal').style.display='flex'; render(); }
+  function closeModal(){ document.getElementById('modal').style.display='none'; }
+  function start(){ state='card'; cur=1; revealed=false; render(); }
+  function showAnswer(){ revealed=true; render(); }
+  function rate(){ cur++; if(cur>want){ state='summary'; } else { revealed=false; } render(); }
+  function chg(d){ want=Math.max(1,Math.min(total,want+d)); render(); }
+
+  function card(){
+    var media='<div style="position:relative; height:118px; background:#c62d63; display:flex; align-items:center; justify-content:center; border-radius:15px 15px 0 0;">'
+      +'<span style="font-size:38px; font-weight:600; color:#f5c518; transform:skewX(-8deg);">FLA<i class="ti ti-bolt"></i>H</span>'
+      +'<span style="position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:5px; background:rgba(0,0,0,0.5); border-radius:999px; padding:3px 8px; font-size:10px; color:#fff;"><span style="width:6px; height:6px; border-radius:50%; background:#4ade80;"></span>Playing the moment</span>'
+      +'<span style="position:absolute; bottom:8px; right:8px; display:inline-flex; gap:2px; background:rgba(0,0,0,0.5); border-radius:999px; padding:3px 5px;"><span style="cursor:pointer; color:#fff; display:flex; padding:2px 4px;"><i class="ti ti-rotate" style="font-size:14px;"></i></span><span style="cursor:pointer; color:#fff; display:flex; padding:2px 4px;"><i class="ti ti-repeat" style="font-size:14px;"></i></span></span>'
+      +'</div>';
+    var bottom;
+    if(!revealed){
+      bottom='<div style="padding:16px 14px; text-align:center;"><p style="margin:0 0 14px; font-size:12px; color:#8a8a8a;">Listen and try to understand it</p><div class="primary" onclick="showAnswer()"><i class="ti ti-eye" style="font-size:16px;"></i>Show answer</div></div>';
+    } else {
+      bottom='<div style="padding:14px;">'
+        +'<p style="margin:0; font-size:15px; color:#fff; text-align:center; font-weight:500;">the sound of the eighties</p>'
+        +'<p style="margin:5px 0 0; font-size:13px; color:#9aa; text-align:center;">el sonido de los ochenta</p>'
+        +'<p style="margin:9px 0 12px; font-size:10px; color:#6a6a6a; text-align:center;"><i class="ti ti-video" style="font-size:10px;"></i> Flash FM · 3:40</p>'
+        +'<div style="display:flex; gap:6px;">'
+          +'<div class="rbtn" style="--rc:#e05a5a;" onclick="rate()"><div class="rl">Again</div><div class="ri">&lt;1m</div></div>'
+          +'<div class="rbtn" style="--rc:#e0a030;" onclick="rate()"><div class="rl">Hard</div><div class="ri">8m</div></div>'
+          +'<div class="rbtn" style="--rc:#4caf7d;" onclick="rate()"><div class="rl">Good</div><div class="ri">1d</div></div>'
+          +'<div class="rbtn" style="--rc:#3ea6ff;" onclick="rate()"><div class="rl">Easy</div><div class="ri">4d</div></div>'
+        +'</div></div>';
+    }
+    return '<div style="background:#161618; border:1px solid #333; border-radius:16px; overflow:hidden; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'+media+bottom+'</div>';
+  }
+
+  function render(){
+    if(state==='start'){
+      sheet.innerHTML='<div style="background:#202022; border:0.5px solid #333; border-radius:14px; padding:18px; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'
+        +'<div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;"><i class="ti ti-brain" style="font-size:18px; color:#3ea6ff;"></i><span style="font-size:15px; color:#fff; font-weight:500;">Review</span><span style="flex:1;"></span><span onclick="closeModal()" style="cursor:pointer; color:#888; display:flex;"><i class="ti ti-x" style="font-size:17px;"></i></span></div>'
+        +'<p style="margin:0 0 16px; font-size:13px; color:#9a9a9a;">12 cards are due.</p>'
+        +'<p style="margin:0 0 8px; font-size:12px; color:#888;">How many to review?</p>'
+        +'<div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;"><span class="step" onclick="chg(-1)">−</span><span style="font-size:22px; font-weight:500; color:#fff; min-width:34px; text-align:center;">'+want+'</span><span class="step" onclick="chg(1)">+</span></div>'
+        +'<div class="primary" onclick="start()"><i class="ti ti-player-play" style="font-size:15px;"></i>Start</div></div>';
+      document.getElementById('desc').textContent='Start screen: how many cards are due and how many to review (default from settings). Per URS, a session begins here.';
+    } else if(state==='card'){
+      sheet.innerHTML='<div style="margin-bottom:10px; display:flex; align-items:center; gap:8px;"><div style="flex:1; height:3px; background:rgba(255,255,255,0.18); border-radius:2px;"><div style="width:'+Math.round((cur-1)/want*100)+'%; height:100%; background:#3ea6ff; border-radius:2px; transition:width .2s;"></div></div><span style="font-size:11px; color:#aaa;">'+cur+' / '+want+'</span><span onclick="closeModal()" style="cursor:pointer; color:#888; display:flex;"><i class="ti ti-x" style="font-size:16px;"></i></span></div>'+card();
+      document.getElementById('desc').textContent= revealed
+        ? 'Card revealed: phrase + translation + ratings Again/Hard/Good/Easy with intervals. Anki-style color, but muted (a thin bar on top of each button). Rating → next card.'
+        : 'Card, listen mode: a YouTube iframe on top plays the moment (SRS CON-05 makes this compliant, and it avoids cross-video navigation — the modal swaps the source, the host page is untouched). Below: "Show answer". Media on top, interaction below — like a game card.';
+    } else {
+      sheet.innerHTML='<div style="background:#202022; border:0.5px solid #333; border-radius:14px; padding:20px 18px; text-align:center; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'
+        +'<div style="width:48px; height:48px; border-radius:14px; background:rgba(76,175,125,0.12); border:1px solid #2f6b4f; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;"><i class="ti ti-circle-check" style="font-size:24px; color:#4caf7d;"></i></div>'
+        +'<p style="margin:0 0 4px; font-size:17px; color:#fff; font-weight:500;">Nice work!</p>'
+        +'<p style="margin:0 0 16px; font-size:13px; color:#9a9a9a;">You reviewed '+want+' cards.</p>'
+        +'<div style="display:flex; gap:6px; margin-bottom:16px; font-size:10px;"><div style="flex:1; background:#1f1f22; border-radius:8px; padding:8px 0;"><div style="color:#e05a5a; font-size:15px; font-weight:500;">1</div>Again</div><div style="flex:1; background:#1f1f22; border-radius:8px; padding:8px 0;"><div style="color:#e0a030; font-size:15px; font-weight:500;">2</div>Hard</div><div style="flex:1; background:#1f1f22; border-radius:8px; padding:8px 0;"><div style="color:#4caf7d; font-size:15px; font-weight:500;">6</div>Good</div><div style="flex:1; background:#1f1f22; border-radius:8px; padding:8px 0;"><div style="color:#3ea6ff; font-size:15px; font-weight:500;">'+(want-9>0?want-9:1)+'</div>Easy</div></div>'
+        +'<div class="primary" onclick="closeModal()">Done</div></div>';
+      document.getElementById('desc').textContent='Summary: how many reviewed + a rating breakdown (URS). Green check = success, our usual status language.';
+    }
+  }
+</script>
+</body>
+</html>

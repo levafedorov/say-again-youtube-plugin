@@ -86,7 +86,12 @@ Manual testing (Lev) surfaced that on a real watch page the cross-video replica 
 - **Latch retirement** — the `selectedPhrase` watcher clears the latch the moment the user dismisses the card (→ null) or captures a different phrase, so it never fights the user.
 - Tests: `pending-card-replay-latch.test.ts` (unit); `deck-replay.spec.ts` gains "the replica survives a hydration remount and appears only AFTER the ad" (simulates the ad via the `ad-showing` class + a `history.replaceState` remount). typecheck ✓, unit 366 ✓, deck-replay 5/5 ✓.
 
+## Post-review fix — cross-video replay covers the PHRASE, not the whole line (2026-07-23)
+
+Manual testing found that on a cross-video "play again" the arrival replay spoke the **whole caption line** instead of the saved phrase. Cause: on the destination page the transcript loads *after* the video is ready, so `replayPendingCard` fired before `transcriptStore.words` existed → `resolveLoopEnd` fell back to the cue (line) boundary. Fix: `replayPendingCard` now waits (bounded, ~8s) for the phrase to resolve to a **precise per-word end** (`precisePhraseEndSec`, surfacing `findSelectionEndMs`) before replaying, so it covers exactly the phrase and pauses — like Loop / Play again. The card is open meanwhile (video force-paused), so the wait is invisible. A manual / line-level track never resolves precisely → after the deadline it replays with the existing fallback. E2E: `deck-replay.spec.ts` gains "the auto-replay covers the saved PHRASE and pauses, not the whole line".
+
 ## Change Log
 
 - 2026-07-23 — Story implemented on `story/8-2-deck-replay-opens-card` (stacked on 8.1); Status → review.
 - 2026-07-23 — Post-review fix: hydration/ad-remount resilience (in-memory latch + ad-aware opener); DD-17/AC-77 updated.
+- 2026-07-23 — Post-review fix: cross-video arrival replay waits for per-word timing so it replays the PHRASE, not the whole caption line.

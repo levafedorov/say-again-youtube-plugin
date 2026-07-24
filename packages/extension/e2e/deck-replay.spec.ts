@@ -8,6 +8,44 @@ import { seedSettings, seedCards, makeCard, backendState, storageGetAll } from '
 // local:pendingCardReplay handoff that survives the full page reload.
 const FIXTURE = 'youtube-watch-player-cards'
 
+// Per-word ASR transcript, same shape as strip.spec.ts: line "alpha bravo charlie
+// delta" (cue 0 → 2.0). A saved sub-phrase "alpha bravo" ends at 0.6s (where "charlie"
+// begins) — well before the line end (2.0s), so a replay that stops at 0.6 proves the
+// PHRASE was replayed, not the whole line.
+const ASR_BODY = {
+  events: [
+    {
+      tStartMs: 0,
+      segs: [
+        { utf8: 'alpha', tOffsetMs: 0 },
+        { utf8: 'bravo', tOffsetMs: 300 },
+        { utf8: 'charlie', tOffsetMs: 600 },
+        { utf8: 'delta', tOffsetMs: 900 },
+        { utf8: 'echo', tOffsetMs: 2000 },
+        { utf8: 'foxtrot', tOffsetMs: 2300 },
+      ],
+    },
+  ],
+}
+
+async function postStripTranscript(page: Page, body: unknown, videoId: string) {
+  await page.evaluate(
+    ({ body, videoId }) => {
+      window.postMessage(
+        { source: 'sayagain-sniffer', type: 'timedtext-body', videoId, body: JSON.stringify(body) },
+        '*',
+      )
+    },
+    { body, videoId },
+  )
+}
+
+async function setClock(page: Page, seconds: number) {
+  await page.evaluate((s) => {
+    ;(document.querySelector('video') as HTMLVideoElement).currentTime = s
+  }, seconds)
+}
+
 async function openPanel(page: Page) {
   await page.locator('say-again-ui').waitFor({ state: 'attached' })
   await page.getByRole('button', { name: 'Cards' }).click()
@@ -154,6 +192,46 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     await page.evaluate(() => document.getElementById('movie_player')!.classList.remove('ad-showing'))
     await expect(popup(page)).toBeVisible()
     await expect(popup(page)).toContainText('перевод через перезагрузку')
+  })
+
+  test('cross video: the auto-replay covers the saved PHRASE and pauses, not the whole line', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await seedCards(context, [
+      makeCard(1, {
+        phrase_text: 'alpha bravo', // a SUB-phrase of the line "alpha bravo charlie delta"
+        video_id: 'OTHER_VID',
+        video_url: `https://www.youtube.com/watch?v=OTHER_VID&fixture=${FIXTURE}`,
+        timestamp_seconds: 0,
+        translation: 'перевод',
+        translation_status: 'done',
+        translation_lang: 'ru',
+      }),
+    ])
+
+    const page = await openWatch(FIXTURE) // a DIFFERENT video
+    await openPanel(page)
+    await page.getByText('alpha bravo', { exact: true }).click()
+    await page.waitForURL(/v=OTHER_VID/)
+    await expect(popup(page)).toBeVisible()
+
+    const paused = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).paused)
+
+    // The destination transcript arrives AFTER the video is ready. The replay must WAIT
+    // for it, then seek to 0 and play the PHRASE — so it starts playing only now.
+    await postStripTranscript(page, ASR_BODY, 'OTHER_VID')
+    await expect.poll(paused, { timeout: 12_000 }).toBe(false)
+
+    // Advance past the PHRASE end (0.6s) but well before the LINE end (2.0s). The replay
+    // must have paused at the phrase end — if it had replayed the whole line it would
+    // still be playing here.
+    await setClock(page, 0.7)
+    await expect.poll(paused).toBe(true)
+    // And it did not run on to the line end.
+    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
+    expect(t).toBeLessThan(2.0)
   })
 
   test('a card with a pending translation falls back to the normal translate flow', async ({

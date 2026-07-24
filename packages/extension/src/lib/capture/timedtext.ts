@@ -272,3 +272,19 @@ export function findSelectionEndMs(
   const after = words[lastIdx + 1]
   return after ? after.startMs : words[lastIdx].startMs + DEFAULT_LAST_WORD_MS
 }
+
+/**
+ * The spoken start times (ms) of each word of `selectedText`, in order — the
+ * in-card karaoke timeline (Story 8.3, FR30). Trusted only on a FULL consecutive
+ * match (same discipline as findSelectionEndMs): a first-word fallback would put
+ * the highlight on the wrong words, and a misaligned highlight must never be shown.
+ */
+export function findSelectionWordStarts(
+  words: TranscriptWord[],
+  selectedText: string,
+  currentTimeMs: number,
+): number[] | undefined {
+  const m = chooseSelectionMatch(words, selectedText, currentTimeMs)
+  if (!m || !m.full) return undefined
+  return Array.from({ length: m.length }, (_, j) => words[m.index + j].startMs)
+}

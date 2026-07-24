@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseJson3, parseJson3Cues, findSelectionStartMs, findSelectionEndMs } from './timedtext'
+import { parseJson3, parseJson3Cues, findSelectionStartMs, findSelectionEndMs, findSelectionWordStarts } from './timedtext'
 
 describe('parseJson3', () => {
   it('flattens events/segs into ordered words with real spoken times', () => {
@@ -194,5 +194,34 @@ describe('findSelectionEndMs', () => {
     expect(findSelectionEndMs(words, '', 1000)).toBeUndefined()
     expect(findSelectionEndMs(words, 'dog', 1000)).toBeUndefined()
     expect(findSelectionEndMs([], 'cat', 1000)).toBeUndefined()
+  })
+})
+
+describe('findSelectionWordStarts (8.3)', () => {
+  const words = [
+    { w: 'the', startMs: 0 },
+    { w: 'cat', startMs: 1000 },
+    { w: 'sat', startMs: 2000 },
+    { w: 'the', startMs: 3000 },
+    { w: 'cat', startMs: 4000 },
+    { w: 'ran', startMs: 5000 },
+  ]
+
+  it('returns the per-word starts of a full consecutive match', () => {
+    expect(findSelectionWordStarts(words, 'cat sat the', 1200)).toEqual([1000, 2000, 3000])
+  })
+
+  it('disambiguates a repeated phrase by the current time (prefers just-spoken)', () => {
+    expect(findSelectionWordStarts(words, 'the cat', 500)).toEqual([0, 1000])
+    expect(findSelectionWordStarts(words, 'the cat', 4200)).toEqual([3000, 4000])
+  })
+
+  it('returns undefined on a first-word-only fallback (no misaligned karaoke)', () => {
+    expect(findSelectionWordStarts(words, 'cat sprinted', 4200)).toBeUndefined()
+  })
+
+  it('returns undefined for an empty selection or no words', () => {
+    expect(findSelectionWordStarts(words, '', 1000)).toBeUndefined()
+    expect(findSelectionWordStarts([], 'cat', 1000)).toBeUndefined()
   })
 })

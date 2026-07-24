@@ -1443,9 +1443,9 @@ So that I know exactly what to speak along, like in the subtitles.
 **When** Play again or Loop runs,
 **Then** the word being spoken is highlighted inside the popup with the **warm-sand karaoke pill** (UX-DR-11 colors), advancing word-by-word (AC-78, FR30, UX-DR-16).
 
-**Given** the replay pause or the loop's silent gap,
-**When** the fragment is not audibly playing,
-**Then** the highlight rests on the phrase's last word; when no fragment playback is active at all, no highlight is shown (AC-78).
+**Given** the loop's silent gap (the shadowing beat),
+**When** the fragment is not audibly playing but the loop is still running,
+**Then** the highlight rests on the phrase's last word; when fragment playback is not active at all — including after a replay's end-of-fragment pause — no highlight is shown (AC-78).
 
 **Given** a line-level transcript, an unmatched phrase, or display words that cannot be paired one-to-one with timed words,
 **When** the popup is open,

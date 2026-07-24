@@ -39,6 +39,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
 | `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 | `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext | The "No subtitles here" player banner and no-subtitles footer state. |
+| `youtube-watch-player-multiaudio.html` | Player + a **scriptable mock** of the caption/audio JS API (`getOption`/`setOption`/`getAudioTrack`), reading its scenario from `window.__SA_E2E` and recording the selected track into `window.__saSelectedTrack` | Auto-enable ASR track selection by audio-track language (`auto-captions.spec.ts`). |
 
 ## Coverage by story
 
@@ -313,6 +314,18 @@ The home feed is served from the `youtube-home.html` snapshot (no player; routes
 | dashboard › clicking a card navigates to its video at the timestamp (AC-83) | Full-reload cross-video navigation to `watch?v=…&t=…` (T-10 path), served from the local snapshot. |
 | dashboard › the gear opens the settings window with no player present (AC-83) | SettingsWindow renders in a plain fixed host (no Teleport, no caption-layer host). |
 | dashboard › the deck follows YouTube theme; the tab stays accent-blue in both (AC-79, AC-81) | Light/dark deck via `html[dark]`; the tab is the deliberate non-theming brand surface. |
+
+### Auto-enable captions — ASR track by audio-track language — `auto-captions.spec.ts`
+A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable must pick the ASR subtitle whose language matches the CURRENTLY PLAYING audio track, so the karaoke strip runs the same language the user hears — not just the first ASR. Drives the REAL main-world sniffer against the `youtube-watch-player-multiaudio` mock: a test sets `window.__SA_E2E = { tracks, audio }` (+ optional `ytInitialPlayerResponse`), fires `request-auto-captions` (as App.vue does on mount), and asserts `window.__saSelectedTrack.languageCode`.
+| Test | Verifies |
+|---|---|
+| auto-captions › multi-audio: exact language match | Spanish audio + tracklist [en, es] → the **es** ASR is selected (the old code picked the first, en). |
+| auto-captions › multi-audio: base-language match | en-US audio (no exact entry) matches the plain **en** ASR (`en-US` ↔ `en`). |
+| auto-captions › multi-audio: no match falls back to the first ASR | fr audio with no fr ASR → the first ASR (**en**), never empty. |
+| auto-captions › multi-audio: real getAudioTrack shape | Real object (no top-level languageCode; language in a nested `"<lang>.<n>"` id like `es-US.4`, plus a caption URL carrying `&lang=en&`) → the parse reads the AUDIO id (**es**), not the caption URL. |
+| auto-captions › forces the ORIGINAL language | The selected track has `translationLanguage` EXPLICITLY null → YouTube fetches the untranslated body (defeats account/locale auto-translate, e.g. English ASR served as `tlang=ar`). |
+| auto-captions › multi-audio: source-B fallback via ytInitialPlayerResponse | No usable `getAudioTrack()`; the default audio track maps through `playerCaptionsTracklistRenderer.audioTracks` to the **es** caption track. |
+| auto-captions › single-audio regression | One ASR track + no audio API data → the sole ASR (**en**) is selected unchanged (single-audio videos untouched). |
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

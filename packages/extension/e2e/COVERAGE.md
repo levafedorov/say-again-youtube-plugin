@@ -40,6 +40,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 | `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext | The "No subtitles here" player banner and no-subtitles footer state. |
 | `youtube-watch-player-multiaudio.html` | Player + a **scriptable mock** of the caption/audio JS API (`getOption`/`setOption`/`getAudioTrack`), reading its scenario from `window.__SA_E2E` and recording the selected track into `window.__saSelectedTrack` | Auto-enable ASR track selection by audio-track language (`auto-captions.spec.ts`). |
+| `youtube-watch-delayed.html` | **No** `#movie_player` + a subresource (`e2e-hang.png`) the spec leaves pending so `document.readyState` stays `interactive` | Mount-readiness boundary (`settle.spec.ts`): makes "extension appears before YouTube settled" observable — nothing may mount until the spec injects a player or the 5 s hard timeout fires. Navigate with `waitUntil:'domcontentloaded'`. |
 
 ## Coverage by story
 
@@ -327,6 +328,20 @@ A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable mu
 | auto-captions › multi-audio: source-B fallback via ytInitialPlayerResponse | No usable `getAudioTrack()`; the default audio track maps through `playerCaptionsTracklistRenderer.audioTracks` to the **es** caption track. |
 | auto-captions › single-audio regression | One ASR track + no audio API data → the sole ASR (**en**) is selected unchanged (single-audio videos untouched). |
 
+### Story 10.1 — mount-readiness boundary — `settle.spec.ts`
+The content script gates its mount on a per-surface "YouTube settled" signal (watch → player root; no-video → rendered masthead) with a `readyState`-complete fallback and a 5 s hard-timeout backstop (DD-20). The delayed fixture withholds both signals so the wait is observable; the spec then drives the signal by injecting a `#movie_player`.
+| Test | Verifies |
+|---|---|
+| settle › does not paint any surface before the player appears, then mounts with no false notice | With no player and `readyState=interactive`, `say-again-ui` stays unmounted through a 1.5 s quiet window; injecting a `#movie_player` mounts it within one poll, and no "Subtitles not detected." shows (AC-84). |
+| settle › mounts at the hard timeout when nothing settles, shows the no-player notice, then self-heals | With nothing ever settling, the UI still appears at the 5 s ceiling (never fails to appear, AC-84/T-60); the notice surfaces after its ~4 s grace and then **clears itself** when a player is injected late (AC-85). |
+
+### Story 10.2 — no subtitle interaction during ads — `ad-quiescence.spec.ts`
+While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), the native-caption select→capture pipeline and same-video card replay are suppressed (DD-21). The strip and its controls are already ad-gated (Epic 7 `active`); these cover the paths OUTSIDE that gate. Ads are simulated by toggling `ad-showing` (as `deck-replay.spec.ts` does). The **selectable-caption CSS scope** itself (`:not(.ad-showing):not(.ad-interrupting)`) is pinned by a unit test (`src/lib/adapters/youtube-player-adapter.test.ts`) — the bare e2e fixtures have no base `user-select:none` to observe, so the JS guard is what's asserted here.
+| Test | Verifies |
+|---|---|
+| ad-quiescence › a native-caption selection during an ad does not open the capture popup; after the ad it does | With `ad-showing` set, a full drag-select of the caption never opens the "Saved phrase" popup (the handleMouseUp `isAdPlaying` guard); removing the class → the same gesture opens it (AC-87). |
+| ad-quiescence › playing a same-video card during an ad defers the seek until the ad ends | With `ad-showing` set, clicking a same-video card's Play does NOT seek the ad's `<video>` (currentTime stays away from the 42 s moment) and opens no replica; removing the class → the deferred replay seeks to 42 and opens the replica (AC-88). |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -360,3 +375,9 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.
+- **Dashboard tab no-blink across in-page SPA navigation** (10.1, AC-86) — the
+  "keep the dashboard mounted between no-video pages" path fires on
+  `wxt:locationchange` WITHOUT a full reload, and true in-page SPA navigation can't
+  be driven from Playwright (WXT patches history in the isolated world — same reason
+  `navigation.spec.ts` uses full navigations). Verified manually (open the home feed,
+  click through Subscriptions / Search, watch the right-edge tab not blink).

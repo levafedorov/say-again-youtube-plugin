@@ -280,6 +280,23 @@ let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 // on unmount (this component's poll stops) — but the latch itself survives, so the
 // NEXT mount (a hydration/ad remount) re-arms and re-opens.
 let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
+// Story 10.1 (DD-20): the "Subtitles not detected." notice must not flash from a
+// one-shot check at mount before the player has hydrated, and must never STICK once
+// a player appears. Same 4 s settle-grace concept as NO_SUBS_SETTLE_MS: only surface
+// the notice if the player is STILL absent after the grace; then a self-heal poll
+// clears it the moment a player shows up. With the mount now gated on the player
+// (index.ts), on a real watch page the player is already present here and neither
+// timer ever arms — the notice becomes a genuine "the page settled and there is
+// really no player" statement (timeout/page-complete mounts only).
+const DEGRADED_SETTLE_MS = 4000
+let degradedSettleTimer: ReturnType<typeof setTimeout> | null = null
+let degradedHealTimer: ReturnType<typeof setInterval> | null = null
+// Story 10.2 (DD-21): a same-video card "play" pressed while an ad is showing must not
+// seek the ad's <video>; the seek is deferred until the ad ends. Bounded by
+// REPLAY_LATCH_TTL_MS so a stuck ad never spins forever; cleared on unmount and reset
+// by a newer click.
+let cardsPlayAdTimer: ReturnType<typeof setTimeout> | null = null
+let cardsPlayAdDeadline = 0
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
 
@@ -790,18 +807,51 @@ function armPendingReplay(latch: ReplayLatch) {
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
 // Story 8.2 (AC-76/AC-77): playing a card also reopens it as a capture-popup replica —
 // same video synchronously; cross video through the one-shot storage handoff (DD-17).
+// Open the replica, then replay the saved fragment ONCE and leave it paused at the end
+// (redesign #2 — the user resumes). The replay starts AFTER the selectedPhrase watcher's
+// flush: its stopLoop() would otherwise kill the just-started playback. No player video
+// → the same non-blocking notice.
+async function openSameVideoReplica(card: StoredCard) {
+  openCardReplica(card)
+  await nextTick()
+  if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
+    uiStore.flash("Couldn't replay — player not found.")
+  }
+}
+
+// Story 10.2 (DD-21, AC-88): the same-video card was played during an ad. Poll until the
+// ad ends (player back, no ad) and only then open the replica + replay the fragment, so
+// we never seek the ad's <video>. Bounded by REPLAY_LATCH_TTL_MS; cancelled if the user
+// navigates to a different video, and reset if a different card is played meanwhile.
+function deferSameVideoReplay(card: StoredCard) {
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
+  }
+  cardsPlayAdDeadline = Date.now() + REPLAY_LATCH_TTL_MS
+  const attempt = () => {
+    cardsPlayAdTimer = null
+    if (adapter.getCurrentVideoInfo().videoId !== card.video_id) return // navigated away
+    if (Date.now() >= cardsPlayAdDeadline) return // stuck ad — give up quietly
+    if (adapter.isAdPlaying() || !adapter.getPlayerRoot()) {
+      cardsPlayAdTimer = setTimeout(attempt, PENDING_REPLAY_POLL_MS)
+      return
+    }
+    void openSameVideoReplica(card)
+  }
+  attempt()
+}
+
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    // Same video: open the replica, then replay the saved fragment ONCE and leave it
-    // paused at the end (redesign #2 — the user resumes). The replay starts AFTER the
-    // selectedPhrase watcher's flush: its stopLoop() would otherwise kill the
-    // just-started playback. No player video → the same non-blocking notice.
-    openCardReplica(card)
-    await nextTick()
-    if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
-      uiStore.flash("Couldn't replay — player not found.")
+    // Same video. If an ad is showing we must not seek the ad's <video> — defer the
+    // replica open + fragment replay until the ad ends (DD-21, AC-88). Otherwise open now.
+    if (adapter.isAdPlaying()) {
+      deferSameVideoReplay(card)
+    } else {
+      await openSameVideoReplica(card)
     }
   } else {
     // Cross video: write the one-shot handoff FIRST — awaited, so the record lands
@@ -927,10 +977,28 @@ watch(
   },
 )
 
-onMounted(() => {
-  if (!adapter.getPlayerRoot()) {
+// DD-20: arm the degraded-notice settle grace + self-heal (see the timer decls above).
+function armDegradedWatch() {
+  if (adapter.getPlayerRoot()) return // player already present → never degraded
+  degradedSettleTimer = setTimeout(() => {
+    degradedSettleTimer = null
+    if (adapter.getPlayerRoot()) return // player arrived during the grace
     degraded.value = true
-  }
+    // Self-heal: if a player appears later (slow hydration, ad→content swap), clear
+    // the notice and stop polling — it must never persist for the session (AC-85).
+    degradedHealTimer = setInterval(() => {
+      if (!adapter.getPlayerRoot()) return
+      degraded.value = false
+      if (degradedHealTimer !== null) {
+        clearInterval(degradedHealTimer)
+        degradedHealTimer = null
+      }
+    }, PENDING_REPLAY_POLL_MS)
+  }, DEGRADED_SETTLE_MS)
+}
+
+onMounted(() => {
+  armDegradedWatch()
   // Rolling-subtitles Step 3 (nav-gap fix): this component tree is re-created on
   // every SPA navigation to a new /watch page, so its transcript listener attaches
   // AFTER the player may already have fetched (or cache-served) the new video's
@@ -1043,6 +1111,20 @@ onUnmounted(() => {
   if (pendingReplayTimer !== null) {
     clearTimeout(pendingReplayTimer)
     pendingReplayTimer = null
+  }
+  // Story 10.1 (DD-20): tear down the degraded-notice settle grace + self-heal poll.
+  if (degradedSettleTimer !== null) {
+    clearTimeout(degradedSettleTimer)
+    degradedSettleTimer = null
+  }
+  if (degradedHealTimer !== null) {
+    clearInterval(degradedHealTimer)
+    degradedHealTimer = null
+  }
+  // Story 10.2 (DD-21): stop the same-video ad-defer poll.
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
   }
   stopLoop()
   clearReplayError()

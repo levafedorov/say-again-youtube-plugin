@@ -154,6 +154,10 @@ The extension's page-level surfaces automatically match YouTube's light/dark the
 **Requirements covered:** UN-60, UN-61; UX-DR-17, UX-DR-18; DD-18, DD-19; SRS §4.14, §4.15; AC-79, AC-80, AC-81, AC-82, AC-83.
 *(Numbered Epic 9 — this theme + dashboard track was originally drafted as Epic 8, renumbered when the parallel subtitle-polish track claimed Epic 8 the same week.)*
 
+### Epic 10: Quiet Load & Ad Quiescence
+The extension stops fighting YouTube's own timing: its surfaces appear only after YouTube's UI for the page has settled (no early flash-in, no blink on navigation, no stuck "no subtitles" notice), and while an ad is playing all subtitle interaction is disabled (native captions are not selectable, the capture popup can't open from them, hover-to-pause doesn't hold, and same-video card replay waits for the ad to end).
+**Requirements covered:** UN-62, UN-63; UX-DR-19, UX-DR-20; DD-20, DD-21; SRS §4.16; FR31, FR32; AC-84, AC-85, AC-86, AC-87, AC-88; T-60. Extends DD-17 (ad/hydration resilience) from the single deck-replay case to a general boundary.
+
 ---
 
 ## Epic 1: Core Capture, Replay & Phrase Management
@@ -1532,3 +1536,83 @@ So that I can review my collection without first opening some video.
 **Given** account actions in the panel (sign in, Go Pro, manage subscription, sign out),
 **When** used from the dashboard,
 **Then** they behave exactly as on the watch page — same flows, same failure notices.
+
+---
+
+## Epic 10: Quiet Load & Ad Quiescence
+
+The extension's own surfaces appear only after YouTube's UI for the page has settled, and while an ad plays all subtitle interaction is disabled. Generalizes the ad/hydration resilience DD-17 introduced for the single deck-replay case into a shared mount-readiness boundary (DD-20) and an ad-quiescence boundary for the capture pipeline (DD-21).
+
+> No backend, data-model, or sync changes. Story 10.1 adds the readiness boundary and fixes two concrete flickers; Story 10.2 adds the ad-quiescence guards to the native-caption capture pipeline. 10.2 branches off 10.1 (they touch nearby seams in `App.vue` and the adapter), so the stories are serialized.
+
+### Story 10.1: YouTube-Settled Mount Boundary
+
+As a language learner,
+I want the extension's on-screen parts to appear only after YouTube's page has loaded and settled,
+So that the plugin feels like part of the page instead of flashing in early and then jumping or disappearing.
+
+**Acceptance Criteria:**
+
+**Given** a `/watch` page whose video player has not yet appeared,
+**When** the content script runs,
+**Then** no SayAgain surface is attached to the page until the player root appears (or the readyState/timeout backstop), so nothing flashes in before the player (AC-84, DD-20).
+
+**Given** a no-video `www.youtube.com` page whose masthead has not yet rendered,
+**When** the content script runs,
+**Then** the dashboard tab is not attached until YouTube's masthead is rendered with content (or the backstop), and it appears within 5 seconds regardless (AC-84, DD-20).
+
+**Given** a watch page that mounts with no player present,
+**When** ~4 seconds pass with still no player,
+**Then** "Subtitles not detected." is shown — and if a player appears afterward the notice clears itself; it never sticks for the session (AC-85, DD-20).
+
+**Given** I move between two no-video pages (home → search → a channel),
+**When** each navigation happens,
+**Then** the right-edge dashboard tab stays mounted the whole time (no teardown, no blink); a watch page whose URL only churns during hydration (same `?v=`) also keeps its app mounted (no deck-replica flicker), and only a navigation to a **different** video does the full per-video remount (AC-86, DD-20, DD-19).
+
+**Given** an unrecognized YouTube layout where neither signal ever appears,
+**Then** the UI still mounts at `document.readyState = 'complete'` or the 5-second hard ceiling — the extension never fails to appear (AC-84, T-60, NFR11).
+
+### Story 10.2: No Subtitle Interaction During Ads
+
+As a language learner,
+I want the extension to leave the subtitles alone while an ad is playing,
+So that I never capture ad wording or fight the ad.
+
+**Acceptance Criteria:**
+
+**Given** an ad is playing,
+**When** I move the cursor over the subtitle area and try to drag-select,
+**Then** the text is not selectable (no text cursor) and no capture popup opens; when the ad ends, selection and capture work normally again (AC-87, DD-21).
+
+**Given** an ad is playing and hover-to-pause is enabled,
+**When** I hover over the subtitle area,
+**Then** the ad is not held paused (AC-87, DD-21).
+
+**Given** a capture popup I opened from real content just before a mid-roll ad begins,
+**When** the ad starts,
+**Then** the popup stays open — my in-progress work is not torn away (AC-87, DD-21).
+
+**Given** an ad is playing on the currently-open video,
+**When** I press Play on a saved card for that same video,
+**Then** the seek is deferred until the ad ends and then the fragment plays; cross-video card play is unaffected (it already lands after any pre-roll, AC-77) (AC-88, DD-21, DD-17).
+
+**Given** an ad is playing,
+**When** I open the Cards button / cards panel,
+**Then** they remain usable for viewing saved cards — only interaction with the player and its subtitles is suppressed (AC-87, DD-21).
+
+### Story 10.3: Same-Video Hydration Churn Does Not Rebuild the App
+
+As a language learner,
+I want the extension to stop flickering when a video finishes loading,
+So that a card opened from the deck on the new video appears once and stays, instead of blinking out and back in.
+
+> Follow-up completing the DD-20 boundary for watch pages — no new spec ids; it revises the watch clause of AC-86 and DD-20. While YouTube hydrates a watch page it churns the URL several times on the SAME video; rebuilding the whole app on each churn made the auto-opened deck replica (DD-17) flicker out/in/out. The mount now skips the rebuild when `?v=` is unchanged.
+
+**Acceptance Criteria:**
+
+**Given** I open a saved card from the deck for a different video, so the page fully reloads onto that video and the replica opens,
+**When** YouTube churns the watch URL while hydrating (same `?v=`, e.g. dropping `?t=` / adding tracking params) — and even if a mid-roll ad starts,
+**Then** the app is not rebuilt: the replica stays visible the whole time (no out/in/out flicker) and the shadow host is the same element (AC-86, DD-20, DD-17).
+
+**Given** I navigate to a genuinely different video (`?v=` changes),
+**Then** the full per-video remount still happens (the stores reset) exactly as before (AC-86, DD-19).

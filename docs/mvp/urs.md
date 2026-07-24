@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-24 | **Status:** Approved
 
 ---
 
@@ -57,6 +57,8 @@ Tiers:
 | UN-59 | While watching, I need the subtitles shown as a readable strip — the current line clear, earlier lines available to scroll back through, and the current word highlighted as it is spoken — so I can follow along and pick any phrase to capture from it. |
 | UN-60 | When no video is open — on the YouTube home feed, search results, or a channel page — I need a visible way into my saved cards, so I can review my collection without first opening some video. |
 | UN-61 | I need the extension's page-level surfaces to match the light/dark theme I chose on YouTube, so the plugin looks native instead of clashing with the page. |
+| UN-62 | When a YouTube page opens or I move between pages, I need the extension's own on-screen parts to appear only after the page has loaded and settled — never flashing in early and then jumping or disappearing — so the plugin feels like part of the page instead of a glitch. |
+| UN-63 | While an ad is playing, I need the extension to leave the subtitles alone — I must not be able to select or save a "phrase" from ad text, and hovering must not pause the ad — so I never capture ad wording or fight the ad. |
 
 ---
 
@@ -100,9 +102,12 @@ Tiers:
 - As a learner, when I switch YouTube between light and dark, the extension's page-level surfaces (the cards panel, the dashboard tab's panel, settings opened outside the player) switch with it instantly — no reload, no separate setting.
 - As a learner, everything the extension draws over the video itself (subtitle strip, capture popup, control-bar pills, in-player windows) stays dark in both themes, like YouTube's own player controls.
 
-**Player notices flow**
+**Quiet load & ad flow**
 
-- As a learner, I see a short banner over the video when a save succeeds, when this video has no subtitles, when I've hit the card limit, or when I'm offline, so I always know the state of capture without opening anything.
+- As a learner opening a watch page, I don't see any of the extension's parts flash on screen before the video player itself has appeared; they show up once the player is there.
+- As a learner moving between YouTube pages with no video (home feed, search, a channel), the right-edge cards tab does not blink off and back on with every step — it stays put once the page has settled.
+- As a learner, even on a slow connection or an unusual YouTube layout, the extension still appears (it does not wait forever) — but only after the page has had a fair chance to settle.
+- As a learner, while an ad is playing I cannot select or save text from the subtitle area, hovering over it does not pause the ad, and playing a saved card waits until the ad is over — so I never capture ad wording or fight the ad. A capture popup I had already opened before the ad stays open so I don't lose my work.
 
 **Rolling subtitles flow**
 

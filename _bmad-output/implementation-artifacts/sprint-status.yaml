@@ -101,5 +101,5 @@ development_status:
   # Epic 11: Native SPA Navigation Trigger with Poll Fallback
   epic-11: in-progress
   11-1-native-navigation-trigger: review
-  11-2-synthetic-spa-navigation-in-e2e-coverage-truth-restored: backlog
+  11-2-synthetic-spa-navigation-e2e: review
   epic-11-retrospective: optional

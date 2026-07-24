@@ -59,10 +59,11 @@ afterEach(() => {
   delete (globalThis as { document?: unknown }).document
 })
 
-function makeAdapter() {
+function makeAdapter(opts: { ad?: boolean } = {}) {
   const adapter = {
     isWithinSubtitle: (node: unknown) => node === inside,
     getCurrentTime: vi.fn(() => 10),
+    isAdPlaying: () => opts.ad ?? false,
     // Unused by this composable, present only to satisfy the interface.
     seekTo: () => true,
     pause: () => true,
@@ -176,6 +177,22 @@ describe('useSubtitleCapture', () => {
     })
 
     setSelection({ text: 'hello', within: false })
+    docListeners.mouseup(mouseup)
+
+    expect(api.selectedPhrase.value).toBeNull()
+
+    unmount()
+  })
+
+  it('ignores an in-subtitle selection while an ad is playing (Story 10.2, DD-21)', () => {
+    const adapter = makeAdapter({ ad: true })
+    let api!: ReturnType<typeof useSubtitleCapture>
+    const unmount = mountComposable(() => {
+      api = useSubtitleCapture(adapter, makeTiming(7))
+    })
+
+    // A perfectly valid in-subtitle selection — but an ad is showing, so no phrase.
+    setSelection({ text: 'buy now' })
     docListeners.mouseup(mouseup)
 
     expect(api.selectedPhrase.value).toBeNull()

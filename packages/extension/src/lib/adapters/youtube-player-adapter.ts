@@ -335,9 +335,17 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   getSubtitleSelectableCss(): string {
+    // Scoped to NON-AD playback (DD-21): while an ad is showing, YouTube stamps
+    // `ad-showing` / `ad-interrupting` on the player root, so these rules stop
+    // matching and the native captions revert to non-selectable (default cursor,
+    // no text selection) the instant the ad starts — with no JS timing window. So
+    // the user can never select or capture a "phrase" from ad text. The JS guard in
+    // use-subtitle-capture (isAdPlaying) backs this up for a selection begun just
+    // before the ad. AD_PLAYER_CLASSES lists these same classes for the JS side.
+    const notAd = `.html5-video-player:not(.${AD_PLAYER_CLASSES[0]}):not(.${AD_PLAYER_CLASSES[1]})`
     return `
-    ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }
-    .caption-window { cursor: text !important; }
+    ${notAd} ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }
+    ${notAd} .caption-window { cursor: text !important; }
   `
   }
 }

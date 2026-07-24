@@ -55,7 +55,7 @@ same services with its own keys and addresses.
 |---|---|---|
 | Supabase project | current free project | **new second free project** (free tier allows two) |
 | Supabase DB schema | applied manually (historical) | `supabase db push` inside the deploy button (§5.5) |
-| Auth emails | Supabase built-in sender | same (built-in sender has low rate limits — accepted MVP risk; custom SMTP is the upgrade path) |
+| Auth emails | Supabase Auth → **Resend** (custom SMTP set in the dev project's dashboard) | Supabase Auth → Resend on the prod project; needs a **verified sending domain** in Resend (the shared `resend.dev` address only mails your own account). SMTP config lives per-project in the Supabase dashboard, not in the repo/pipeline. |
 | Auth redirect URLs / Google OAuth | dev extension ID: `https://<dev-id>.chromiumapp.org/` | prod extension ID — **known only after first CWS publish** (§6.5); Google OAuth client must list both |
 | Stripe mode | test mode: test keys, test Payment Link, `stripe listen` forwards webhooks to localhost | **live mode**: live keys, live Payment Link, dashboard webhook endpoint → Cloud Run URL; separate `STRIPE_WEBHOOK_SECRET` |
 | Stripe portal return | test-mode portal config | live-mode portal config; `STRIPE_PORTAL_RETURN_URL=https://www.youtube.com` (decision from Story 4.3) |
@@ -240,10 +240,12 @@ Each step labeled **agent** (executable by the coding agent) or **manual
 1. Prereq code changes P1–P6 — **agent**.
 2. CI hardening: `e2e` job + `extension-build` artifact job — **agent**.
 3. Prod Supabase project: create + one-time auth settings (email templates
-   with `{{ .Token }}`, redirect list, Google OAuth) — **manual (Lev)**, agent
-   supplies exact settings. Schema arrives via the deploy button (§5.5), not
-   by hand; Lev additionally creates the CLI access token and stores it +
-   the DB password + project ref in GitHub (phase 4 alongside GCP secrets).
+   with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP** — needs a
+   verified sending domain in Resend, mirroring the dev project) — **manual
+   (Lev)**, agent supplies exact settings. Schema arrives via the deploy button
+   (§5.5), not by hand; Lev additionally creates the CLI access token and
+   stores it + the DB password + project ref in GitHub (phase 4 alongside GCP
+   secrets).
 4. One-time GCP setup (§5.2) — **manual (Lev)**, agent supplies commands.
 5. Dockerfile + local `docker build` / `docker run` smoke test — **agent**.
 6. `deploy-backend.yml` — **agent** writes; Lev sets Cloud Run env vars and

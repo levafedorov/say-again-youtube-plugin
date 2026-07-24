@@ -27,6 +27,9 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
 | `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
+| `simulateYtNavigate` | Drive a real in-page (SPA) navigation: `history.pushState` + a `yt-navigate-finish` `CustomEvent` dispatched from the page's main world — what YouTube itself does (DD-22). |
+| `simulateUrlChangeOnly` | Change the URL **without** announcing it: YouTube's same-video hydration churn, and the shape of a YouTube that stopped firing the event. Routed by the URL watchdog only. |
+| `WATCHDOG_ROUTE_TIMEOUT_MS` / `WATCHDOG_ELAPSED_MS` | Ceiling for asserting the watchdog *did* route (8 s), and a fixed wait after which it definitely *would have* (3.8 s = 1 s poll + 2 s grace + margin) for proving a non-event. |
 
 ## Fixtures (`pages/`)
 
@@ -342,6 +345,16 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 | ad-quiescence › a native-caption selection during an ad does not open the capture popup; after the ad it does | With `ad-showing` set, a full drag-select of the caption never opens the "Saved phrase" popup (the handleMouseUp `isAdPlaying` guard); removing the class → the same gesture opens it (AC-87). |
 | ad-quiescence › playing a same-video card during an ad defers the seek until the ad ends | With `ad-showing` set, clicking a same-video card's Play does NOT seek the ad's `<video>` (currentTime stays away from the 42 s moment) and opens no replica; removing the class → the deferred replay seeks to 42 and opens the replica (AC-88). |
 
+### Story 11.2 — in-page SPA navigation — `spa-navigation.spec.ts`
+Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-finish` event (DD-22), so a test can finally reproduce a genuine in-page navigation instead of standing one up with a full page load: `simulateYtNavigate` changes the URL and dispatches the event from the page's main world (the isolated-world listener receives it — DOM events cross the boundary). `simulateUrlChangeOnly` omits the event, which is both YouTube's same-video hydration churn and the shape of a YouTube that stopped firing it. Every test proves the document was never reloaded by marking `window` beforehand, and detects a rebuild by comparing the `say-again-ui` host's DOM identity.
+| Test | Verifies |
+|---|---|
+| spa-navigation › switching to another video in-page rebuilds the app for the new video | An announced navigation to a different `?v=` produces exactly one overlay carried by a **new** host (the load-bearing per-video remount) with no page load (AC-86, AC-89, DD-19). |
+| spa-navigation › the same video re-announced does not rebuild anything | Same `?v=` with cosmetic params only → the host is the **same** element even after the watchdog window elapses; nothing flickers (AC-86, Story 10.3). |
+| spa-navigation › moving between two no-video pages keeps the dashboard tab mounted | home → search → channel, all announced: the tab stays visible on the **same** host, no teardown (AC-86 — the case previously listed as not automatable). |
+| spa-navigation › navigating from a no-video page onto a video swaps the surface in-page | dashboard → watch: the right-edge tab is gone, one overlay remains, no page load (DD-19). |
+| spa-navigation › a navigation YouTube never announces is still routed, by the URL watchdog | URL changed with **no** event → the app still remounts for the new video within poll + grace. The fallback drill: this goes red if the watchdog is ever removed (AC-89, DD-22, T-61). |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -375,9 +388,15 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.
-- **Dashboard tab no-blink across in-page SPA navigation** (10.1, AC-86) — the
-  "keep the dashboard mounted between no-video pages" path fires on
-  `wxt:locationchange` WITHOUT a full reload, and true in-page SPA navigation can't
-  be driven from Playwright (WXT patches history in the isolated world — same reason
-  `navigation.spec.ts` uses full navigations). Verified manually (open the home feed,
-  click through Subscriptions / Search, watch the right-edge tab not blink).
+- **That YouTube still fires `yt-navigate-finish`** (11.1, DD-22, T-61) — the SPA
+  navigation tests below dispatch the event themselves, which proves how the extension
+  HANDLES it but can never prove YouTube still SENDS it (the fixtures have no YouTube
+  router at all). This is canary territory (DD-11) and is deliberately deferred as
+  DW-58: if the event vanishes the extension degrades to the URL watchdog rather than
+  breaking, so the canary buys earlier warning, not correctness.
+
+> Removed from this list in Story 11.2: **dashboard tab no-blink across in-page SPA
+> navigation** (AC-86). It was listed as undrivable because "WXT patches history in the
+> isolated world" — which was never true (WXT polls the URL). Once the extension began
+> routing on YouTube's own navigation event (DD-22), a test could reproduce a real
+> in-page navigation, and this case is now covered in `spa-navigation.spec.ts`.

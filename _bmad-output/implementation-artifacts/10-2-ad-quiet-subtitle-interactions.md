@@ -1,17 +1,21 @@
 ---
-baseline_commit: TBD (branches off story/10-1 tip after 10.1 merges)
+baseline_commit: aff51a55558c24ae88c9e11b701cee58d5a064b0
 surface:
-  - packages/extension/src/lib/adapters/youtube-player-adapter.ts (getSubtitleSelectableCss ad-scope)
-  - packages/extension/src/lib/capture/use-subtitle-capture.ts (isAdPlaying guard)
-  - packages/extension/src/lib/capture/use-hover-to-pause.ts (ad term in hold predicate)
+  - packages/extension/src/lib/adapters/youtube-player-adapter.ts (getSubtitleSelectableCss ad-scope, + .test.ts)
+  - packages/extension/src/lib/capture/use-subtitle-capture.ts (isAdPlaying guard, + .test.ts)
+  - packages/extension/src/lib/capture/use-hover-to-pause.ts (ad term in hold predicate, + .test.ts)
   - packages/extension/src/entrypoints/content/App.vue (onCardsPlay same-video defer only)
   - packages/extension/e2e/ad-quiescence.spec.ts (new)
-  - packages/extension/e2e/COVERAGE.md (row)
+  - packages/extension/e2e/COVERAGE.md (section)
 ---
 
 # Story 10.2: No Subtitle Interaction During Ads
 
-Status: ready-for-dev
+Status: review
+
+> Branches off `story/10-1-flicker-free-mount-readiness-gate` (baseline above), not
+> `main` — 10.2 stacks on 10.1 (they touch nearby seams in `App.vue` and the adapter).
+> Merge order: 10.1 → 10.2.
 
 ## Story
 
@@ -40,12 +44,12 @@ so that I never capture ad wording or fight the ad.
 
 ## Tasks / Subtasks
 
-- [ ] `youtube-player-adapter.ts` — ad-scope the selectors in `getSubtitleSelectableCss()`; keep the returned string a single injected block. Update/extend its unit coverage if present.
-- [ ] `use-subtitle-capture.ts` — early return in `handleMouseUp` when `adapter.isAdPlaying()`; unit test (mouseup during ad creates no `selectedPhrase`).
-- [ ] `use-hover-to-pause.ts` — `!isAdPlaying()` in the hold predicate; unit test (no hold during ad).
-- [ ] `content/App.vue` — `onCardsPlay` same-video defer while ad playing (cancel on dismiss); no change to cross-video path.
-- [ ] `e2e/ad-quiescence.spec.ts` — with `#movie_player.ad-showing`: drag-select native caption does not open the popup; remove the class → selection works; Play same-video card during ad does not seek until class removed.
-- [ ] `e2e/COVERAGE.md` — row.
+- [x] `youtube-player-adapter.ts` — ad-scope the selectors in `getSubtitleSelectableCss()` (`:not(.ad-showing):not(.ad-interrupting)`); single injected block. New `youtube-player-adapter.test.ts` pins the scope.
+- [x] `use-subtitle-capture.ts` — early return in `handleMouseUp` when `adapter.isAdPlaying()`; unit test (mouseup during ad creates no `selectedPhrase`).
+- [x] `use-hover-to-pause.ts` — `!isAdPlaying()` first in `shouldHoldPaused()`; unit test (no hold during ad).
+- [x] `content/App.vue` — `onCardsPlay` same-video defer via `deferSameVideoReplay` (bounded poll, cancelled on nav / superseded by a newer click, cleared on unmount); cross-video path unchanged.
+- [x] `e2e/ad-quiescence.spec.ts` — with `#movie_player.ad-showing`: drag-select native caption does not open the popup, removing the class → selection works; Play same-video card during ad does not seek until the class is removed.
+- [x] `e2e/COVERAGE.md` — section + the CSS-scope-is-unit-tested note.
 
 ## Dev Notes
 
@@ -78,3 +82,4 @@ so that I never capture ad wording or fight the ad.
 ## Change Log
 
 - 2026-07-24 — Story drafted (planning docs pass, Epic 10).
+- 2026-07-24 — Implemented on `story/10-2-ad-quiet-subtitle-interactions` (off `story/10-1`). Unit (adapter CSS + capture + hover guards) + full e2e (159) green; typecheck clean. Status → review.

@@ -335,6 +335,13 @@ The content script gates its mount on a per-surface "YouTube settled" signal (wa
 | settle › does not paint any surface before the player appears, then mounts with no false notice | With no player and `readyState=interactive`, `say-again-ui` stays unmounted through a 1.5 s quiet window; injecting a `#movie_player` mounts it within one poll, and no "Subtitles not detected." shows (AC-84). |
 | settle › mounts at the hard timeout when nothing settles, shows the no-player notice, then self-heals | With nothing ever settling, the UI still appears at the 5 s ceiling (never fails to appear, AC-84/T-60); the notice surfaces after its ~4 s grace and then **clears itself** when a player is injected late (AC-85). |
 
+### Story 10.2 — no subtitle interaction during ads — `ad-quiescence.spec.ts`
+While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), the native-caption select→capture pipeline and same-video card replay are suppressed (DD-21). The strip and its controls are already ad-gated (Epic 7 `active`); these cover the paths OUTSIDE that gate. Ads are simulated by toggling `ad-showing` (as `deck-replay.spec.ts` does). The **selectable-caption CSS scope** itself (`:not(.ad-showing):not(.ad-interrupting)`) is pinned by a unit test (`src/lib/adapters/youtube-player-adapter.test.ts`) — the bare e2e fixtures have no base `user-select:none` to observe, so the JS guard is what's asserted here.
+| Test | Verifies |
+|---|---|
+| ad-quiescence › a native-caption selection during an ad does not open the capture popup; after the ad it does | With `ad-showing` set, a full drag-select of the caption never opens the "Saved phrase" popup (the handleMouseUp `isAdPlaying` guard); removing the class → the same gesture opens it (AC-87). |
+| ad-quiescence › playing a same-video card during an ad defers the seek until the ad ends | With `ad-showing` set, clicking a same-video card's Play does NOT seek the ad's `<video>` (currentTime stays away from the 42 s moment) and opens no replica; removing the class → the deferred replay seeks to 42 and opens the replica (AC-88). |
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |

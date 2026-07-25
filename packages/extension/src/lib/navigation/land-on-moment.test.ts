@@ -55,9 +55,10 @@ describe('landOnMoment', () => {
     landOnMoment(a.opts)
 
     expect(a.state.seeks).toEqual([TARGET])
-    // One timer survives the landing: the safety that hands playback back if no card
-    // claims the hold. Everything else is torn down.
-    expect(vi.getTimerCount()).toBe(1)
+    // Two things survive the landing: the watch that notices the card claiming the hold,
+    // and the deadline that hands playback back if none ever does. The landing poll and
+    // the arrival ceiling are both torn down.
+    expect(vi.getTimerCount()).toBe(2)
     vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -185,6 +186,25 @@ describe('landOnMoment', () => {
     vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
 
     expect(a.state.acts).toEqual(['hold'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not restart the video when the card pauses at the end of the phrase', () => {
+    // The card's replay plays the phrase and then PAUSES at its end by design. A safety
+    // that judged by "is it playing right now?" would land in that pause, decide nobody
+    // took the hold, and start the video underneath the user — which is exactly what
+    // Lev reported: a couple of seconds of pause and then playback carrying on.
+    const a = fakeArrival()
+    landOnMoment(a.opts)
+
+    a.state.playing = true // the card starts the fragment
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS / 4)
+    a.state.playing = false // ...and pauses at the phrase end, deliberately
+
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+
+    expect(a.state.acts).toEqual(['hold'])
+    expect(a.state.playing).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
   })
 

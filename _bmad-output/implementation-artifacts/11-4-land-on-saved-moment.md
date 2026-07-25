@@ -119,4 +119,18 @@ Each rule in `land-on-moment.ts` was written after watching it break on real You
   is comfortably longer than it — every attempt drew a long unskippable pre-roll (20 s,
   113 s, 193 s across runs) that ended the observation window first. Lev tests on a video
   without ads and is better placed to confirm the end-to-end feel.
-- 2026-07-25 — Implemented; typecheck clean, unit 427 green (414 + 13 new). Status → review.
+- 2026-07-25 — **Third report from Lev:** "вконце проигрывания фразы происходит пауза пару
+  секунд и потом проигрывание идёт дальше. хотелось бы чтоб оставалось на паузе". The
+  safety valve was the culprit, and the bug was in how it judged: it asked "is the video
+  playing *right now*?" at its deadline. The card's replay plays the phrase and then
+  **pauses at its end by design**, so a deadline landing inside that pause read as "nobody
+  claimed the hold" and started the video underneath the user. Fixed by latching whether
+  playback ever started at all during the hold window; a deliberate pause after that is
+  the card's business. Unit test reproduces the exact sequence (card plays → card pauses
+  → deadline passes → nothing restarts).
+  **Live-verified:** the destination lands at the saved second, PAUSED, with the card
+  replica already open. **Not verified live:** the full play-then-stay-paused sequence —
+  the ad-free test videos available stalled at `readyState` 1 and never advanced their
+  position, so the phrase never actually played. Lev's own ad-free video is the reliable
+  check here.
+- 2026-07-25 — Implemented; typecheck clean, unit 428 green (414 + 14 new). Status → review.

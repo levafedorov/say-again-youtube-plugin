@@ -158,11 +158,14 @@ The extension's page-level surfaces automatically match YouTube's light/dark the
 The extension stops fighting YouTube's own timing: its surfaces appear only after YouTube's UI for the page has settled (no early flash-in, no blink on navigation, no stuck "no subtitles" notice), and while an ad is playing all subtitle interaction is disabled (native captions are not selectable, the capture popup can't open from them, hover-to-pause doesn't hold, and same-video card replay waits for the ad to end).
 **Requirements covered:** UN-62, UN-63; UX-DR-19, UX-DR-20; DD-20, DD-21; SRS §4.16; FR31, FR32; AC-84, AC-85, AC-86, AC-87, AC-88; T-60. Extends DD-17 (ad/hydration resilience) from the single deck-replay case to a general boundary.
 
+### Epic 11: Native SPA Navigation Trigger with Poll Fallback
+In-page navigation is routed from YouTube's own `yt-navigate-finish` announcement instead of being inferred from a once-a-second URL poll, behind a navigation-source seam, with the poll kept armed as a watchdog. Cross-video deck replay from a watch page becomes a real in-page navigation that lands on the card's moment.
+**Requirements covered:** UN-62; DD-22, DD-23; SRS §4.2, §4.16; FR33, FR34; AC-77, AC-89, AC-90; T-10, T-61.
+
 ### Epic 12: Spaced Repetition Review
 The saved cards become a learning loop. Every card carries its own review schedule, and a session launched from the cards panel plays each card's moment, asks the learner to recall it, and reschedules it from their answer. Scope is the **session only** — statistics, export and the library page stay deferred (T-8, T-63). The scheduling algorithm is SM-2 behind a swappable interface (DD-25, T-62) so FSRS can replace it later without a destructive migration.
 **Requirements covered:** UN-10, UN-23, UN-25, UN-64; UX-DR-21, UX-DR-22; DD-24, DD-25, DD-26, DD-27; SRS §4.17; FR35, FR36, FR37, FR38, FR39, FR40; NFR20; A-19, A-20, A-21; AC-16, AC-17, AC-18, AC-41, AC-43, AC-91, AC-92, AC-93, AC-94, AC-95, AC-96; T-62, T-63, T-64, T-65; CON-05.
 
-*(No Epic 11 — that number is held by an unrelated native-navigation track that has not been broken down yet.)*
 
 ---
 
@@ -1623,6 +1626,125 @@ So that a card opened from the deck on the new video appears once and stays, ins
 **Given** I navigate to a genuinely different video (`?v=` changes),
 **Then** the full per-video remount still happens (the stores reset) exactly as before (AC-86, DD-19).
 
+## Epic 11: Native SPA Navigation Trigger with Poll Fallback
+
+**Goal:** Route in-page navigation from YouTube's own `yt-navigate-finish` event instead of
+inferring it from a once-a-second URL poll, behind a navigation-source seam — and keep the
+poll permanently armed as a watchdog so navigation still works if that event ever disappears.
+
+**Why now:** the poll was never a navigation signal, only a proxy for one. It fires on every
+cosmetic URL rewrite YouTube performs while hydrating a watch page and is up to a second late,
+which is the root cause the Epic 10 guards (dashboard→dashboard, same-`?v=`) were built to
+paper over. A spike on live YouTube (2026-07-24) confirmed the event is catchable from the
+isolated world, fires exactly once per real navigation, and is silent on churn. It also makes
+SPA navigation deterministically drivable in e2e for the first time, which closes the
+"not automatable" gap on AC-86.
+
+**Spec ids:** new FR33, AC-89, DD-22, T-61; revised UN-62, SRS §4.16, DD-11/DD-17/DD-19/DD-20.
+No backend, storage, schema, or manifest change. Canary coverage of the event itself is
+deliberately deferred (DW-58).
+
+### Story 11.1: Navigation Trigger Seam — Native Event with Watchdog Fallback
+
+As a language learner,
+I want the extension to notice instantly and exactly once when I switch to another video,
+So that it never lags behind the page and never flickers while a page finishes loading.
+
+**Acceptance Criteria:**
+
+**Given** I click a recommendation and YouTube switches video without reloading the page,
+**When** YouTube announces the finished navigation,
+**Then** the extension re-mounts for the new video once, right away — and the URL watchdog
+noticing the same change a moment later does nothing (AC-89, DD-22).
+
+**Given** YouTube is still hydrating a watch page and keeps rewriting the URL on the SAME video,
+**When** those rewrites happen,
+**Then** nothing is torn down or rebuilt: YouTube announces no navigation, and the same-`?v=`
+guard absorbs whatever the watchdog reports (AC-86, AC-89, DD-22).
+
+**Given** a build of YouTube that no longer fires the navigation announcement,
+**When** I navigate between pages,
+**Then** the extension still follows me — the destination surface mounts within about three
+seconds — and one warning line is written to the browser console (AC-89, DD-22, T-61).
+
+**Given** any of the above,
+**When** the extension decides to mount,
+**Then** the readiness gate still applies (AC-84) and a different video still does the full
+per-video remount that resets the stores (AC-86, DD-19, DD-20).
+
+### Story 11.2: Synthetic SPA Navigation in E2E; Coverage Truth Restored
+
+As the team,
+We want automated tests to drive real in-page navigation,
+So that the no-blink and no-remount promises are proven by CI instead of by hand.
+
+**Acceptance Criteria:**
+
+**Given** the e2e harness,
+**When** a spec simulates a YouTube in-page navigation (URL change + the navigation event),
+**Then** the extension re-mounts for the new video with no page load, and the deck tab survives
+a no-video → no-video navigation without blinking (AC-86, AC-89) — the case previously recorded
+as impossible to automate.
+
+**Given** a simulated navigation where the event is deliberately NOT fired,
+**When** only the URL changes,
+**Then** the destination still mounts through the watchdog, proving the fallback path in CI
+(AC-89, DD-22).
+
+### Story 11.3: Cross-Video Deck Replay Navigates In-Page
+
+As a language learner,
+I want playing a card for another video to take me straight there,
+So that jumping to a saved moment feels like moving inside YouTube instead of restarting the page.
+
+> Reported by Lev while reviewing Epic 11: deck navigation still refreshed the page.
+> That was by design (T-10) — Epic 11 changed how the extension NOTICES navigation, not
+> how it TRIGGERS one. Re-testing the premise on live YouTube showed T-10 was wrong: its
+> "isTrusted gate" conclusion came from synthetic history calls, but YouTube's router
+> listens for a `yt-navigate` event, which an isolated-world content script CAN send.
+
+**Acceptance Criteria:**
+
+**Given** I am watching a video and press Play on a saved card for a different video,
+**When** the jump happens,
+**Then** the page does not reload — no white flash, no cold start — and the card reopens
+at its moment on the destination, exactly as before (AC-90, AC-77, DD-23).
+
+**Given** YouTube's router does not accept the navigation request,
+**When** I press Play on that card,
+**Then** the previous full page load happens instead and I still arrive at the right
+moment (AC-90, DD-23).
+
+**Given** I press Play on a card from a page with no video open (the dashboard deck),
+**Then** the destination page is loaded normally, because only a real page load makes
+YouTube apply the saved moment from the address (AC-90, AC-83, DD-23).
+
+### Story 11.4: The Deck Jump Begins At The Saved Moment
+
+As a language learner,
+I want the destination video to start at my saved moment,
+So that a deck jump lands me where I saved instead of showing me the opening first.
+
+> Reported by Lev after Story 11.3: "когда я нажимаю на карточку в колоде... видео
+> начинает играть с самого начала а потом переносит меня на место сохранения." Removing
+> the reload exposed this: YouTube starts every video at 0, and the DD-17 opener only
+> places the position once the whole page has settled.
+
+**Acceptance Criteria:**
+
+**Given** I press Play on a saved card for another video from a watch page,
+**When** the destination appears,
+**Then** it begins at my saved moment — I do not watch its opening and get pulled
+forward afterwards (AC-90, DD-23).
+
+**Given** the destination shows a pre-roll ad first,
+**When** the ad plays,
+**Then** the ad is neither scrubbed nor interrupted, and the video still begins at my
+moment once the ad ends (AC-90, AC-87, DD-21).
+
+**Given** the destination is already playing past its opening — because I started
+watching, or the moment was already placed,
+**Then** the position is left alone: nothing yanks playback out from under me (AC-90).
 ---
 
 ## Epic 12: Spaced Repetition Review

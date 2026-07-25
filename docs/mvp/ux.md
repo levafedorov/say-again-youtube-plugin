@@ -1,5 +1,5 @@
 # UX — SayAgain MVP
-**Updated:** 2026-07-24 | **Status:** Approved
+**Updated:** 2026-07-25 | **Status:** Approved
 
 UX requirements and the mockup map for the MVP. This document is the **definition site for all UX-DR ids** (DEV_RULES §2 pipeline: `docs/mvp/ux.md` — UX requirement — gets a UX-DR-xx). Other documents (`epics.md`, story files, `dd.md`) cite these ids; they do not redefine them.
 

@@ -12,6 +12,11 @@ export const BACKEND_URL: string =
 export const STRIPE_PAYMENT_LINK: string =
   import.meta.env.WXT_STRIPE_PAYMENT_LINK ?? ''
 
+// True in dev builds only. Gates chatty diagnostics that would be noise in a user's
+// console — never behavior. There is no production counterpart on purpose: the
+// extension ships no runtime escape hatches (see the dev-only transcript overlay).
+export const IS_DEV: boolean = import.meta.env.DEV
+
 // The review player relay page (Epic 12, DD-27). Defaults to the backend that serves
 // it; overridable because the relay is a static asset and may later sit behind a CDN
 // on its own host — and because the e2e harness must serve it over https (a page on

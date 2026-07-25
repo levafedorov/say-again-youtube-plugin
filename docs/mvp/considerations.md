@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-07-24 | **Status:** Approved
+**Updated:** 2026-07-25 | **Status:** Approved
 
 ---
 
@@ -82,6 +82,7 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **What we give up:** A reload pause and possible ad on cross-video replay.
 - **Full / target approach:** No clean fix from a content script (isTrusted gate); accepted.
 - **Revisit when:** YouTube exposes a usable client-side navigation API (unlikely).
+- **RESOLVED for the watch page — 2026-07-25 (Story 11.3, DD-23).** The "no clean fix" premise was **wrong**, and why it looked right for so long is worth recording: the earlier spike tested synthetic `popstate`/`pushState`, which YouTube's router genuinely does ignore. But the router does not listen to history at all — it listens for a **`yt-navigate` event carrying a navigation endpoint**, the same object its own thumbnails use. Verified live 2026-07-25, including **from an extension's isolated world**: the URL, the player and the page all change with no reload, and YouTube fires its usual `yt-navigate-start`/`finish` pair. No `isTrusted` gate is involved. Deck replay from a watch page is now in-page. The reload survives only where there is no player to navigate within (the dashboard deck) — there the timestamp rides on `?t=`, which only a real page load makes YouTube apply.
 
 ### T-11 — Sign out clears the local card cache
 
@@ -417,7 +418,8 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 ### T-60 — "YouTube settled" is a heuristic, not a guaranteed event
 
-- **Choice:** The mount-readiness boundary (DD-20) waits on **specific DOM signals** — the video player root on `/watch`, YouTube's rendered masthead on no-video pages — with `document.readyState = 'complete'` as a fallback and a hard 5-second timeout as the absolute backstop. There is no official "YouTube has finished hydrating" event to key on, so we approximate it with the same markers our already-safe surfaces use.
+- **Choice:** The mount-readiness boundary (DD-20) waits on **specific DOM signals** — the video player root on `/watch`, YouTube's rendered masthead on no-video pages — with `document.readyState = 'complete'` as a fallback and a hard 5-second timeout as the absolute backstop. There is no official "this surface's DOM is usable" event to key on, so we approximate it with the same markers our already-safe surfaces use.
+- **Narrowed by DD-22 (Epic 11):** YouTube *does* announce **navigation** (`yt-navigate-finish`), and the routing trigger now uses it — so the "no event to key on" limitation no longer applies to *when a navigation happened*. It still applies to **readiness**: the event fires before the new player DOM is necessarily usable, so the DOM-signal heuristic below stays exactly where it is. See T-61 for the new trade-off the event itself brings.
 - **What we give up:** On an unrecognized YouTube layout (an A/B experiment that renames or restructures these elements) the signal never fires, so the surface mounts only at the `readyState` fallback or the 5 s ceiling — i.e. it can appear later than ideal, or briefly over a page that has not visually settled. The extension still always appears (the timeout guarantees it), but the "no flicker" promise degrades to "no worse than mounting at page load" for that variant.
 - **Full / target approach:** Broaden the signal set as new layouts are observed (canary tests, DD-11), and/or add a short `requestAnimationFrame` "two frames painted" confirmation on top of the DOM signal. A `MutationObserver`-based settle detector was considered and rejected for now — harder to unit-test with fake timers, for no perceptible gain once a concrete DOM signal exists.
 - **Revisit when:** Canary/manual testing shows the tab or a surface flashing on a YouTube layout the signals don't recognize, or the 5 s backstop is ever actually hit on a normal connection.
@@ -451,6 +453,17 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 - **What we give up:** Playback in review now has a dependency the rest of the local-first design does not: if the backend is unreachable, every review card degrades to text-only (the same path as offline). It also adds one `postMessage` hop and a static asset the backend must keep serving and keep `frame-ancestors`-correct.
 - **Full / target approach:** The target-stage library page is itself an ordinary https page, so it hosts the player directly and the relay disappears there. If YouTube ever stops refusing the direct embed, the relay becomes removable — the re-check triggers are listed in the feasibility note.
 - **Revisit when:** The library page ships, or a canary test shows the direct embed working (or the relay failing).
+
+---
+
+## Epic 11 trade-offs (2026-07-24)
+
+### T-61 — Routing depends on an undocumented YouTube internal
+
+- **Choice:** The navigation trigger (DD-22) keys on `yt-navigate-finish`, an event YouTube's own router fires. It is not a documented or contractual API — it is an internal of a page we do not own, and YouTube may rename, restructure, or stop firing it at any time without notice. We accept that dependency because it is the only precise, once-per-real-navigation signal available, and because the failure is designed to be survivable rather than fatal: the URL poll stays permanently armed as a watchdog.
+- **What we give up:** If the event disappears, every navigation degrades to the watchdog path — up to ~3 seconds (1 s poll + 2 s grace) before the surface mounts, and the Epic 10 flicker class returns, because the poll again sees YouTube's same-video URL churn. The user still gets a working extension, just a slower and slightly jumpier one. Nothing tells *us* it happened except a single `console.warn` in the user's own browser console — which almost no user will ever look at (the same detection hole as T-18).
+- **Full / target approach:** A daily canary test against live YouTube (DD-11) that fails loudly when a real navigation stops firing the event, so we learn before users do. Deferred as `DW` rather than built with Epic 11 precisely because the watchdog makes the failure non-breaking; the canary buys earlier warning, not correctness.
+- **Revisit when:** The watchdog warning is ever actually reported from the field, or the canary infrastructure (DD-11) gets built for any other reason — at which point this test is the cheapest one to add.
 
 ---
 

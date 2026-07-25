@@ -33,6 +33,7 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     dequeueOp: vi.fn(async () => {}),
     postCard: vi.fn(async () => ({ ok: true as const })),
     deleteCard: vi.fn(async () => ({ ok: true as const })),
+    postReview: vi.fn(async () => ({ ok: true as const })),
     listCards: vi.fn(async () => ({ ok: true as const, cards: [CARD] })),
     applyHydration: vi.fn(async () => {}),
     ...overrides,
@@ -157,5 +158,70 @@ describe('runSyncPass — limit_reached backstop (Story 4.2, AC6 — align-on-40
     // Outbox fully drained (one flushed, one dropped) → the pass hydrates and aligns.
     expect(deps.applyHydration).toHaveBeenCalled()
     expect(result.hydrated).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-24, FR38): the `review` op in the flush loop.
+// ---------------------------------------------------------------------------
+
+const REVIEW_STATE = {
+  due_at: '2026-08-01T00:00:00.000Z',
+  interval_days: 4,
+  ease: 2.5,
+  reps: 1,
+  reviewed_at: '2026-07-25T12:00:00.000Z',
+}
+const reviewOp: OutboxOp = { kind: 'review', id: CARD.id, state: REVIEW_STATE }
+
+describe('runSyncPass — review ops (Epic 12)', () => {
+  it('sends a queued rating and dequeues it on success', async () => {
+    const deps = makeDeps({ getOutbox: vi.fn(async () => [reviewOp]) })
+    const result = await runSyncPass(deps)
+    expect(deps.postReview).toHaveBeenCalledWith(SESSION.accessToken, CARD.id, REVIEW_STATE)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(reviewOp)
+    expect(result.flushedCount).toBe(1)
+  })
+
+  it('keeps the rating queued on a transient failure and skips the hydrate', async () => {
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [reviewOp]),
+      postReview: vi.fn(async () => ({ ok: false as const, code: 'service_unavailable' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).not.toHaveBeenCalled()
+    expect(result.failedCount).toBe(1)
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('keeps the rating queued when the network is down (offline → deliver later)', async () => {
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [reviewOp]),
+      postReview: vi.fn(async () => ({ ok: false as const, code: 'network_error' as const })),
+    })
+    await runSyncPass(deps)
+    expect(deps.dequeueOp).not.toHaveBeenCalled()
+  })
+
+  it('DROPS the rating when the card is gone (404) — retrying can never succeed', async () => {
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [reviewOp]),
+      postReview: vi.fn(async () => ({ ok: false as const, code: 'not_found' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(reviewOp)
+    expect(result.failedCount).toBe(0)
+    expect(result.hydrated).toBe(true) // a dropped op must not block the hydrate
+  })
+
+  it('sends ratings alongside creates and deletes, in queue order', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deleteOp: OutboxOp = { kind: 'delete', id: 'other' }
+    const deps = makeDeps({ getOutbox: vi.fn(async () => [createOp, reviewOp, deleteOp]) })
+    const result = await runSyncPass(deps)
+    expect(deps.postCard).toHaveBeenCalled()
+    expect(deps.postReview).toHaveBeenCalled()
+    expect(deps.deleteCard).toHaveBeenCalled()
+    expect(result.flushedCount).toBe(3)
   })
 })

@@ -1,7 +1,7 @@
 // SyncEngine: pure injectable runSyncPass (DD §4.7, AC 4-7, 12).
 // Mirrors retry-pending.ts: no direct storage/fetch imports; all deps injected.
 // Worker-owned — reads session from injected getSession() (NFR13).
-import type { Card } from '@say-again/shared'
+import type { Card, SrsState } from '@say-again/shared'
 import type { AuthSession } from '@say-again/shared'
 import type { OutboxOp } from '../storage/outbox-repository'
 import type { CardApiResult, CardListResult } from './cards-api'
@@ -12,6 +12,7 @@ export interface SyncPassDeps {
   dequeueOp(op: OutboxOp): Promise<void>
   postCard(token: string, card: Card): Promise<CardApiResult>
   deleteCard(token: string, id: string): Promise<CardApiResult>
+  postReview(token: string, id: string, state: SrsState): Promise<CardApiResult>
   listCards(token: string): Promise<CardListResult>
   applyHydration(cards: Card[]): Promise<void>
 }
@@ -45,6 +46,8 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
     try {
       if (op.kind === 'create') {
         result = await deps.postCard(token, op.card)
+      } else if (op.kind === 'review') {
+        result = await deps.postReview(token, op.id, op.state)
       } else {
         result = await deps.deleteCard(token, op.id)
       }
@@ -57,6 +60,11 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
     if (result.ok) {
       await deps.dequeueOp(op)
       flushedCount++
+    } else if (op.kind === 'review' && result.code === 'not_found') {
+      // The card is gone server-side (deleted on another device, or it never reached
+      // the cloud). Non-transient: retrying can never succeed, and the local schedule
+      // is already correct — drop the op instead of wedging the queue behind it.
+      await deps.dequeueOp(op)
     } else if (op.kind === 'create' && result.code === 'limit_reached') {
       // The server's free/anon 100-card backstop rejected this create (403, Story
       // 4.2 AC6). A 403 is non-transient — retrying never succeeds — so drop the op.

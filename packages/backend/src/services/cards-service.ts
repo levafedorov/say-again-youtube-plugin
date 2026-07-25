@@ -1,7 +1,7 @@
 // CardsService: vendor-agnostic user-scoped orchestration (DD §5.1).
 // Mirrors translation-service.ts: depends on CardsRepository interface only;
 // maps store errors to serviceUnavailable (AC10); userId always first arg (AC8/AC9).
-import type { Card } from '@say-again/shared'
+import type { Card, ReviewRequest } from '@say-again/shared'
 import type { CardsRepository } from '../providers/cards-repository.js'
 import type { ProfilesService } from './profiles-service.js'
 import { limitReached, serviceUnavailable } from './errors.js'
@@ -11,6 +11,7 @@ export interface CardsService {
   create(userId: string, card: Card): Promise<void>
   bulkCreate(userId: string, cards: Card[]): Promise<void>
   delete(userId: string, id: string): Promise<void>
+  review(userId: string, id: string, state: ReviewRequest): Promise<void>
 }
 
 export interface CardsServiceDeps {
@@ -137,6 +138,19 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
         await deps.repository.bulkCreate(userId, toInsert)
       } catch (err) {
         logger.error('[cards] bulkCreate failed', err)
+        throw serviceUnavailable('Card storage is temporarily unavailable.', err)
+      }
+    },
+
+    async review(userId, id, state) {
+      // Deliberately NO limit precheck: rating an existing card creates nothing, so
+      // a full free account must still be able to review (FR38). A card that is gone
+      // (or a rating older than the stored one) updates zero rows — that is success,
+      // not `not_found`: throwing would wedge the op in the client's outbox forever.
+      try {
+        await deps.repository.applyReview(userId, id, state)
+      } catch (err) {
+        logger.error('[cards] review failed', err)
         throw serviceUnavailable('Card storage is temporarily unavailable.', err)
       }
     },

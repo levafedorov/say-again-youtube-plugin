@@ -20,8 +20,9 @@ export async function backendState(
   request: APIRequestContext,
 ): Promise<{
   counts: Record<string, number>
-  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] }
+  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[]; reviews?: unknown[] }
   cardIds: string[]
+  cards?: Array<Record<string, unknown>>
 }> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
   return res.json()

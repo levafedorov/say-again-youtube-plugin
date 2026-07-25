@@ -38,6 +38,12 @@ function defaultState() {
     // GET /cards returns this array; POST/DELETE/bulk mutate it.
     cards: [],
     cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
+    // POST /cards/:id/review (Epic 12, DD-24).
+    //   'ok'          → apply the SAME last-write-wins rule the real backend applies
+    //   'unavailable' → 503 (transient: the op must stay queued)
+    //   'network'     → destroy the socket (offline simulation)
+    //   'not-found'   → 404 (the card is gone: the op must be DROPPED, not retried)
+    cardsReview: { mode: 'ok' },
     // Auth for protected endpoints + the refresh flow.
     //   mode: 'accept' (any bearer ok) | 'reject-until-refresh' | 'reject-always'
     //   refreshMode: 'ok' | 'unauthenticated' (401 → sign out) | 'unavailable' (503 → keep working)
@@ -50,8 +56,8 @@ function defaultState() {
     signup: { mode: 'ok' }, // 'ok' → {}; 'exists' → 409-ish validation
     // internal
     _refreshed: false,
-    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, translate: 0, signout: 0 },
-    received: { cards: [], bulk: [], profilePatch: [] },
+    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0, translate: 0, signout: 0 },
+    received: { cards: [], bulk: [], profilePatch: [], reviews: [] },
   }
 }
 let state = defaultState()
@@ -99,6 +105,9 @@ const server = createServer(async (req, res) => {
       // (e.g. the bulk limit backstop capped the account) without the alarm-driven
       // down-sync hydrate, which isn't observable in an e2e window.
       cardIds: state.cards.map((c) => c.id),
+      // The full stored rows too, so a test can assert SERVER-side field outcomes —
+      // e.g. that an older rating did not overwrite a newer stored schedule (AC-92).
+      cards: state.cards,
     })
   if (pathname === '/__test/reset' && method === 'POST') {
     state = defaultState()
@@ -198,6 +207,25 @@ const server = createServer(async (req, res) => {
     const card = await readBody(req)
     state.received.cards.push(card)
     if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+    return sendJson(res, 200, { ok: true })
+  }
+  // POST /cards/:id/review — one rating (Epic 12, DD-24). The 'ok' path mirrors the
+  // real repository's CONDITIONAL update, so the last-write-wins behaviour the client
+  // relies on is actually exercised here rather than assumed.
+  if (pathname.startsWith('/cards/') && pathname.endsWith('/review') && method === 'POST') {
+    state.counts.cardsReview++
+    const id = decodeURIComponent(pathname.slice('/cards/'.length, -'/review'.length))
+    const body = await readBody(req)
+    state.received.reviews.push({ id, ...body })
+    if (state.cardsReview.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    if (state.cardsReview.mode === 'network') return req.socket.destroy()
+    if (state.cardsReview.mode === 'not-found') return apiError(res, 404, 'not_found')
+    const card = state.cards.find((c) => c.id === id)
+    // Zero rows affected is a SUCCESS: either the card is gone, or the stored rating
+    // is newer and already won.
+    if (card && (!card.srs_reviewed_at || card.srs_reviewed_at < body.srs_reviewed_at)) {
+      Object.assign(card, body)
+    }
     return sendJson(res, 200, { ok: true })
   }
   if (pathname.startsWith('/cards/') && method === 'DELETE') {

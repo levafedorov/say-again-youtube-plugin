@@ -37,6 +37,7 @@ const stubCardsService = {
   create: vi.fn(async () => {}),
   bulkCreate: vi.fn(async () => {}),
   delete: vi.fn(async () => {}),
+  review: vi.fn(async () => {}),
 }
 
 // Stub ProfilesService — not under test in this file (AC14, grown AppDeps).

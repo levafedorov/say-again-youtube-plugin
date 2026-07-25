@@ -140,7 +140,15 @@ async function runSync() {
   }
   if (syncRequestedDuringPass) {
     syncRequestedDuringPass = false
-    void runSync()
+    // Only chase it if there is actually queued work. Running unconditionally would
+    // fire an extra authenticated pass for a request that the finished pass already
+    // covered — extra network, and an extra refresh attempt on an expiring session.
+    void outboxRepo
+      .getAll()
+      .then((ops) => {
+        if (ops.length > 0) return runSync()
+      })
+      .catch((err) => console.error('[SayAgain] trailing sync check failed', err))
   }
 }
 

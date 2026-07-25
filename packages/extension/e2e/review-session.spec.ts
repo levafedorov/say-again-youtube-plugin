@@ -1,14 +1,15 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { seedCards, makeCard, makeCards, makeDueCards, readCards, seedSettings, selectCaption } from './helpers'
+import { configureBackend, seedCards, makeCard, makeCards, makeDueCards, readCards, seedSettings, selectCaption } from './helpers'
 
 // Story 12.2 — the review session (SRS §4.17; AC-16, AC-17, AC-41, AC-43, AC-89,
 // AC-90, AC-91, AC-94). Runs entirely over locally seeded cards: the session works
 // with no account and no network, which is exactly the point (UN-25).
 //
-// No player here — the review card's embedded player is story 12.4, so every card in
-// these specs renders on the text-only floor. The session must be fully usable that
-// way, which is why 12.2 was scoped to work without it.
+// Since story 12.4 the card carries a player (driven by the harness's stub relay), so
+// these specs run with one. The text-only floor is still asserted here — provoked via
+// `reviewPlayer: { mode: 'error' }` — because the session must stay fully usable when
+// playback is impossible, which is why 12.2 was scoped to work without a player at all.
 
 const FIXTURE = 'youtube-watch-player-cards'
 
@@ -132,7 +133,10 @@ test.describe('review session — the card (12.2)', () => {
     await expect(page.getByTestId('review-rate-easy')).toContainText('4d')
   })
 
-  test('with no player the card falls back to text only and still works (AC-18)', async ({ openWatch, context }) => {
+  test('with no player the card falls back to text only and still works (AC-18)', async ({ openWatch, context, request }) => {
+    // Story 12.4 gave the card a player, so the floor now has to be provoked: the relay
+    // reports the video cannot be embedded. Reveal and rating must be unaffected.
+    await configureBackend(request, { reviewPlayer: { mode: 'error' } })
     await seedCards(context, makeDueCards(1))
     const page = await openWatch(FIXTURE)
     await openPanel(page)

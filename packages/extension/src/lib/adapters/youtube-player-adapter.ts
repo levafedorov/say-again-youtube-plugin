@@ -211,6 +211,13 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
       },
       getTime: () => this.getCurrentTime(),
       seek: (to) => void this.seekTo(to),
+      // Arrive PAUSED and let whoever opens the card start playback: otherwise the saved
+      // moment plays as we land, and again a beat later when the card replays it.
+      // Pausing once, after a completed seek, is safe — the earlier attempt that wedged
+      // the player pinned it repeatedly WHILE the media was still loading (DD-23).
+      hold: () => void this.pause(),
+      isPlaying: () => !this.isPaused(),
+      release: () => void this.play(),
     })
   }
 

@@ -64,7 +64,7 @@ export interface LandOnMomentOptions {
   hold: () => void
   /** True while playback is running. */
   isPlaying: () => boolean
-  /** Start playback — the safety valve if nothing takes the hold over. */
+  /** Start playback — the safety valve, used only if playback never started at all. */
   release: () => void
   pollMs?: number
   timeoutMs?: number
@@ -125,9 +125,26 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
     // Safety: whoever opens the card starts playback. If nothing does — the card was
     // dismissed, its record expired, the app failed to mount — hand playback back
     // rather than leave the user on a frozen frame.
+    //
+    // What the safety must NOT do is judge by whether the video happens to be playing
+    // when the deadline arrives. The card's replay plays the phrase and then PAUSES at
+    // its end by design, so a deadline landing in that pause reads as "nobody took the
+    // hold" and restarts the video underneath the user — reported by Lev: "вконце
+    // проигрывания фразы происходит пауза пару секунд и потом проигрывание идёт дальше".
+    // So we latch the fact that playback ever started at all; a deliberate pause after
+    // that is the card's business, not ours.
+    let claimed = false
+    poll = setInterval(() => {
+      if (!isPlaying()) return
+      claimed = true
+      if (poll !== null) clearInterval(poll)
+      poll = null
+    }, pollMs)
     timer = setTimeout(() => {
+      if (poll !== null) clearInterval(poll)
+      poll = null
       timer = null
-      if (!isPlaying()) release()
+      if (!claimed) release()
     }, holdMs)
   }
 

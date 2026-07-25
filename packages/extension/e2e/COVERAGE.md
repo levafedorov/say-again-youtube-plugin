@@ -22,7 +22,8 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | Helper | What it does |
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
-| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
+| `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
@@ -357,6 +358,25 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 | `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
 | `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
+### Story 12.2 — the review session — `review-session.spec.ts`
+| Test | Verifies |
+|---|---|
+| entry › the header shows a review button badged with the due count | The launcher exists in the cards-panel header and its badge carries the number due (AC-89). |
+| entry › the review sheet opens INSIDE the cards panel | The sheet's box is contained by the panel's — never a full-page takeover (AC-89). |
+| entry › with nothing due there is no badge and the sheet says "all caught up" | Zero due → no badge, the all-caught-up state, and no way to start an empty session (AC-89). |
+| entry › the size stepper is clamped to the number of cards due | Default 20 capped by the 3 due; "More cards" disabled at the ceiling, "Fewer cards" disabled at 1 (AC-41). |
+| entry › Start begins a session of exactly the chosen size | Stepping 5 → 3 then Start gives "1 / 3" (AC-41). |
+| card › before reveal the card hides the phrase, translation and video title | Only the media half, the hint, Show answer and the progress line (AC-90). |
+| card › Show answer reveals phrase, translation, source and four graded buttons | Reveal shows all four, each labelled with the interval it produces (`<1m` / `8m` / `1d` / `4d`) (AC-90, DD-23). |
+| card › with no player the card falls back to text only and still works | The text-only floor: reveal and rating unaffected (AC-18). Story 12.4 adds the player. |
+| card › rating writes the new schedule onto the card and advances | `local:cards` shows the rated card moved a day out with `srs_reps` 1; progress advances (AC-17). |
+| card › Again brings the same card back before the session ends | The card returns after the others, without lengthening the session (AC-17). |
+| ending › ending the session early keeps the ratings already given | Abort → panel back, the one rated card keeps its new schedule (AC-94). |
+| ending › finishing shows how many cards were reviewed and the rating breakdown | Summary count + per-rating tallies (AC-43). |
+| ending › the badge drops as cards leave the due queue | After reviewing everything the badge is gone. |
+| reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-91). Regression guard for a frozen "now". |
+| reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-89). |
+
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
@@ -381,3 +401,10 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   be driven from Playwright (WXT patches history in the isolated world — same reason
   `navigation.spec.ts` uses full navigations). Verified manually (open the home feed,
   click through Subscriptions / Search, watch the right-edge tab not blink).
+- **The review card's real playback** (12.4) — the embedded player is framed through
+  the backend relay page and streams from YouTube; the harness has neither. The specs
+  above therefore exercise the text-only floor, which is the behaviour that must hold
+  when playback is impossible anyway. Real embedding policy (a video whose owner
+  disabled embedding, an age-gated video, an ad inside the embed) and the browser's
+  real autoplay-with-sound policy stay manual — see
+  `docs/temp/review-embedded-player-feasibility.md`.

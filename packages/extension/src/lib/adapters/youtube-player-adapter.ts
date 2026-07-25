@@ -1,4 +1,5 @@
 import type { VideoPlayerAdapter, VideoInfo } from './video-player-adapter'
+import { landOnMoment } from '../navigation/land-on-moment'
 
 // This adapter is the ONLY module that knows YouTube's caption/player markup.
 // Every other module reaches this DOM through the VideoPlayerAdapter interface,
@@ -172,9 +173,45 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     // reliably tell the destination's media from an ad pod YouTube leaves unflagged,
     // and scrubbing into one fast-forwards the ad to its end, after which autoplay
     // carries the user off to an entirely different video (T-10, DD-23).
-    if (this.getPlayerRoot() && this.requestInPageNavigation(targetId, dest.toString())) return
+    // Which media is loaded RIGHT NOW, before we ask the router to move. The URL flips
+    // synchronously but the player keeps playing the old video for a moment, so this is
+    // what tells "the destination is loaded" from "we are still on the page we left".
+    const mediaBefore = this.getVideo()?.currentSrc ?? ''
+
+    if (this.getPlayerRoot() && this.requestInPageNavigation(targetId, dest.toString())) {
+      // The router lands on the destination at 0 and the DD-17 opener only places the
+      // position once the page has settled, so without this the user watches a second
+      // of the opening and is then yanked forward. Hold the new video quiet and seek at
+      // the first instant a seek can stick.
+      if (timestamp > 0) this.landOnMoment(targetId, timestamp, mediaBefore)
+      return
+    }
 
     window.location.href = dest.toString()
+  }
+
+  /** Arrive AT the saved moment rather than at the start and then jump (DD-23). */
+  private landOnMoment(videoId: string, timestamp: number, mediaBefore: string): void {
+    landOnMoment({
+      target: timestamp,
+      isAtDestination: () => this.getCurrentVideoId() === videoId,
+      isAdPlaying: () => this.isAdPlaying(),
+      media: () => {
+        const video = this.getVideo()
+        if (!video) return null
+        // The URL is not proof the player has moved: YouTube's router changes it
+        // synchronously and swaps the media a beat later. Seeking in that window scrubs
+        // the video the user just LEFT (observed live: a seek landing on the previous
+        // video's timeline). `currentSrc` is per-media, so a value that still matches
+        // the one captured before navigating means the swap has not happened yet.
+        if (!video.currentSrc || video.currentSrc === mediaBefore) return null
+        // readyState >= HAVE_METADATA. `duration` is NaN until then, so it is only
+        // meaningful once this is true — hence both travel together.
+        return { hasMetadata: video.readyState >= 1, duration: video.duration }
+      },
+      getTime: () => this.getCurrentTime(),
+      seek: (to) => void this.seekTo(to),
+    })
   }
 
   /**

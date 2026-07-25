@@ -1709,3 +1709,30 @@ moment (AC-90, DD-23).
 **Given** I press Play on a card from a page with no video open (the dashboard deck),
 **Then** the destination page is loaded normally, because only a real page load makes
 YouTube apply the saved moment from the address (AC-90, AC-83, DD-23).
+
+### Story 11.4: The Deck Jump Begins At The Saved Moment
+
+As a language learner,
+I want the destination video to start at my saved moment,
+So that a deck jump lands me where I saved instead of showing me the opening first.
+
+> Reported by Lev after Story 11.3: "когда я нажимаю на карточку в колоде... видео
+> начинает играть с самого начала а потом переносит меня на место сохранения." Removing
+> the reload exposed this: YouTube starts every video at 0, and the DD-17 opener only
+> places the position once the whole page has settled.
+
+**Acceptance Criteria:**
+
+**Given** I press Play on a saved card for another video from a watch page,
+**When** the destination appears,
+**Then** it begins at my saved moment — I do not watch its opening and get pulled
+forward afterwards (AC-90, DD-23).
+
+**Given** the destination shows a pre-roll ad first,
+**When** the ad plays,
+**Then** the ad is neither scrubbed nor interrupted, and the video still begins at my
+moment once the ad ends (AC-90, AC-87, DD-21).
+
+**Given** the destination is already playing past its opening — because I started
+watching, or the moment was already placed,
+**Then** the position is left alone: nothing yanks playback out from under me (AC-90).

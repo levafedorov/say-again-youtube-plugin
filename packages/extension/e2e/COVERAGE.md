@@ -377,6 +377,20 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 | reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-91). Regression guard for a frozen "now". |
 | reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-89). |
 
+### Story 12.3 — rating sync & last-write-wins — `review-sync.spec.ts`
+| Test | Verifies |
+|---|---|
+| a rating given while signed in reaches the backend | `POST /cards/:id/review` receives the card id and the new state (FR38). |
+| ratings given with no network are delivered once it returns, none lost | Three ratings with the socket destroyed stay correct locally, then all three reach the backend after `cardsReview` flips to `ok` (AC-91). |
+| an older rating loses to a newer stored one, and still succeeds | The stored (newer) schedule is untouched and the request answers 200 — the conflict is resolved, not retried (AC-92). |
+| a hydrate does not overwrite a newer local rating | With the cloud copy left unreviewed, a hydrate keeps this device's newer schedule (AC-92, DD-24). |
+| rating a card on a full free account is accepted | `cardsPost` in `limit` mode; the review still lands — a rating is not a save (FR38). |
+| a rating for a card the cloud no longer has is dropped | A 404 dequeues the op instead of wedging the outbox (DD-24). |
+
+**Fake-backend control (`/__test/config`)**: `cardsReview: { mode }` — `ok` (applies the same conditional last-write-wins rule as the real repository) | `unavailable` (503) | `network` (socket destroyed) | `not-found` (404). `/__test/state` additionally exposes `counts.cardsReview`, `received.reviews` and the full `cards` rows.
+
+**Note for anyone extending `review-sync.spec.ts`**: for a signed-in user the cloud is authoritative for *which* cards exist, and the first-sign-in merge bulk-uploads whatever is in local storage. So each spec seeds the same cards on both sides, and "a card the cloud does not have" is not a state these specs can construct.
+
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:

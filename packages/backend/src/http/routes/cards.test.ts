@@ -50,6 +50,7 @@ function makeCardsService(overrides: Partial<CardsService> = {}): CardsService {
     create: vi.fn(async () => {}),
     bulkCreate: vi.fn(async () => {}),
     delete: vi.fn(async () => {}),
+    review: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -342,5 +343,62 @@ describe('Error shape contract (AC9)', () => {
     const body = await res.json()
     expect(Object.keys(body)).toEqual(['error'])
     expect(Object.keys(body.error).sort()).toEqual(['code', 'message'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-24): POST /cards/:id/review
+// ---------------------------------------------------------------------------
+
+const REVIEW_BODY = {
+  srs_due_at: '2026-08-01T00:00:00.000Z',
+  srs_interval_days: 4,
+  srs_ease: 2.5,
+  srs_reps: 1,
+  srs_reviewed_at: '2026-07-25T12:00:00.000Z',
+}
+
+describe('POST /cards/:id/review (Epic 12)', () => {
+  it('records the rating for the AUTHED user, never a user id from the body', async () => {
+    const service = makeCardsService()
+    const app = buildApp(service)
+    const res = await app.request('/cards/card-1/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...REVIEW_BODY, user_id: 'someone-else' }),
+    })
+    expect(res.status).toBe(200)
+    expect(service.review).toHaveBeenCalledWith('user-uuid-123', 'card-1', REVIEW_BODY)
+  })
+
+  it('requires authentication', async () => {
+    const app = buildApp(makeCardsService(), unauthorizedMiddleware)
+    const res = await app.request('/cards/card-1/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(REVIEW_BODY),
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it('rejects a body with no rating timestamp — it could not be ordered', async () => {
+    const service = makeCardsService()
+    const app = buildApp(service)
+    const { srs_reviewed_at: _omit, ...withoutStamp } = REVIEW_BODY
+    const res = await app.request('/cards/card-1/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withoutStamp),
+    })
+    expect(res.status).toBe(400)
+    expect(service.review).not.toHaveBeenCalled()
+  })
+
+  it('does not collide with DELETE /cards/:id', async () => {
+    const service = makeCardsService()
+    const app = buildApp(service)
+    await app.request('/cards/card-1', { method: 'DELETE' })
+    expect(service.delete).toHaveBeenCalledWith('user-uuid-123', 'card-1')
+    expect(service.review).not.toHaveBeenCalled()
   })
 })

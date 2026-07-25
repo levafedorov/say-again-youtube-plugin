@@ -47,6 +47,7 @@ function makeRepo(overrides: Partial<CardsRepository> = {}): CardsRepository {
     // not present) so the pre-4.2 tests below exercise the create path unchanged.
     countByUser: vi.fn(async () => 0),
     existsForUser: vi.fn(async () => false),
+    applyReview: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -327,5 +328,57 @@ describe('CardsService.delete', () => {
     await expect(service.delete('user-123', 'card-id-abc')).rejects.toMatchObject({
       code: 'service_unavailable',
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-24, FR38): review() — rating an existing card is not a save.
+// ---------------------------------------------------------------------------
+
+const REVIEW_STATE = {
+  srs_due_at: '2026-08-01T00:00:00.000Z',
+  srs_interval_days: 4,
+  srs_ease: 2.5,
+  srs_reps: 1,
+  srs_reviewed_at: '2026-07-25T12:00:00.000Z',
+}
+
+describe('CardsService.review (Epic 12)', () => {
+  it('records the rating for the calling user', async () => {
+    const repo = makeRepo()
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    await service.review('user-1', 'card-1', REVIEW_STATE)
+    expect(repo.applyReview).toHaveBeenCalledWith('user-1', 'card-1', REVIEW_STATE)
+  })
+
+  it('never runs the card-limit precheck — a full free account can still review', async () => {
+    const profiles = makeProfilesService(100)
+    const repo = makeRepo({ countByUser: vi.fn(async () => 100) })
+    const service = createCardsService({ repository: repo, profilesService: profiles })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).resolves.toBeUndefined()
+    expect(repo.countByUser).not.toHaveBeenCalled()
+  })
+
+  it('maps a store failure to service_unavailable', async () => {
+    const repo = makeRepo({
+      applyReview: vi.fn(async () => {
+        throw new Error('pg down')
+      }),
+    })
+    const service = createCardsService({
+      repository: repo,
+      profilesService: makeProfilesService(),
+      logger: { error: vi.fn() },
+    })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+
+  it('treats "no such card" as success — a deleted card must not wedge the outbox', async () => {
+    // The repository's conditional UPDATE simply affects zero rows; it does not throw.
+    const repo = makeRepo({ applyReview: vi.fn(async () => {}) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    await expect(service.review('user-1', 'missing', REVIEW_STATE)).resolves.toBeUndefined()
   })
 })

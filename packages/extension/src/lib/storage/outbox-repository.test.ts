@@ -129,7 +129,7 @@ describe('dequeue — content-matched removal (create race safety)', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Epic 12 (DD-24): the `review` op — a rating is not a re-create.
+// Epic 12 (DD-26): the `review` op — a rating is not a re-create.
 // ---------------------------------------------------------------------------
 
 const stateAt = (iso: string, over: Partial<SrsState> = {}): SrsState => ({

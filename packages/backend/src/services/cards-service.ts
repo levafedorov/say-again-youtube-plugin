@@ -144,7 +144,7 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
 
     async review(userId, id, state) {
       // Deliberately NO limit precheck: rating an existing card creates nothing, so
-      // a full free account must still be able to review (FR38). A card that is gone
+      // a full free account must still be able to review (FR40). A card that is gone
       // (or a rating older than the stored one) updates zero rows — that is success,
       // not `not_found`: throwing would wedge the op in the client's outbox forever.
       try {

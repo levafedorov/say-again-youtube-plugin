@@ -190,4 +190,4 @@ Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53)
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — loop and repeat ship as plain buttons only (T-53)
 
-*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 9. Spaced repetition review and session controls (UN-10, UN-23, UN-25) left it on 2026-07-24 — now in scope as SRS §4.17 and Epic 12. Review **statistics** (UN-24), export (UN-11) and the library page (UN-05b) stay deferred, and so does a configurable daily review limit (T-62).)*
+*(The dashboard (T-50) and light/dark theme switching (T-51) left this list on 2026-07-23 — they are now in scope as UN-60 / UN-61 and Epic 9. Spaced repetition review and session controls (UN-10, UN-23, UN-25) left it on 2026-07-24 — now in scope as SRS §4.17 and Epic 12. Review **statistics** (UN-24), export (UN-11) and the library page (UN-05b) stay deferred, and so does a configurable daily review limit (T-63).)*

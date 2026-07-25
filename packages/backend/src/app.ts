@@ -71,7 +71,7 @@ export function createApp(deps: AppDeps): Hono {
     if (c.req.path === '/webhooks/stripe') return next()
     return globalBodyLimit(c, next)
   })
-  // The review player relay (Epic 12, DD-25): a static, unauthenticated page mounted at
+  // The review player relay (Epic 12, DD-27): a static, unauthenticated page mounted at
   // the root so its URL is stable and cache-friendly. It exists only because YouTube
   // refuses its own embed inside youtube.com / chrome-extension:// documents (A-21).
   app.route('/', createReviewPlayerRoute())

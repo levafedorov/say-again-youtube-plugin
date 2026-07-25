@@ -114,7 +114,7 @@ async function runSync() {
       postReview: (_token, id, state) =>
         runAuthorized(authedRequestDeps, (token) => postReview(apiDeps, token, id, state)),
       listCards: (_token) => runAuthorized(authedRequestDeps, (token) => listCards(apiDeps, token)),
-      // Epic 12 (DD-24): a MERGE, not a blind replace. The cloud still decides which
+      // Epic 12 (DD-26): a MERGE, not a blind replace. The cloud still decides which
       // cards exist and every non-SRS field, but a card whose local rating is newer
       // keeps its local schedule — otherwise a rating given while the outbox was
       // draining would be rolled back by the very next hydrate.

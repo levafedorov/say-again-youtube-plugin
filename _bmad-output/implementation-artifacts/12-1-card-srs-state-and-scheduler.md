@@ -30,7 +30,7 @@ so that the extension knows what to show me and when, on this device and in my a
 
 ## Acceptance Criteria
 
-**From the spec:** FR33; AC-17; A-19, A-20; DD-22, DD-23 (and the parts of DD-24 that are pure —
+**From the spec:** FR35; AC-17; A-19, A-20; DD-24, DD-25 (and the parts of DD-26 that are pure —
 the `review` outbox op and the hydration merge function); SRS §4.17 "Scheduling state".
 Epic breakdown: `epics.md` Story 12.1.
 
@@ -88,7 +88,7 @@ Epic breakdown: `epics.md` Story 12.1.
   op type, the coalescing and the pure merge function so both can be built without waiting on
   each other; nothing here sends anything.
 - **No player.** The relay page and the embedded player are 12.4.
-- **No statistics, no export, no daily-limit setting** (T-8, T-62).
+- **No statistics, no export, no daily-limit setting** (T-8, T-63).
 
 ### Why the fields are optional in the schema
 
@@ -101,7 +101,7 @@ extension second. "Optional in the schema" never leaks into the code: every cons
 
 Retry bookkeeping is machinery and lives in its own local item. A review schedule is the learner's
 own data, must survive sync, and makes the due queue a plain filter over the card list the extension
-already holds — which is what makes the queue correct offline for free (DD-22).
+already holds — which is what makes the queue correct offline for free (DD-24).
 
 ### Database
 

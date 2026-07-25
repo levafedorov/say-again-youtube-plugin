@@ -30,7 +30,7 @@ const card: StoredCard = {
   srs_reviewed_at: null,
 }
 
-describe('recordReview (DD-24, FR38)', () => {
+describe('recordReview (DD-26, FR40)', () => {
   beforeEach(() => {
     repo.update.mockClear()
     outbox.enqueue.mockClear()

@@ -28,7 +28,7 @@ so that one session can mix cards from different videos without ever reloading m
 
 ## Acceptance Criteria
 
-**From the spec:** FR37; AC-16 (the playback half), AC-18, AC-93; DD-25; A-21; UX-DR-22;
+**From the spec:** FR39; AC-16 (the playback half), AC-18, AC-95; DD-27; A-21; UX-DR-22;
 SRS §4.17 "The card"; dd.md §5.3 (the relay route). Epic breakdown: `epics.md` Story 12.4.
 
 ### Story-local clarifications (AC 12.4.n)
@@ -67,7 +67,7 @@ SRS §4.17 "The card"; dd.md §5.3 (the relay route). Epic breakdown: `epics.md`
       "Playing the moment" chip, replay and loop, and the `unavailable` emit.
 - [x] `components/redesign/ReviewSheet.vue` — the `mediaAvailable` gate (AC 12.4.3).
 - [x] `content/App.vue` — fills the media slot, resets the verdict per card, and pauses the
-      host page's own video for the duration of a session (AC-93). `DashboardApp.vue` does
+      host page's own video for the duration of a session (AC-95). `DashboardApp.vue` does
       the same minus the pause (no player there).
 - [x] `lib/config.ts` + `wxt.config.ts` — `REVIEW_RELAY_URL`, with the e2e override.
 - [x] `e2e/fake-backend/server.mjs` — a stub relay speaking the same protocol, with
@@ -92,7 +92,7 @@ SRS §4.17 "The card"; dd.md §5.3 (the relay route). Epic breakdown: `epics.md`
 - **No scheduler, session or sync change** (12.1–12.3).
 - **No real-YouTube test.** The harness drives a stub relay; YouTube's own behaviour stays
   manual/canary, as the feasibility note records.
-- **No cram mode, no statistics, no library page** (T-8, T-62).
+- **No cram mode, no statistics, no library page** (T-8, T-63).
 
 ### The mixed-content lesson
 

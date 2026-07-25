@@ -162,7 +162,7 @@ describe('runSyncPass — limit_reached backstop (Story 4.2, AC6 — align-on-40
 })
 
 // ---------------------------------------------------------------------------
-// Epic 12 (DD-24, FR38): the `review` op in the flush loop.
+// Epic 12 (DD-26, FR40): the `review` op in the flush loop.
 // ---------------------------------------------------------------------------
 
 const REVIEW_STATE = {

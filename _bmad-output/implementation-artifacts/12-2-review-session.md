@@ -27,8 +27,8 @@ so that I actually remember the phrases I saved instead of just collecting them.
 
 ## Acceptance Criteria
 
-**From the spec:** FR34, FR35, FR36; AC-16, AC-41, AC-43, AC-89, AC-90, AC-94; AC-17 (the
-UI half — the scheduling half is 12.1); AC-91 (the "saved now is due now" half); NFR20;
+**From the spec:** FR36, FR37, FR38; AC-16, AC-41, AC-43, AC-91, AC-92, AC-96; AC-17 (the
+UI half — the scheduling half is 12.1); AC-93 (the "saved now is due now" half); NFR20;
 UX-DR-21, UX-DR-22; SRS §4.17. Epic breakdown: `epics.md` Story 12.2.
 
 ### Story-local clarifications (AC 12.2.n)
@@ -47,7 +47,7 @@ UX-DR-21, UX-DR-22; SRS §4.17. Epic breakdown: `epics.md` Story 12.2.
 - **AC 12.2.5** — The badge shows `99+` above 99. A three-digit badge shifts the header, and
   past 99 the exact number is not actionable.
 - **AC 12.2.6** — The review store is **not persisted**. A reload aborts the session; every
-  rating already given is already durable on the cards (DD-24), so there is nothing to restore.
+  rating already given is already durable on the cards (DD-26), so there is nothing to restore.
 - **AC 12.2.7** — The "now" behind the due calculation advances (a 30 s tick, plus a fresh
   stamp when the sheet opens). A frozen "now" — the bug the e2e caught — leaves a card saved
   after mount permanently missing from the badge.
@@ -63,7 +63,7 @@ UX-DR-21, UX-DR-22; SRS §4.17. Epic breakdown: `epics.md` Story 12.2.
 - [x] `components/redesign/CardsPanel.vue` — the header launcher, its badge, and the
       `openReview` emit. Presentational-only rule preserved (props in, emits out).
 - [x] `content/App.vue` + `DashboardApp.vue` — mount the sheet inside the panel's own fixed
-      container so it is bounded by the panel (AC-89); wire the due count and the handlers.
+      container so it is bounded by the panel (AC-91); wire the due count and the handlers.
 - [x] Unit tests: `review-queue.test.ts` (14), `stores/review.test.ts` (16).
 - [x] `e2e/review-session.spec.ts` — 15 specs across entry, the card, ending, and reach.
 - [x] `e2e/COVERAGE.md` — the new story section, the `seedCards` v2 note, `makeDueCards`, and
@@ -81,7 +81,7 @@ UX-DR-21, UX-DR-22; SRS §4.17. Epic breakdown: `epics.md` Story 12.2.
 - **No network.** Nothing here sends a rating; it calls 12.1's `recordReview`, which writes
   locally and queues. The endpoint, the flush and the hydration merge are 12.3.
 - **No new spec ids**, no schema change, no backend change, no migration.
-- **No statistics, no daily-limit setting, no cram mode** (T-8, T-62).
+- **No statistics, no daily-limit setting, no cram mode** (T-8, T-63).
 
 ### A real bug the e2e caught
 
@@ -94,7 +94,7 @@ recording because the unit tests could not have found it: they pass "now" in exp
 ### Where the sheet lives
 
 Inside `.cardsSlide` — the same fixed container the panel fills — as an absolutely positioned
-overlay. That is what makes "inside the panel's bounds" (AC-89) true by construction rather
+overlay. That is what makes "inside the panel's bounds" (AC-91) true by construction rather
 than by matching numbers, and it keeps `CardsPanel.vue` presentational (no sheet inside it).
 It inherits the panel's `data-sa-theme`, so the sheet follows YouTube's theme like the panel.
 

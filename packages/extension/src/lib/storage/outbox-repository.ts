@@ -7,7 +7,7 @@ import { fromSrsState, type Card, type SrsState } from '@say-again/shared'
 export type OutboxOp =
   | { kind: 'create'; card: Card }
   | { kind: 'delete'; id: string }
-  // Epic 12 (DD-24): a rating is its own op, NOT a re-create — `POST /cards` runs
+  // Epic 12 (DD-26): a rating is its own op, NOT a re-create — `POST /cards` runs
   // the free-tier limit backstop and overwrites unconditionally, which is exactly
   // the wrong semantics for a rating.
   | { kind: 'review'; id: string; state: SrsState }
@@ -25,7 +25,7 @@ export function coalesce(ops: OutboxOp[], newOp: OutboxOp): OutboxOp[] {
     )
     // A delete also cancels any pending rating for that card — rating a card we are
     // about to delete must not resurrect it, and the server would answer "zero rows"
-    // anyway (DD-24).
+    // anyway (DD-26).
     const withoutReviews = ops.filter((op) => !(op.kind === 'review' && op.id === newOp.id))
     if (hasPendingCreate) {
       // AC4: create + delete of same id cancel each other — send nothing.

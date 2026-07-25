@@ -48,7 +48,7 @@
           @sign-out="accountActions.signOut"
         />
 
-        <!-- The review sheet renders INSIDE the panel's bounds (AC-89) — absolutely
+        <!-- The review sheet renders INSIDE the panel's bounds (AC-91) — absolutely
              positioned over the same fixed container, never a full-page surface. -->
         <ReviewSheet
           v-if="reviewStore.open"
@@ -365,7 +365,7 @@ async function onReviewRate(rating: Rating) {
 
 
 // ---- Epic 12 (Story 12.4): the review card's own player ---------------------------
-// The player is OFFERED, never assumed (DD-25): the moment the relay or the embed says
+// The player is OFFERED, never assumed (DD-27): the moment the relay or the embed says
 // it cannot play, the card drops to text only and the session carries on.
 const reviewPlayerFailed = ref(false)
 

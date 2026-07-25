@@ -1,4 +1,4 @@
-// The review card's player bridge (Epic 12, DD-25, FR37, A-21).
+// The review card's player bridge (Epic 12, DD-27, FR39, A-21).
 //
 // The card frames the backend's relay page; this module is the extension half of the
 // conversation with it. It never talks to YouTube directly — it cannot: YouTube refuses

@@ -159,8 +159,8 @@ The extension stops fighting YouTube's own timing: its surfaces appear only afte
 **Requirements covered:** UN-62, UN-63; UX-DR-19, UX-DR-20; DD-20, DD-21; SRS §4.16; FR31, FR32; AC-84, AC-85, AC-86, AC-87, AC-88; T-60. Extends DD-17 (ad/hydration resilience) from the single deck-replay case to a general boundary.
 
 ### Epic 12: Spaced Repetition Review
-The saved cards become a learning loop. Every card carries its own review schedule, and a session launched from the cards panel plays each card's moment, asks the learner to recall it, and reschedules it from their answer. Scope is the **session only** — statistics, export and the library page stay deferred (T-8, T-62). The scheduling algorithm is SM-2 behind a swappable interface (DD-23, T-61) so FSRS can replace it later without a destructive migration.
-**Requirements covered:** UN-10, UN-23, UN-25, UN-64; UX-DR-21, UX-DR-22; DD-22, DD-23, DD-24, DD-25; SRS §4.17; FR33, FR34, FR35, FR36, FR37, FR38; NFR20; A-19, A-20, A-21; AC-16, AC-17, AC-18, AC-41, AC-43, AC-89, AC-90, AC-91, AC-92, AC-93, AC-94; T-61, T-62, T-63, T-64; CON-05.
+The saved cards become a learning loop. Every card carries its own review schedule, and a session launched from the cards panel plays each card's moment, asks the learner to recall it, and reschedules it from their answer. Scope is the **session only** — statistics, export and the library page stay deferred (T-8, T-63). The scheduling algorithm is SM-2 behind a swappable interface (DD-25, T-62) so FSRS can replace it later without a destructive migration.
+**Requirements covered:** UN-10, UN-23, UN-25, UN-64; UX-DR-21, UX-DR-22; DD-24, DD-25, DD-26, DD-27; SRS §4.17; FR35, FR36, FR37, FR38, FR39, FR40; NFR20; A-19, A-20, A-21; AC-16, AC-17, AC-18, AC-41, AC-43, AC-91, AC-92, AC-93, AC-94, AC-95, AC-96; T-62, T-63, T-64, T-65; CON-05.
 
 *(No Epic 11 — that number is held by an unrelated native-navigation track that has not been broken down yet.)*
 
@@ -1627,13 +1627,13 @@ So that a card opened from the deck on the new video appears once and stays, ins
 
 ## Epic 12: Spaced Repetition Review
 
-> Adds the first new columns to `cards` since Epic 3 and the first **conditional** cloud write (DD-24).
+> Adds the first new columns to `cards` since Epic 3 and the first **conditional** cloud write (DD-26).
 > Story 12.1 lands the contract, the algorithm and the storage/DB shape with no UI; 12.2 (the session,
 > over the local cards) and 12.3 (rating sync + conflict resolution) both branch off it and run **in
 > parallel** on disjoint surfaces; 12.4 adds the embedded player last. The player design is settled by
 > `docs/temp/review-embedded-player-feasibility.md`: YouTube refuses its embed when the parent document
 > is youtube.com itself or a `chrome-extension://` page, so the card frames a **backend-served relay
-> page** (DD-25). Story 12.2 is deliberately built to work with no player at all, so the fallback —
+> page** (DD-27). Story 12.2 is deliberately built to work with no player at all, so the fallback —
 > text-only cards — costs nothing but reach.
 
 ### Story 12.1: Card SRS State & the Swappable Scheduler
@@ -1646,19 +1646,19 @@ So that the extension knows what to show me and when, on this device and in my a
 
 **Given** a card saved by the current build,
 **When** it is written to local storage and uploaded,
-**Then** it carries `srs_due_at` (= its save moment), `srs_interval_days = 0`, `srs_ease = 2.5`, `srs_reps = 0` and `srs_reviewed_at = null`, in local storage and in the `cards` table alike (FR33, DD-22, A-20).
+**Then** it carries `srs_due_at` (= its save moment), `srs_interval_days = 0`, `srs_ease = 2.5`, `srs_reps = 0` and `srs_reviewed_at = null`, in local storage and in the `cards` table alike (FR35, DD-24, A-20).
 
 **Given** an extension that already holds cards from an earlier version,
 **When** it updates and reads the card list for the first time,
-**Then** the storage migration (v1 to v2) fills the five fields on every existing card without losing any other field, and every one of those cards is due immediately (FR33, NFR12).
+**Then** the storage migration (v1 to v2) fills the five fields on every existing card without losing any other field, and every one of those cards is due immediately (FR35, NFR12).
 
 **Given** a card and one of the four ratings,
 **When** the scheduler is asked for the next state,
-**Then** Again brings the card back within the same session and lowers the easiness factor; Hard grows the interval slowly; Good grows it as scheduled; Easy grows it faster than scheduled; the easiness factor never leaves the 1.3 to 2.5 range; and every rating writes a new due moment (AC-17, DD-23).
+**Then** Again brings the card back within the same session and lowers the easiness factor; Hard grows the interval slowly; Good grows it as scheduled; Easy grows it faster than scheduled; the easiness factor never leaves the 1.3 to 2.5 range; and every rating writes a new due moment (AC-17, DD-25).
 
 **Given** the review UI needs the four button captions,
 **When** it asks the scheduler for a preview,
-**Then** it receives the four resulting intervals and never computes a scheduling rule itself (A-19, DD-23).
+**Then** it receives the four resulting intervals and never computes a scheduling rule itself (A-19, DD-25).
 
 **Given** a client built before this story,
 **When** it posts a card with no SRS fields,
@@ -1674,32 +1674,32 @@ So that I actually remember the phrases I saved instead of just collecting them.
 
 **Given** cards are due,
 **When** I open the cards panel on a watch page or on the dashboard,
-**Then** the header shows a review icon with a badge carrying the due count, and pressing it opens a sheet **inside the panel's bounds** — not a full-page surface (AC-89, UX-DR-21).
+**Then** the header shows a review icon with a badge carrying the due count, and pressing it opens a sheet **inside the panel's bounds** — not a full-page surface (AC-91, UX-DR-21).
 
 **Given** nothing is due,
-**Then** the icon carries no badge and opens an "all caught up" state that names when the next card returns; there is no way to start an empty session (AC-89).
+**Then** the icon carries no badge and opens an "all caught up" state that names when the next card returns; there is no way to start an empty session (AC-91).
 
 **Given** the start screen with 12 cards due,
 **When** I use the stepper,
-**Then** the number is clamped to between 1 and 12, starts at the default session size (20, capped by the due count), and Start begins a session of exactly that many cards, taken oldest-due first (AC-41, AC-16, FR34).
+**Then** the number is clamped to between 1 and 12, starts at the default session size (20, capped by the due count), and Start begins a session of exactly that many cards, taken oldest-due first (AC-41, AC-16, FR36).
 
 **Given** a card is on screen and not yet revealed,
-**Then** I see only the media half, "Listen and try to understand it", "Show answer", the progress track and the position counter — no phrase, no translation, no video title (AC-90).
+**Then** I see only the media half, "Listen and try to understand it", "Show answer", the progress track and the position counter — no phrase, no translation, no video title (AC-92).
 
 **Given** I press "Show answer",
-**Then** the phrase, its stored translation, "video · timestamp" and the four rating buttons appear, each labelled with the interval that rating produces (AC-90, DD-23).
+**Then** the phrase, its stored translation, "video · timestamp" and the four rating buttons appear, each labelled with the interval that rating produces (AC-92, DD-25).
 
 **Given** I rate a card,
 **Then** its new schedule is written to the card immediately, the next card appears within 300 ms, and Again brings that same card back before the session ends (AC-17, NFR20).
 
 **Given** I have rated some cards and abort the session,
-**Then** the session ends, the ratings already given are kept, and the cards panel is back (AC-94).
+**Then** the session ends, the ratings already given are kept, and the cards panel is back (AC-96).
 
 **Given** I finish the last card of the session,
 **Then** a summary shows how many cards I reviewed and how many of each rating I gave (AC-43).
 
 **Given** I save a new card and open review straight afterwards,
-**Then** that card is already in the due queue (AC-91, FR34).
+**Then** that card is already in the due queue (AC-93, FR36).
 
 ### Story 12.3: Rating Sync & Last-Write-Wins
 
@@ -1711,26 +1711,26 @@ So that my schedule is one schedule and not one per browser.
 
 **Given** I am signed in and rate a card,
 **When** the network is available,
-**Then** the rating is delivered to the backend and the stored card's schedule matches what I saw on screen (FR38).
+**Then** the rating is delivered to the backend and the stored card's schedule matches what I saw on screen (FR40).
 
 **Given** I am offline and rate several cards,
 **When** connectivity returns,
-**Then** every rating is delivered automatically, with none lost and none applied twice (AC-91, NFR8).
+**Then** every rating is delivered automatically, with none lost and none applied twice (AC-93, NFR8).
 
 **Given** the same card was rated on another device more recently than on this one,
 **When** my older rating reaches the backend,
-**Then** the backend keeps the newer stored schedule and my request still succeeds (AC-92, DD-24).
+**Then** the backend keeps the newer stored schedule and my request still succeeds (AC-94, DD-26).
 
 **Given** I rated a card here and the cloud copy is older,
 **When** a hydration pass refreshes the local card list from the cloud,
-**Then** my newer schedule survives — the cloud copy does not overwrite it — while cards deleted in the cloud still disappear locally as before (AC-92, DD-24).
+**Then** my newer schedule survives — the cloud copy does not overwrite it — while cards deleted in the cloud still disappear locally as before (AC-94, DD-26).
 
 **Given** I rate a card and then delete it before the rating has been sent,
-**Then** nothing about that card is sent to the backend and the deletion still is (DD-24).
+**Then** nothing about that card is sent to the backend and the deletion still is (DD-26).
 
 **Given** a free account already holding 100 cards,
 **When** I rate a card,
-**Then** the rating is accepted — rating an existing card is not a save and never hits the card limit (FR38, AC-15 unaffected).
+**Then** the rating is accepted — rating an existing card is not a save and never hits the card limit (FR40, AC-15 unaffected).
 
 ### Story 12.4: The Review Card's Own Player
 
@@ -1738,20 +1738,20 @@ As a language learner,
 I want each review card to play its own moment right there in the panel,
 So that one session can mix cards from different videos without ever reloading my YouTube page.
 
-> The relay page (DD-25) is what makes this possible at all — see the feasibility note. If it is
+> The relay page (DD-27) is what makes this possible at all — see the feasibility note. If it is
 > unreachable, every criterion below falls through to the text-only floor rather than failing.
 
 **Acceptance Criteria:**
 
 **Given** a review card opens,
-**Then** its moment starts playing by itself in the card's own player, seeked to the saved timestamp, and I can replay or loop it before revealing (AC-16, FR37).
+**Then** its moment starts playing by itself in the card's own player, seeked to the saved timestamp, and I can replay or loop it before revealing (AC-16, FR39).
 
 **Given** the next card is from a different video,
 **When** I rate the current one,
-**Then** the next moment plays in the same card with no page navigation and no reload (AC-93, UN-64).
+**Then** the next moment plays in the same card with no page navigation and no reload (AC-95, UN-64).
 
 **Given** a session is running,
-**Then** the host page's own video is paused for its duration, so I never hear two soundtracks at once (AC-93).
+**Then** the host page's own video is paused for its duration, so I never hear two soundtracks at once (AC-95).
 
 **Given** the card's video is unavailable, refuses embedding, the relay or the player does not become ready in time, or I am offline,
-**Then** the card shows the phrase as text with a quiet "Video unavailable — text only" line, and reveal and rating still work exactly as before (AC-18, UX-DR-22, DD-25).
+**Then** the card shows the phrase as text with a quiet "Video unavailable — text only" line, and reveal and rating still work exactly as before (AC-18, UX-DR-22, DD-27).

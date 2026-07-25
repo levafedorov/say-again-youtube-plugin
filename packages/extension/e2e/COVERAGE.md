@@ -361,31 +361,31 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 ### Story 12.2 — the review session — `review-session.spec.ts`
 | Test | Verifies |
 |---|---|
-| entry › the header shows a review button badged with the due count | The launcher exists in the cards-panel header and its badge carries the number due (AC-89). |
-| entry › the review sheet opens INSIDE the cards panel | The sheet's box is contained by the panel's — never a full-page takeover (AC-89). |
-| entry › with nothing due there is no badge and the sheet says "all caught up" | Zero due → no badge, the all-caught-up state, and no way to start an empty session (AC-89). |
+| entry › the header shows a review button badged with the due count | The launcher exists in the cards-panel header and its badge carries the number due (AC-91). |
+| entry › the review sheet opens INSIDE the cards panel | The sheet's box is contained by the panel's — never a full-page takeover (AC-91). |
+| entry › with nothing due there is no badge and the sheet says "all caught up" | Zero due → no badge, the all-caught-up state, and no way to start an empty session (AC-91). |
 | entry › the size stepper is clamped to the number of cards due | Default 20 capped by the 3 due; "More cards" disabled at the ceiling, "Fewer cards" disabled at 1 (AC-41). |
 | entry › Start begins a session of exactly the chosen size | Stepping 5 → 3 then Start gives "1 / 3" (AC-41). |
-| card › before reveal the card hides the phrase, translation and video title | Only the media half, the hint, Show answer and the progress line (AC-90). |
-| card › Show answer reveals phrase, translation, source and four graded buttons | Reveal shows all four, each labelled with the interval it produces (`<1m` / `8m` / `1d` / `4d`) (AC-90, DD-23). |
+| card › before reveal the card hides the phrase, translation and video title | Only the media half, the hint, Show answer and the progress line (AC-92). |
+| card › Show answer reveals phrase, translation, source and four graded buttons | Reveal shows all four, each labelled with the interval it produces (`<1m` / `8m` / `1d` / `4d`) (AC-92, DD-25). |
 | card › with no player the card falls back to text only and still works | The text-only floor: reveal and rating unaffected (AC-18). Story 12.4 adds the player. |
 | card › rating writes the new schedule onto the card and advances | `local:cards` shows the rated card moved a day out with `srs_reps` 1; progress advances (AC-17). |
 | card › Again brings the same card back before the session ends | The card returns after the others, without lengthening the session (AC-17). |
-| ending › ending the session early keeps the ratings already given | Abort → panel back, the one rated card keeps its new schedule (AC-94). |
+| ending › ending the session early keeps the ratings already given | Abort → panel back, the one rated card keeps its new schedule (AC-96). |
 | ending › finishing shows how many cards were reviewed and the rating breakdown | Summary count + per-rating tallies (AC-43). |
 | ending › the badge drops as cards leave the due queue | After reviewing everything the badge is gone. |
-| reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-91). Regression guard for a frozen "now". |
-| reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-89). |
+| reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-93). Regression guard for a frozen "now". |
+| reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-91). |
 
 ### Story 12.3 — rating sync & last-write-wins — `review-sync.spec.ts`
 | Test | Verifies |
 |---|---|
-| a rating given while signed in reaches the backend | `POST /cards/:id/review` receives the card id and the new state (FR38). |
-| ratings given with no network are delivered once it returns, none lost | Three ratings with the socket destroyed stay correct locally, then all three reach the backend after `cardsReview` flips to `ok` (AC-91). |
-| an older rating loses to a newer stored one, and still succeeds | The stored (newer) schedule is untouched and the request answers 200 — the conflict is resolved, not retried (AC-92). |
-| a hydrate does not overwrite a newer local rating | With the cloud copy left unreviewed, a hydrate keeps this device's newer schedule (AC-92, DD-24). |
-| rating a card on a full free account is accepted | `cardsPost` in `limit` mode; the review still lands — a rating is not a save (FR38). |
-| a rating for a card the cloud no longer has is dropped | A 404 dequeues the op instead of wedging the outbox (DD-24). |
+| a rating given while signed in reaches the backend | `POST /cards/:id/review` receives the card id and the new state (FR40). |
+| ratings given with no network are delivered once it returns, none lost | Three ratings with the socket destroyed stay correct locally, then all three reach the backend after `cardsReview` flips to `ok` (AC-93). |
+| an older rating loses to a newer stored one, and still succeeds | The stored (newer) schedule is untouched and the request answers 200 — the conflict is resolved, not retried (AC-94). |
+| a hydrate does not overwrite a newer local rating | With the cloud copy left unreviewed, a hydrate keeps this device's newer schedule (AC-94, DD-26). |
+| rating a card on a full free account is accepted | `cardsPost` in `limit` mode; the review still lands — a rating is not a save (FR40). |
+| a rating for a card the cloud no longer has is dropped | A 404 dequeues the op instead of wedging the outbox (DD-26). |
 
 **Fake-backend control (`/__test/config`)**: `cardsReview: { mode }` — `ok` (applies the same conditional last-write-wins rule as the real repository) | `unavailable` (503) | `network` (socket destroyed) | `not-found` (404). `/__test/state` additionally exposes `counts.cardsReview`, `received.reviews` and the full `cards` rows.
 
@@ -394,13 +394,13 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 ### Story 12.4 — the review card's own player — `review-player.spec.ts`
 | Test | Verifies |
 |---|---|
-| the card loads its video and moment into the player | The relay is told the card's `videoId` and start second, and the "Playing the moment" chip appears (AC-16, FR37). |
-| the next card from a DIFFERENT video plays with no navigation and no reload | The relay switches video while `page.url()` is unchanged — the whole point of the relay (AC-93). |
-| the host page video is paused while a session runs | No two soundtracks at once (AC-93). |
-| Play again re-seeks the moment | The relay receives a seek back to the card's timestamp (FR37). |
+| the card loads its video and moment into the player | The relay is told the card's `videoId` and start second, and the "Playing the moment" chip appears (AC-16, FR39). |
+| the next card from a DIFFERENT video plays with no navigation and no reload | The relay switches video while `page.url()` is unchanged — the whole point of the relay (AC-95). |
+| the host page video is paused while a session runs | No two soundtracks at once (AC-95). |
+| Play again re-seeks the moment | The relay receives a seek back to the card's timestamp (FR39). |
 | a video the player refuses drops the card to text only | `reviewPlayer: 'error'` → the text-only floor, and reveal + rating still work (AC-18). |
 | a relay that never reports ready falls back once the timeout elapses | `reviewPlayer: 'never-ready'` → the readiness timeout decides (AC-18). |
-| an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-25). |
+| an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-27). |
 | one dead video does not condemn the next card | The verdict is per card, not per session. |
 
 **Harness notes.** The fake backend serves its own relay page driving a LOCAL stub, so no

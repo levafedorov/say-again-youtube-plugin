@@ -2,7 +2,7 @@ Updated: 2026-07-24
 
 # Review card's embedded player — Feasibility Spike
 
-**Question (Epic 12, DD-25 draft):** can a review card carry its **own** YouTube IFrame player, so a
+**Question (Epic 12, DD-27 draft):** can a review card carry its **own** YouTube IFrame player, so a
 review session can play cards from several different videos back-to-back without navigating or
 reloading the host YouTube page?
 
@@ -91,7 +91,7 @@ treated as "playback refused" by our fallback path, alongside the documented 101
 
 **Consequence:** bar 2 fails outright for every surface the extension can host by itself. Neither the
 in-page card nor a standalone extension page (the obvious plan-B "review opens in its own tab") can
-play a YouTube embed. *This kills the naive DD-25 and the naive fallback simultaneously.*
+play a YouTube embed. *This kills the naive DD-27 and the naive fallback simultaneously.*
 
 ---
 

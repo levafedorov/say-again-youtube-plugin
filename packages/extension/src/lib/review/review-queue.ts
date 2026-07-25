@@ -1,7 +1,7 @@
-// The due queue (FR34, SRS §4.17 "The queue").
+// The due queue (FR36, SRS §4.17 "The queue").
 //
 // Pure and derived from the card list the extension already holds — which is what
-// makes the due count correct offline for free (DD-22). No storage, no network.
+// makes the due count correct offline for free (DD-24). No storage, no network.
 import { withSrsDefaults, type Card } from '@say-again/shared'
 
 /**
@@ -22,7 +22,7 @@ export function dueCards<T extends Card>(cards: T[], now: Date): T[] {
 
 /**
  * When the next card comes back, or null if nothing is scheduled ahead. Drives the
- * "all caught up" copy (AC-89) — a screen that says nothing about *when* would leave
+ * "all caught up" copy (AC-91) — a screen that says nothing about *when* would leave
  * the user with no reason to come back.
  */
 export function nextDueAt(cards: Card[], now: Date): string | null {

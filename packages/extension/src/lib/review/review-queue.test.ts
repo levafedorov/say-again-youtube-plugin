@@ -23,7 +23,7 @@ const card = (id: string, due: string, created = '2026-01-01T00:00:00.000Z'): Ca
   srs_reviewed_at: null,
 })
 
-describe('dueCards (FR34)', () => {
+describe('dueCards (FR36)', () => {
   it('includes cards due in the past and exactly now, excludes future ones', () => {
     const cards = [
       card('past', '2026-07-24T11:00:00.000Z'),
@@ -51,7 +51,7 @@ describe('dueCards (FR34)', () => {
     expect(dueCards(cards, NOW).map((c) => c.id)).toEqual(['older', 'newer'])
   })
 
-  it('treats a card with no SRS fields as due at its save moment (AC-91)', () => {
+  it('treats a card with no SRS fields as due at its save moment (AC-93)', () => {
     const legacy = { ...card('legacy', '', '2026-01-01T00:00:00.000Z') } as Record<string, unknown>
     delete legacy.srs_due_at
     expect(dueCards([legacy as unknown as Card], NOW).map((c) => c.id)).toEqual(['legacy'])
@@ -62,7 +62,7 @@ describe('dueCards (FR34)', () => {
   })
 })
 
-describe('nextDueAt (AC-89)', () => {
+describe('nextDueAt (AC-91)', () => {
   it('returns the earliest FUTURE due moment', () => {
     const cards = [
       card('soon', '2026-07-24T16:00:00.000Z'),

@@ -15,7 +15,7 @@
       <span :class="$style.title">Cards</span>
       <span :class="$style.spacer" />
 
-      <!-- Review launcher (UX-DR-21, AC-89). Deliberately the most prominent control in
+      <!-- Review launcher (UX-DR-21, AC-91). Deliberately the most prominent control in
            the header — review is the core learning loop, so the quiet-at-rest rule
            (UX-DR-01) is relaxed for it. The badge carries the due count and is absent
            at zero due; the icon itself stays, because opening it is part of the habit. -->
@@ -307,7 +307,7 @@ const props = withDefaults(
     /** Pro (unlimited) account — hides every Go Pro affordance and drops the "/limit"
         from the card count (there is no cap to count toward). */
     pro?: boolean
-    /** Cards due for review right now — drives the header badge (Epic 12, AC-89). */
+    /** Cards due for review right now — drives the header badge (Epic 12, AC-91). */
     dueCount?: number
     /** Whether the review launcher is offered at all. */
     reviewAvailable?: boolean

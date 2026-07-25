@@ -1,4 +1,4 @@
-// SM-2 with Anki-style learning steps — the MVP scheduler (DD-23, T-61).
+// SM-2 with Anki-style learning steps — the MVP scheduler (DD-25, T-62).
 //
 // Why learning steps and not textbook SM-2: the mockup's captions are
 // "<1m / 8m / 1d / 4d", which are learning-step values. Textbook SM-2 jumps a new

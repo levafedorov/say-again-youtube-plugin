@@ -16,7 +16,7 @@ export const CardSchema = z.object({
   translation: z.nullable(z.string()),
   translation_status: z.enum(['pending', 'done']),
   translation_lang: z.nullable(z.string()),
-  // Spaced-repetition state (Epic 12, DD-22, A-20). Declared OPTIONAL on purpose:
+  // Spaced-repetition state (Epic 12, DD-24, A-20). Declared OPTIONAL on purpose:
   // an extension built before Epic 12 must keep being able to POST /cards while the
   // new backend is already deployed, so a missing field is not `validation_failed`.
   // Everything downstream reads them through withSrsDefaults(), which is the single
@@ -38,7 +38,7 @@ export type CardWithSrs = Card & Required<Pick<Card, 'srs_due_at' | 'srs_interva
 /**
  * The one place a card without SRS fields becomes one with them (A-20).
  * A card that predates Epic 12 is due at its own save moment, so an existing
- * collection lands in the queue in the order it was built (DD-22).
+ * collection lands in the queue in the order it was built (DD-24).
  */
 export function withSrsDefaults(card: Card): CardWithSrs {
   return {
@@ -74,7 +74,7 @@ export function fromSrsState(state: SrsState): Required<Pick<Card, 'srs_due_at' 
   }
 }
 
-// Body of POST /cards/:id/review (DD-24). `srs_reviewed_at` is required and
+// Body of POST /cards/:id/review (DD-26). `srs_reviewed_at` is required and
 // non-nullable here — it is the conflict key the server compares against, so a
 // rating that does not carry one cannot be ordered and must be rejected.
 export const ReviewRequestSchema = z.object({

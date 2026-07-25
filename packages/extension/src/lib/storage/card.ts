@@ -17,7 +17,7 @@ export interface TranslationSnapshot {
   lang: string | null
 }
 
-// v2 (Epic 12, DD-22): the five srs_* fields joined the card. The migration in
+// v2 (Epic 12, DD-24): the five srs_* fields joined the card. The migration in
 // cards-repository.ts is additive and derives srs_due_at from created_at.
 export const CARDS_SCHEMA_VERSION = 2
 
@@ -41,7 +41,7 @@ export function buildCard(
     translation: snapshot.translation,
     translation_status: snapshot.status,
     translation_lang: snapshot.lang,
-    // A saved card enters the review queue immediately (SRS §4.17, AC-91) — the
+    // A saved card enters the review queue immediately (SRS §4.17, AC-93) — the
     // scheduler owns what "immediately" means, this file does not restate it.
     ...fromSrsState(scheduler.initial(now)),
   }

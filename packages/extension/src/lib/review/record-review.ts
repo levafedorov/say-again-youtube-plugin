@@ -1,4 +1,4 @@
-// The one place a rating becomes durable (DD-24, FR38).
+// The one place a rating becomes durable (DD-26, FR40).
 //
 // Owned by story 12.1 on purpose: the session UI (12.2) only calls it and the sync
 // engine (12.3) only flushes what it enqueues, so neither has to know the other's
@@ -11,7 +11,7 @@ import * as outbox from '../storage/outbox-repository'
 /**
  * Apply one rating to one card: schedule it, write it locally, then queue the cloud
  * write. Local FIRST — the confirmation and the next card must never wait on the
- * network (NFR7), and the queued op is what makes an offline rating survive (AC-91).
+ * network (NFR7), and the queued op is what makes an offline rating survive (AC-93).
  *
  * Enqueue failures are swallowed on purpose: the local schedule is already correct,
  * and losing the cloud write is recoverable (a later pass re-sends), whereas throwing

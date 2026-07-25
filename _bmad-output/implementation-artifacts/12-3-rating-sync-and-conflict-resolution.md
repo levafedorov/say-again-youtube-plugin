@@ -27,7 +27,7 @@ so that my schedule is one schedule and not one per browser.
 
 ## Acceptance Criteria
 
-**From the spec:** FR38; AC-91, AC-92; DD-24; SRS §4.17 "Sync"; §4.7 (the revised deferred
+**From the spec:** FR40; AC-93, AC-94; DD-26; SRS §4.17 "Sync"; §4.7 (the revised deferred
 clause); dd.md §5.3 (`POST /cards/:id/review`). Epic breakdown: `epics.md` Story 12.3.
 
 ### Story-local clarifications (AC 12.3.n)
@@ -82,7 +82,7 @@ clause); dd.md §5.3 (`POST /cards/:id/review`). Epic breakdown: `epics.md` Stor
 - **No UI.** The session, the launcher and the sheet are 12.2 and unchanged here.
 - **No player** (12.4).
 - **No first-sign-in merge change.** `POST /cards/bulk` keeps its skip-on-conflict semantics;
-  carrying local SRS state onto a pre-existing cloud card stays deferred (T-63).
+  carrying local SRS state onto a pre-existing cloud card stays deferred (T-64).
 - **No scheduler change** (12.1).
 
 ### Why a `review` op instead of re-posting the card

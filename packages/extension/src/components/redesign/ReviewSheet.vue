@@ -2,11 +2,11 @@
   <!-- Review session sheet — PRESENTATIONAL ONLY (same contract as CardsPanel):
        driven by props, speaks through typed emits, no store reads and no storage.
        Visual target: docs/mvp/dd/minimal-design-review.html; UX-DR-21 / UX-DR-22.
-       Rendered INSIDE the cards-panel bounds by the host app (AC-89) — never a
+       Rendered INSIDE the cards-panel bounds by the host app (AC-91) — never a
        full-page surface. Colors come from the shared --sa-* tokens so it follows
        YouTube's theme exactly like the panel it sits in (DD-18). -->
   <div :class="$style.scrim" role="dialog" aria-modal="true" :aria-label="ariaLabel">
-    <!-- ---------- all caught up (AC-89) ---------- -->
+    <!-- ---------- all caught up (AC-91) ---------- -->
     <div v-if="phase === 'caughtUp'" :class="[$style.sheet, $style.pad]">
       <div :class="[$style.badge, $style.badgeQuiet]"><IconBrain :size="24" /></div>
       <p :class="$style.h">All caught up</p>
@@ -53,7 +53,7 @@
       </button>
     </div>
 
-    <!-- ---------- the card (AC-90) ---------- -->
+    <!-- ---------- the card (AC-92) ---------- -->
     <div v-else-if="phase === 'card'" :class="$style.sessionWrap">
       <div :class="$style.progressRow">
         <div :class="$style.track"><div :class="$style.fill" :style="{ width: progressPercent + '%' }" /></div>

@@ -18,7 +18,7 @@ const emptyTally = (): Record<Rating, number> => ({ again: 0, hard: 0, good: 0, 
 /**
  * The review session (SRS §4.17). Deliberately EPHEMERAL — nothing here is persisted
  * (dd.md §4.4): a reload aborts the session, and every rating already given is already
- * durable on the cards themselves (DD-24), so there is no half-session state to restore.
+ * durable on the cards themselves (DD-26), so there is no half-session state to restore.
  *
  * Session size counts DISTINCT cards. A card returned by "Again" is shown again but does
  * not make the session longer — otherwise "10 cards" would silently become 13.
@@ -48,7 +48,7 @@ export const useReviewStore = defineStore('review', () => {
   const ratingsGiven = computed(() => RATINGS.reduce((sum, r) => sum + tally.value[r], 0))
   const maxSize = computed(() => Math.max(1, dueCount.value))
 
-  /** Intervals (minutes) the four buttons will produce for the current card (DD-23). */
+  /** Intervals (minutes) the four buttons will produce for the current card (DD-25). */
   const previews = computed<Record<Rating, number> | null>(() => {
     const card = currentCard.value
     if (!card) return null
@@ -57,7 +57,7 @@ export const useReviewStore = defineStore('review', () => {
 
   /**
    * Open the review surface over the given card list. Zero due goes straight to the
-   * "all caught up" state — an empty session can never be started (AC-89).
+   * "all caught up" state — an empty session can never be started (AC-91).
    */
   function openReview(cards: StoredCard[], now: Date = new Date()) {
     const due = dueCards(cards, now)
@@ -133,7 +133,7 @@ export const useReviewStore = defineStore('review', () => {
     if (queue.value.length === 0) phase.value = 'summary'
   }
 
-  /** Abort: the session ends and every rating already given stays (AC-94). */
+  /** Abort: the session ends and every rating already given stays (AC-96). */
   function abort() {
     phase.value = 'closed'
     queue.value = []

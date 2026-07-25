@@ -1,4 +1,4 @@
-// Last-write-wins merge of SRS state during hydration (DD-24, AC-92).
+// Last-write-wins merge of SRS state during hydration (DD-26, AC-94).
 //
 // Pure and dependency-free so it can be unit-tested exhaustively; the repository
 // calls it inside its write chain (cards-repository.mergeFromCloud).

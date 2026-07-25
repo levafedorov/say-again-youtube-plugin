@@ -2,8 +2,8 @@ import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 import { configureBackend, seedCards, makeCard, makeCards, makeDueCards, readCards, seedSettings, selectCaption } from './helpers'
 
-// Story 12.2 — the review session (SRS §4.17; AC-16, AC-17, AC-41, AC-43, AC-89,
-// AC-90, AC-91, AC-94). Runs entirely over locally seeded cards: the session works
+// Story 12.2 — the review session (SRS §4.17; AC-16, AC-17, AC-41, AC-43, AC-91,
+// AC-92, AC-93, AC-96). Runs entirely over locally seeded cards: the session works
 // with no account and no network, which is exactly the point (UN-25).
 //
 // Since story 12.4 the card carries a player (driven by the harness's stub relay), so
@@ -27,7 +27,7 @@ async function startSession(page: Page) {
 }
 
 test.describe('review session — entry and start screen (12.2)', () => {
-  test('the header shows a review button badged with the due count (AC-89)', async ({ openWatch, context }) => {
+  test('the header shows a review button badged with the due count (AC-91)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(12))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -36,7 +36,7 @@ test.describe('review session — entry and start screen (12.2)', () => {
     await expect(dueBadge(page)).toHaveText('12')
   })
 
-  test('the review sheet opens INSIDE the cards panel, not as a full-page surface (AC-89)', async ({ openWatch, context }) => {
+  test('the review sheet opens INSIDE the cards panel, not as a full-page surface (AC-91)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(3))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -53,7 +53,7 @@ test.describe('review session — entry and start screen (12.2)', () => {
     expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1)
   })
 
-  test('with nothing due there is no badge and the sheet says "all caught up" (AC-89)', async ({ openWatch, context }) => {
+  test('with nothing due there is no badge and the sheet says "all caught up" (AC-91)', async ({ openWatch, context }) => {
     const future = new Date(Date.now() + 6 * 3600_000).toISOString()
     await seedCards(context, makeCards(4, { srs_due_at: future }))
     const page = await openWatch(FIXTURE)
@@ -101,7 +101,7 @@ test.describe('review session — entry and start screen (12.2)', () => {
 })
 
 test.describe('review session — the card (12.2)', () => {
-  test('before reveal the card hides the phrase, the translation and the video title (AC-90)', async ({ openWatch, context }) => {
+  test('before reveal the card hides the phrase, the translation and the video title (AC-92)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(1, 60, { phrase_text: 'the sound of the eighties', translation: 'el sonido', video_title: 'Flash FM' }))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -114,7 +114,7 @@ test.describe('review session — the card (12.2)', () => {
     await expect(sheet.getByText('Flash FM')).toHaveCount(0)
   })
 
-  test('Show answer reveals the phrase, translation, source and four graded buttons (AC-90)', async ({ openWatch, context }) => {
+  test('Show answer reveals the phrase, translation, source and four graded buttons (AC-92)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(1, 60, { phrase_text: 'the sound of the eighties', translation: 'el sonido', video_title: 'Flash FM', timestamp_seconds: 220 }))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -188,7 +188,7 @@ test.describe('review session — the card (12.2)', () => {
 })
 
 test.describe('review session — ending it (12.2)', () => {
-  test('ending the session early keeps the ratings already given (AC-94)', async ({ openWatch, context }) => {
+  test('ending the session early keeps the ratings already given (AC-96)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(3))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -244,7 +244,7 @@ test.describe('review session — ending it (12.2)', () => {
 })
 
 test.describe('review session — reach (12.2)', () => {
-  test('a card saved just now is already due (AC-91)', async ({ openWatch, context }) => {
+  test('a card saved just now is already due (AC-93)', async ({ openWatch, context }) => {
     // The cards snapshot carries BOTH the caption line and the control-bar Cards
     // button, and a language must be set or the first selection opens the first-run
     // language window instead of the capture popup.
@@ -258,7 +258,7 @@ test.describe('review session — reach (12.2)', () => {
     await expect(dueBadge(page)).toHaveText('1')
   })
 
-  test('review is available from the dashboard too, with no video open (AC-89)', async ({ openHome, context }) => {
+  test('review is available from the dashboard too, with no video open (AC-91)', async ({ openHome, context }) => {
     await seedCards(context, makeDueCards(2))
     const page = await openHome()
     await page.locator('say-again-ui').waitFor({ state: 'attached' })

@@ -22,7 +22,7 @@ const card = (id: string, over: Partial<Card> = {}): Card => ({
   ...over,
 })
 
-describe('mergeSrsState (DD-24, AC-92)', () => {
+describe('mergeSrsState (DD-26, AC-94)', () => {
   it('keeps the local schedule when the local rating is newer', () => {
     const local = [card('a', { srs_reviewed_at: '2026-07-24T12:00:00.000Z', srs_interval_days: 4, srs_reps: 2 })]
     const cloud = [card('a', { srs_reviewed_at: '2026-07-20T12:00:00.000Z', srs_interval_days: 1, srs_reps: 1 })]

@@ -228,10 +228,10 @@ describe('watch()', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Epic 12 (DD-22 / DD-24): the v1 -> v2 migration and the merging hydration write.
+// Epic 12 (DD-24 / DD-26): the v1 -> v2 migration and the merging hydration write.
 // ---------------------------------------------------------------------------
 
-describe('migrateCardsV1ToV2 (DD-22)', () => {
+describe('migrateCardsV1ToV2 (DD-24)', () => {
   const v1 = (id: string, created: string) => ({
     id,
     phrase_text: id,
@@ -281,7 +281,7 @@ describe('migrateCardsV1ToV2 (DD-22)', () => {
   })
 })
 
-describe('mergeFromCloud (DD-24)', () => {
+describe('mergeFromCloud (DD-26)', () => {
   beforeEach(() => {
     store = []
   })

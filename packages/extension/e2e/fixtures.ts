@@ -84,7 +84,7 @@ export const test = base.extend<{
       route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
     })
 
-    // The review player relay (Epic 12, DD-25). A page on https://www.youtube.com cannot
+    // The review player relay (Epic 12, DD-27). A page on https://www.youtube.com cannot
     // frame the http fake backend — mixed content is blocked before the request is made —
     // so the e2e build points the relay at an https host that does not exist and we
     // fulfil it here from the fake backend's own relay routes. That keeps the harness

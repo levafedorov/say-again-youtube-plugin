@@ -113,7 +113,7 @@ export interface SeedCard {
   translation: string | null
   translation_status: 'pending' | 'done'
   translation_lang: string | null
-  // Epic 12 (DD-22): SRS state lives on the card. Seeds must carry it, because the
+  // Epic 12 (DD-24): SRS state lives on the card. Seeds must carry it, because the
   // seeded value metadata below claims v2 — see seedCards.
   srs_due_at: string
   srs_interval_days: number

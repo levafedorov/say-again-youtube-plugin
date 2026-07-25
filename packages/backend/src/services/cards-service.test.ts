@@ -332,7 +332,7 @@ describe('CardsService.delete', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Epic 12 (DD-24, FR38): review() — rating an existing card is not a save.
+// Epic 12 (DD-26, FR40): review() — rating an existing card is not a save.
 // ---------------------------------------------------------------------------
 
 const REVIEW_STATE = {

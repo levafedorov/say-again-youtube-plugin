@@ -97,7 +97,7 @@ describe('toSrsState / fromSrsState', () => {
   })
 })
 
-describe('ReviewRequestSchema (DD-24)', () => {
+describe('ReviewRequestSchema (DD-26)', () => {
   const body = {
     srs_due_at: '2026-08-01T00:00:00.000Z',
     srs_interval_days: 12,

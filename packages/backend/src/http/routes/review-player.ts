@@ -1,4 +1,4 @@
-// The review player relay page (Epic 12, DD-25, A-21).
+// The review player relay page (Epic 12, DD-27, A-21).
 //
 // Why the backend serves a UI asset at all — the one and only reason: YouTube's embed
 // REFUSES to play when its immediate parent document is `youtube.com` itself (onError

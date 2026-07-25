@@ -1,4 +1,4 @@
-// The one binding every consumer imports (DD-23, A-19). Swapping SM-2 for FSRS
+// The one binding every consumer imports (DD-25, A-19). Swapping SM-2 for FSRS
 // later is a one-line change here plus a second implementation file — the review
 // UI, the storage shape and the sync path are untouched.
 import { sm2 } from './sm2.js'
@@ -12,6 +12,6 @@ export { sm2, MIN_EASE, MAX_EASE, MAX_INTERVAL_DAYS } from './sm2.js'
 /**
  * Default number of cards offered on the session start screen, capped by the due
  * count. A constant, not a user setting — the configurable daily review limit is
- * deferred (T-62).
+ * deferred (T-63).
  */
 export const DEFAULT_SESSION_SIZE = 20

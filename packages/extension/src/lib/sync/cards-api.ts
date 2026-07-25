@@ -80,7 +80,7 @@ export async function deleteCard(
   }
 }
 
-// Epic 12 (DD-24, FR38): deliver one rating. The server applies it only if it is
+// Epic 12 (DD-26, FR40): deliver one rating. The server applies it only if it is
 // newer than the stored one — an older rating still answers 200, because "the stored
 // state already wins" is a resolved conflict, not a failure to retry.
 export async function postReview(

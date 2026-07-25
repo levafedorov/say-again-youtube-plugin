@@ -15,7 +15,7 @@ export interface CardsRepository {
   // preserving Story 3.4 idempotency). Both are cheap head-only count queries.
   countByUser(userId: string): Promise<number>
   existsForUser(userId: string, id: string): Promise<boolean>
-  // Epic 12 (DD-24): record one rating's resulting SRS state, CONDITIONALLY — the
+  // Epic 12 (DD-26): record one rating's resulting SRS state, CONDITIONALLY — the
   // last-write-wins comparison happens in the database, not in application code, so
   // two devices racing cannot both "win" between a read and a write.
   applyReview(userId: string, id: string, state: ReviewRequest): Promise<void>
@@ -25,11 +25,11 @@ export interface CardsRepository {
 const CARDS_NATURAL_KEY =
   'user_id,platform,video_id,timestamp_seconds,phrase_text'
 
-// Epic 12 (DD-22): the five scheduling columns, normalised so a pre-Epic-12 client
+// Epic 12 (DD-24): the five scheduling columns, normalised so a pre-Epic-12 client
 // (which sends none of them) still stores a card that is due immediately rather than
 // one with NULL columns. Deliberately NOT part of the PK-conflict UPDATE in create():
 // a re-save must not roll a schedule back — only POST /cards/:id/review writes these
-// on an existing row, and it does so conditionally (DD-24).
+// on an existing row, and it does so conditionally (DD-26).
 function srsColumns(card: Card) {
   const c = withSrsDefaults(card)
   return {
@@ -75,8 +75,8 @@ export function createSupabaseCardsRepository(
         translation: row.translation,
         translation_status: row.translation_status,
         translation_lang: row.translation_lang,
-        // Epic 12 (DD-22): SRS state travels with the card, so hydration carries the
-        // schedule and the client can merge it by rating timestamp (DD-24).
+        // Epic 12 (DD-24): SRS state travels with the card, so hydration carries the
+        // schedule and the client can merge it by rating timestamp (DD-26).
         srs_due_at: row.srs_due_at,
         srs_interval_days: row.srs_interval_days,
         srs_ease: row.srs_ease,

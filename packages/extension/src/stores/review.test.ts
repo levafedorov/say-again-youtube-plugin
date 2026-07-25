@@ -37,7 +37,7 @@ const card = (id: string, due = '2026-07-24T11:00:00.000Z'): StoredCard => ({
 
 const threeDue = [card('a'), card('b'), card('c')]
 
-describe('review store — opening (AC-89, AC-41)', () => {
+describe('review store — opening (AC-91, AC-41)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.mocked(recordReview).mockClear()
@@ -82,7 +82,7 @@ describe('review store — opening (AC-89, AC-41)', () => {
   })
 })
 
-describe('review store — the session (AC-90, AC-17, AC-43, AC-94)', () => {
+describe('review store — the session (AC-92, AC-17, AC-43, AC-96)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.mocked(recordReview).mockClear()

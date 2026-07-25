@@ -1,5 +1,5 @@
 <template>
-  <!-- The media half of a review card (UX-DR-22, DD-25, FR37).
+  <!-- The media half of a review card (UX-DR-22, DD-27, FR39).
        Frames the backend's relay page, which frames the YouTube player — the only
        arrangement YouTube will actually play inside a youtube.com document (A-21).
        Emits `unavailable` the moment playback is impossible, so the card can fall back
@@ -143,7 +143,7 @@ onMounted(() => {
 })
 
 // Next card, possibly a different video: reuse the same relay frame rather than
-// remounting it — that is what makes a session across videos free of navigation (AC-93).
+// remounting it — that is what makes a session across videos free of navigation (AC-95).
 watch(
   () => [props.videoId, props.startSeconds] as const,
   () => {

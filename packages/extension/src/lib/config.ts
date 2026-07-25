@@ -12,7 +12,7 @@ export const BACKEND_URL: string =
 export const STRIPE_PAYMENT_LINK: string =
   import.meta.env.WXT_STRIPE_PAYMENT_LINK ?? ''
 
-// The review player relay page (Epic 12, DD-25). Defaults to the backend that serves
+// The review player relay page (Epic 12, DD-27). Defaults to the backend that serves
 // it; overridable because the relay is a static asset and may later sit behind a CDN
 // on its own host — and because the e2e harness must serve it over https (a page on
 // https://www.youtube.com cannot frame an http origin: mixed content is blocked before

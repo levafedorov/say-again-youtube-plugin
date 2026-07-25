@@ -10,7 +10,7 @@ import {
   type SeedCard,
 } from './helpers'
 
-// Story 12.3 — rating sync and last-write-wins (SRS §4.17; AC-91, AC-92; FR38; DD-24).
+// Story 12.3 — rating sync and last-write-wins (SRS §4.17; AC-93, AC-94; FR40; DD-26).
 //
 // Observable in an e2e window because the outbox watch runs a sync pass as soon as an op
 // is enqueued (the steady-state ALARM path stays unit-tested — see COVERAGE.md).
@@ -71,7 +71,7 @@ test.describe('rating sync (12.3)', () => {
   // worker's ~1 min alarm, so the group gets a larger budget than the 30 s default.
   test.describe.configure({ timeout: 120_000 })
 
-  test('a rating given while signed in reaches the backend (FR38)', async ({ openWatch, context, request }) => {
+  test('a rating given while signed in reaches the backend (FR40)', async ({ openWatch, context, request }) => {
     const [card] = makeDueCards(1)
     await seedBothSides(context, request, [card])
 
@@ -86,7 +86,7 @@ test.describe('rating sync (12.3)', () => {
     expect(received.reviews[0].srs_reps).toBe(1)
   })
 
-  test('ratings given with no network are delivered once it returns, none lost (AC-91)', async ({ openWatch, context, request }) => {
+  test('ratings given with no network are delivered once it returns, none lost (AC-93)', async ({ openWatch, context, request }) => {
     const cards = makeDueCards(3)
     await seedBothSides(context, request, cards, { cardsReview: { mode: 'network' } })
 
@@ -115,7 +115,7 @@ test.describe('rating sync (12.3)', () => {
       .toBe(3)
   })
 
-  test('an older rating loses to a newer stored one, and still succeeds (AC-92)', async ({ openWatch, context, request }) => {
+  test('an older rating loses to a newer stored one, and still succeeds (AC-94)', async ({ openWatch, context, request }) => {
     const [card] = makeDueCards(1)
     // The cloud copy was rated more recently (another device) but is still DUE, so the
     // session can run over it here. Its schedule must survive our older rating.
@@ -140,7 +140,7 @@ test.describe('rating sync (12.3)', () => {
     expect(cards[0].srs_reps).toBe(5)
   })
 
-  test('a hydrate does not overwrite a newer local rating (AC-92)', async ({ openWatch, context, request }) => {
+  test('a hydrate does not overwrite a newer local rating (AC-94)', async ({ openWatch, context, request }) => {
     // A 404 on the review leaves the CLOUD copy unreviewed while THIS device has just
     // rated the card — exactly the situation the hydration merge has to survive. (The
     // op is dropped rather than retried, so the pass goes on to hydrate.)
@@ -169,7 +169,7 @@ test.describe('rating sync (12.3)', () => {
     expect(new Date(local.srs_due_at).getTime()).toBeGreaterThan(Date.now() + 2 * 86_400_000)
   })
 
-  test('rating a card on a full free account is accepted — a rating is not a save (FR38)', async ({ openWatch, context, request }) => {
+  test('rating a card on a full free account is accepted — a rating is not a save (FR40)', async ({ openWatch, context, request }) => {
     // Saving is blocked at the limit; reviewing must not be.
     const [card] = makeDueCards(1)
     await seedBothSides(context, request, [card], { cardsPost: { mode: 'limit' } })
@@ -181,7 +181,7 @@ test.describe('rating sync (12.3)', () => {
     await reviewCount(request).toBe(1)
   })
 
-  test('a rating for a card the cloud no longer has is dropped, not retried forever (DD-24)', async ({ openWatch, context, request }) => {
+  test('a rating for a card the cloud no longer has is dropped, not retried forever (DD-26)', async ({ openWatch, context, request }) => {
     const [card] = makeDueCards(1)
     await seedBothSides(context, request, [card], { cardsReview: { mode: 'not-found' } })
 

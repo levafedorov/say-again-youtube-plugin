@@ -1,4 +1,4 @@
-// Spaced-repetition scheduling contract (DD-23, A-19).
+// Spaced-repetition scheduling contract (DD-25, A-19).
 //
 // The review UI talks to THIS interface and never to an algorithm's internals:
 // the four rating-button captions come from `preview()`, so swapping SM-2 for
@@ -11,7 +11,7 @@ export const RATINGS: readonly Rating[] = ['again', 'hard', 'good', 'easy']
 
 /**
  * The scheduling state of one card, as a value object. Mirrors the five `srs_*`
- * fields on the Card contract 1:1 (DD-22, A-20).
+ * fields on the Card contract 1:1 (DD-24, A-20).
  */
 export interface SrsState {
   /** ISO timestamp of the next review moment. */
@@ -22,7 +22,7 @@ export interface SrsState {
   ease: number
   /** Consecutive successful repetitions; reset to 0 by `again`. */
   reps: number
-  /** ISO timestamp of the last rating — the conflict key for last-write-wins (DD-24). */
+  /** ISO timestamp of the last rating — the conflict key for last-write-wins (DD-26). */
   reviewed_at: string | null
 }
 

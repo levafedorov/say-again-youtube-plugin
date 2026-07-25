@@ -11,14 +11,14 @@ import { mergeSrsState } from '../sync/hydration-merge'
 // DD §4.5 call for: the version is persisted as item metadata and the migration
 // chain runs lazily on first access (i.e. inside getValue), so any pending
 // migration runs before the Pinia store ever reads the data (migrate-before-read).
-/** The v1 card shape: everything except the five srs_* fields (Epic 12, DD-22). */
+/** The v1 card shape: everything except the five srs_* fields (Epic 12, DD-24). */
 type StoredCardV1 = Omit<
   StoredCard,
   'srs_due_at' | 'srs_interval_days' | 'srs_ease' | 'srs_reps' | 'srs_reviewed_at'
 >
 
 /**
- * v1 → v2 (Epic 12, DD-22): add the spaced-repetition state. Purely additive — no
+ * v1 → v2 (Epic 12, DD-24): add the spaced-repetition state. Purely additive — no
  * field is dropped or rewritten — and idempotent, so a card that somehow already
  * carries the fields keeps its own values. `srs_due_at` comes from the card's own
  * `created_at`, which puts an existing collection into the review queue in the order
@@ -98,7 +98,7 @@ export function setAll(cards: StoredCard[]): Promise<void> {
   return enqueue(() => cardsItem.setValue(cards))
 }
 
-// Hydration write (Epic 12, DD-24). Replaces the blind setAll(cloud) the SyncEngine
+// Hydration write (Epic 12, DD-26). Replaces the blind setAll(cloud) the SyncEngine
 // used to do: membership and every non-SRS field still come from the cloud (so
 // align-on-403 and cloud deletions behave exactly as before), but a card whose LOCAL
 // rating is newer keeps its local schedule — otherwise a rating given while the

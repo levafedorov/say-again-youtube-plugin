@@ -38,13 +38,13 @@ function defaultState() {
     // GET /cards returns this array; POST/DELETE/bulk mutate it.
     cards: [],
     cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
-    // POST /cards/:id/review (Epic 12, DD-24).
+    // POST /cards/:id/review (Epic 12, DD-26).
     //   'ok'          → apply the SAME last-write-wins rule the real backend applies
     //   'unavailable' → 503 (transient: the op must stay queued)
     //   'network'     → destroy the socket (offline simulation)
     //   'not-found'   → 404 (the card is gone: the op must be DROPPED, not retried)
     cardsReview: { mode: 'ok' },
-    // The review player relay (Epic 12, DD-25). The harness serves its OWN relay that
+    // The review player relay (Epic 12, DD-27). The harness serves its OWN relay that
     // drives a LOCAL stub instead of a real YouTube embed, so the tests stay hermetic
     // while still exercising the extension's half of the postMessage bridge.
     //   'ok'          → reports ready, then plays
@@ -114,7 +114,7 @@ const server = createServer(async (req, res) => {
       // down-sync hydrate, which isn't observable in an e2e window.
       cardIds: state.cards.map((c) => c.id),
       // The full stored rows too, so a test can assert SERVER-side field outcomes —
-      // e.g. that an older rating did not overwrite a newer stored schedule (AC-92).
+      // e.g. that an older rating did not overwrite a newer stored schedule (AC-94).
       cards: state.cards,
     })
   if (pathname === '/__test/reset' && method === 'POST') {
@@ -203,7 +203,7 @@ const server = createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true })
   }
 
-  // --- review player relay (Epic 12, DD-25) --------------------------------
+  // --- review player relay (Epic 12, DD-27) --------------------------------
   if (pathname === '/review-player.html' && method === 'GET') {
     if (state.reviewPlayer.mode === 'missing') {
       res.writeHead(404); return res.end('nope')
@@ -263,7 +263,7 @@ const server = createServer(async (req, res) => {
     if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
     return sendJson(res, 200, { ok: true })
   }
-  // POST /cards/:id/review — one rating (Epic 12, DD-24). The 'ok' path mirrors the
+  // POST /cards/:id/review — one rating (Epic 12, DD-26). The 'ok' path mirrors the
   // real repository's CONDITIONAL update, so the last-write-wins behaviour the client
   // relies on is actually exercised here rather than assumed.
   if (pathname.startsWith('/cards/') && pathname.endsWith('/review') && method === 'POST') {

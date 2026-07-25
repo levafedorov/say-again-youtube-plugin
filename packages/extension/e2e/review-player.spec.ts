@@ -2,7 +2,7 @@ import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 import { configureBackend, makeCard, makeDueCards, seedCards } from './helpers'
 
-// Story 12.4 — the review card's own player (SRS §4.17; AC-16, AC-18, AC-93; FR37; DD-25).
+// Story 12.4 — the review card's own player (SRS §4.17; AC-16, AC-18, AC-95; FR39; DD-27).
 //
 // The harness serves its OWN relay page driving a LOCAL stub, so nothing here touches
 // real YouTube. That is a deliberate boundary: the extension's half of the bridge is what
@@ -29,7 +29,7 @@ async function stubLoaded(page: Page) {
 }
 
 test.describe('the review card plays its own moment (12.4)', () => {
-  test('the card loads its video and moment into the player (AC-16, FR37)', async ({ openWatch, context }) => {
+  test('the card loads its video and moment into the player (AC-16, FR39)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(1, 60, { video_id: 'FLASH_FM', timestamp_seconds: 220 }))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -44,7 +44,7 @@ test.describe('the review card plays its own moment (12.4)', () => {
     await expect(page.getByTestId('review-playing-chip')).toBeVisible()
   })
 
-  test('the next card from a DIFFERENT video plays with no navigation and no reload (AC-93)', async ({ openWatch, context }) => {
+  test('the next card from a DIFFERENT video plays with no navigation and no reload (AC-95)', async ({ openWatch, context }) => {
     await seedCards(context, [
       makeCard(1, { video_id: 'VIDEO_ONE', timestamp_seconds: 10, srs_due_at: new Date(Date.now() - 7200_000).toISOString() }),
       makeCard(2, { video_id: 'VIDEO_TWO', timestamp_seconds: 99, srs_due_at: new Date(Date.now() - 3600_000).toISOString() }),
@@ -67,7 +67,7 @@ test.describe('the review card plays its own moment (12.4)', () => {
     expect(page.url()).toBe(urlBefore)
   })
 
-  test('the host page video is paused while a session runs (AC-93)', async ({ openWatch, context }) => {
+  test('the host page video is paused while a session runs (AC-95)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(1))
     const page = await openWatch(FIXTURE)
     await page.locator('say-again-ui').waitFor({ state: 'attached' })
@@ -83,7 +83,7 @@ test.describe('the review card plays its own moment (12.4)', () => {
       .toBe(true)
   })
 
-  test('Play again re-seeks the moment (FR37)', async ({ openWatch, context }) => {
+  test('Play again re-seeks the moment (FR39)', async ({ openWatch, context }) => {
     await seedCards(context, makeDueCards(1, 60, { timestamp_seconds: 42 }))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
@@ -127,7 +127,7 @@ test.describe('the text-only floor (12.4)', () => {
     await expect(page.getByTestId('review-rate-good')).toBeVisible()
   })
 
-  test('an unreachable relay (backend down) also falls back to text only (AC-18, DD-25)', async ({ openWatch, context, request }) => {
+  test('an unreachable relay (backend down) also falls back to text only (AC-18, DD-27)', async ({ openWatch, context, request }) => {
     await configureBackend(request, { reviewPlayer: { mode: 'missing' } })
     await seedCards(context, makeDueCards(1))
     const page = await openWatch(FIXTURE)

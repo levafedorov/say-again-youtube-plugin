@@ -71,7 +71,7 @@ export function createCardsRoute(
     return c.json({ ok: true })
   })
 
-  // POST /cards/:id/review — record one rating's SRS state (Epic 12, DD-24, FR38).
+  // POST /cards/:id/review — record one rating's SRS state (Epic 12, DD-26, FR40).
   // Distinct from POST '/' and POST '/bulk'; `/:id` is otherwise DELETE-only, so no
   // route collision. userId comes from auth, never the body (AC9).
   route.post('/:id/review', async (c) => {

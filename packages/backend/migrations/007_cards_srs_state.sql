@@ -1,4 +1,4 @@
--- 007_cards_srs_state — spaced-repetition state on the card (mvp/dd.md DD-22, Epic 12).
+-- 007_cards_srs_state — spaced-repetition state on the card (mvp/dd.md DD-24, Epic 12).
 --
 -- NOTE (same caveat as 005/006): the canonical migration history lives in Supabase
 -- (`list_migrations`); this directory is kept in parity for review. Apply to the live
@@ -16,7 +16,7 @@ alter table public.cards
   add column if not exists srs_reviewed_at   timestamptz;
 
 -- Every pre-existing card enters the queue immediately, in the order it was saved
--- (DD-22) — not all at one instant, which would make a large collection due together.
+-- (DD-24) — not all at one instant, which would make a large collection due together.
 update public.cards set srs_due_at = created_at where srs_due_at is null;
 
 alter table public.cards alter column srs_due_at set not null;

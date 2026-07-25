@@ -1,5 +1,7 @@
 import { storage } from 'wxt/storage'
+import { withSrsDefaults, type Card } from '@say-again/shared'
 import { CARDS_SCHEMA_VERSION, type StoredCard } from './card'
+import { mergeSrsState } from '../sync/hydration-merge'
 
 // The ONLY module that imports `wxt/storage` for cards — the store and UI go
 // through this repository (DD §4.5 repository abstraction), so the backend can
@@ -9,12 +11,31 @@ import { CARDS_SCHEMA_VERSION, type StoredCard } from './card'
 // DD §4.5 call for: the version is persisted as item metadata and the migration
 // chain runs lazily on first access (i.e. inside getValue), so any pending
 // migration runs before the Pinia store ever reads the data (migrate-before-read).
+/** The v1 card shape: everything except the five srs_* fields (Epic 12, DD-22). */
+type StoredCardV1 = Omit<
+  StoredCard,
+  'srs_due_at' | 'srs_interval_days' | 'srs_ease' | 'srs_reps' | 'srs_reviewed_at'
+>
+
+/**
+ * v1 → v2 (Epic 12, DD-22): add the spaced-repetition state. Purely additive — no
+ * field is dropped or rewritten — and idempotent, so a card that somehow already
+ * carries the fields keeps its own values. `srs_due_at` comes from the card's own
+ * `created_at`, which puts an existing collection into the review queue in the order
+ * it was built rather than making every card due at one instant.
+ *
+ * Exported because the unit tests replace `defineItem` wholesale and would otherwise
+ * never run the migration chain at all.
+ */
+export function migrateCardsV1ToV2(cards: StoredCardV1[] | null | undefined): StoredCard[] {
+  return (cards ?? []).map((card) => withSrsDefaults(card as Card))
+}
+
 const cardsItem = storage.defineItem<StoredCard[]>('local:cards', {
   fallback: [],
-  version: CARDS_SCHEMA_VERSION, // 1 — baseline; no migrations yet
+  version: CARDS_SCHEMA_VERSION, // 2 — srs_* fields added by Epic 12
   migrations: {
-    // v1 is the initial shape — no migration steps yet.
-    // Future shape changes add: 2: (old: StoredCardV1[]) => StoredCardV2[], etc.
+    2: migrateCardsV1ToV2,
   },
 })
 
@@ -75,6 +96,22 @@ export function update(id: string, patch: Partial<StoredCard>): Promise<void> {
 // AC7). The existing cards-repository.watch in App.vue picks up the change.
 export function setAll(cards: StoredCard[]): Promise<void> {
   return enqueue(() => cardsItem.setValue(cards))
+}
+
+// Hydration write (Epic 12, DD-24). Replaces the blind setAll(cloud) the SyncEngine
+// used to do: membership and every non-SRS field still come from the cloud (so
+// align-on-403 and cloud deletions behave exactly as before), but a card whose LOCAL
+// rating is newer keeps its local schedule — otherwise a rating given while the
+// outbox was draining would be silently rolled back by the very next hydrate.
+//
+// The read-merge-write happens INSIDE one enqueued op, like stampLanguageOnPending:
+// a getAll() + setAll() pair would leave a window in which a concurrent recordReview
+// update lands and is then overwritten.
+export function mergeFromCloud(cloud: StoredCard[]): Promise<void> {
+  return enqueue(async () => {
+    const local = await cardsItem.getValue()
+    await cardsItem.setValue(mergeSrsState(local, cloud))
+  })
 }
 
 // Story 6.3 (AC-67): stamp a just-chosen language onto every card saved before any

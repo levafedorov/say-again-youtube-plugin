@@ -1,6 +1,6 @@
 import type { SelectedPhrase } from '../capture/use-subtitle-capture'
 import type { VideoInfo } from '../adapters/video-player-adapter'
-import type { Card } from '@say-again/shared'
+import { fromSrsState, scheduler, type Card } from '@say-again/shared'
 
 export type TranslationStatus = 'pending' | 'done'
 
@@ -17,7 +17,9 @@ export interface TranslationSnapshot {
   lang: string | null
 }
 
-export const CARDS_SCHEMA_VERSION = 1
+// v2 (Epic 12, DD-22): the five srs_* fields joined the card. The migration in
+// cards-repository.ts is additive and derives srs_due_at from created_at.
+export const CARDS_SCHEMA_VERSION = 2
 
 // Pure assembly of the persisted record. `now` injected (not `new Date()` inside)
 // for deterministic tests. `snapshot` carries the translation state at save time.
@@ -39,5 +41,8 @@ export function buildCard(
     translation: snapshot.translation,
     translation_status: snapshot.status,
     translation_lang: snapshot.lang,
+    // A saved card enters the review queue immediately (SRS §4.17, AC-91) — the
+    // scheduler owns what "immediately" means, this file does not restate it.
+    ...fromSrsState(scheduler.initial(now)),
   }
 }

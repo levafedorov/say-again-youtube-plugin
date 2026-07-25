@@ -7,7 +7,7 @@ surface:
 
 # Story 11.3: Cross-Video Deck Replay Navigates In-Page
 
-Status: review
+Status: done
 
 > Follow-up inside Epic 11, opened by Lev's review of the epic: deck navigation still
 > refreshed the page. Branches off the `review/epic-11-native-navigation-trigger` tip.

@@ -10,7 +10,7 @@ surface:
 
 # Story 11.1: Navigation Trigger Seam — Native Event with Watchdog Fallback
 
-Status: review
+Status: done
 
 > First story of Epic 11. Branches off the `review/epic-11-native-navigation-trigger` tip
 > (baseline above), merges back into it. Story 11.2 (e2e) depends on this one.

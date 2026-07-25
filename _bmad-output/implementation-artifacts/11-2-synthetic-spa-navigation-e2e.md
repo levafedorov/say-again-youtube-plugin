@@ -10,7 +10,7 @@ surface:
 
 # Story 11.2: Synthetic SPA Navigation in E2E; Coverage Truth Restored
 
-Status: review
+Status: done
 
 > Second story of Epic 11, depends on 11.1 (the listener must exist for a synthetic
 > event to do anything). Branches off the 11.1 tip, merges into

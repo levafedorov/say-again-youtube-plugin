@@ -7,7 +7,7 @@ surface:
 
 # Story 11.4: The Deck Jump Begins At The Saved Moment
 
-Status: review
+Status: done
 
 > Follow-up to Story 11.3, opened by Lev's live report. Branches off the
 > `review/epic-11-native-navigation-trigger` tip.

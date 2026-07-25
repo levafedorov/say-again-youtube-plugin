@@ -1,6 +1,13 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { seedSettings, seedCards, makeCard, backendState, storageGetAll } from './helpers'
+import {
+  seedSettings,
+  seedCards,
+  makeCard,
+  backendState,
+  storageGetAll,
+  WATCHDOG_ELAPSED_MS,
+} from './helpers'
 
 // Story 8.2 (FR29, AC-76/AC-77, DD-17, T-59) — playing a saved card from the deck
 // reopens the capture popup as a prefilled replica of that card, with the STORED
@@ -177,8 +184,8 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     const hostBefore = await page.locator('say-again-ui').elementHandle()
 
     // What YouTube actually does while hydrating a watch page: it churns the URL on the
-    // SAME video (adds a tracking param), reported as a `wxt:locationchange`; and a
-    // mid-roll ad may start. Before Story 10.3 each churn rebuilt the whole app — tearing
+    // SAME video (adds a tracking param) — announcing nothing, so only the URL watchdog
+    // ever sees it (DD-22); and a mid-roll ad may start. Before Story 10.3 each churn rebuilt the whole app — tearing
     // the replica down and reopening it (the visible out/in/out flicker). Now a same-video
     // churn is a no-op for the mount, so nothing is torn down.
     await page.evaluate(() => {
@@ -188,8 +195,12 @@ test.describe('deck replay opens the card replica (8.2)', () => {
 
     // The replica stays visible the whole time (no flicker), the count never drops to 0,
     // and the shadow host is the very SAME element — proof the app was not rebuilt.
+    //
+    // The wait must outlast the URL watchdog (1 s poll + 2 s grace, DD-22), or this
+    // asserts "nothing rebuilt" before anything could possibly have noticed the churn —
+    // it was 600 ms until Story 11.2, i.e. shorter than the poll alone.
     await expect(popup(page)).toBeVisible()
-    await page.waitForTimeout(600)
+    await page.waitForTimeout(WATCHDOG_ELAPSED_MS)
     await expect(popup(page)).toHaveCount(1)
     const sameHost = await page.evaluate(
       (before) => before === document.querySelector('say-again-ui'),

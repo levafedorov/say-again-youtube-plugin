@@ -193,3 +193,45 @@ export async function seedSettings(
   // v2 migration on read, which resets native_language to null.
   await storageSet(context, { settings, settings$: { v: 2 } })
 }
+
+// ── In-page (SPA) navigation ──────────────────────────────────────────────────
+// Since Story 11.1 the extension routes navigation on YouTube's own
+// `yt-navigate-finish` event (DD-22), which makes SPA navigation drivable from a
+// test for the first time: change the URL, then announce it the way YouTube does.
+//
+// Both steps run in the page's MAIN world via page.evaluate. The content script
+// listens from the isolated world — DOM events cross that boundary, which is the
+// whole reason the listener can live there (and why Firefox keeps working).
+//
+// The fixtures are hand-written snapshots with no <ytd-app>, so we dispatch on
+// `document`; the real event is dispatched on <ytd-app> with bubbles + composed
+// and reaches the same capture-phase window listener either way. Nothing about
+// the page's DOM changes — this simulates YouTube's router, not its rendering.
+
+/** Drive a full in-page navigation: change the URL AND announce it (the healthy path). */
+export async function simulateYtNavigate(page: Page, url: string): Promise<void> {
+  await page.evaluate((next) => {
+    history.pushState(null, '', next)
+    document.dispatchEvent(new CustomEvent('yt-navigate-finish', { bubbles: true, composed: true }))
+  }, url)
+}
+
+/**
+ * Change the URL WITHOUT announcing it — what a YouTube that no longer fires
+ * `yt-navigate-finish` would look like. The extension must still route this,
+ * through the URL watchdog, within poll (≤1 s) + NATIVE_NAV_GRACE_MS (2 s).
+ * Also what YouTube's same-video hydration churn looks like (it fires no event).
+ */
+export async function simulateUrlChangeOnly(page: Page, url: string): Promise<void> {
+  await page.evaluate((next) => history.pushState(null, '', next), url)
+}
+
+/** Generous ceiling for asserting that the watchdog eventually routed (1 s poll + 2 s grace). */
+export const WATCHDOG_ROUTE_TIMEOUT_MS = 8000
+
+/**
+ * A fixed wait after which a watchdog-routed navigation would already have happened
+ * (1 s poll + 2 s grace + margin). Use it to prove a NON-event: that a URL change the
+ * extension is meant to ignore did not rebuild anything, even once the watchdog saw it.
+ */
+export const WATCHDOG_ELAPSED_MS = 3800

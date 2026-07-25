@@ -82,6 +82,7 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **What we give up:** A reload pause and possible ad on cross-video replay.
 - **Full / target approach:** No clean fix from a content script (isTrusted gate); accepted.
 - **Revisit when:** YouTube exposes a usable client-side navigation API (unlikely).
+- **RESOLVED for the watch page — 2026-07-25 (Story 11.3, DD-23).** The "no clean fix" premise was **wrong**, and why it looked right for so long is worth recording: the earlier spike tested synthetic `popstate`/`pushState`, which YouTube's router genuinely does ignore. But the router does not listen to history at all — it listens for a **`yt-navigate` event carrying a navigation endpoint**, the same object its own thumbnails use. Verified live 2026-07-25, including **from an extension's isolated world**: the URL, the player and the page all change with no reload, and YouTube fires its usual `yt-navigate-start`/`finish` pair. No `isTrusted` gate is involved. Deck replay from a watch page is now in-page. The reload survives only where there is no player to navigate within (the dashboard deck) — there the timestamp rides on `?t=`, which only a real page load makes YouTube apply.
 
 ### T-11 — Sign out clears the local card cache
 

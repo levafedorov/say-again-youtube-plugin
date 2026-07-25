@@ -391,6 +391,29 @@ While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), th
 
 **Note for anyone extending `review-sync.spec.ts`**: for a signed-in user the cloud is authoritative for *which* cards exist, and the first-sign-in merge bulk-uploads whatever is in local storage. So each spec seeds the same cards on both sides, and "a card the cloud does not have" is not a state these specs can construct.
 
+### Story 12.4 — the review card's own player — `review-player.spec.ts`
+| Test | Verifies |
+|---|---|
+| the card loads its video and moment into the player | The relay is told the card's `videoId` and start second, and the "Playing the moment" chip appears (AC-16, FR37). |
+| the next card from a DIFFERENT video plays with no navigation and no reload | The relay switches video while `page.url()` is unchanged — the whole point of the relay (AC-93). |
+| the host page video is paused while a session runs | No two soundtracks at once (AC-93). |
+| Play again re-seeks the moment | The relay receives a seek back to the card's timestamp (FR37). |
+| a video the player refuses drops the card to text only | `reviewPlayer: 'error'` → the text-only floor, and reveal + rating still work (AC-18). |
+| a relay that never reports ready falls back once the timeout elapses | `reviewPlayer: 'never-ready'` → the readiness timeout decides (AC-18). |
+| an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-25). |
+| one dead video does not condemn the next card | The verdict is per card, not per session. |
+
+**Harness notes.** The fake backend serves its own relay page driving a LOCAL stub, so no
+spec touches real YouTube; the stub speaks the same `sayagain-review-player` protocol as
+the production relay. Modes via `/__test/config`: `reviewPlayer: { mode: 'ok' | 'error' |
+'never-ready' | 'missing' }`.
+
+The relay is served to the browser from **`https://relay.sayagain.test`**, fulfilled by
+`fixtures.ts` from the fake backend. Reason: a page on `https://www.youtube.com` cannot
+frame an `http://localhost` origin — mixed content is blocked before the request is made —
+and the relay must remain a separate origin from both youtube.com and the extension, which
+is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL` there.
+
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
@@ -415,10 +438,9 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   be driven from Playwright (WXT patches history in the isolated world — same reason
   `navigation.spec.ts` uses full navigations). Verified manually (open the home feed,
   click through Subscriptions / Search, watch the right-edge tab not blink).
-- **The review card's real playback** (12.4) — the embedded player is framed through
-  the backend relay page and streams from YouTube; the harness has neither. The specs
-  above therefore exercise the text-only floor, which is the behaviour that must hold
-  when playback is impossible anyway. Real embedding policy (a video whose owner
-  disabled embedding, an age-gated video, an ad inside the embed) and the browser's
-  real autoplay-with-sound policy stay manual — see
+- **The review card's REAL playback** (12.4) — the specs drive a local stub relay, so
+  they prove the extension's half of the bridge and every fallback, but not YouTube's
+  own behaviour. Real embedding policy (a video whose owner disabled embedding, an
+  age-gated video, an ad inside the embed), the browser's real autoplay-with-sound
+  policy, and the 152/153 refusals themselves stay manual/canary — see
   `docs/temp/review-embedded-player-feasibility.md`.

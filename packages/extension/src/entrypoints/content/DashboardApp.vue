@@ -64,13 +64,26 @@
           :previews="reviewStore.previews"
           :tally="reviewStore.tally"
           :reviewed-count="reviewStore.reviewedCount"
+          :media-available="reviewMediaAvailable"
           @set-size="reviewStore.setSize"
           @start="onReviewStart"
           @reveal="reviewStore.reveal"
           @rate="onReviewRate"
           @abort="reviewStore.abort"
           @close="reviewStore.close"
-        />
+        >
+          <template #media>
+            <!-- Deliberately NOT keyed by card id: the same relay frame is reused and
+                 simply told to load the next video (AC 12.4.5). Remounting it per card
+                 would tear down and re-create the player — the very cost the relay
+                 exists to avoid. -->
+            <ReviewPlayer
+              :video-id="reviewSheetCard?.video_id ?? ''"
+              :start-seconds="reviewSheetCard?.timestamp_seconds ?? 0"
+              @unavailable="onReviewPlayerUnavailable"
+            />
+          </template>
+        </ReviewSheet>
       </div>
     </Transition>
 
@@ -97,6 +110,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { SUPPORTED_LANGUAGES, type Rating } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
+import ReviewPlayer from '../../components/redesign/ReviewPlayer.vue'
 import ReviewSheet, {
   type ReviewSheetCard,
   type ReviewSheetPhase,
@@ -321,6 +335,7 @@ const reviewSheetCard = computed<ReviewSheetCard | null>(() => {
     id: card.id,
     phrase_text: card.phrase_text,
     translation: card.translation,
+    video_id: card.video_id,
     video_title: card.video_title,
     timestamp_seconds: card.timestamp_seconds,
   }
@@ -347,6 +362,29 @@ function onReviewStart() {
 async function onReviewRate(rating: Rating) {
   await reviewStore.rate(rating, new Date())
 }
+
+
+// ---- Epic 12 (Story 12.4): the review card's own player ---------------------------
+// The player is OFFERED, never assumed (DD-25): the moment the relay or the embed says
+// it cannot play, the card drops to text only and the session carries on.
+const reviewPlayerFailed = ref(false)
+
+function onReviewPlayerUnavailable(reason: string) {
+  reviewPlayerFailed.value = true
+  console.info('[SayAgain] review player unavailable:', reason)
+}
+
+// Each card gets a fresh verdict — one dead video must not condemn the next card.
+watch(
+  () => reviewStore.currentCard?.id,
+  () => {
+    reviewPlayerFailed.value = false
+  },
+)
+
+const reviewMediaAvailable = computed(
+  () => !reviewPlayerFailed.value && !!reviewSheetCard.value?.video_id,
+)
 
 </script>
 

@@ -15,6 +15,17 @@ export default defineConfig({
   // (fake backend :3100 + chrome-mv3-e2e) fully independent of the dev stack (real
   // backend :3000 + chrome-mv3) — both run at the same time, no port/folder collision.
   outDirTemplate: '{{browser}}-mv{{manifestVersion}}{{modeSuffix}}',
+  // The e2e harness serves the review relay over https (fulfilled by Playwright from
+  // the fake backend): a page on https://www.youtube.com cannot frame an http origin —
+  // mixed content is blocked before the request is made — so the :3100 backend URL
+  // cannot double as the relay origin there. Production keeps the default
+  // `${WXT_BACKEND_URL}/review-player.html`.
+  vite: (env) => ({
+    define:
+      env.mode === 'e2e'
+        ? { 'import.meta.env.WXT_REVIEW_RELAY_URL': JSON.stringify('https://relay.sayagain.test/review-player.html') }
+        : {},
+  }),
   manifest: ({ mode }) => ({
     name: 'SayAgain',
     description: 'Capture and replay phrases from YouTube subtitles',

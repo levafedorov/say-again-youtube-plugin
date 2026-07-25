@@ -74,9 +74,14 @@
         <!-- Media half. The host fills this slot with the embedded player (story 12.4);
              with nothing in it the card is the text-only floor (AC-18, UX-DR-22). -->
         <div :class="$style.media">
-          <slot name="media">
-            <p :class="$style.noPlayer"><IconVideoOff :size="13" /> Video unavailable — text only</p>
-          </slot>
+          <!-- The host fills this slot with the embedded player (story 12.4). It is
+               gated on an explicit prop rather than on slot presence, because a slot
+               that renders nothing still counts as "provided" — and the text-only floor
+               must be certain, not incidental (AC-18, UX-DR-22). -->
+          <slot v-if="mediaAvailable" name="media" />
+          <p v-else :class="$style.noPlayer" data-testid="review-no-player">
+            <IconVideoOff :size="13" /> Video unavailable — text only
+          </p>
         </div>
 
         <!-- Interaction half -->
@@ -147,6 +152,7 @@ export interface ReviewSheetCard {
   id: string
   phrase_text: string
   translation: string | null
+  video_id: string
   video_title: string
   timestamp_seconds: number
 }
@@ -183,6 +189,8 @@ const props = withDefaults(
     previews?: Record<Rating, number> | null
     tally?: Record<Rating, number>
     reviewedCount?: number
+    /** Whether the media slot can play this card — false renders the text-only floor. */
+    mediaAvailable?: boolean
   }>(),
   {
     dueCount: 0,
@@ -196,6 +204,7 @@ const props = withDefaults(
     previews: null,
     tally: () => ({ again: 0, hard: 0, good: 0, easy: 0 }),
     reviewedCount: 0,
+    mediaAvailable: false,
   },
 )
 

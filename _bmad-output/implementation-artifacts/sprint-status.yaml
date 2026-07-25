@@ -105,3 +105,11 @@ development_status:
   11-3-native-deck-navigation: done
   11-4-land-on-saved-moment: done
   epic-11-retrospective: optional
+
+  # Epic 12: Spaced Repetition Review
+  epic-12: done
+  12-1-card-srs-state-and-scheduler: done
+  12-2-review-session: done
+  12-3-rating-sync-and-conflict-resolution: done
+  12-4-review-embedded-player: done
+  epic-12-retrospective: optional

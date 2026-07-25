@@ -99,9 +99,9 @@ development_status:
   epic-10-retrospective: optional
 
   # Epic 11: Native SPA Navigation Trigger with Poll Fallback
-  epic-11: in-progress
-  11-1-native-navigation-trigger: review
-  11-2-synthetic-spa-navigation-e2e: review
-  11-3-native-deck-navigation: review
-  11-4-land-on-saved-moment: review
+  epic-11: done
+  11-1-native-navigation-trigger: done
+  11-2-synthetic-spa-navigation-e2e: done
+  11-3-native-deck-navigation: done
+  11-4-land-on-saved-moment: done
   epic-11-retrospective: optional

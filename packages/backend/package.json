@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "relay:only": "tsx scripts/serve-review-relay.mts",
     "dev": "tsx watch --env-file=.env src/index.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",

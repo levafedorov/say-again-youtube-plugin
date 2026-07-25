@@ -2,6 +2,7 @@
 // Zod 4 Mini schema — runtime validation on POST /cards; Card type inferred from it.
 // StoredCard in the extension MUST be structurally identical to Card (AC11).
 import * as z from 'zod/mini'
+import { MAX_EASE, type SrsState } from './srs/index.js'
 
 export const CardSchema = z.object({
   id: z.string().check(z.uuid()),
@@ -15,9 +16,76 @@ export const CardSchema = z.object({
   translation: z.nullable(z.string()),
   translation_status: z.enum(['pending', 'done']),
   translation_lang: z.nullable(z.string()),
+  // Spaced-repetition state (Epic 12, DD-22, A-20). Declared OPTIONAL on purpose:
+  // an extension built before Epic 12 must keep being able to POST /cards while the
+  // new backend is already deployed, so a missing field is not `validation_failed`.
+  // Everything downstream reads them through withSrsDefaults(), which is the single
+  // normalisation site — so "optional in the schema" never means "optional in the code".
+  srs_due_at: z.optional(z.string()),
+  srs_interval_days: z.optional(z.number()),
+  srs_ease: z.optional(z.number()),
+  srs_reps: z.optional(z.number()),
+  srs_reviewed_at: z.optional(z.nullable(z.string())),
 })
 
 export type Card = z.infer<typeof CardSchema>
+
+/** A card with its SRS fields guaranteed present (what every consumer works with). */
+export type CardWithSrs = Card & Required<Pick<Card, 'srs_due_at' | 'srs_interval_days' | 'srs_ease' | 'srs_reps'>> & {
+  srs_reviewed_at: string | null
+}
+
+/**
+ * The one place a card without SRS fields becomes one with them (A-20).
+ * A card that predates Epic 12 is due at its own save moment, so an existing
+ * collection lands in the queue in the order it was built (DD-22).
+ */
+export function withSrsDefaults(card: Card): CardWithSrs {
+  return {
+    ...card,
+    srs_due_at: card.srs_due_at ?? card.created_at,
+    srs_interval_days: card.srs_interval_days ?? 0,
+    srs_ease: card.srs_ease ?? MAX_EASE,
+    srs_reps: card.srs_reps ?? 0,
+    srs_reviewed_at: card.srs_reviewed_at ?? null,
+  }
+}
+
+/** Read the card's scheduling state as the value object the scheduler works with. */
+export function toSrsState(card: Card): SrsState {
+  const c = withSrsDefaults(card)
+  return {
+    due_at: c.srs_due_at,
+    interval_days: c.srs_interval_days,
+    ease: c.srs_ease,
+    reps: c.srs_reps,
+    reviewed_at: c.srs_reviewed_at,
+  }
+}
+
+/** Project a scheduling state back onto the card's flat fields. */
+export function fromSrsState(state: SrsState): Required<Pick<Card, 'srs_due_at' | 'srs_interval_days' | 'srs_ease' | 'srs_reps'>> & { srs_reviewed_at: string | null } {
+  return {
+    srs_due_at: state.due_at,
+    srs_interval_days: state.interval_days,
+    srs_ease: state.ease,
+    srs_reps: state.reps,
+    srs_reviewed_at: state.reviewed_at,
+  }
+}
+
+// Body of POST /cards/:id/review (DD-24). `srs_reviewed_at` is required and
+// non-nullable here — it is the conflict key the server compares against, so a
+// rating that does not carry one cannot be ordered and must be rejected.
+export const ReviewRequestSchema = z.object({
+  srs_due_at: z.string(),
+  srs_interval_days: z.number(),
+  srs_ease: z.number(),
+  srs_reps: z.number(),
+  srs_reviewed_at: z.string(),
+})
+
+export type ReviewRequest = z.infer<typeof ReviewRequestSchema>
 
 // Free/anon card limit — the SINGLE source for the "100" policy constant, imported by
 // both the backend (ProfilesService derives card_limit from it) and the extension

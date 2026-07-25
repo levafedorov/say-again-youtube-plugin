@@ -18,7 +18,7 @@ vi.mock('wxt/storage', () => ({
 
 import { coalesce, dequeue } from './outbox-repository'
 import type { OutboxOp } from './outbox-repository'
-import type { Card } from '@say-again/shared'
+import type { Card, SrsState } from '@say-again/shared'
 
 const card1: Card = {
   id: 'aaaaaaaa-0000-4000-8000-000000000001',
@@ -125,5 +125,81 @@ describe('dequeue — content-matched removal (create race safety)', () => {
     store.ops = [{ kind: 'delete', id: card1.id }]
     await dequeue({ kind: 'delete', id: card1.id })
     expect(store.ops).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-24): the `review` op — a rating is not a re-create.
+// ---------------------------------------------------------------------------
+
+const stateAt = (iso: string, over: Partial<SrsState> = {}): SrsState => ({
+  due_at: '2026-08-01T00:00:00.000Z',
+  interval_days: 4,
+  ease: 2.5,
+  reps: 1,
+  reviewed_at: iso,
+  ...over,
+})
+
+describe('coalesce — review ops', () => {
+  it('queues a rating for a card the cloud already has', () => {
+    const op: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') }
+    expect(coalesce([], op)).toEqual([op])
+  })
+
+  it('folds a rating into a pending create instead of queueing an op that would 404', () => {
+    // The card has not reached the cloud yet, so there is no row to PATCH.
+    const state = stateAt('2026-07-24T12:00:00.000Z')
+    const out = coalesce([{ kind: 'create', card: card1 }], { kind: 'review', id: card1.id, state })
+    expect(out).toHaveLength(1)
+    expect(out[0].kind).toBe('create')
+    const folded = out[0] as { kind: 'create'; card: Card }
+    expect(folded.card.srs_due_at).toBe(state.due_at)
+    expect(folded.card.srs_reviewed_at).toBe(state.reviewed_at)
+    expect(folded.card.phrase_text).toBe(card1.phrase_text)
+  })
+
+  it('keeps only the newest rating for a card', () => {
+    const older: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T10:00:00.000Z', { interval_days: 1 }) }
+    const newer: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z', { interval_days: 9 }) }
+    expect(coalesce([older], newer)).toEqual([newer])
+    // …and an out-of-order arrival does not overwrite the newer one.
+    expect(coalesce([newer], older)).toEqual([newer])
+  })
+
+  it('does not collapse ratings for different cards', () => {
+    const a: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') }
+    const b: OutboxOp = { kind: 'review', id: card2.id, state: stateAt('2026-07-24T12:00:01.000Z') }
+    expect(coalesce([a], b)).toEqual([a, b])
+  })
+
+  it('a delete cancels a pending rating for that card — a rating must not resurrect it', () => {
+    const review: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') }
+    const out = coalesce([review], { kind: 'delete', id: card1.id })
+    expect(out).toEqual([{ kind: 'delete', id: card1.id }])
+  })
+
+  it('create + rating + delete of the same id cancel to nothing', () => {
+    let ops: OutboxOp[] = coalesce([], { kind: 'create', card: card1 })
+    ops = coalesce(ops, { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') })
+    ops = coalesce(ops, { kind: 'delete', id: card1.id })
+    expect(ops).toEqual([])
+  })
+})
+
+describe('dequeue — review ops', () => {
+  it('removes the rating that was actually sent', async () => {
+    const op: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') }
+    store.ops = [op]
+    await dequeue(op)
+    expect(store.ops).toEqual([])
+  })
+
+  it('leaves a newer rating queued when dequeuing the one that was in flight', async () => {
+    const sent: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T10:00:00.000Z') }
+    const newer: OutboxOp = { kind: 'review', id: card1.id, state: stateAt('2026-07-24T12:00:00.000Z') }
+    store.ops = [newer]
+    await dequeue(sent)
+    expect(store.ops).toEqual([newer])
   })
 })

@@ -2,7 +2,7 @@
 // Mirrors translations-cache.ts: raw-error-throwing; service layer maps to domain errors.
 // This is the ONLY file that imports @supabase/supabase-js for cards.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Card } from '@say-again/shared'
+import { withSrsDefaults, type Card } from '@say-again/shared'
 
 export interface CardsRepository {
   listByUser(userId: string): Promise<Card[]>
@@ -21,6 +21,22 @@ export interface CardsRepository {
 const CARDS_NATURAL_KEY =
   'user_id,platform,video_id,timestamp_seconds,phrase_text'
 
+// Epic 12 (DD-22): the five scheduling columns, normalised so a pre-Epic-12 client
+// (which sends none of them) still stores a card that is due immediately rather than
+// one with NULL columns. Deliberately NOT part of the PK-conflict UPDATE in create():
+// a re-save must not roll a schedule back — only POST /cards/:id/review writes these
+// on an existing row, and it does so conditionally (DD-24).
+function srsColumns(card: Card) {
+  const c = withSrsDefaults(card)
+  return {
+    srs_due_at: c.srs_due_at,
+    srs_interval_days: c.srs_interval_days,
+    srs_ease: c.srs_ease,
+    srs_reps: c.srs_reps,
+    srs_reviewed_at: c.srs_reviewed_at,
+  }
+}
+
 const CARDS_TABLE = 'cards'
 const VIDEOS_TABLE = 'videos'
 
@@ -37,7 +53,7 @@ export function createSupabaseCardsRepository(
       const { data, error } = await client
         .from(CARDS_TABLE)
         .select(
-          'id, platform, video_id, phrase_text, translation, translation_status, translation_lang, timestamp_seconds, created_at, videos!inner(title, url)',
+          'id, platform, video_id, phrase_text, translation, translation_status, translation_lang, timestamp_seconds, created_at, srs_due_at, srs_interval_days, srs_ease, srs_reps, srs_reviewed_at, videos!inner(title, url)',
         )
         .eq('user_id', userId)
       if (error) throw error
@@ -55,6 +71,13 @@ export function createSupabaseCardsRepository(
         translation: row.translation,
         translation_status: row.translation_status,
         translation_lang: row.translation_lang,
+        // Epic 12 (DD-22): SRS state travels with the card, so hydration carries the
+        // schedule and the client can merge it by rating timestamp (DD-24).
+        srs_due_at: row.srs_due_at,
+        srs_interval_days: row.srs_interval_days,
+        srs_ease: row.srs_ease,
+        srs_reps: row.srs_reps,
+        srs_reviewed_at: row.srs_reviewed_at,
       })) as Card[]
     },
 
@@ -86,6 +109,7 @@ export function createSupabaseCardsRepository(
         translation_lang: card.translation_lang,
         timestamp_seconds: card.timestamp_seconds,
         created_at: card.created_at,
+        ...srsColumns(card),
       })
 
       if (insertError) {
@@ -158,6 +182,7 @@ export function createSupabaseCardsRepository(
           translation_lang: card.translation_lang,
           timestamp_seconds: card.timestamp_seconds,
           created_at: card.created_at,
+          ...srsColumns(card),
         })),
         { onConflict: CARDS_NATURAL_KEY, ignoreDuplicates: true },
       )

@@ -155,6 +155,8 @@ export interface ReviewSheetCard {
   video_id: string
   video_title: string
   timestamp_seconds: number
+  /** Spoken end of the phrase, when it was known at capture; null otherwise (T-66). */
+  phrase_end_seconds: number | null
 }
 
 export type ReviewSheetPhase = 'start' | 'caughtUp' | 'card' | 'summary'

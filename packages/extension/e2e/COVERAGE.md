@@ -22,7 +22,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | Helper | What it does |
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
-| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
@@ -419,6 +419,8 @@ Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-f
 | the moment plays once, then the video pauses instead of running on | The segment model: it stops inside the moment rather than running into the rest of the video (Lev's live-review finding, 2026-07-25). |
 | Play again repeats the moment and stops again | A second pass seeks back and pauses again. |
 | Loop repeats the moment until it is switched off | Repeats on its own; switching the loop off resumes rather than stranding the player paused. |
+| a card that carries its phrase end stops at the phrase, not at the line span | The segment is what the learner SAVED: a card with a ~2 s phrase end stops there, not at the captionless fallback span (Lev's live-review finding, 2026-07-25). |
+| a card saved before the field still plays, on the fallback span | Cards with no stored end keep working — longer, but still bounded, and they still stop (T-66). |
 
 **Harness notes.** The stub relay keeps a real 1x clock and reports it, because the card's
 replay/loop is driven by the reported position — a stub that never ticked would make "plays

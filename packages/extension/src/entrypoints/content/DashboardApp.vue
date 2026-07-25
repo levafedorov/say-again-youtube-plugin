@@ -80,6 +80,7 @@
             <ReviewPlayer
               :video-id="reviewSheetCard?.video_id ?? ''"
               :start-seconds="reviewSheetCard?.timestamp_seconds ?? 0"
+              :end-seconds="reviewSheetCard?.phrase_end_seconds ?? null"
               @unavailable="onReviewPlayerUnavailable"
             />
           </template>
@@ -338,6 +339,7 @@ const reviewSheetCard = computed<ReviewSheetCard | null>(() => {
     video_id: card.video_id,
     video_title: card.video_title,
     timestamp_seconds: card.timestamp_seconds,
+    phrase_end_seconds: card.phrase_end_seconds ?? null,
   }
 })
 

@@ -249,3 +249,49 @@ test.describe('the saved moment plays once and stops (12.4)', () => {
       .toBeGreaterThan(atLoopStart.plays)
   })
 })
+
+test.describe('the segment is the SAVED PHRASE, not the caption line (12.4)', () => {
+  test.describe.configure({ timeout: 90_000 })
+
+  test('a card that carries its phrase end stops at the phrase, not at the line span', async ({ openWatch, context }) => {
+    // Reported by Lev in live review: the card replayed the whole caption line the phrase
+    // sat in. The phrase's spoken end now travels with the card, so the segment is what
+    // the learner actually selected — here ~2 s, well short of the captionless fallback.
+    await seedCards(
+      context,
+      makeDueCards(1, 60, { timestamp_seconds: 30, phrase_end_seconds: 32 }),
+    )
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [250] })
+      .toBeGreaterThanOrEqual(1)
+
+    const state = (await stubState(page))!
+    expect(state.pausedAt).toBeGreaterThan(30) // it played
+    // The whole point: it stopped at the phrase's end, not at the fallback span (30 + 6).
+    expect(state.pausedAt).toBeLessThan(33)
+  })
+
+  test('a card saved before the field still plays, on the fallback span', async ({ openWatch, context }) => {
+    await seedCards(
+      context,
+      makeDueCards(1, 60, { timestamp_seconds: 30, phrase_end_seconds: null }),
+    )
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [500] })
+      .toBeGreaterThanOrEqual(1)
+
+    const state = (await stubState(page))!
+    // Longer than the phrase case above — the fallback span — but still bounded, and it
+    // still STOPS rather than running on into the video.
+    expect(state.pausedAt).toBeGreaterThan(33)
+    expect(state.pausedAt).toBeLessThan(30 + 8)
+  })
+})

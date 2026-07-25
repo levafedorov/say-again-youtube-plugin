@@ -32,7 +32,7 @@ vi.mock('wxt/storage', () => ({
   },
 }))
 
-import { getAll, add, remove, update, setAll, watch, stampLanguageOnPending, mergeFromCloud, migrateCardsV1ToV2 } from './cards-repository'
+import { getAll, add, remove, update, setAll, watch, stampLanguageOnPending, mergeFromCloud, migrateCardsV1ToV2, migrateCardsV2ToV3 } from './cards-repository'
 
 function makeCard(id: string): StoredCard {
   return {
@@ -310,5 +310,29 @@ describe('mergeFromCloud (DD-26)', () => {
 
     expect(store[0].srs_reviewed_at).toBe('2026-07-24T12:00:00.000Z')
     expect(store[0].srs_interval_days).toBe(4)
+  })
+})
+
+describe('migrateCardsV2ToV3 (the stored phrase end)', () => {
+  it('gives every existing card a null end, so they fall back to the shared span', () => {
+    const migrated = migrateCardsV2ToV3([makeCard('a'), makeCard('b')] as never)
+    expect(migrated.map((c) => c.phrase_end_seconds)).toEqual([null, null])
+  })
+
+  it('preserves every other field', () => {
+    const [c] = migrateCardsV2ToV3([{ ...makeCard('a'), srs_reps: 4 }] as never)
+    expect(c.id).toBe('a')
+    expect(c.srs_reps).toBe(4)
+    expect(c.phrase_text).toBe('a')
+  })
+
+  it('never overwrites an end a card already carries', () => {
+    const [c] = migrateCardsV2ToV3([{ ...makeCard('a'), phrase_end_seconds: 12.5 }] as never)
+    expect(c.phrase_end_seconds).toBe(12.5)
+  })
+
+  it('handles an empty or absent list', () => {
+    expect(migrateCardsV2ToV3([])).toEqual([])
+    expect(migrateCardsV2ToV3(null)).toEqual([])
   })
 })

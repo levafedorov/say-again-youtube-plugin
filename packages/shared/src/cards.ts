@@ -12,6 +12,12 @@ export const CardSchema = z.object({
   video_url: z.string(),
   phrase_text: z.string(),
   timestamp_seconds: z.number(),
+  // The spoken END of the phrase, when per-word timing could place it at capture (Epic 12
+  // follow-up). Review plays the SAVED PHRASE, not the caption line it sat in, and a card
+  // from another video has no transcript to consult - so the end has to travel with the
+  // card. Null on cards captured before this field existed, and on line-level captions
+  // where per-word timing does not exist; those fall back to the shared span (T-66).
+  phrase_end_seconds: z.optional(z.nullable(z.number())),
   created_at: z.string(),
   translation: z.nullable(z.string()),
   translation_status: z.enum(['pending', 'done']),

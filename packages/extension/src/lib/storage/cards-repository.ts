@@ -14,8 +14,16 @@ import { mergeSrsState } from '../sync/hydration-merge'
 /** The v1 card shape: everything except the five srs_* fields (Epic 12, DD-24). */
 type StoredCardV1 = Omit<
   StoredCard,
-  'srs_due_at' | 'srs_interval_days' | 'srs_ease' | 'srs_reps' | 'srs_reviewed_at'
+  | 'srs_due_at'
+  | 'srs_interval_days'
+  | 'srs_ease'
+  | 'srs_reps'
+  | 'srs_reviewed_at'
+  | 'phrase_end_seconds'
 >
+
+/** The v2 card shape: v1 + the srs_* fields, but no stored phrase end yet. */
+type StoredCardV2 = Omit<StoredCard, 'phrase_end_seconds'>
 
 /**
  * v1 → v2 (Epic 12, DD-24): add the spaced-repetition state. Purely additive — no
@@ -27,15 +35,26 @@ type StoredCardV1 = Omit<
  * Exported because the unit tests replace `defineItem` wholesale and would otherwise
  * never run the migration chain at all.
  */
-export function migrateCardsV1ToV2(cards: StoredCardV1[] | null | undefined): StoredCard[] {
+export function migrateCardsV1ToV2(cards: StoredCardV1[] | null | undefined): StoredCardV2[] {
   return (cards ?? []).map((card) => withSrsDefaults(card as Card))
+}
+
+/**
+ * v2 -> v3 (Epic 12 follow-up): carry the phrase's spoken end on the card, so review plays
+ * the saved PHRASE and not the caption line around it. Additive: a card captured before
+ * this field simply has no end, and the review player falls back to the shared span (T-66).
+ * There is nothing to derive here - the end was only ever knowable at capture time.
+ */
+export function migrateCardsV2ToV3(cards: StoredCardV2[] | null | undefined): StoredCard[] {
+  return (cards ?? []).map((card) => ({ phrase_end_seconds: null, ...card }))
 }
 
 const cardsItem = storage.defineItem<StoredCard[]>('local:cards', {
   fallback: [],
-  version: CARDS_SCHEMA_VERSION, // 2 — srs_* fields added by Epic 12
+  version: CARDS_SCHEMA_VERSION, // 3 - srs_* (v2) + phrase_end_seconds (v3)
   migrations: {
     2: migrateCardsV1ToV2,
+    3: migrateCardsV2ToV3,
   },
 })
 

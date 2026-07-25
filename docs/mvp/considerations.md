@@ -456,12 +456,14 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 ---
 
-### T-66 — A review card's moment ends by a fallback span, not by its real spoken end
+### T-66 — Cards saved before the phrase end existed replay the whole caption line
 
-- **Choice:** The card stores only where the phrase **starts**. The review player therefore ends the segment using the project's captionless fallback span — the same one the capture popup falls back to — because a card from another video has no transcript to consult inside the embedded player.
-- **What we give up:** The segment can end a little early on a long phrase or a little late on a short one. It always plays and always stops; only the exact tail is approximate.
-- **Full / target approach:** Store the phrase's spoken **end** on the card at capture time (it is known then — the capture popup already computes it) and use it here. An additive field; existing cards keep falling back.
-- **Revisit when:** The approximation is actually annoying in daily review, or the card contract is being changed for another reason anyway.
+- **Choice:** The phrase's spoken end is now captured and stored on the card (`phrase_end_seconds`), so review plays the **saved phrase**. Cards saved *before* that field — and cards from line-level captions, where per-word timing does not exist — have no end and fall back to the shared captionless span, which plays the whole caption line the phrase sat in.
+- **What we give up:** For those cards the moment is longer than what the learner selected. It always plays and always stops; only the extent is wrong.
+- **Full / target approach:** Backfilling is impossible from stored data alone — the extent was only ever knowable while the source video's transcript was loaded. A future pass could re-derive it opportunistically when the learner happens to open that video again, or simply let the collection age out.
+- **Revisit when:** Enough of the collection predates the field that review feels loose, or a transcript-backed backfill becomes cheap for another reason.
+
+*(Recorded first as "the end is a fallback span" on 2026-07-24 and narrowed on 2026-07-25 after Lev reported in live review that the card replayed the entire line — the stored end is that row's "full approach", now shipped.)*
 
 ## Epic 11 trade-offs (2026-07-24)
 

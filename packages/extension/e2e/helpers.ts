@@ -120,6 +120,8 @@ export interface SeedCard {
   srs_ease: number
   srs_reps: number
   srs_reviewed_at: string | null
+  /** Spoken end of the phrase; null means "fall back to the shared span" (T-66). */
+  phrase_end_seconds: number | null
 }
 
 // Build one valid card. `i` drives a unique id + an ascending created_at, so a
@@ -145,6 +147,7 @@ export function makeCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard
     srs_ease: 2.5,
     srs_reps: 0,
     srs_reviewed_at: null,
+    phrase_end_seconds: null,
     ...overrides,
   }
 }
@@ -173,7 +176,7 @@ export function makeCards(n: number, overrides: Partial<SeedCard> = {}): SeedCar
 // would make every seeded spec run the v1 -> v2 migration on first read, quietly
 // rewriting the very data the spec just set up.
 export async function seedCards(context: BrowserContext, cards: SeedCard[]): Promise<void> {
-  await storageSet(context, { cards, cards$: { v: 2 } })
+  await storageSet(context, { cards, cards$: { v: 3 } })
 }
 
 /** Read the persisted cards array (or [] if unset). */

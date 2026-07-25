@@ -57,7 +57,7 @@ export function createSupabaseCardsRepository(
       const { data, error } = await client
         .from(CARDS_TABLE)
         .select(
-          'id, platform, video_id, phrase_text, translation, translation_status, translation_lang, timestamp_seconds, created_at, srs_due_at, srs_interval_days, srs_ease, srs_reps, srs_reviewed_at, videos!inner(title, url)',
+          'id, platform, video_id, phrase_text, translation, translation_status, translation_lang, timestamp_seconds, phrase_end_seconds, created_at, srs_due_at, srs_interval_days, srs_ease, srs_reps, srs_reviewed_at, videos!inner(title, url)',
         )
         .eq('user_id', userId)
       if (error) throw error
@@ -71,6 +71,7 @@ export function createSupabaseCardsRepository(
         video_url: row.videos.url,
         phrase_text: row.phrase_text,
         timestamp_seconds: row.timestamp_seconds,
+        phrase_end_seconds: row.phrase_end_seconds,
         created_at: row.created_at,
         translation: row.translation,
         translation_status: row.translation_status,
@@ -112,6 +113,7 @@ export function createSupabaseCardsRepository(
         translation_status: card.translation_status,
         translation_lang: card.translation_lang,
         timestamp_seconds: card.timestamp_seconds,
+        phrase_end_seconds: card.phrase_end_seconds ?? null,
         created_at: card.created_at,
         ...srsColumns(card),
       })
@@ -185,6 +187,7 @@ export function createSupabaseCardsRepository(
           translation_status: card.translation_status,
           translation_lang: card.translation_lang,
           timestamp_seconds: card.timestamp_seconds,
+          phrase_end_seconds: card.phrase_end_seconds ?? null,
           created_at: card.created_at,
           ...srsColumns(card),
         })),

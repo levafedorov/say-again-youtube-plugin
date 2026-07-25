@@ -142,6 +142,24 @@ segment END uses the project's existing `resolveLoopEnd` seam, which for a card 
 video resolves to the captionless fallback span — recorded as T-66, with storing the phrase's
 real end at capture time as the proper fix.
 
+### Second live-review finding: the card replayed the whole caption LINE
+
+Reported 2026-07-25, straight after the segment fix landed: the moment now stopped, but it
+played the entire caption line the phrase sat in rather than the phrase itself. Root cause:
+the card stored only a START, so the segment end fell through to the shared captionless
+span — which is, by construction, a line-sized window.
+
+The card now carries `phrase_end_seconds`, computed at CAPTURE from the same per-word
+timing the capture popup already uses (App.vue's `precisePhraseEndSec` was already drawing
+exactly this distinction for cross-video deck replay — "a real phrase end vs the whole-line
+fallback"). That is the only moment the phrase's extent is knowable: review replays inside
+an embedded player with no transcript of its own.
+
+Storage goes v2 -> v3 (additive, null for existing cards), the contract gains an optional
+nullable field, and Supabase migration `008_cards_phrase_end_seconds` adds the column —
+applied to the live project. Cards saved before this keep the fallback span; that residue
+is what T-66 now records.
+
 ### Why the ready timeout is 6 s
 
 It must outlast a cold embed on a slow line but not hold the learner up when the relay is
@@ -171,3 +189,7 @@ the `missing` case is decided by the 404 long before.
 - 2026-07-25 (later) — Live-review fix: the saved moment is played as a segment via `useLoop`
   (play once then pause / Play again / Loop), with a relay clock and `createPlayerClock` to
   drive it. +9 unit tests (the clock) and +3 e2e specs (segment, Play again, Loop).
+- 2026-07-25 (later still) — Second live-review fix: the segment is the saved PHRASE, not the
+  caption line. `phrase_end_seconds` is captured at save time and stored on the card
+  (contract, storage v3, Supabase 008); the review player uses it and falls back to the
+  shared span only for cards that predate it. +4 unit tests, +2 e2e specs.

@@ -490,6 +490,7 @@ Primary key: composite `(platform, video_id)` — the natural key for upsert.
 | translation_status | text | `pending` \| `done` |
 | translation_lang | text | target language the translation is in |
 | timestamp_seconds | numeric | |
+| phrase_end_seconds | double precision | spoken end of the phrase, captured from per-word timing at save time; null when it could not be placed. Review plays the saved phrase rather than the caption line around it (T-66) |
 | created_at | timestamptz | client-set save date; preserved on upload (keeps reverse-chronological order) |
 | updated_at | timestamptz | |
 | srs_due_at | timestamptz | next review moment; backfilled from `created_at`, so every pre-existing card is due immediately (DD-24) |

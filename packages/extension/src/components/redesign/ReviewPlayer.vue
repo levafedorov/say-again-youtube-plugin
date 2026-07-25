@@ -66,6 +66,12 @@ const props = defineProps<{
   videoId: string
   /** Where in the video the saved phrase starts. */
   startSeconds: number
+  /**
+   * Where the saved phrase ENDS, when per-word timing placed it at capture. Null on cards
+   * saved before the field existed and on line-level captions — those fall back to the
+   * shared span, which plays the whole caption line rather than just the phrase (T-66).
+   */
+  endSeconds?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -83,10 +89,17 @@ let sawReady = false
 const clock = createPlayerClock()
 
 // The card's moment is a SEGMENT, not "the rest of the video": it plays once and stops,
-// exactly like Play again on the capture popup and the deck. The end comes from the same
-// seam every other surface uses (resolveLoopEnd) — with no transcript available for a card
-// from another video, that resolves to the project's captionless fallback span.
-const segmentEnd = () => resolveLoopEnd({ cueStartsMs: [], startSec: props.startSeconds })
+// exactly like Play again on the capture popup and the deck.
+//
+// Its end is the phrase's own spoken end, stored on the card at capture — so review plays
+// what the learner SAVED, not the caption line it happened to sit in. Cards saved before
+// that field existed (and line-level captions, where per-word timing does not exist) have
+// no end, and fall back to the same seam every other surface falls back to (T-66).
+const segmentEnd = () => {
+  const stored = props.endSeconds
+  if (typeof stored === 'number' && stored > props.startSeconds) return stored
+  return resolveLoopEnd({ cueStartsMs: [], startSec: props.startSeconds })
+}
 
 // The embedded player, wearing the narrow interface useLoop expects. Reusing useLoop is
 // the point: replay and loop then behave identically to the rest of the app by
@@ -185,7 +198,7 @@ onMounted(() => {
 // Next card, possibly a different video: reuse the same relay frame rather than
 // remounting it — that is what makes a session across videos free of navigation (AC-95).
 watch(
-  () => [props.videoId, props.startSeconds] as const,
+  () => [props.videoId, props.startSeconds, props.endSeconds] as const,
   () => {
     stop()
     sawReady = false

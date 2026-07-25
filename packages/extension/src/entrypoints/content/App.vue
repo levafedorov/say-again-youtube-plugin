@@ -200,6 +200,7 @@
             <ReviewPlayer
               :video-id="reviewSheetCard?.video_id ?? ''"
               :start-seconds="reviewSheetCard?.timestamp_seconds ?? 0"
+              :end-seconds="reviewSheetCard?.phrase_end_seconds ?? null"
               @unavailable="onReviewPlayerUnavailable"
             />
           </template>
@@ -1243,7 +1244,13 @@ async function onSave() {
       status: tState.status === 'done' ? 'done' : 'pending',
       lang: settingsStore.nativeLanguage,
     }
-    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot)
+    // Store the phrase's spoken END alongside its start (T-66). Review replays the card
+    // inside an embedded player with no transcript of its own, so this is the only moment
+    // the phrase's real extent is knowable — without it review can only fall back to a
+    // fixed span, which plays the whole caption line the phrase sat in.
+    const endMs = findSelectionEndMs(transcriptStore.words, target.text, target.timestamp * 1000)
+    const phraseEnd = endMs !== undefined && endMs / 1000 > target.timestamp ? endMs / 1000 : null
+    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot, phraseEnd)
     // The selection moved on during the await → the saved card is gone; don't touch the new
     // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
     if (selectedPhrase.value !== target) return
@@ -1362,6 +1369,7 @@ const reviewSheetCard = computed<ReviewSheetCard | null>(() => {
     video_id: card.video_id,
     video_title: card.video_title,
     timestamp_seconds: card.timestamp_seconds,
+    phrase_end_seconds: card.phrase_end_seconds ?? null,
   }
 })
 

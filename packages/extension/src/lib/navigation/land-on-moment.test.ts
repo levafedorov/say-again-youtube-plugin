@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { landOnMoment, LAND_POLL_MS, LAND_TIMEOUT_MS } from './land-on-moment'
+import { landOnMoment, LAND_POLL_MS, LAND_TIMEOUT_MS, HOLD_FOR_CARD_MS } from './land-on-moment'
 
 // Pure timing over injected probes — `environment: 'node'`, fake timers, no DOM.
 
@@ -17,7 +17,9 @@ function fakeArrival(
     ad: over.ad ?? false,
     media: 'media' in over ? (over.media as Media) : { hasMetadata: true, duration: DURATION },
     time: over.time ?? 0,
+    playing: true,
     seeks: [] as number[],
+    acts: [] as string[],
   }
   return {
     state,
@@ -27,7 +29,19 @@ function fakeArrival(
       isAdPlaying: () => state.ad,
       media: () => state.media,
       getTime: () => state.time,
-      seek: (to: number) => state.seeks.push(to),
+      seek: (to: number) => {
+        state.seeks.push(to)
+        state.time = to
+      },
+      hold: () => {
+        state.playing = false
+        state.acts.push('hold')
+      },
+      isPlaying: () => state.playing,
+      release: () => {
+        state.playing = true
+        state.acts.push('release')
+      },
     },
   }
 }
@@ -41,6 +55,10 @@ describe('landOnMoment', () => {
     landOnMoment(a.opts)
 
     expect(a.state.seeks).toEqual([TARGET])
+    // One timer survives the landing: the safety that hands playback back if no card
+    // claims the hold. Everything else is torn down.
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -57,8 +75,10 @@ describe('landOnMoment', () => {
     vi.advanceTimersByTime(LAND_POLL_MS)
     expect(a.state.seeks).toEqual([TARGET])
 
+    // The poll is torn down on landing — no second seek, ever.
     vi.advanceTimersByTime(LAND_POLL_MS * 10)
     expect(a.state.seeks).toEqual([TARGET])
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -143,6 +163,43 @@ describe('landOnMoment', () => {
     a.state.media = { hasMetadata: true, duration: DURATION }
     vi.advanceTimersByTime(LAND_TIMEOUT_MS)
     expect(a.state.seeks).toEqual([])
+  })
+
+  it('holds the moment so the card, not the arrival, plays it', () => {
+    // Without the hold the phrase is heard twice: once because we landed on it and
+    // playback carried on, and again when the card opens and replays it.
+    const a = fakeArrival()
+    landOnMoment(a.opts)
+
+    expect(a.state.seeks).toEqual([TARGET])
+    expect(a.state.acts).toEqual(['hold'])
+    expect(a.state.playing).toBe(false)
+  })
+
+  it('leaves playback alone once the card has claimed the hold', () => {
+    const a = fakeArrival()
+    landOnMoment(a.opts)
+
+    // The card opened and started the fragment — exactly what the hold was for.
+    a.state.playing = true
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+
+    expect(a.state.acts).toEqual(['hold'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('hands playback back if no card ever claims the hold', () => {
+    // The card was dismissed, its record expired, the app failed to mount — whatever the
+    // reason, the user must not be left staring at a frozen frame.
+    const a = fakeArrival()
+    landOnMoment(a.opts)
+    expect(a.state.playing).toBe(false)
+
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
+
+    expect(a.state.acts).toEqual(['hold', 'release'])
+    expect(a.state.playing).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('does nothing once cancelled', () => {

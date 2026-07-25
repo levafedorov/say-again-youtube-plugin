@@ -39,7 +39,10 @@ Epic breakdown: `epics.md` Story 11.4.
   detected by comparing `currentSrc` against the value captured before navigating.
 - **AC 11.4.3** — An ad is never paused or scrubbed; the landing waits it out and places
   the moment when the real video starts (AC-87, DD-21).
-- **AC 11.4.4** — Playback state is never touched — no pause, no play. Only the position.
+- **AC 11.4.4** — The moment is held (paused) the instant it is placed, so it is played
+  ONCE — by whoever opens the card — instead of twice: once by our arrival and again by
+  the card's replay. If nothing claims the hold within `HOLD_FOR_CARD_MS`, playback is
+  handed back rather than leaving the user on a frozen frame.
 - **AC 11.4.5** — The moment is placed only while the destination is still at its
   beginning (≤5 s). Past that the position belongs to the user or to the DD-17 opener.
 - **AC 11.4.6** — A target within `END_MARGIN_S` of the video's end is refused outright.
@@ -103,4 +106,17 @@ Each rule in `land-on-moment.ts` was written after watching it break on real You
   no sample showing playback from 0 at 200 ms trace granularity — the reported artefact is
   gone. `noReload: true`, card replica reopened. A second run against an ad-heavy pair
   produced the 193-second pre-roll that drove the ceiling change.
-- 2026-07-25 — Implemented; typecheck clean, unit 424 green (414 + 10 new). Status → review.
+- 2026-07-25 — **Second report from Lev, same session:** the landing worked, but "сначало
+  это место проигрвается само посебе а только потом карточка его ловит и проигрвает
+  снова" — the moment played twice, because two mechanisms now arrive at it: this landing
+  (fast, position only, playback continues) and the DD-17 opener a beat later (opens the
+  card and replays the fragment). Fixed by holding the moment on landing: the video is
+  paused the instant the position is placed, so playback is started once, by whoever
+  opens the card. A safety timer hands playback back if nothing claims the hold.
+  **Live-verified:** the destination lands at the saved second and reports `PAUSED`, the
+  card replica opens, and the safety release fires when the card does not claim it.
+  **Not verified live:** the exact card-open latency, and therefore that the hold window
+  is comfortably longer than it — every attempt drew a long unskippable pre-roll (20 s,
+  113 s, 193 s across runs) that ended the observation window first. Lev tests on a video
+  without ads and is better placed to confirm the end-to-end feel.
+- 2026-07-25 — Implemented; typecheck clean, unit 427 green (414 + 13 new). Status → review.

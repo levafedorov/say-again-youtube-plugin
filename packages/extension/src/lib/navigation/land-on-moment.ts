@@ -35,6 +35,10 @@ export const START_WINDOW_S = 5
 // A target closer than this to the end is not landed on: seeking there runs the video
 // out and lets autoplay carry the user to a different video (observed live during 11.3).
 export const END_MARGIN_S = 2
+// How long the moment is held for the card to claim. Comfortably longer than the card
+// takes to appear (navigation event → app remount → storage read), short enough that a
+// user whose card never opens is not left staring at a frozen frame.
+export const HOLD_FOR_CARD_MS = 4000
 
 export interface LandOnMomentOptions {
   /** The moment to arrive at, in seconds. */
@@ -53,8 +57,18 @@ export interface LandOnMomentOptions {
   getTime: () => number
   /** Place the position. */
   seek: (to: number) => void
+  /**
+   * Hold playback right after landing, so the moment is not played twice — once by us
+   * arriving and again when the card replays it. Whoever opens the card starts playback.
+   */
+  hold: () => void
+  /** True while playback is running. */
+  isPlaying: () => boolean
+  /** Start playback — the safety valve if nothing takes the hold over. */
+  release: () => void
   pollMs?: number
   timeoutMs?: number
+  holdMs?: number
 }
 
 /**
@@ -62,9 +76,11 @@ export interface LandOnMomentOptions {
  * Returns a cancel function; calling it after we have finished is a no-op.
  */
 export function landOnMoment(opts: LandOnMomentOptions): () => void {
-  const { target, isAtDestination, isAdPlaying, media, getTime, seek } = opts
+  const { target, isAtDestination, isAdPlaying, media, getTime, seek, hold, isPlaying, release } =
+    opts
   const pollMs = opts.pollMs ?? LAND_POLL_MS
   const timeoutMs = opts.timeoutMs ?? LAND_TIMEOUT_MS
+  const holdMs = opts.holdMs ?? HOLD_FOR_CARD_MS
 
   let poll: ReturnType<typeof setInterval> | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -102,6 +118,17 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
 
     stop()
     seek(target)
+    // Hold the moment for the card. Without this the phrase plays twice: once because
+    // we arrived on it and it kept running, and again a beat later when the card opens
+    // and replays it — reported by Lev after the landing itself was working.
+    hold()
+    // Safety: whoever opens the card starts playback. If nothing does — the card was
+    // dismissed, its record expired, the app failed to mount — hand playback back
+    // rather than leave the user on a frozen frame.
+    timer = setTimeout(() => {
+      timer = null
+      if (!isPlaying()) release()
+    }, holdMs)
   }
 
   poll = setInterval(tick, pollMs)

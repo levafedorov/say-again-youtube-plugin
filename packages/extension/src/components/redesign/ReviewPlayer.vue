@@ -15,7 +15,7 @@
       @load="onFrameLoad"
     />
 
-    <span v-if="playing" :class="$style.chip" data-testid="review-playing-chip">
+    <span v-if="active" :class="$style.chip" data-testid="review-playing-chip">
       <span :class="$style.dot" />
       Playing the moment
     </span>
@@ -27,7 +27,7 @@
         aria-label="Play again"
         title="Play again"
         data-testid="review-replay"
-        @click="replay"
+        @click="onReplay"
       >
         <IconRotate :size="14" />
       </button>
@@ -38,7 +38,7 @@
         aria-label="Loop"
         title="Loop"
         data-testid="review-loop"
-        @click="toggleLoop"
+        @click="onLoop"
       >
         <IconRepeat :size="14" />
       </button>
@@ -49,8 +49,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { IconRepeat, IconRotate } from '@tabler/icons-vue'
+import { resolveLoopEnd } from '../../lib/capture/loop-region'
+import { useLoop } from '../../lib/player-ui/use-loop'
 import {
   createEmbeddedPlayer,
+  createPlayerClock,
   isFatalPlayerError,
   PLAYER_READY_TIMEOUT_MS,
   PLAYER_STATE,
@@ -72,17 +75,53 @@ const emit = defineEmits<{
 
 const relayUrl = RELAY_URL
 const frameRef = ref<HTMLIFrameElement | null>(null)
-const playing = ref(false)
-const looping = ref(false)
 
 let player: EmbeddedPlayerHandle | null = null
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 let sawReady = false
 
+const clock = createPlayerClock()
+
+// The card's moment is a SEGMENT, not "the rest of the video": it plays once and stops,
+// exactly like Play again on the capture popup and the deck. The end comes from the same
+// seam every other surface uses (resolveLoopEnd) — with no transcript available for a card
+// from another video, that resolves to the project's captionless fallback span.
+const segmentEnd = () => resolveLoopEnd({ cueStartsMs: [], startSec: props.startSeconds })
+
+// The embedded player, wearing the narrow interface useLoop expects. Reusing useLoop is
+// the point: replay and loop then behave identically to the rest of the app by
+// construction, instead of the review card growing a second implementation that drifts.
+const { active, looping, replay, toggleLoop, stop } = useLoop({
+  getCurrentTime: () => clock.getCurrentTime(),
+  getPlaybackRate: () => clock.getPlaybackRate(),
+  seekTo: (seconds: number) => {
+    if (!player) return false
+    clock.reset(seconds)
+    clock.setPlaying(true)
+    player.seek(seconds)
+    player.play()
+    return true
+  },
+  pause: () => {
+    clock.setPlaying(false)
+    player?.pause()
+  },
+  play: () => {
+    clock.setPlaying(true)
+    player?.play()
+  },
+})
+
 function giveUp(reason: string) {
   if (readyTimer) clearTimeout(readyTimer)
   readyTimer = undefined
   emit('unavailable', reason)
+}
+
+function armFirstPass() {
+  clock.reset(props.startSeconds)
+  // The moment plays ONCE on open, then the video stops and waits for the learner.
+  replay(props.startSeconds, segmentEnd())
 }
 
 function onEvent(event: PlayerEvent) {
@@ -91,40 +130,41 @@ function onEvent(event: PlayerEvent) {
     return
   }
   if (event.type === 'ready') {
+    if (sawReady) return
     sawReady = true
     if (readyTimer) clearTimeout(readyTimer)
     readyTimer = undefined
+    armFirstPass()
     return
   }
   if (event.type === 'error') {
-    // A non-fatal code before ready still leaves the timeout to decide; a fatal one is
-    // final, and there is nothing to wait for.
     if (isFatalPlayerError(event.code) || !sawReady) giveUp(`player-error-${event.code}`)
     return
   }
-  if (event.type === 'state' || event.type === 'progress') {
-    playing.value = event.state === PLAYER_STATE.PLAYING
-    if (looping.value && event.state === PLAYER_STATE.ENDED) {
-      player?.seek(props.startSeconds)
-      player?.play()
-    }
+  if (event.type === 'state') {
+    clock.setPlaying(event.state === PLAYER_STATE.PLAYING)
+    return
+  }
+  if (event.type === 'progress') {
+    clock.onProgress(event.time, {
+      playing: event.state === undefined ? undefined : event.state === PLAYER_STATE.PLAYING,
+      rate: event.rate,
+    })
   }
 }
 
 // The relay announces itself, but that message can land before this component is
-// listening. Sending `load` on the frame's own load event too closes that race; the
-// relay treats a repeated load of the same card as a no-op-ish re-load.
+// listening. Sending `load` on the frame's own load event too closes that race.
 function onFrameLoad() {
   player?.load(props.videoId, props.startSeconds)
 }
 
-function replay() {
-  player?.seek(props.startSeconds)
-  player?.play()
+function onReplay() {
+  replay(props.startSeconds, segmentEnd())
 }
 
-function toggleLoop() {
-  looping.value = !looping.value
+function onLoop() {
+  toggleLoop(props.startSeconds, segmentEnd())
 }
 
 onMounted(() => {
@@ -147,16 +187,21 @@ onMounted(() => {
 watch(
   () => [props.videoId, props.startSeconds] as const,
   () => {
-    playing.value = false
-    looping.value = false
+    stop()
+    sawReady = false
+    clock.reset(props.startSeconds)
+    clock.setPlaying(false)
     player?.load(props.videoId, props.startSeconds)
+    // `load` autoplays and the relay reports ready again for the new video, which is what
+    // re-arms the play-once-then-pause pass (see onEvent).
   },
 )
 
 onBeforeUnmount(() => {
   if (readyTimer) clearTimeout(readyTimer)
-  // Stop first, then drop the listener — otherwise the sheet can close with audio
-  // still playing inside a detached frame.
+  stop()
+  // Stop the player first, then drop the listener — otherwise the sheet can close with
+  // audio still playing inside a detached frame.
   player?.stop()
   player?.destroy()
   player = null

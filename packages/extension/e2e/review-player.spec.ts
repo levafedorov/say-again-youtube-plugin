@@ -155,3 +155,97 @@ test.describe('the text-only floor (12.4)', () => {
     await expect(page.getByTestId('review-player-frame')).toBeVisible({ timeout: 10_000 })
   })
 })
+
+// ---------------------------------------------------------------------------
+// The saved moment is a SEGMENT (Lev, live review 2026-07-25): it plays once and the
+// video STOPS — it must not run on into the rest of the video. Play again repeats it and
+// stops again; Loop repeats it continuously. Same model as the capture popup and the deck
+// (useLoop), which is why the card reuses that composable rather than its own timing.
+// ---------------------------------------------------------------------------
+
+/** The stub relay's own record of what the card asked the player to do. */
+async function stubState(page: Page) {
+  const frame = page.frames().find((f) => f.url().includes('/review-player.html'))
+  if (!frame) return null
+  return frame.evaluate(() => ({
+    pauses: (window as unknown as { __saStubPauses?: number }).__saStubPauses ?? 0,
+    seeks: (window as unknown as { __saStubSeeks?: number }).__saStubSeeks ?? 0,
+    plays: (window as unknown as { __saStubPlays?: number }).__saStubPlays ?? 0,
+    pausedAt: (window as unknown as { __saStubPausedAt?: number }).__saStubPausedAt ?? null,
+  }))
+}
+
+test.describe('the saved moment plays once and stops (12.4)', () => {
+  // A segment is ~6 s and a loop gap is another ~6 s, so these run in real time rather
+  // than the suite's usual couple of seconds.
+  test.describe.configure({ timeout: 90_000 })
+
+  test('the moment plays once, then the video pauses instead of running on', async ({ openWatch, context }) => {
+    await seedCards(context, makeDueCards(1, 60, { timestamp_seconds: 30 }))
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    await expect(page.getByTestId('review-playing-chip')).toBeVisible({ timeout: 15_000 })
+    // …and then it stops on its own, near the end of the segment — not at the video's end.
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [500] })
+      .toBeGreaterThanOrEqual(1)
+    await expect(page.getByTestId('review-playing-chip')).toBeHidden()
+
+    const state = (await stubState(page))!
+    expect(state.pausedAt).toBeGreaterThan(30) // it did play
+    expect(state.pausedAt).toBeLessThan(30 + 8) // and stopped inside the moment
+  })
+
+  test('Play again repeats the moment and stops again', async ({ openWatch, context }) => {
+    await seedCards(context, makeDueCards(1, 60, { timestamp_seconds: 30 }))
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [500] })
+      .toBeGreaterThanOrEqual(1)
+    const afterFirst = (await stubState(page))!
+
+    await page.getByTestId('review-replay').click()
+    // Seeks back to the saved second and plays again…
+    await expect
+      .poll(async () => (await stubState(page))?.seeks ?? 0, { timeout: 10_000 })
+      .toBeGreaterThan(afterFirst.seeks)
+    await expect(page.getByTestId('review-playing-chip')).toBeVisible()
+    // …then stops once more.
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [500] })
+      .toBeGreaterThan(afterFirst.pauses)
+  })
+
+  test('Loop repeats the moment until it is switched off', async ({ openWatch, context }) => {
+    await seedCards(context, makeDueCards(1, 60, { timestamp_seconds: 30 }))
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    await expect
+      .poll(async () => (await stubState(page))?.pauses ?? 0, { timeout: 30_000, intervals: [500] })
+      .toBeGreaterThanOrEqual(1)
+
+    const loopBtn = page.getByTestId('review-loop')
+    await loopBtn.click()
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'true')
+
+    const atLoopStart = (await stubState(page))!
+    // A second repetition: the card seeks back to the saved second again on its own.
+    await expect
+      .poll(async () => (await stubState(page))?.seeks ?? 0, { timeout: 45_000, intervals: [1000] })
+      .toBeGreaterThan(atLoopStart.seeks + 1)
+
+    // Switching the loop off releases the player rather than stranding it paused.
+    await loopBtn.click()
+    await expect(loopBtn).toHaveAttribute('aria-pressed', 'false')
+    await expect
+      .poll(async () => (await stubState(page))?.plays ?? 0, { timeout: 10_000 })
+      .toBeGreaterThan(atLoopStart.plays)
+  })
+})

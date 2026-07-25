@@ -121,6 +121,27 @@ not anything this epic touches. Naming it here so the next person does not read 
 "187/188" as a mystery. Worth a dedicated stabilisation pass — recorded, not silently
 re-run.
 
+### Follow-up from Lev's live review: the moment is a SEGMENT
+
+Reported 2026-07-25: the card just played on from the saved second and never stopped, Play
+again only re-seeked (and still ran on), and Loop did nothing at all. The cause was that the
+card had a start but no END — the first implementation looped on the player's `ENDED` state,
+which fires at the end of the whole video, not of the moment.
+
+Fixed by giving the embedded player the same narrow interface the host player exposes
+(`getCurrentTime` / `seekTo` / `pause` / `play` / `getPlaybackRate`) and reusing **`useLoop`**
+— the composable the capture popup, the strip pill and the deck already share. So the review
+card's replay/loop is now the same behaviour by construction rather than a second
+implementation: play once then pause, Play again once more then pause, Loop with a silent
+gap, switching Loop off resumes.
+
+Two supporting pieces: the relay now forwards the clock on every delivery that carries one
+(state changes alone are far too rare to drive a segment), and `createPlayerClock`
+interpolates between those bursts so `useLoop`'s per-frame poll has a position to read. The
+segment END uses the project's existing `resolveLoopEnd` seam, which for a card from another
+video resolves to the captionless fallback span — recorded as T-66, with storing the phrase's
+real end at capture time as the proper fix.
+
 ### Why the ready timeout is 6 s
 
 It must outlast a cold embed on a slow line but not hold the learner up when the relay is
@@ -147,3 +168,6 @@ the `missing` case is decided by the 404 long before.
 - 2026-07-25 — Implemented. Extension unit 473, backend unit 226, typecheck clean; the 8 new
   e2e specs green and the full suite at 188 specs (187 green + one drag-select flake that
   passes on re-run — see Dev Notes). Status → review.
+- 2026-07-25 (later) — Live-review fix: the saved moment is played as a segment via `useLoop`
+  (play once then pause / Play again / Loop), with a relay clock and `createPlayerClock` to
+  drive it. +9 unit tests (the clock) and +3 e2e specs (segment, Play again, Loop).

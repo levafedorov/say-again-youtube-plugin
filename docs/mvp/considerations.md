@@ -456,6 +456,13 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 ---
 
+### T-66 — A review card's moment ends by a fallback span, not by its real spoken end
+
+- **Choice:** The card stores only where the phrase **starts**. The review player therefore ends the segment using the project's captionless fallback span — the same one the capture popup falls back to — because a card from another video has no transcript to consult inside the embedded player.
+- **What we give up:** The segment can end a little early on a long phrase or a little late on a short one. It always plays and always stops; only the exact tail is approximate.
+- **Full / target approach:** Store the phrase's spoken **end** on the card at capture time (it is known then — the capture popup already computes it) and use it here. An additive field; existing cards keep falling back.
+- **Revisit when:** The approximation is actually annoying in daily review, or the card contract is being changed for another reason anyway.
+
 ## Epic 11 trade-offs (2026-07-24)
 
 ### T-61 — Routing depends on an undocumented YouTube internal

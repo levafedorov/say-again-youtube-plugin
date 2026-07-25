@@ -103,9 +103,22 @@ const RELAY_SCRIPT = `
     if (d.event === 'onError') return toParent({ type: 'error', code: String(d.info) })
     if (d.event === 'onReady') { ready = true; return toParent({ type: 'ready' }) }
     if (d.event === 'onStateChange') return toParent({ type: 'state', state: d.info })
-    if (d.info && typeof d.info.playerState !== 'undefined') {
-      if (!ready) { ready = true; toParent({ type: 'ready' }) }
-      toParent({ type: 'progress', state: d.info.playerState, time: d.info.currentTime })
+    if (d.info) {
+      if (typeof d.info.playerState !== 'undefined' && !ready) {
+        ready = true
+        toParent({ type: 'ready' })
+      }
+      // Forward the clock on EVERY delivery that carries one, not only on a state change.
+      // The card's replay/loop needs a ticking position to know when the saved moment is
+      // over; state changes alone arrive far too rarely for that.
+      if (typeof d.info.currentTime === 'number') {
+        toParent({
+          type: 'progress',
+          time: d.info.currentTime,
+          state: typeof d.info.playerState === 'number' ? d.info.playerState : undefined,
+          rate: typeof d.info.playbackRate === 'number' ? d.info.playbackRate : undefined,
+        })
+      }
     }
   })
 

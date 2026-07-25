@@ -416,6 +416,15 @@ Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-f
 | an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-27). |
 | one dead video does not condemn the next card | The verdict is per card, not per session. |
 
+| the moment plays once, then the video pauses instead of running on | The segment model: it stops inside the moment rather than running into the rest of the video (Lev's live-review finding, 2026-07-25). |
+| Play again repeats the moment and stops again | A second pass seeks back and pauses again. |
+| Loop repeats the moment until it is switched off | Repeats on its own; switching the loop off resumes rather than stranding the player paused. |
+
+**Harness notes.** The stub relay keeps a real 1x clock and reports it, because the card's
+replay/loop is driven by the reported position — a stub that never ticked would make "plays
+once and stops" untestable. That is why the three segment specs above run in real seconds
+(a segment is ~6 s, a loop gap another ~6 s) and carry their own longer timeout.
+
 **Harness notes.** The fake backend serves its own relay page driving a LOCAL stub, so no
 spec touches real YouTube; the stub speaks the same `sayagain-review-player` protocol as
 the production relay. Modes via `/__test/config`: `reviewPlayer: { mode: 'ok' | 'error' |

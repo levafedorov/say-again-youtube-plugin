@@ -30,7 +30,7 @@ export type PlayerEvent =
   | { type: 'relay-ready' }
   | { type: 'ready' }
   | { type: 'state'; state: number }
-  | { type: 'progress'; state: number; time: number }
+  | { type: 'progress'; time: number; state?: number; rate?: number }
   | { type: 'error'; code: string }
 
 export interface EmbeddedPlayerHandle {
@@ -92,4 +92,58 @@ const FATAL_CODES = new Set(['2', '5', '100', '101', '150', '152', '153', 'bridg
 
 export function isFatalPlayerError(code: string): boolean {
   return FATAL_CODES.has(code)
+}
+
+/**
+ * The player's clock, as `useLoop` needs it (DD-27).
+ *
+ * `useLoop` drives replay and loop off a synchronous `getCurrentTime()` polled every frame,
+ * but the embedded player reports its position only in bursts (a few times a second,
+ * through the relay). So the position is INTERPOLATED between reports from the wall
+ * clock while playing, and pinned to the last report while paused. That is the whole
+ * reason this adapter exists: without it the card would have to grow its own segment
+ * logic, and the review card's replay/loop would drift from the rest of the app's.
+ */
+export interface PlayerClock {
+  /** Feed a position report from the relay. */
+  onProgress(time: number, opts?: { playing?: boolean; rate?: number }): void
+  /** Mark playback started/stopped locally, so interpolation matches reality at once. */
+  setPlaying(playing: boolean): void
+  getCurrentTime(): number
+  getPlaybackRate(): number
+  reset(time: number): void
+}
+
+export function createPlayerClock(now: () => number = () => Date.now()): PlayerClock {
+  let lastTime = 0
+  let lastAt = now()
+  let playing = false
+  let rate = 1
+
+  return {
+    onProgress(time, opts = {}) {
+      lastTime = time
+      lastAt = now()
+      if (typeof opts.playing === 'boolean') playing = opts.playing
+      if (typeof opts.rate === 'number' && opts.rate > 0) rate = opts.rate
+    },
+    setPlaying(next) {
+      // Freeze the interpolated position first, or a pause would keep "advancing" from
+      // the last report until the next one arrives.
+      lastTime = this.getCurrentTime()
+      lastAt = now()
+      playing = next
+    },
+    getCurrentTime() {
+      if (!playing) return lastTime
+      return lastTime + ((now() - lastAt) / 1000) * rate
+    },
+    getPlaybackRate() {
+      return rate
+    },
+    reset(time) {
+      lastTime = time
+      lastAt = now()
+    },
+  }
 }

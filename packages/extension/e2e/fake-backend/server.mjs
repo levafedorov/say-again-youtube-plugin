@@ -223,25 +223,58 @@ const server = createServer(async (req, res) => {
   var CHANNEL='sayagain-review-player'
   var MODE=${JSON.stringify(mode)}
   var stub=document.getElementById('stub')
-  var current=null
+  var t=0, playing=false, timer=null
   function toParent(m){ m.channel=CHANNEL; parent.postMessage(m,'*') }
+  // The stub keeps a real 1x clock: the card's replay/loop is driven by the reported
+  // position, so a stub that never ticks would make "plays once and stops" untestable.
+  function tick(){
+    if(!playing) return
+    t += 0.1
+    toParent({type:'progress', time:t, state:1})
+  }
+  function start(){ if(!timer) timer=setInterval(tick,100) }
   window.addEventListener('message', function(ev){
     var d=ev.data
     if(!d||d.channel!==CHANNEL||!d.type) return
     if(d.type==='load'){
-      current={videoId:d.videoId,start:d.start}
+      t=Number(d.start)||0
+      window.__saStubLoaded={videoId:d.videoId,start:d.start}
       stub.textContent='stub player: '+d.videoId+' @'+d.start
-      window.__saStubLoaded=current
       if(MODE==='error'){ return toParent({type:'error',code:'101'}) }
       if(MODE==='never-ready'){ return }
+      playing=true
+      start()
       toParent({type:'ready'})
+      toParent({type:'progress', time:t, state:1})
+      return
+    }
+    if(d.type==='seek'){
+      t=Number(d.seconds)||0
+      window.__saStubSeek=t
+      window.__saStubSeeks=(window.__saStubSeeks||0)+1
+      toParent({type:'progress', time:t, state:playing?1:2})
+      return
+    }
+    if(d.type==='play'){
+      playing=true
+      start()
+      window.__saStubPlays=(window.__saStubPlays||0)+1
       toParent({type:'state',state:1})
       return
     }
-    if(d.type==='seek'){ window.__saStubSeek=d.seconds; return }
-    if(d.type==='play'){ toParent({type:'state',state:1}); return }
-    if(d.type==='pause'){ toParent({type:'state',state:2}); return }
-    if(d.type==='stop'){ stub.textContent='stopped'; window.__saStubStopped=true; return }
+    if(d.type==='pause'){
+      playing=false
+      window.__saStubPauses=(window.__saStubPauses||0)+1
+      window.__saStubPausedAt=t
+      toParent({type:'state',state:2})
+      return
+    }
+    if(d.type==='stop'){
+      playing=false
+      stub.textContent='stopped'
+      window.__saStubStopped=true
+      return
+    }
   })
   toParent({type:'relay-ready'})
 })()`

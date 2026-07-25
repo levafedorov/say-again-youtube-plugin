@@ -32,6 +32,30 @@ const SUBTITLES_BUTTON_SELECTOR = '.ytp-subtitles-button'
 // paint the dashboard tab without it flashing in first. A bare server-rendered stub
 // has the element but no children, so we require child elements to tell them apart.
 const MASTHEAD_SELECTORS = ['ytd-masthead', '#masthead-container'] as const
+// YouTube's root Polymer element. It owns the router: it handles a `yt-navigate`
+// event carrying a navigation endpoint, which is how its own links navigate without
+// reloading the page. Dispatching one is how a cross-video deck jump stays in-page
+// (DD-23) — we do not fabricate history state, we ask YouTube to navigate.
+const YT_APP_SELECTOR = 'ytd-app'
+
+/**
+ * The navigation endpoint shape YouTube's router expects for a watch page — the same
+ * object its own thumbnails carry. Deliberately WITHOUT `startTimeSeconds`: YouTube
+ * does not honor it on an in-page navigation (verified live 2026-07-25 — the address
+ * bar gets `&t=`, the video still starts at 0), so carrying it would only advertise a
+ * guarantee that does not exist.
+ *
+ * Exported for unit tests — building this wrong fails silently as a no-op navigation.
+ */
+export function watchNavigationEndpoint(videoId: string, url: string) {
+  const path = url.startsWith('http') ? new URL(url).pathname + new URL(url).search : url
+  return {
+    commandMetadata: {
+      webCommandMetadata: { url: path, webPageType: 'WEB_PAGE_TYPE_WATCH', rootVe: 3832 },
+    },
+    watchEndpoint: { videoId },
+  }
+}
 
 // Resolve the element to query from: the element itself, or a text node's parent.
 function elementFor(node: Node | null): Element | null {
@@ -126,18 +150,59 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   navigateTo(url: string, timestamp: number): void {
-    // Same video → seek in place; different video → full reload with the
-    // timestamp in the `t` param (T-10: a content script can't do smooth SPA
-    // cross-video navigation behind YouTube's isTrusted gate).
+    // Same video → seek in place.
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
     const targetId = new URL(url).searchParams.get('v') ?? ''
     if (currentId && currentId === targetId) {
       this.seekTo(timestamp)
-    } else {
-      const dest = new URL(url)
-      if (timestamp > 0) dest.searchParams.set('t', String(Math.floor(timestamp)))
-      window.location.href = dest.toString()
+      return
     }
+    const dest = new URL(url)
+    if (timestamp > 0) dest.searchParams.set('t', String(Math.floor(timestamp)))
+
+    // Different video: ask YouTube's own router to navigate in-page (DD-23) — but
+    // only FROM a watch page, and deliberately so. There, the destination's timestamp
+    // is delivered by the DD-17 replay opener, which already waits ads out before it
+    // touches playback and has been shipped since Story 8.2.
+    //
+    // Off a watch page (the dashboard deck) there is no player and no replay opener,
+    // so nothing would carry the timestamp: the reload is what makes `?t=` work, and
+    // it works THROUGH ad breaks because YouTube itself applies it. Do NOT "improve"
+    // this into an in-page navigation plus our own seek — measured live, a seek cannot
+    // reliably tell the destination's media from an ad pod YouTube leaves unflagged,
+    // and scrubbing into one fast-forwards the ad to its end, after which autoplay
+    // carries the user off to an entirely different video (T-10, DD-23).
+    if (this.getPlayerRoot() && this.requestInPageNavigation(targetId, dest.toString())) return
+
+    window.location.href = dest.toString()
+  }
+
+  /**
+   * Ask YouTube's router to navigate in-page. Returns whether it accepted.
+   *
+   * `ytd-app` handles a `yt-navigate` event carrying a navigation endpoint — the same
+   * object its own links use. The handler runs SYNCHRONOUSLY, so by the time
+   * dispatchEvent returns the URL has already changed if the request landed; that
+   * makes "did it work?" a plain check instead of a timer, and a router that stops
+   * accepting the event degrades straight to the full reload. It also fires YouTube's
+   * usual yt-navigate-start/finish pair, so the navigation trigger (DD-22) picks the
+   * remount up through the ordinary path — nothing special-cases a deck jump.
+   */
+  private requestInPageNavigation(videoId: string, url: string): boolean {
+    const app = document.querySelector(YT_APP_SELECTOR)
+    if (!app || !videoId) return false
+    try {
+      app.dispatchEvent(
+        new CustomEvent('yt-navigate', {
+          detail: { endpoint: watchNavigationEndpoint(videoId, url) },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+    } catch {
+      return false
+    }
+    return this.getCurrentVideoId() === videoId
   }
 
   getCurrentVideoId(): string {

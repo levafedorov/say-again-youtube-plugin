@@ -1681,3 +1681,31 @@ as impossible to automate.
 **When** only the URL changes,
 **Then** the destination still mounts through the watchdog, proving the fallback path in CI
 (AC-89, DD-22).
+
+### Story 11.3: Cross-Video Deck Replay Navigates In-Page
+
+As a language learner,
+I want playing a card for another video to take me straight there,
+So that jumping to a saved moment feels like moving inside YouTube instead of restarting the page.
+
+> Reported by Lev while reviewing Epic 11: deck navigation still refreshed the page.
+> That was by design (T-10) — Epic 11 changed how the extension NOTICES navigation, not
+> how it TRIGGERS one. Re-testing the premise on live YouTube showed T-10 was wrong: its
+> "isTrusted gate" conclusion came from synthetic history calls, but YouTube's router
+> listens for a `yt-navigate` event, which an isolated-world content script CAN send.
+
+**Acceptance Criteria:**
+
+**Given** I am watching a video and press Play on a saved card for a different video,
+**When** the jump happens,
+**Then** the page does not reload — no white flash, no cold start — and the card reopens
+at its moment on the destination, exactly as before (AC-90, AC-77, DD-23).
+
+**Given** YouTube's router does not accept the navigation request,
+**When** I press Play on that card,
+**Then** the previous full page load happens instead and I still arrive at the right
+moment (AC-90, DD-23).
+
+**Given** I press Play on a card from a page with no video open (the dashboard deck),
+**Then** the destination page is loaded normally, because only a real page load makes
+YouTube apply the saved moment from the address (AC-90, AC-83, DD-23).

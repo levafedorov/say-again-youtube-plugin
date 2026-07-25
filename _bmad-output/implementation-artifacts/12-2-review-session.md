@@ -13,7 +13,7 @@ surface:
 
 # Story 12.2: The Review Session
 
-Status: review
+Status: done
 
 > Second story of Epic 12, on top of 12.1's contract and scheduler. Branches off the epic
 > integration branch and merges back into it, not into `main`. Runs entirely over local

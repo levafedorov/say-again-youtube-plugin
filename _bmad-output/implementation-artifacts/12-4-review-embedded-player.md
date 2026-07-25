@@ -13,7 +13,7 @@ surface:
 
 # Story 12.4: The Review Card's Own Player
 
-Status: review
+Status: done
 
 > Last story of Epic 12. Branches off the epic integration branch and merges back into it.
 > Gated on `docs/temp/review-embedded-player-feasibility.md`, whose verdict was

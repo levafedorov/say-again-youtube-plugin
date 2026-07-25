@@ -15,7 +15,7 @@ surface:
 
 # Story 12.1: Card SRS State & the Swappable Scheduler
 
-Status: review
+Status: done
 
 > First story of Epic 12. Branches off the epic integration branch
 > `review/epic-12-spaced-repetition-review` (baseline above) and merges back into it, not into

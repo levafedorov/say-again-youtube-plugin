@@ -13,7 +13,7 @@ surface:
 
 # Story 12.3: Rating Sync & Last-Write-Wins
 
-Status: review
+Status: done
 
 > Third story of Epic 12. Branches off the epic integration branch and merges back into it.
 > Uses the seams story 12.1 shipped — the `review` outbox op and the pure `mergeSrsState` —

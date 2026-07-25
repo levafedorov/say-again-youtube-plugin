@@ -32,7 +32,7 @@ vi.mock('wxt/storage', () => ({
   },
 }))
 
-import { getAll, add, remove, update, setAll, watch, stampLanguageOnPending } from './cards-repository'
+import { getAll, add, remove, update, setAll, watch, stampLanguageOnPending, mergeFromCloud, migrateCardsV1ToV2, migrateCardsV2ToV3 } from './cards-repository'
 
 function makeCard(id: string): StoredCard {
   return {
@@ -224,5 +224,115 @@ describe('watch()', () => {
     unwatch()
     await add(makeCard('a'))
     expect(received).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-24 / DD-26): the v1 -> v2 migration and the merging hydration write.
+// ---------------------------------------------------------------------------
+
+describe('migrateCardsV1ToV2 (DD-24)', () => {
+  const v1 = (id: string, created: string) => ({
+    id,
+    phrase_text: id,
+    platform: 'youtube' as const,
+    video_id: 'v',
+    video_title: 't',
+    video_url: 'u',
+    timestamp_seconds: 0,
+    created_at: created,
+    translation: 'a translation',
+    translation_status: 'done' as const,
+    translation_lang: 'es',
+  })
+
+  it('adds the five fields and makes each card due at its own save moment', () => {
+    const [a, b] = migrateCardsV1ToV2([
+      v1('a', '2026-01-01T00:00:00.000Z'),
+      v1('b', '2026-06-01T00:00:00.000Z'),
+    ])
+    expect(a.srs_due_at).toBe('2026-01-01T00:00:00.000Z')
+    expect(b.srs_due_at).toBe('2026-06-01T00:00:00.000Z')
+    for (const c of [a, b]) {
+      expect(c.srs_interval_days).toBe(0)
+      expect(c.srs_ease).toBe(2.5)
+      expect(c.srs_reps).toBe(0)
+      expect(c.srs_reviewed_at).toBeNull()
+    }
+  })
+
+  it('preserves every pre-existing field', () => {
+    const [migrated] = migrateCardsV1ToV2([v1('a', '2026-01-01T00:00:00.000Z')])
+    expect(migrated.translation).toBe('a translation')
+    expect(migrated.translation_status).toBe('done')
+    expect(migrated.translation_lang).toBe('es')
+    expect(migrated.video_url).toBe('u')
+  })
+
+  it('is idempotent — re-running it does not reset an already-scheduled card', () => {
+    const once = migrateCardsV1ToV2([v1('a', '2026-01-01T00:00:00.000Z')])
+    const rated = [{ ...once[0], srs_due_at: '2026-09-09T00:00:00.000Z', srs_reps: 3, srs_reviewed_at: '2026-08-08T00:00:00.000Z' }]
+    expect(migrateCardsV1ToV2(rated as never)).toEqual(rated)
+  })
+
+  it('handles an empty or absent list', () => {
+    expect(migrateCardsV1ToV2([])).toEqual([])
+    expect(migrateCardsV1ToV2(null)).toEqual([])
+  })
+})
+
+describe('mergeFromCloud (DD-26)', () => {
+  beforeEach(() => {
+    store = []
+  })
+
+  it('keeps a newer local rating while taking the cloud list and its other fields', async () => {
+    const local = { ...makeCard('a'), srs_reviewed_at: '2026-07-24T12:00:00.000Z', srs_interval_days: 9 }
+    store = [local, makeCard('deleted-in-cloud')]
+    const cloud = [{ ...makeCard('a'), translation: 'from cloud', srs_reviewed_at: '2026-07-01T00:00:00.000Z', srs_interval_days: 1 }]
+
+    await mergeFromCloud(cloud)
+
+    expect(store.map((c) => c.id)).toEqual(['a'])
+    expect(store[0].translation).toBe('from cloud')
+    expect(store[0].srs_interval_days).toBe(9)
+  })
+
+  it('does not lose a rating written concurrently with the hydrate', async () => {
+    // The whole reason mergeFromCloud does read-merge-write inside the write chain:
+    // with a getAll() + setAll() pair, this update would land in the gap and vanish.
+    store = [makeCard('a')]
+    const cloud = [{ ...makeCard('a'), srs_reviewed_at: null as string | null }]
+
+    const hydrate = mergeFromCloud(cloud)
+    const rate = update('a', { srs_reviewed_at: '2026-07-24T12:00:00.000Z', srs_interval_days: 4 })
+    await Promise.all([hydrate, rate])
+
+    expect(store[0].srs_reviewed_at).toBe('2026-07-24T12:00:00.000Z')
+    expect(store[0].srs_interval_days).toBe(4)
+  })
+})
+
+describe('migrateCardsV2ToV3 (the stored phrase end)', () => {
+  it('gives every existing card a null end, so they fall back to the shared span', () => {
+    const migrated = migrateCardsV2ToV3([makeCard('a'), makeCard('b')] as never)
+    expect(migrated.map((c) => c.phrase_end_seconds)).toEqual([null, null])
+  })
+
+  it('preserves every other field', () => {
+    const [c] = migrateCardsV2ToV3([{ ...makeCard('a'), srs_reps: 4 }] as never)
+    expect(c.id).toBe('a')
+    expect(c.srs_reps).toBe(4)
+    expect(c.phrase_text).toBe('a')
+  })
+
+  it('never overwrites an end a card already carries', () => {
+    const [c] = migrateCardsV2ToV3([{ ...makeCard('a'), phrase_end_seconds: 12.5 }] as never)
+    expect(c.phrase_end_seconds).toBe(12.5)
+  })
+
+  it('handles an empty or absent list', () => {
+    expect(migrateCardsV2ToV3([])).toEqual([])
+    expect(migrateCardsV2ToV3(null)).toEqual([])
   })
 })

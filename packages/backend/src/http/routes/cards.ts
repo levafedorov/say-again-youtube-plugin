@@ -2,7 +2,7 @@
 // All routes requireAuth-gated — userId from c.get('userId'), never from body (AC9).
 // Mirrors auth.ts structure: parseJson, safeParse, validationFailed.
 import { Hono } from 'hono'
-import { CardSchema, BulkCardsRequestSchema } from '@say-again/shared'
+import { CardSchema, BulkCardsRequestSchema, ReviewRequestSchema } from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
 import type { CardsService } from '../../services/cards-service.js'
 import type { MiddlewareHandler } from 'hono'
@@ -68,6 +68,20 @@ export function createCardsRoute(
       throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
     }
     await service.bulkCreate(userId, parsed.data)
+    return c.json({ ok: true })
+  })
+
+  // POST /cards/:id/review — record one rating's SRS state (Epic 12, DD-26, FR40).
+  // Distinct from POST '/' and POST '/bulk'; `/:id` is otherwise DELETE-only, so no
+  // route collision. userId comes from auth, never the body (AC9).
+  route.post('/:id/review', async (c) => {
+    const userId = c.get('userId') as string
+    const raw = await parseJson(c)
+    const parsed = ReviewRequestSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+    }
+    await service.review(userId, c.req.param('id'), parsed.data)
     return c.json({ ok: true })
   })
 

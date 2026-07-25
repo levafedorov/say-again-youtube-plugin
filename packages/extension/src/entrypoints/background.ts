@@ -1,7 +1,7 @@
 import { requestTranslation } from '../lib/translation/request-translation'
 import { runRetryPass } from '../lib/translation/retry-pending'
 import { runSyncPass } from '../lib/sync/sync-engine'
-import { postCard, deleteCard, listCards } from '../lib/sync/cards-api'
+import { postCard, deleteCard, listCards, postReview } from '../lib/sync/cards-api'
 import { runMerge } from '../lib/sync/merge-service'
 import { bulkUploadCards, mergeProfileSettings } from '../lib/sync/merge-api'
 import { getProfile, updateProfile } from '../lib/sync/profile-api'
@@ -86,11 +86,22 @@ const authedRequestDeps: AuthedRequestDeps = {
 
 // Guard against concurrent runSync calls: outboxRepo.watch fires on every
 // dequeueOp write, so an N-op flush would otherwise spawn N-1 duplicate passes.
+//
+// Dropping a request outright is not enough, though: an op enqueued WHILE a pass is
+// running (rating a card mid-flush is the common case) would then wait for the next
+// alarm — up to a minute of nothing happening for no reason. So a request that arrives
+// during a pass is remembered and runs once more afterwards: a trailing coalesce, not
+// a queue, so N requests during one pass still cost exactly one extra pass.
 let syncInFlight = false
+let syncRequestedDuringPass = false
 
 async function runSync() {
-  if (syncInFlight) return
+  if (syncInFlight) {
+    syncRequestedDuringPass = true
+    return
+  }
   syncInFlight = true
+  let passSucceeded = false
   try {
     const result = await runSyncPass({
       getSession: () => authSessionRepo.getSession(),
@@ -101,8 +112,14 @@ async function runSync() {
       // SyncEngine is unused — the wrapper always uses the freshest access token.
       postCard: (_token, card) => runAuthorized(authedRequestDeps, (token) => postCard(apiDeps, token, card)),
       deleteCard: (_token, id) => runAuthorized(authedRequestDeps, (token) => deleteCard(apiDeps, token, id)),
+      postReview: (_token, id, state) =>
+        runAuthorized(authedRequestDeps, (token) => postReview(apiDeps, token, id, state)),
       listCards: (_token) => runAuthorized(authedRequestDeps, (token) => listCards(apiDeps, token)),
-      applyHydration: (cards) => cardsRepo.setAll(cards),
+      // Epic 12 (DD-26): a MERGE, not a blind replace. The cloud still decides which
+      // cards exist and every non-SRS field, but a card whose local rating is newer
+      // keeps its local schedule — otherwise a rating given while the outbox was
+      // draining would be rolled back by the very next hydrate.
+      applyHydration: (cards) => cardsRepo.mergeFromCloud(cards),
     })
 
     // Story 4.2 (align-on-403): a create op rejected by the server's free/anon
@@ -111,6 +128,9 @@ async function runSync() {
     // change via the cards-repository storage watch (setAll → onChanged), flips
     // `atLimit` on, and shows the standard limit-reached notice + Upgrade (AC2/AC6)
     // — no dedicated push needed.
+
+    // Only a fully drained pass counts as "the network is healthy right now".
+    passSucceeded = result.status === 'flushed'
 
     if (result.status === 'inactive') {
       await clearSyncAlarm()
@@ -121,6 +141,26 @@ async function runSync() {
     console.error('[SayAgain] sync pass failed', err)
   } finally {
     syncInFlight = false
+  }
+  // An op enqueued WHILE a pass was running (rating a card mid-session is the common
+  // case) would otherwise wait for the next alarm. Chase it — but only when the pass
+  // that just finished actually drained, and only if something is still queued.
+  //
+  // Both conditions are load-bearing. Chasing after a FAILED pass is worse than
+  // waiting: the ops are still queued (so the "is there work" check always passes),
+  // the network or the session is evidently unhealthy, and the immediate retry buys
+  // nothing the alarm would not — while on an expiring session it spends another
+  // token refresh, and can do so right as a sign-out is landing.
+  if (syncRequestedDuringPass) {
+    syncRequestedDuringPass = false
+    if (passSucceeded) {
+      void outboxRepo
+        .getAll()
+        .then((ops) => {
+          if (ops.length > 0) return runSync()
+        })
+        .catch((err) => console.error('[SayAgain] trailing sync check failed', err))
+    }
   }
 }
 

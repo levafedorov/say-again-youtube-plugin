@@ -22,7 +22,8 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | Helper | What it does |
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
-| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
+| `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
@@ -370,6 +371,73 @@ Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-f
 | `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
 | `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
+### Story 12.2 — the review session — `review-session.spec.ts`
+| Test | Verifies |
+|---|---|
+| entry › the header shows a review button badged with the due count | The launcher exists in the cards-panel header and its badge carries the number due (AC-91). |
+| entry › the review sheet opens INSIDE the cards panel | The sheet's box is contained by the panel's — never a full-page takeover (AC-91). |
+| entry › with nothing due there is no badge and the sheet says "all caught up" | Zero due → no badge, the all-caught-up state, and no way to start an empty session (AC-91). |
+| entry › the size stepper is clamped to the number of cards due | Default 20 capped by the 3 due; "More cards" disabled at the ceiling, "Fewer cards" disabled at 1 (AC-41). |
+| entry › Start begins a session of exactly the chosen size | Stepping 5 → 3 then Start gives "1 / 3" (AC-41). |
+| card › before reveal the card hides the phrase, translation and video title | Only the media half, the hint, Show answer and the progress line (AC-92). |
+| card › Show answer reveals phrase, translation, source and four graded buttons | Reveal shows all four, each labelled with the interval it produces (`<1m` / `8m` / `1d` / `4d`) (AC-92, DD-25). |
+| card › with no player the card falls back to text only and still works | The text-only floor: reveal and rating unaffected (AC-18). Story 12.4 adds the player. |
+| card › rating writes the new schedule onto the card and advances | `local:cards` shows the rated card moved a day out with `srs_reps` 1; progress advances (AC-17). |
+| card › Again brings the same card back before the session ends | The card returns after the others, without lengthening the session (AC-17). |
+| ending › ending the session early keeps the ratings already given | Abort → panel back, the one rated card keeps its new schedule (AC-96). |
+| ending › finishing shows how many cards were reviewed and the rating breakdown | Summary count + per-rating tallies (AC-43). |
+| ending › the badge drops as cards leave the due queue | After reviewing everything the badge is gone. |
+| reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-93). Regression guard for a frozen "now". |
+| reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-91). |
+
+### Story 12.3 — rating sync & last-write-wins — `review-sync.spec.ts`
+| Test | Verifies |
+|---|---|
+| a rating given while signed in reaches the backend | `POST /cards/:id/review` receives the card id and the new state (FR40). |
+| ratings given with no network are delivered once it returns, none lost | Three ratings with the socket destroyed stay correct locally, then all three reach the backend after `cardsReview` flips to `ok` (AC-93). |
+| an older rating loses to a newer stored one, and still succeeds | The stored (newer) schedule is untouched and the request answers 200 — the conflict is resolved, not retried (AC-94). |
+| a hydrate does not overwrite a newer local rating | With the cloud copy left unreviewed, a hydrate keeps this device's newer schedule (AC-94, DD-26). |
+| rating a card on a full free account is accepted | `cardsPost` in `limit` mode; the review still lands — a rating is not a save (FR40). |
+| a rating for a card the cloud no longer has is dropped | A 404 dequeues the op instead of wedging the outbox (DD-26). |
+
+**Fake-backend control (`/__test/config`)**: `cardsReview: { mode }` — `ok` (applies the same conditional last-write-wins rule as the real repository) | `unavailable` (503) | `network` (socket destroyed) | `not-found` (404). `/__test/state` additionally exposes `counts.cardsReview`, `received.reviews` and the full `cards` rows.
+
+**Note for anyone extending `review-sync.spec.ts`**: for a signed-in user the cloud is authoritative for *which* cards exist, and the first-sign-in merge bulk-uploads whatever is in local storage. So each spec seeds the same cards on both sides, and "a card the cloud does not have" is not a state these specs can construct.
+
+### Story 12.4 — the review card's own player — `review-player.spec.ts`
+| Test | Verifies |
+|---|---|
+| the card loads its video and moment into the player | The relay is told the card's `videoId` and start second, and the "Playing the moment" chip appears (AC-16, FR39). |
+| the next card from a DIFFERENT video plays with no navigation and no reload | The relay switches video while `page.url()` is unchanged — the whole point of the relay (AC-95). |
+| the host page video is paused while a session runs | No two soundtracks at once (AC-95). |
+| Play again re-seeks the moment | The relay receives a seek back to the card's timestamp (FR39). |
+| a video the player refuses drops the card to text only | `reviewPlayer: 'error'` → the text-only floor, and reveal + rating still work (AC-18). |
+| a relay that never reports ready falls back once the timeout elapses | `reviewPlayer: 'never-ready'` → the readiness timeout decides (AC-18). |
+| an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-27). |
+| one dead video does not condemn the next card | The verdict is per card, not per session. |
+
+| the moment plays once, then the video pauses instead of running on | The segment model: it stops inside the moment rather than running into the rest of the video (Lev's live-review finding, 2026-07-25). |
+| Play again repeats the moment and stops again | A second pass seeks back and pauses again. |
+| Loop repeats the moment until it is switched off | Repeats on its own; switching the loop off resumes rather than stranding the player paused. |
+| a card that carries its phrase end stops at the phrase, not at the line span | The segment is what the learner SAVED: a card with a ~2 s phrase end stops there, not at the captionless fallback span (Lev's live-review finding, 2026-07-25). |
+| a card saved before the field still plays, on the fallback span | Cards with no stored end keep working — longer, but still bounded, and they still stop (T-66). |
+
+**Harness notes.** The stub relay keeps a real 1x clock and reports it, because the card's
+replay/loop is driven by the reported position — a stub that never ticked would make "plays
+once and stops" untestable. That is why the three segment specs above run in real seconds
+(a segment is ~6 s, a loop gap another ~6 s) and carry their own longer timeout.
+
+**Harness notes.** The fake backend serves its own relay page driving a LOCAL stub, so no
+spec touches real YouTube; the stub speaks the same `sayagain-review-player` protocol as
+the production relay. Modes via `/__test/config`: `reviewPlayer: { mode: 'ok' | 'error' |
+'never-ready' | 'missing' }`.
+
+The relay is served to the browser from **`https://relay.sayagain.test`**, fulfilled by
+`fixtures.ts` from the fake backend. Reason: a page on `https://www.youtube.com` cannot
+frame an `http://localhost` origin — mixed content is blocked before the request is made —
+and the relay must remain a separate origin from both youtube.com and the extension, which
+is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL` there.
+
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
@@ -400,3 +468,15 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
 > isolated world" — which was never true (WXT polls the URL). Once the extension began
 > routing on YouTube's own navigation event (DD-22), a test could reproduce a real
 > in-page navigation, and this case is now covered in `spa-navigation.spec.ts`.
+- **Dashboard tab no-blink across in-page SPA navigation** (10.1, AC-86) — the
+  "keep the dashboard mounted between no-video pages" path fires on
+  `wxt:locationchange` WITHOUT a full reload, and true in-page SPA navigation can't
+  be driven from Playwright (WXT patches history in the isolated world — same reason
+  `navigation.spec.ts` uses full navigations). Verified manually (open the home feed,
+  click through Subscriptions / Search, watch the right-edge tab not blink).
+- **The review card's REAL playback** (12.4) — the specs drive a local stub relay, so
+  they prove the extension's half of the bridge and every fallback, but not YouTube's
+  own behaviour. Real embedding policy (a video whose owner disabled embedding, an
+  age-gated video, an ad inside the embed), the browser's real autoplay-with-sound
+  policy, and the 152/153 refusals themselves stay manual/canary — see
+  `docs/temp/review-embedded-player-feasibility.md`.

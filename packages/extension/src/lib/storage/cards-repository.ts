@@ -1,5 +1,7 @@
 import { storage } from 'wxt/storage'
+import { withSrsDefaults, type Card } from '@say-again/shared'
 import { CARDS_SCHEMA_VERSION, type StoredCard } from './card'
+import { mergeSrsState } from '../sync/hydration-merge'
 
 // The ONLY module that imports `wxt/storage` for cards — the store and UI go
 // through this repository (DD §4.5 repository abstraction), so the backend can
@@ -9,12 +11,50 @@ import { CARDS_SCHEMA_VERSION, type StoredCard } from './card'
 // DD §4.5 call for: the version is persisted as item metadata and the migration
 // chain runs lazily on first access (i.e. inside getValue), so any pending
 // migration runs before the Pinia store ever reads the data (migrate-before-read).
+/** The v1 card shape: everything except the five srs_* fields (Epic 12, DD-24). */
+type StoredCardV1 = Omit<
+  StoredCard,
+  | 'srs_due_at'
+  | 'srs_interval_days'
+  | 'srs_ease'
+  | 'srs_reps'
+  | 'srs_reviewed_at'
+  | 'phrase_end_seconds'
+>
+
+/** The v2 card shape: v1 + the srs_* fields, but no stored phrase end yet. */
+type StoredCardV2 = Omit<StoredCard, 'phrase_end_seconds'>
+
+/**
+ * v1 → v2 (Epic 12, DD-24): add the spaced-repetition state. Purely additive — no
+ * field is dropped or rewritten — and idempotent, so a card that somehow already
+ * carries the fields keeps its own values. `srs_due_at` comes from the card's own
+ * `created_at`, which puts an existing collection into the review queue in the order
+ * it was built rather than making every card due at one instant.
+ *
+ * Exported because the unit tests replace `defineItem` wholesale and would otherwise
+ * never run the migration chain at all.
+ */
+export function migrateCardsV1ToV2(cards: StoredCardV1[] | null | undefined): StoredCardV2[] {
+  return (cards ?? []).map((card) => withSrsDefaults(card as Card))
+}
+
+/**
+ * v2 -> v3 (Epic 12 follow-up): carry the phrase's spoken end on the card, so review plays
+ * the saved PHRASE and not the caption line around it. Additive: a card captured before
+ * this field simply has no end, and the review player falls back to the shared span (T-66).
+ * There is nothing to derive here - the end was only ever knowable at capture time.
+ */
+export function migrateCardsV2ToV3(cards: StoredCardV2[] | null | undefined): StoredCard[] {
+  return (cards ?? []).map((card) => ({ phrase_end_seconds: null, ...card }))
+}
+
 const cardsItem = storage.defineItem<StoredCard[]>('local:cards', {
   fallback: [],
-  version: CARDS_SCHEMA_VERSION, // 1 — baseline; no migrations yet
+  version: CARDS_SCHEMA_VERSION, // 3 - srs_* (v2) + phrase_end_seconds (v3)
   migrations: {
-    // v1 is the initial shape — no migration steps yet.
-    // Future shape changes add: 2: (old: StoredCardV1[]) => StoredCardV2[], etc.
+    2: migrateCardsV1ToV2,
+    3: migrateCardsV2ToV3,
   },
 })
 
@@ -75,6 +115,22 @@ export function update(id: string, patch: Partial<StoredCard>): Promise<void> {
 // AC7). The existing cards-repository.watch in App.vue picks up the change.
 export function setAll(cards: StoredCard[]): Promise<void> {
   return enqueue(() => cardsItem.setValue(cards))
+}
+
+// Hydration write (Epic 12, DD-26). Replaces the blind setAll(cloud) the SyncEngine
+// used to do: membership and every non-SRS field still come from the cloud (so
+// align-on-403 and cloud deletions behave exactly as before), but a card whose LOCAL
+// rating is newer keeps its local schedule — otherwise a rating given while the
+// outbox was draining would be silently rolled back by the very next hydrate.
+//
+// The read-merge-write happens INSIDE one enqueued op, like stampLanguageOnPending:
+// a getAll() + setAll() pair would leave a window in which a concurrent recordReview
+// update lands and is then overwritten.
+export function mergeFromCloud(cloud: StoredCard[]): Promise<void> {
+  return enqueue(async () => {
+    const local = await cardsItem.getValue()
+    await cardsItem.setValue(mergeSrsState(local, cloud))
+  })
 }
 
 // Story 6.3 (AC-67): stamp a just-chosen language onto every card saved before any

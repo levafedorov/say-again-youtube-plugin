@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SayAgain — review session (mockup)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#0f0f0f; color:#fff; padding:26px 16px; display:flex; flex-direction:column; align-items:center;}
+  h1{font-size:20px; font-weight:500; margin:0 0 4px;}
+  .sub{font-size:13px; color:#aaa; margin:0 0 18px; max-width:360px; text-align:center;}
+
+  .deck{position:relative; width:340px; background:#181818; border-radius:12px; padding:14px; display:flex; flex-direction:column; min-height:250px;}
+  .dhead{display:flex; align-items:center; gap:9px; margin-bottom:12px;}
+  .dhead .t{font-size:14px; color:#fff; font-weight:500;}
+  .spacer{flex:1;}
+  .hbtn{cursor:pointer; color:#888; display:flex;}
+  .review-ic{position:relative; cursor:pointer; color:#8cc8ff; display:flex;}
+  .review-ic .badge{position:absolute; top:-5px; right:-7px; background:#3ea6ff; color:#fff; font-size:9px; min-width:14px; height:14px; border-radius:999px; display:flex; align-items:center; justify-content:center; padding:0 3px;}
+  .guest{cursor:pointer; color:#3ea6ff; font-size:12px;}
+  .card{display:flex; align-items:center; gap:8px; padding:8px 7px; border-radius:8px;}
+  .card i{font-size:14px; color:#888;}
+  .p1{margin:0; font-size:12px; color:#fff;} .p2{margin:1px 0 0; font-size:10px; color:#888;}
+  .foot{margin-top:auto; padding-top:9px; border-top:0.5px solid #2c2c2c;}
+  .foot span{font-size:11px; color:#888;}
+
+  .modal{display:none; position:absolute; inset:-14px; background:rgba(0,0,0,0.55); z-index:20; align-items:center; justify-content:center; border-radius:12px;}
+  .sheet{width:290px; max-width:94%;}
+
+  .rbtn{flex:1; cursor:pointer; text-align:center; border-radius:9px; padding:8px 4px; background:#1f1f22; border-top:2px solid var(--rc);}
+  .rbtn:hover{background:#2a2a2e;}
+  .rbtn .rl{font-size:12px; color:#eee;} .rbtn .ri{font-size:9px; color:#888; margin-top:1px;}
+  .primary{cursor:pointer; background:#3ea6ff; color:#fff; border-radius:10px; padding:11px; text-align:center; font-size:14px; font-weight:500; display:flex; align-items:center; justify-content:center; gap:7px;}
+  .step{width:28px; height:28px; border-radius:8px; background:#2a2a2e; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px;}
+  .ctlwrap{margin-bottom:14px;}
+  .rowctl{display:flex; gap:6px; align-items:center; margin-bottom:8px; flex-wrap:wrap; justify-content:center;}
+  .lbl{font-size:11px; color:#777; margin-right:2px;}
+  .btn{font:inherit; font-size:12px; background:#1f1f1f; color:#fff; border:0.5px solid #333; border-radius:8px; padding:6px 10px; cursor:pointer;}
+  .btn.active{background:#12395c; border-color:#3ea6ff;}
+  .note{font-size:13px; color:#aaa; margin:14px 0 0; max-width:360px; text-align:center;}
+</style>
+</head>
+<body>
+  <h1>Review session — all states</h1>
+  <p class="sub">Launch icon in the cards panel → session start → card (video moment on top, ratings below) → summary. The sheet stays inside the panel's bounds. Card feel like a game card (Hearthstone/Gwent), but minimal.</p>
+
+  <div class="ctlwrap">
+    <div class="rowctl">
+      <span class="lbl">state:</span>
+      <button class="btn" id="s-start" onclick="go('start')">start</button>
+      <button class="btn" id="s-caught" onclick="go('caught')">all caught up</button>
+      <button class="btn" id="s-listen" onclick="go('listen')">listen</button>
+      <button class="btn" id="s-revealed" onclick="go('revealed')">revealed</button>
+      <button class="btn" id="s-summary" onclick="go('summary')">summary</button>
+      <button class="btn" id="s-noplayer" onclick="go('noplayer')">no player (text only)</button>
+    </div>
+  </div>
+
+  <div class="deck">
+    <div class="dhead">
+      <i class="ti ti-cards" style="font-size:17px;"></i>
+      <span class="t">Cards</span>
+      <span class="spacer"></span>
+      <span class="review-ic" onclick="openReview()" title="Review"><i class="ti ti-brain" style="font-size:18px;"></i><span class="badge" id="badge">12</span></span>
+      <span class="hbtn"><i class="ti ti-focus-2" style="font-size:16px;"></i></span>
+      <span class="hbtn"><i class="ti ti-settings" style="font-size:16px;"></i></span>
+      <span class="guest">Sign in</span>
+      <span class="hbtn"><i class="ti ti-x" style="font-size:17px;"></i></span>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:2px;">
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">taking a zero</p><p class="p2">un día de descanso · CDT Day 51</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">the sound of the eighties</p><p class="p2">el sonido de los ochenta · Flash FM</p></div></div>
+      <div class="card"><i class="ti ti-player-play"></i><div style="flex:1; min-width:0;"><p class="p1">idly stand by</p><p class="p2">quedarse sin hacer nada · Warn You</p></div></div>
+    </div>
+    <div class="foot"><span>14/100 cards</span></div>
+
+    <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+  </div>
+
+  <p class="note" id="desc">Tap the brain icon (badge 12) in the header, or use the state switcher above.</p>
+
+<script>
+  var total=12, cur=1, want=10, state='start', revealed=false, noPlayer=false;
+  var tally={again:1, hard:2, good:6, easy:1};
+  var sheet=document.getElementById('sheet');
+
+  function openReview(){ go(total>0 ? 'start' : 'caught'); }
+  function closeModal(){ document.getElementById('modal').style.display='none'; markBtn(null); }
+  function start(){ go('listen'); }
+  function showAnswer(){ go('revealed'); }
+  function rate(){ cur++; if(cur>want){ go('summary'); } else { go(noPlayer ? 'noplayer' : 'listen'); } }
+  function chg(d){ want=Math.max(1,Math.min(total,want+d)); render(); }
+
+  // The switcher is a mockup affordance only — it jumps straight to any state.
+  function go(name){
+    markBtn(name);
+    if(name==='caught'){ total=0; state='caught'; }
+    else if(name==='listen'){ if(total===0){ total=12; } state='card'; revealed=false; noPlayer=false; }
+    else if(name==='revealed'){ if(total===0){ total=12; } state='card'; revealed=true; noPlayer=false; }
+    else if(name==='noplayer'){ if(total===0){ total=12; } state='card'; revealed=false; noPlayer=true; }
+    else if(name==='summary'){ state='summary'; }
+    else { if(total===0){ total=12; } state='start'; cur=1; revealed=false; noPlayer=false; }
+    document.getElementById('modal').style.display='flex';
+    syncBadge(); render();
+  }
+  function markBtn(name){
+    ['start','caught','listen','revealed','summary','noplayer'].forEach(function(k){
+      var el=document.getElementById('s-'+k); if(el) el.classList.toggle('active', k===name);
+    });
+  }
+  // Zero due: no badge at all — the icon stays, because opening it is part of the habit.
+  function syncBadge(){
+    var b=document.getElementById('badge');
+    if(total>0){ b.style.display='flex'; b.textContent=total; } else { b.style.display='none'; }
+  }
+
+  function media(){
+    if(noPlayer){
+      // Fallback floor (UX-DR-22): video deleted/private, embedding refused, relay or player
+      // not ready in time, or offline. Rating is never blocked by playback.
+      return '<div style="padding:14px 14px 0; text-align:center;">'
+        +'<p style="margin:0; font-size:11px; color:#6a6a6a; display:flex; align-items:center; justify-content:center; gap:5px;"><i class="ti ti-video-off" style="font-size:13px;"></i>Video unavailable — text only</p>'
+        +'</div>';
+    }
+    return '<div style="position:relative; height:118px; background:#c62d63; display:flex; align-items:center; justify-content:center; border-radius:15px 15px 0 0;">'
+      +'<span style="font-size:38px; font-weight:600; color:#f5c518; transform:skewX(-8deg);">FLA<i class="ti ti-bolt"></i>H</span>'
+      +'<span style="position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:5px; background:rgba(0,0,0,0.5); border-radius:999px; padding:3px 8px; font-size:10px; color:#fff;"><span style="width:6px; height:6px; border-radius:50%; background:#4ade80;"></span>Playing the moment</span>'
+      +'<span style="position:absolute; bottom:8px; right:8px; display:inline-flex; gap:2px; background:rgba(0,0,0,0.5); border-radius:999px; padding:3px 5px;"><span style="cursor:pointer; color:#fff; display:flex; padding:2px 4px;" title="Play again"><i class="ti ti-rotate" style="font-size:14px;"></i></span><span style="cursor:pointer; color:#fff; display:flex; padding:2px 4px;" title="Loop"><i class="ti ti-repeat" style="font-size:14px;"></i></span></span>'
+      +'</div>';
+  }
+
+  function card(){
+    var bottom;
+    if(!revealed){
+      bottom='<div style="padding:16px 14px; text-align:center;"><p style="margin:0 0 14px; font-size:12px; color:#8a8a8a;">Listen and try to understand it</p><div class="primary" onclick="showAnswer()"><i class="ti ti-eye" style="font-size:16px;"></i>Show answer</div></div>';
+    } else {
+      bottom='<div style="padding:14px;">'
+        +'<p style="margin:0; font-size:15px; color:#fff; text-align:center; font-weight:500;">the sound of the eighties</p>'
+        +'<p style="margin:5px 0 0; font-size:13px; color:#9aa; text-align:center;">el sonido de los ochenta</p>'
+        +'<p style="margin:9px 0 12px; font-size:10px; color:#6a6a6a; text-align:center;"><i class="ti ti-video" style="font-size:10px;"></i> Flash FM · 3:40</p>'
+        +'<div style="display:flex; gap:6px;">'
+          +'<div class="rbtn" style="--rc:#e05a5a;" onclick="rate()"><div class="rl">Again</div><div class="ri">&lt;1m</div></div>'
+          +'<div class="rbtn" style="--rc:#e0a030;" onclick="rate()"><div class="rl">Hard</div><div class="ri">8m</div></div>'
+          +'<div class="rbtn" style="--rc:#4caf7d;" onclick="rate()"><div class="rl">Good</div><div class="ri">1d</div></div>'
+          +'<div class="rbtn" style="--rc:#3ea6ff;" onclick="rate()"><div class="rl">Easy</div><div class="ri">4d</div></div>'
+        +'</div></div>';
+    }
+    return '<div style="background:#161618; border:1px solid #333; border-radius:16px; overflow:hidden; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'+media()+bottom+'</div>';
+  }
+
+  function tile(n,label,color){
+    return '<div style="flex:1; background:#1f1f22; border-radius:8px; padding:8px 0;"><div style="color:'+color+'; font-size:15px; font-weight:500;">'+n+'</div>'+label+'</div>';
+  }
+
+  function render(){
+    var desc=document.getElementById('desc');
+    if(state==='start'){
+      sheet.innerHTML='<div style="background:#202022; border:0.5px solid #333; border-radius:14px; padding:18px; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'
+        +'<div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;"><i class="ti ti-brain" style="font-size:18px; color:#3ea6ff;"></i><span style="font-size:15px; color:#fff; font-weight:500;">Review</span><span style="flex:1;"></span><span onclick="closeModal()" style="cursor:pointer; color:#888; display:flex;"><i class="ti ti-x" style="font-size:17px;"></i></span></div>'
+        +'<p style="margin:0 0 16px; font-size:13px; color:#9a9a9a;">'+total+' cards are due.</p>'
+        +'<p style="margin:0 0 8px; font-size:12px; color:#888;">How many to review?</p>'
+        +'<div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;"><span class="step" onclick="chg(-1)">−</span><span style="font-size:22px; font-weight:500; color:#fff; min-width:34px; text-align:center;">'+want+'</span><span class="step" onclick="chg(1)">+</span></div>'
+        +'<div class="primary" onclick="start()"><i class="ti ti-player-play" style="font-size:15px;"></i>Start</div></div>';
+      desc.textContent='Start screen: how many cards are due and how many to review (AC-41). The stepper is clamped to [1, due] and pre-filled from the default session size — there is no daily-limit setting in MVP (T-63).';
+    } else if(state==='caught'){
+      sheet.innerHTML='<div style="background:#202022; border:0.5px solid #333; border-radius:14px; padding:20px 18px; text-align:center; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'
+        +'<div style="width:48px; height:48px; border-radius:14px; background:rgba(255,255,255,0.05); border:1px solid #333; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;"><i class="ti ti-brain" style="font-size:24px; color:#6a6a6a;"></i></div>'
+        +'<p style="margin:0 0 4px; font-size:17px; color:#fff; font-weight:500;">All caught up</p>'
+        +'<p style="margin:0 0 16px; font-size:13px; color:#9a9a9a;">Nothing is due right now. The next card comes back in about 4 hours.</p>'
+        +'<div class="primary" style="background:#2a2a2e;" onclick="closeModal()">Close</div></div>';
+      desc.textContent='Zero due (AC-91): the icon keeps its place but loses the badge, and the sheet says when the next card returns. An empty session can never be started.';
+    } else if(state==='card'){
+      sheet.innerHTML='<div style="margin-bottom:10px; display:flex; align-items:center; gap:8px;"><div style="flex:1; height:3px; background:rgba(255,255,255,0.18); border-radius:2px;"><div style="width:'+Math.round((cur-1)/want*100)+'%; height:100%; background:#3ea6ff; border-radius:2px; transition:width .2s;"></div></div><span style="font-size:11px; color:#aaa;">'+cur+' / '+want+'</span><span onclick="closeModal()" title="Abort — ratings already given are kept" style="cursor:pointer; color:#888; display:flex;"><i class="ti ti-x" style="font-size:16px;"></i></span></div>'+card();
+      desc.textContent = noPlayer
+        ? 'Text-only floor (AC-18, UX-DR-22): the video is unavailable, embedding was refused, the player or its relay did not become ready, or we are offline. The media half is replaced by one quiet line — reveal and rating still work, and the session does not end.'
+        : (revealed
+          ? 'Card revealed (AC-92): phrase + translation + "video · timestamp" + Again/Hard/Good/Easy with the interval each rating produces. Anki-style color, muted to a thin top rule. Rating goes to the next card.'
+          : 'Card, listen mode (AC-92): the embedded player on top plays the saved moment — framed through the backend relay page, because YouTube refuses its own embed inside youtube.com itself (DD-27). Below: "Show answer". Media on top, interaction below — like a game card.');
+    } else {
+      var done=tally.again+tally.hard+tally.good+tally.easy;
+      sheet.innerHTML='<div style="background:#202022; border:0.5px solid #333; border-radius:14px; padding:20px 18px; text-align:center; box-shadow:0 12px 34px rgba(0,0,0,0.55);">'
+        +'<div style="width:48px; height:48px; border-radius:14px; background:rgba(76,175,125,0.12); border:1px solid #2f6b4f; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;"><i class="ti ti-circle-check" style="font-size:24px; color:#4caf7d;"></i></div>'
+        +'<p style="margin:0 0 4px; font-size:17px; color:#fff; font-weight:500;">Nice work!</p>'
+        +'<p style="margin:0 0 16px; font-size:13px; color:#9a9a9a;">You reviewed '+done+' cards.</p>'
+        +'<div style="display:flex; gap:6px; margin-bottom:16px; font-size:10px;">'
+          +tile(tally.again,'Again','#e05a5a')+tile(tally.hard,'Hard','#e0a030')
+          +tile(tally.good,'Good','#4caf7d')+tile(tally.easy,'Easy','#3ea6ff')
+        +'</div>'
+        +'<div class="primary" onclick="closeModal()">Done</div></div>';
+      desc.textContent='Summary (AC-43): how many DISTINCT cards were reviewed, plus the breakdown of the ratings given. A card answered Again and then Good counts in both columns, so the columns can total more than the headline — that is the honest reading. Green check = success, our usual status language.';
+    }
+  }
+
+  syncBadge();
+</script>
+
+</body>
+</html>

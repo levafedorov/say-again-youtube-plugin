@@ -159,12 +159,52 @@
           @retry="onCardsRetry"
           @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
           @open-settings="onCardsOpenSettings"
+          :due-count="reviewDueCount"
+          @open-review="onReviewOpen"
           @close="uiStore.setCardsPanelOpen(false)"
           @sign-in="openCardsAuth"
           @go-pro="onCardsUpgrade"
           @manage-subscription="onCardsManageSubscription"
           @sign-out="onCardsSignOut"
         />
+
+        <!-- The review sheet renders INSIDE the panel's bounds (AC-91) — absolutely
+             positioned over the same fixed container, never a full-page surface. -->
+        <ReviewSheet
+          v-if="reviewStore.open"
+          :phase="reviewSheetPhase"
+          :due-count="reviewStore.dueCount"
+          :next-due-at="reviewStore.nextDue"
+          :session-size="reviewStore.sessionSize"
+          :max-size="reviewStore.maxSize"
+          :position="reviewStore.position"
+          :total="reviewStore.sessionTotal"
+          :revealed="reviewStore.revealed"
+          :card="reviewSheetCard"
+          :previews="reviewStore.previews"
+          :tally="reviewStore.tally"
+          :reviewed-count="reviewStore.reviewedCount"
+          :media-available="reviewMediaAvailable"
+          @set-size="reviewStore.setSize"
+          @start="onReviewStart"
+          @reveal="reviewStore.reveal"
+          @rate="onReviewRate"
+          @abort="reviewStore.abort"
+          @close="reviewStore.close"
+        >
+          <template #media>
+            <!-- Deliberately NOT keyed by card id: the same relay frame is reused and
+                 simply told to load the next video (AC 12.4.5). Remounting it per card
+                 would tear down and re-create the player — the very cost the relay
+                 exists to avoid. -->
+            <ReviewPlayer
+              :video-id="reviewSheetCard?.video_id ?? ''"
+              :start-seconds="reviewSheetCard?.timestamp_seconds ?? 0"
+              :end-seconds="reviewSheetCard?.phrase_end_seconds ?? null"
+              @unavailable="onReviewPlayerUnavailable"
+            />
+          </template>
+        </ReviewSheet>
       </div>
     </Transition>
   </div>
@@ -172,7 +212,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
-import { SUPPORTED_LANGUAGES, type SupportedLanguageCode } from '@say-again/shared'
+import { SUPPORTED_LANGUAGES, type SupportedLanguageCode, type Rating } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import CapturePopup, {
   type CaptureTranslationState,
@@ -187,6 +227,13 @@ import SettingsWindow from '../../components/redesign/SettingsWindow.vue'
 import '../../lib/theme/theme-tokens.css'
 import { useYouTubeTheme } from '../../lib/theme/use-youtube-theme'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
+import ReviewPlayer from '../../components/redesign/ReviewPlayer.vue'
+import ReviewSheet, {
+  type ReviewSheetCard,
+  type ReviewSheetPhase,
+} from '../../components/redesign/ReviewSheet.vue'
+import { useReviewStore } from '../../stores/review'
+import { dueCards } from '../../lib/review/review-queue'
 import CardsPanel, {
   type CardsPanelCard,
   type FooterStatus,
@@ -1197,7 +1244,13 @@ async function onSave() {
       status: tState.status === 'done' ? 'done' : 'pending',
       lang: settingsStore.nativeLanguage,
     }
-    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot)
+    // Store the phrase's spoken END alongside its start (T-66). Review replays the card
+    // inside an embedded player with no transcript of its own, so this is the only moment
+    // the phrase's real extent is knowable — without it review can only fall back to a
+    // fixed span, which plays the whole caption line the phrase sat in.
+    const endMs = findSelectionEndMs(transcriptStore.words, target.text, target.timestamp * 1000)
+    const phraseEnd = endMs !== undefined && endMs / 1000 > target.timestamp ? endMs / 1000 : null
+    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot, phraseEnd)
     // The selection moved on during the await → the saved card is gone; don't touch the new
     // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
     if (selectedPhrase.value !== target) return
@@ -1280,6 +1333,101 @@ function onOutsideClick(e: MouseEvent) {
   })
   if (!isInsideOurUi) clearSelection()
 }
+
+// "Now" for the due calculation. Re-stamped when the sheet is opened (so the badge,
+// the due list and the start screen cannot disagree) AND on a slow tick, because a
+// frozen "now" would leave a card saved after mount — or one whose interval elapsed
+// while the panel sat open — permanently absent from the badge.
+const REVIEW_TICK_MS = 30_000
+const reviewNow = ref(new Date())
+let reviewTickTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  reviewTickTimer = setInterval(() => {
+    reviewNow.value = new Date()
+  }, REVIEW_TICK_MS)
+})
+onUnmounted(() => {
+  if (reviewTickTimer) clearInterval(reviewTickTimer)
+})
+
+// ---- Epic 12 (Story 12.2): the review session ------------------------------------
+// The store owns the session; this app owns the card list it runs over and the panel
+// it renders inside. Opening reads the CURRENT cards so the due count is never stale.
+const reviewStore = useReviewStore()
+
+const reviewSheetPhase = computed<ReviewSheetPhase>(() =>
+  reviewStore.phase === 'closed' ? 'start' : (reviewStore.phase as ReviewSheetPhase),
+)
+
+const reviewSheetCard = computed<ReviewSheetCard | null>(() => {
+  const card = reviewStore.currentCard
+  if (!card) return null
+  return {
+    id: card.id,
+    phrase_text: card.phrase_text,
+    translation: card.translation,
+    video_id: card.video_id,
+    video_title: card.video_title,
+    timestamp_seconds: card.timestamp_seconds,
+    phrase_end_seconds: card.phrase_end_seconds ?? null,
+  }
+})
+
+// The badge counts what is due across the WHOLE collection, not the filtered view —
+// "this video only" is a browsing filter, not a scope for the learning loop.
+const reviewDueCount = computed(() => {
+  // Touch the tick so the count also refreshes on its own as intervals elapse; the
+  // actual comparison uses a fresh Date so a card saved a moment ago counts at once.
+  void reviewNow.value
+  return dueCards(phrasesStore.cards, new Date()).length
+})
+
+function onReviewOpen() {
+  reviewNow.value = new Date()
+  reviewStore.openReview(phrasesStore.cards, reviewNow.value)
+}
+
+function onReviewStart() {
+  reviewStore.start(phrasesStore.cards, new Date())
+}
+
+async function onReviewRate(rating: Rating) {
+  await reviewStore.rate(rating, new Date())
+}
+
+
+// ---- Epic 12 (Story 12.4): the review card's own player ---------------------------
+// The player is OFFERED, never assumed (DD-27): the moment the relay or the embed says
+// it cannot play, the card drops to text only and the session carries on.
+const reviewPlayerFailed = ref(false)
+
+function onReviewPlayerUnavailable(reason: string) {
+  reviewPlayerFailed.value = true
+  console.info('[SayAgain] review player unavailable:', reason)
+}
+
+// Each card gets a fresh verdict — one dead video must not condemn the next card.
+watch(
+  () => reviewStore.currentCard?.id,
+  () => {
+    reviewPlayerFailed.value = false
+  },
+)
+
+const reviewMediaAvailable = computed(
+  () => !reviewPlayerFailed.value && !!reviewSheetCard.value?.video_id,
+)
+
+// While a session is running the host page's own video is paused, so the learner never
+// hears two soundtracks at once (AC-95). It is deliberately NOT resumed afterwards —
+// opening review is a decision to stop watching.
+watch(
+  () => reviewStore.open,
+  (open) => {
+    if (open) adapter.pause()
+  },
+)
+
 </script>
 
 <style module>

@@ -38,6 +38,20 @@ function defaultState() {
     // GET /cards returns this array; POST/DELETE/bulk mutate it.
     cards: [],
     cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
+    // POST /cards/:id/review (Epic 12, DD-26).
+    //   'ok'          → apply the SAME last-write-wins rule the real backend applies
+    //   'unavailable' → 503 (transient: the op must stay queued)
+    //   'network'     → destroy the socket (offline simulation)
+    //   'not-found'   → 404 (the card is gone: the op must be DROPPED, not retried)
+    cardsReview: { mode: 'ok' },
+    // The review player relay (Epic 12, DD-27). The harness serves its OWN relay that
+    // drives a LOCAL stub instead of a real YouTube embed, so the tests stay hermetic
+    // while still exercising the extension's half of the postMessage bridge.
+    //   'ok'          → reports ready, then plays
+    //   'error'       → reports a fatal player error (embedding refused)
+    //   'never-ready' → loads but never reports ready (the timeout path)
+    //   'missing'     → the relay itself 404s (backend unreachable / not deployed)
+    reviewPlayer: { mode: 'ok' },
     // Auth for protected endpoints + the refresh flow.
     //   mode: 'accept' (any bearer ok) | 'reject-until-refresh' | 'reject-always'
     //   refreshMode: 'ok' | 'unauthenticated' (401 → sign out) | 'unavailable' (503 → keep working)
@@ -50,8 +64,8 @@ function defaultState() {
     signup: { mode: 'ok' }, // 'ok' → {}; 'exists' → 409-ish validation
     // internal
     _refreshed: false,
-    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, translate: 0, signout: 0 },
-    received: { cards: [], bulk: [], profilePatch: [] },
+    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0, translate: 0, signout: 0 },
+    received: { cards: [], bulk: [], profilePatch: [], reviews: [] },
   }
 }
 let state = defaultState()
@@ -99,6 +113,9 @@ const server = createServer(async (req, res) => {
       // (e.g. the bulk limit backstop capped the account) without the alarm-driven
       // down-sync hydrate, which isn't observable in an e2e window.
       cardIds: state.cards.map((c) => c.id),
+      // The full stored rows too, so a test can assert SERVER-side field outcomes —
+      // e.g. that an older rating did not overwrite a newer stored schedule (AC-94).
+      cards: state.cards,
     })
   if (pathname === '/__test/reset' && method === 'POST') {
     state = defaultState()
@@ -186,6 +203,85 @@ const server = createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true })
   }
 
+  // --- review player relay (Epic 12, DD-27) --------------------------------
+  if (pathname === '/review-player.html' && method === 'GET') {
+    if (state.reviewPlayer.mode === 'missing') {
+      res.writeHead(404); return res.end('nope')
+    }
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>relay</title>
+<style>html,body{margin:0;height:100%;background:#101;color:#fff;font:12px system-ui;overflow:hidden}
+#stub{display:flex;align-items:center;justify-content:center;height:100%}</style></head>
+<body><div id="stub">stub player</div><script src="/review-player.js"></script></body></html>`
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    return res.end(html)
+  }
+  if (pathname === '/review-player.js' && method === 'GET') {
+    // Mirrors the real relay's protocol: same channel, same message shapes. Only the
+    // thing being driven differs (a div instead of a YouTube iframe).
+    const mode = state.reviewPlayer.mode
+    const js = `(function(){
+  var CHANNEL='sayagain-review-player'
+  var MODE=${JSON.stringify(mode)}
+  var stub=document.getElementById('stub')
+  var t=0, playing=false, timer=null
+  function toParent(m){ m.channel=CHANNEL; parent.postMessage(m,'*') }
+  // The stub keeps a real 1x clock: the card's replay/loop is driven by the reported
+  // position, so a stub that never ticks would make "plays once and stops" untestable.
+  function tick(){
+    if(!playing) return
+    t += 0.1
+    toParent({type:'progress', time:t, state:1})
+  }
+  function start(){ if(!timer) timer=setInterval(tick,100) }
+  window.addEventListener('message', function(ev){
+    var d=ev.data
+    if(!d||d.channel!==CHANNEL||!d.type) return
+    if(d.type==='load'){
+      t=Number(d.start)||0
+      window.__saStubLoaded={videoId:d.videoId,start:d.start}
+      stub.textContent='stub player: '+d.videoId+' @'+d.start
+      if(MODE==='error'){ return toParent({type:'error',code:'101'}) }
+      if(MODE==='never-ready'){ return }
+      playing=true
+      start()
+      toParent({type:'ready'})
+      toParent({type:'progress', time:t, state:1})
+      return
+    }
+    if(d.type==='seek'){
+      t=Number(d.seconds)||0
+      window.__saStubSeek=t
+      window.__saStubSeeks=(window.__saStubSeeks||0)+1
+      toParent({type:'progress', time:t, state:playing?1:2})
+      return
+    }
+    if(d.type==='play'){
+      playing=true
+      start()
+      window.__saStubPlays=(window.__saStubPlays||0)+1
+      toParent({type:'state',state:1})
+      return
+    }
+    if(d.type==='pause'){
+      playing=false
+      window.__saStubPauses=(window.__saStubPauses||0)+1
+      window.__saStubPausedAt=t
+      toParent({type:'state',state:2})
+      return
+    }
+    if(d.type==='stop'){
+      playing=false
+      stub.textContent='stopped'
+      window.__saStubStopped=true
+      return
+    }
+  })
+  toParent({type:'relay-ready'})
+})()`
+    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' })
+    return res.end(js)
+  }
+
   // --- cards (Stories 3.4 / 4.2) ------------------------------------------
   if (pathname === '/cards' && method === 'GET') {
     state.counts.cardsGet++
@@ -198,6 +294,25 @@ const server = createServer(async (req, res) => {
     const card = await readBody(req)
     state.received.cards.push(card)
     if (!state.cards.some((c) => c.id === card.id)) state.cards.push(card)
+    return sendJson(res, 200, { ok: true })
+  }
+  // POST /cards/:id/review — one rating (Epic 12, DD-26). The 'ok' path mirrors the
+  // real repository's CONDITIONAL update, so the last-write-wins behaviour the client
+  // relies on is actually exercised here rather than assumed.
+  if (pathname.startsWith('/cards/') && pathname.endsWith('/review') && method === 'POST') {
+    state.counts.cardsReview++
+    const id = decodeURIComponent(pathname.slice('/cards/'.length, -'/review'.length))
+    const body = await readBody(req)
+    state.received.reviews.push({ id, ...body })
+    if (state.cardsReview.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    if (state.cardsReview.mode === 'network') return req.socket.destroy()
+    if (state.cardsReview.mode === 'not-found') return apiError(res, 404, 'not_found')
+    const card = state.cards.find((c) => c.id === id)
+    // Zero rows affected is a SUCCESS: either the card is gone, or the stored rating
+    // is newer and already won.
+    if (card && (!card.srs_reviewed_at || card.srs_reviewed_at < body.srs_reviewed_at)) {
+      Object.assign(card, body)
+    }
     return sendJson(res, 200, { ok: true })
   }
   if (pathname.startsWith('/cards/') && method === 'DELETE') {

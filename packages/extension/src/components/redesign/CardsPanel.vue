@@ -15,6 +15,24 @@
       <span :class="$style.title">Cards</span>
       <span :class="$style.spacer" />
 
+      <!-- Review launcher (UX-DR-21, AC-91). Deliberately the most prominent control in
+           the header — review is the core learning loop, so the quiet-at-rest rule
+           (UX-DR-01) is relaxed for it. The badge carries the due count and is absent
+           at zero due; the icon itself stays, because opening it is part of the habit. -->
+      <button
+        v-if="reviewAvailable"
+        type="button"
+        :class="[$style.hbtn, $style.reviewBtn]"
+        :aria-label="dueCount > 0 ? `Review — ${dueCount} due` : 'Review — nothing due'"
+        :title="dueCount > 0 ? `Review — ${dueCount} due` : 'Review'"
+        data-testid="review-open"
+        @click="emit('openReview')"
+      >
+        <IconBrain :size="18" />
+        <span v-if="dueCount > 0" :class="$style.dueBadge" data-testid="review-due-badge">{{ dueBadgeLabel }}</span>
+        <span :class="$style.tip">Review</span>
+      </button>
+
       <!-- "This video only" filter — icon turns accent blue when on. Hidden on the
            dashboard (filterAvailable=false, Story 9.2): with no video open there is
            no "this video" to filter by. -->
@@ -227,6 +245,7 @@ import { computed, ref, watch, onUnmounted } from 'vue'
 // Redesign standardises on Tabler icons — they match the wireframes exactly
 // (minimal-design-deck.html uses ti-* classes). Per-icon named imports.
 import {
+  IconBrain,
   IconCards,
   IconFocus2,
   IconSettings,
@@ -288,6 +307,10 @@ const props = withDefaults(
     /** Pro (unlimited) account — hides every Go Pro affordance and drops the "/limit"
         from the card count (there is no cap to count toward). */
     pro?: boolean
+    /** Cards due for review right now — drives the header badge (Epic 12, AC-91). */
+    dueCount?: number
+    /** Whether the review launcher is offered at all. */
+    reviewAvailable?: boolean
   }>(),
   {
     filterAvailable: true,
@@ -298,6 +321,8 @@ const props = withDefaults(
     limitCount: 100,
     inVideoCount: 8,
     pro: false,
+    dueCount: 0,
+    reviewAvailable: true,
   },
 )
 
@@ -306,6 +331,7 @@ const emit = defineEmits<{
   delete: [id: string]
   retry: [id: string]
   toggleFilter: []
+  openReview: []
   openSettings: []
   close: []
   signIn: []
@@ -315,6 +341,10 @@ const emit = defineEmits<{
 }>()
 
 const isEmpty = computed(() => props.cards.length === 0)
+
+// A three-digit badge would push the header around; past 99 the exact number stops
+// being actionable anyway ("a lot" is the message).
+const dueBadgeLabel = computed(() => (props.dueCount > 99 ? '99+' : String(props.dueCount)))
 
 // Per-card layout is derived purely from content: long text switches the card to
 // a 2-line clamp + a dedicated video-title meta line (matches the deck "long"
@@ -458,6 +488,34 @@ onUnmounted(() => {
 .hbtnOn,
 .hbtnOn:hover {
   color: var(--sa-accent);
+}
+
+/* Review launcher (UX-DR-21): a lighter accent tint so it reads as the primary
+   action in the header without shouting; the badge does the rest. */
+.reviewBtn {
+  color: var(--sa-accent-soft);
+  margin-right: 2px;
+}
+.reviewBtn:hover {
+  color: var(--sa-accent);
+}
+
+.dueBadge {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  background: var(--sa-accent);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+  min-width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  pointer-events: none;
 }
 
 /* Instant hover label (UX risk 2.1) — styled tooltip below the button, not the

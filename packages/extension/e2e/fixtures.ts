@@ -84,6 +84,32 @@ export const test = base.extend<{
       route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
     })
 
+    // The review player relay (Epic 12, DD-27). A page on https://www.youtube.com cannot
+    // frame the http fake backend — mixed content is blocked before the request is made —
+    // so the e2e build points the relay at an https host that does not exist and we
+    // fulfil it here from the fake backend's own relay routes. That keeps the harness
+    // honest: the relay is still a SEPARATE origin from both youtube.com and the
+    // extension, which is the whole reason the relay exists (A-21).
+    await context.route('https://relay.sayagain.test/review-player.*', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      // Wrapped because the review card can request the relay exactly as a test ends:
+      // the API response is then disposed with the context and the handler would throw
+      // INTO the finishing test. A late relay request is never what a spec is asserting,
+      // so failing it quietly is correct.
+      try {
+        const upstream = await context.request.get(`http://localhost:3100${path}`)
+        const status = upstream.status()
+        const body = upstream.ok() ? await upstream.text() : 'not available'
+        await route.fulfill({
+          status,
+          contentType: path.endsWith('.js') ? 'application/javascript' : 'text/html',
+          body,
+        })
+      } catch {
+        await route.abort().catch(() => {})
+      }
+    })
+
     await use(context)
     await context.close()
   },

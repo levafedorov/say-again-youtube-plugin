@@ -50,9 +50,17 @@ export const usePhrasesStore = defineStore('phrases', () => {
   // `snapshot` carries the translation state at save time (AC 3 + 4). Save never
   // awaits an in-flight translation request — it reads the current snapshot and
   // persists whatever is there; a still-loading translation becomes `pending`.
-  async function save(phrase: SelectedPhrase, info: VideoInfo, snapshot: TranslationSnapshot) {
+  // `phraseEndSeconds` is the phrase's spoken end when per-word timing placed it at
+  // capture; it travels with the card so review can play the saved PHRASE rather than the
+  // caption line around it (T-66). Null when the timing could not place it.
+  async function save(
+    phrase: SelectedPhrase,
+    info: VideoInfo,
+    snapshot: TranslationSnapshot,
+    phraseEndSeconds: number | null = null,
+  ) {
     if (cards.value.length >= effectiveLimit.value) throw new CardLimitReachedError()
-    const card = buildCard(phrase, info, new Date(), snapshot)
+    const card = buildCard(phrase, info, new Date(), snapshot, phraseEndSeconds)
     await repo.add(card)
     // Fire-and-forget outbox enqueue (T-26: local write first, cloud sync after).
     // coalescing happens inside outbox.enqueue — no need to check here. A failure here

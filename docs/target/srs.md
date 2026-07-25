@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-07-23 | **Status:** Draft
+**Updated:** 2026-07-24 | **Status:** Draft
 
 ---
 
@@ -112,10 +112,10 @@ The system shall schedule and present saved cards for spaced repetition review.
 
 - The system shall schedule cards using the FSRS algorithm, adjusting intervals based on user ratings and tracked memory parameters (stability, difficulty, retrievability).
 - The scheduling algorithm shall be isolated behind an interface, so alternative algorithms (e.g. SM-2) can be substituted without changes to the review UI or card storage model.
-- **MVP note:** The MVP stage will use a simpler algorithm (SM-2 or equivalent); the architecture must allow migration to FSRS without data loss. See `docs/temp/srs-algorithm.md`.
+- **MVP note:** The MVP stage uses a simpler algorithm (SM-2 or equivalent); the architecture must allow migration to FSRS without data loss. See `docs/temp/srs-algorithm.md`. *(Implemented 2026-07-24 — the interface and the SM-2 rules are `mvp/dd.md` DD-25, the card fields DD-24, the feature `mvp/srs.md` §4.17.)*
 - When a review card opens, the system shall automatically play the source video moment using an embedded YouTube IFrame player within the library page.
 - The embedded player shall load the source video and seek to the phrase timestamp automatically on card open.
-- **MVP note:** In the MVP stage, review sessions are accessible only from the sidebar while on youtube.com; the existing YouTube player is used directly. The library page iframe approach is a target-stage feature.
+- **MVP note:** In the MVP stage, review sessions are launched from the **cards panel** on youtube.com, and the review card carries its **own embedded IFrame player** exactly as described above — framed through a backend-served relay page, because YouTube refuses to play its embed when the parent document is youtube.com itself (`mvp/dd.md` DD-27, `docs/temp/review-embedded-player-feasibility.md`). A session can therefore mix cards from different videos without navigating the host page. The **library page** that hosts the same card in the target stage is the part that is deferred, not the embedded player. *(Corrected 2026-07-24: the earlier note said the existing YouTube player is used directly; the MVP implementation embeds its own.)*
 - Before the user reveals the answer, the review card shall display: the embedded video player, a Reveal button, and the current session progress (e.g. "Card 3 of 20"). No other card metadata shall be visible.
 - Upon reveal, the card shall display the phrase text, translation, video title, and the four rating buttons.
 - The system shall accept four ratings per card: Again, Hard, Good, and Easy.
@@ -231,7 +231,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 | Context window | 1–5 sentences before and after | 1 sentence each side |
 | Post-replay behavior | Pause after replay / Continue playing | Continue playing |
 | Hover-to-pause | On / Off | On *(default flipped Off→On in the MVP redesign — a moving subtitle can't be selected otherwise; UX-DR-12)* |
-| Daily review limit | 5–100 cards / Unlimited | 20 cards |
+| Daily review limit | 5–100 cards / Unlimited | 20 cards *(deferred in MVP — the session size is chosen per session from a constant default; `mvp/considerations.md` T-63)* |
 
 - The native language setting controls the target language for all translations displayed in the extension.
 - If no native language is configured, the system shall prompt the user on their first phrase selection to choose the translation language from the supported-language list (searchable, type to filter) before a translation is shown. There is no automatic detection or pre-filled suggestion. *(Corrected 2026-07-23: the earlier `navigator.language` pre-fill was rejected during MVP — the translation language is always chosen by the user, no browser/video language detection; see `docs/mvp/dd.md` §9 and `docs/temp/video-language-detection.md`.)*

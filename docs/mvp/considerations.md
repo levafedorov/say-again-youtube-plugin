@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-07-24 | **Status:** Approved
+**Updated:** 2026-07-25 | **Status:** Approved
 
 ---
 
@@ -62,12 +62,12 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **Full / target approach:** Migrate registered users to IndexedDB; define schema + migration.
 - **Revisit when:** Subscribed users accumulate large collections, or SRS state is added.
 
-### T-8 — No spaced repetition, statistics, export, library, transcript
+### T-8 — No review statistics, export, library page, transcript
 
-- **MVP choice:** No spaced repetition, statistics, export, library page, or transcript in MVP (SRS §1).
-- **What we give up:** The full review loop and management surfaces are absent.
-- **Full / target approach:** All of these, per `docs/target/` and the `temp/` notes (SRS algorithm, library page, cram mode).
-- **Revisit when:** After MVP validates the core capture + pay loop.
+- **MVP choice:** No review statistics, export, library page, or transcript in MVP (SRS §1). *(Spaced repetition **review** left this row on 2026-07-24 — it is in MVP scope as SRS §4.17 / Epic 12. The rest stays deferred.)*
+- **What we give up:** The user reviews but cannot see how they are doing over time, cannot take their collection elsewhere, and manages cards only through the panel.
+- **Full / target approach:** All of these, per `docs/target/` and the `temp/` notes (library page, cram mode).
+- **Revisit when:** After the review loop has run with real users for a few weeks.
 
 ### T-9 — Overlays inline, Reka UI for behavior only
 
@@ -424,7 +424,46 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 - **Full / target approach:** Broaden the signal set as new layouts are observed (canary tests, DD-11), and/or add a short `requestAnimationFrame` "two frames painted" confirmation on top of the DOM signal. A `MutationObserver`-based settle detector was considered and rejected for now — harder to unit-test with fake timers, for no perceptible gain once a concrete DOM signal exists.
 - **Revisit when:** Canary/manual testing shows the tab or a surface flashing on a YouTube layout the signals don't recognize, or the 5 s backstop is ever actually hit on a normal connection.
 
+## Epic 12 trade-offs (2026-07-24)
+
+### T-62 — SM-2 with learning steps instead of FSRS
+
+- **Choice:** The MVP schedules with SM-2 plus Anki-style learning steps (1 min / 8 min / 1 day / 4 days on a new card), behind the swappable `Scheduler` interface (DD-25).
+- **What we give up:** SM-2 does not model per-user memory; its intervals are less accurate than FSRS, especially for a user whose retention differs from the average, and it cannot use review history it never stored.
+- **Full / target approach:** FSRS (stability / difficulty / retrievability) added as a second `Scheduler` implementation. The card fields are additive — SM-2 state is kept and extended, never dropped — so the migration is not destructive.
+- **Revisit when:** The review loop is validated and enough rating history exists to be worth fitting, or users report schedules that feel wrong.
+
+### T-63 — Session size only; no daily review limit, no per-day cap, no statistics
+
+- **Choice:** The start screen's stepper is pre-filled from a constant default (20 cards) rather than from a user setting. There is **no** "Daily review limit" settings row, no `profiles` column for it, and no per-day cap that ends a session early (target AC-42 is not implemented).
+- **What we give up:** A user who wants a standing daily dose has to set it every session, and a user who reviews in several sittings can exceed what a daily limit would have allowed.
+- **Full / target approach:** The target settings row "Daily review limit — 5–100 / Unlimited, default 20" (`target/srs.md` §4.10), a `profiles.daily_review_limit` column, and a per-day reviewed counter that closes the session at the cap (target AC-42), alongside the statistics surface (target AC-44…AC-47).
+- **Revisit when:** Statistics ship — the per-day counter is the same data, so building the cap before the counter would mean building it twice.
+
+### T-64 — First-sign-in bulk upload does not carry SRS state onto a pre-existing cloud card
+
+- **Choice:** `POST /cards/bulk` keeps its skip-on-conflict semantics. A card reviewed while anonymous, whose phrase/video/moment already exists in the cloud from another device, is skipped — its local schedule does not overwrite the cloud row's, and the local id it was rated under does not exist server-side, so its queued `review` op resolves to "zero rows, success" and is dropped.
+- **What we give up:** In that one crossing (reviewed offline while signed out **and** the same card already in the account from another device) the local schedule silently loses to the cloud one. Steady-state rating sync for signed-in users is unaffected — that path is exact last-write-wins (AC-94).
+- **Full / target approach:** `target/srs.md` §4.7's real merge — resolve the incoming card to the cloud row by natural key and apply the same last-write-wins comparison per field during the bulk upload.
+- **Revisit when:** Multi-device use becomes common, or a user reports a schedule reset after signing in.
+
+### T-65 — Review audio depends on a backend-served relay page
+
+- **Choice:** The review card's player is framed through a small relay page served from the backend's own https origin (DD-27). YouTube refuses to play its embed when the parent document is `youtube.com` itself or a `chrome-extension://` page — measured, with controls, in `docs/temp/review-embedded-player-feasibility.md` — so there is no configuration the extension can reach on its own.
+- **What we give up:** Playback in review now has a dependency the rest of the local-first design does not: if the backend is unreachable, every review card degrades to text-only (the same path as offline). It also adds one `postMessage` hop and a static asset the backend must keep serving and keep `frame-ancestors`-correct.
+- **Full / target approach:** The target-stage library page is itself an ordinary https page, so it hosts the player directly and the relay disappears there. If YouTube ever stops refusing the direct embed, the relay becomes removable — the re-check triggers are listed in the feasibility note.
+- **Revisit when:** The library page ships, or a canary test shows the direct embed working (or the relay failing).
+
 ---
+
+### T-66 — Cards saved before the phrase end existed replay the whole caption line
+
+- **Choice:** The phrase's spoken end is now captured and stored on the card (`phrase_end_seconds`), so review plays the **saved phrase**. Cards saved *before* that field — and cards from line-level captions, where per-word timing does not exist — have no end and fall back to the shared captionless span, which plays the whole caption line the phrase sat in.
+- **What we give up:** For those cards the moment is longer than what the learner selected. It always plays and always stops; only the extent is wrong.
+- **Full / target approach:** Backfilling is impossible from stored data alone — the extent was only ever knowable while the source video's transcript was loaded. A future pass could re-derive it opportunistically when the learner happens to open that video again, or simply let the collection age out.
+- **Revisit when:** Enough of the collection predates the field that review feels loose, or a transcript-backed backfill becomes cheap for another reason.
+
+*(Recorded first as "the end is a fallback span" on 2026-07-24 and narrowed on 2026-07-25 after Lev reported in live review that the card replayed the entire line — the stored end is that row's "full approach", now shipped.)*
 
 ## Epic 11 trade-offs (2026-07-24)
 

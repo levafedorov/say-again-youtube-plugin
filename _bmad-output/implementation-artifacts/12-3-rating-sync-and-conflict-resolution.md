@@ -91,6 +91,17 @@ clause); dd.md §5.3 (`POST /cards/:id/review`). Epic breakdown: `epics.md` Stor
 unconditionally — both are exactly wrong for a rating. The dedicated route is also what
 lets the LWW rule live in SQL (AC 12.3.1).
 
+### Follow-up: the trailing pass runs only after a DRAINED pass
+
+Corrected on 2026-07-25 while forward-merging main. The first version chased any
+request that had arrived mid-pass; the second gated it on "the outbox is non-empty".
+Both were wrong in the same way: after a pass that FAILED, the ops are still queued, so
+the check always passed and the worker immediately retried against a network — or a
+session — that had just proven unhealthy. `refresh.spec.ts` caught it as a second token
+refresh landing on top of a sign-out. The trailing pass now requires the finished pass
+to have fully drained (`status === 'flushed'`), which is the only state that means
+"the network is healthy right now"; a failed pass waits for the alarm, as it should.
+
 ### A real bug the e2e forced out: sync requests were silently dropped
 
 `runSync` guarded against concurrent passes with a plain `syncInFlight` boolean and

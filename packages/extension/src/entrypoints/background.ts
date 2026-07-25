@@ -101,6 +101,7 @@ async function runSync() {
     return
   }
   syncInFlight = true
+  let passSucceeded = false
   try {
     const result = await runSyncPass({
       getSession: () => authSessionRepo.getSession(),
@@ -128,6 +129,9 @@ async function runSync() {
     // `atLimit` on, and shows the standard limit-reached notice + Upgrade (AC2/AC6)
     // — no dedicated push needed.
 
+    // Only a fully drained pass counts as "the network is healthy right now".
+    passSucceeded = result.status === 'flushed'
+
     if (result.status === 'inactive') {
       await clearSyncAlarm()
     } else {
@@ -138,17 +142,25 @@ async function runSync() {
   } finally {
     syncInFlight = false
   }
+  // An op enqueued WHILE a pass was running (rating a card mid-session is the common
+  // case) would otherwise wait for the next alarm. Chase it — but only when the pass
+  // that just finished actually drained, and only if something is still queued.
+  //
+  // Both conditions are load-bearing. Chasing after a FAILED pass is worse than
+  // waiting: the ops are still queued (so the "is there work" check always passes),
+  // the network or the session is evidently unhealthy, and the immediate retry buys
+  // nothing the alarm would not — while on an expiring session it spends another
+  // token refresh, and can do so right as a sign-out is landing.
   if (syncRequestedDuringPass) {
     syncRequestedDuringPass = false
-    // Only chase it if there is actually queued work. Running unconditionally would
-    // fire an extra authenticated pass for a request that the finished pass already
-    // covered — extra network, and an extra refresh attempt on an expiring session.
-    void outboxRepo
-      .getAll()
-      .then((ops) => {
-        if (ops.length > 0) return runSync()
-      })
-      .catch((err) => console.error('[SayAgain] trailing sync check failed', err))
+    if (passSucceeded) {
+      void outboxRepo
+        .getAll()
+        .then((ops) => {
+          if (ops.length > 0) return runSync()
+        })
+        .catch((err) => console.error('[SayAgain] trailing sync check failed', err))
+    }
   }
 }
 

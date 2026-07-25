@@ -107,8 +107,9 @@ symptom — a frame that simply never loads and never errors.
 12.3 made a request arriving mid-pass schedule a trailing pass. Run unconditionally, that
 fires an extra authenticated pass for work the finished pass already covered — which
 showed up here as an intermittent failure in `refresh.spec.ts` ("no second refresh"). The
-trailing pass is now taken only when the outbox is actually non-empty. Fixed in this
-branch rather than left for review, per DEV_RULES §7.2.
+first fix gated it on a non-empty outbox; that was still wrong, because a FAILED pass
+leaves its ops queued. The final rule — gate on the finished pass having drained — was
+settled during the forward-merge of main; see the note in the story 12.3 file.
 
 ### The suite has a drag-select flake worth naming
 

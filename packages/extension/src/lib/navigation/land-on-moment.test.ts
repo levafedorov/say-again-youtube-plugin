@@ -118,6 +118,50 @@ describe('landOnMoment', () => {
     expect(a.state.seeks).toEqual([])
   })
 
+  it('keeps waiting through the pre-arrival window and lands when the router gets there', () => {
+    // BEFORE the first arrival, "not at the destination" is the normal state — the
+    // router has simply not swapped yet — so the poll must survive it. This is the
+    // behaviour the abandon-on-leave latch below must not break.
+    const a = fakeArrival({ atDestination: false })
+    landOnMoment(a.opts)
+
+    vi.advanceTimersByTime(LAND_POLL_MS * 20)
+    expect(a.state.seeks).toEqual([])
+
+    a.state.atDestination = true
+    vi.advanceTimersByTime(LAND_POLL_MS)
+    expect(a.state.seeks).toEqual([TARGET])
+  })
+
+  it('abandons the landing for good once the user leaves the destination', () => {
+    // The user clicks a deck card for video B, changes their mind mid-navigation and
+    // goes to video C, then comes back to B from the start a minute later. The ceiling
+    // is five minutes, so a watcher that only knew "not there yet" would still be armed
+    // and would seek B to the abandoned moment and pause it. Having ARRIVED and then
+    // left is the signal that this landing no longer belongs to anything the user asked
+    // for.
+    const a = fakeArrival({ media: null })
+    landOnMoment(a.opts)
+
+    // Arrived (the router swapped) but the destination media has not loaded yet, so
+    // there is nothing to seek and the poll is still running.
+    vi.advanceTimersByTime(LAND_POLL_MS * 2)
+    expect(a.state.seeks).toEqual([])
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+    // Off to another video — the landing is now dead.
+    a.state.atDestination = false
+    vi.advanceTimersByTime(LAND_POLL_MS)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // ...and back on this video, from its beginning, with seekable media: still nothing.
+    a.state.atDestination = true
+    a.state.media = { hasMetadata: true, duration: DURATION }
+    vi.advanceTimersByTime(LAND_TIMEOUT_MS)
+    expect(a.state.seeks).toEqual([])
+    expect(a.state.acts).toEqual([])
+  })
+
   it('refuses a target at the very end, which would run the video out', () => {
     // Observed live during Story 11.3: seeking within a couple of seconds of the end
     // finishes the video and autoplay carries the user to a different one.
@@ -225,8 +269,13 @@ describe('landOnMoment', () => {
   it('does nothing once cancelled', () => {
     const a = fakeArrival({ media: { hasMetadata: false, duration: NaN } })
     const cancel = landOnMoment(a.opts)
+    // The arrival poll and the ceiling are both live while we wait for metadata.
+    expect(vi.getTimerCount()).toBe(2)
 
     cancel()
+    // Cancelling tears both down on the spot — this is the handle the player adapter
+    // keeps so a new deck jump can retire the landing armed by the previous one.
+    expect(vi.getTimerCount()).toBe(0)
     a.state.media = { hasMetadata: true, duration: DURATION }
     vi.advanceTimersByTime(LAND_TIMEOUT_MS)
 

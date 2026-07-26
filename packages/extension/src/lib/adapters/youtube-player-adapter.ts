@@ -81,6 +81,12 @@ const HIDE_SKIP_AHEAD_STYLE_ID = 'sayagain-hide-skip-ahead'
 const SUGGESTED_ACTION_SELECTOR = '.ytp-suggested-action, .ytp-timely-actions-content'
 
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
+  // Cancel handle for the landing watcher armed by the last cross-video deck jump
+  // (DD-23), or null when nothing is pending. The watcher polls the DOM every 50ms for
+  // up to five minutes, so it MUST be owned by something: dropping the handle would
+  // leave one live poll per deck jump, all racing to place a position.
+  private cancelLanding: (() => void) | null = null
+
   // Single seam for the underlying <video>; null when the player isn't rendered.
   // The 'video' tag-name overload already types this as HTMLVideoElement | null,
   // so no cast is needed.
@@ -151,6 +157,15 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   navigateTo(url: string, timestamp: number): void {
+    // Any landing still armed belongs to the PREVIOUS jump, and the moment a new
+    // navigation is asked for it is stale — the user has changed their mind. Retire it
+    // first, before anything else can return early, so that a same-video seek and a
+    // failed in-page navigation drop it too. Otherwise the old watcher keeps polling
+    // and, if the user ever returns to that video within the five-minute ceiling,
+    // yanks them to a moment they abandoned (DD-23).
+    this.cancelLanding?.()
+    this.cancelLanding = null
+
     // Same video → seek in place.
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
     const targetId = new URL(url).searchParams.get('v') ?? ''
@@ -192,7 +207,9 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
 
   /** Arrive AT the saved moment rather than at the start and then jump (DD-23). */
   private landOnMoment(videoId: string, timestamp: number, mediaBefore: string): void {
-    landOnMoment({
+    // Keep the cancel handle: the watcher outlives this call by design (it waits ads
+    // out), so the next navigation needs a way to retire it.
+    this.cancelLanding = landOnMoment({
       target: timestamp,
       isAtDestination: () => this.getCurrentVideoId() === videoId,
       isAdPlaying: () => this.isAdPlaying(),

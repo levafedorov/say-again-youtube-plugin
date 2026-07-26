@@ -9,7 +9,7 @@ import {
 
 const ORIGIN = 'https://backend.example'
 
-function harness() {
+function harness(origin: string = ORIGIN) {
   const posted: Array<{ msg: Record<string, unknown>; target: string }> = []
   const iframe = {
     contentWindow: {
@@ -28,7 +28,7 @@ function harness() {
   } as unknown as Window
 
   const events: PlayerEvent[] = []
-  const player = createEmbeddedPlayer(iframe, (e) => events.push(e), { origin: ORIGIN, window: win })
+  const player = createEmbeddedPlayer(iframe, (e) => events.push(e), { origin, window: win })
 
   const deliver = (origin: string, data: unknown) => handler?.({ origin, data } as MessageEvent)
   return { posted, events, player, deliver, hasHandler: () => handler !== null }
@@ -86,6 +86,31 @@ describe('createEmbeddedPlayer — incoming events', () => {
   it('stops listening after destroy, so a closed card cannot keep reacting', () => {
     h.player.destroy()
     expect(h.hasHandler()).toBe(false)
+  })
+})
+
+describe('createEmbeddedPlayer — a relay URL that did not parse', () => {
+  // A misconfigured build leaves no origin. Degrading to "accept anyone, post to '*'"
+  // would be the dangerous reading of that: the card renders inside youtube.com, among
+  // frames nobody here controls. The player stays inert instead, and the card falls back
+  // to text only (AC-18, DD-27).
+  let h: ReturnType<typeof harness>
+  beforeEach(() => {
+    h = harness('')
+  })
+
+  it('never listens, so a stray frame cannot pose as the relay', () => {
+    expect(h.hasHandler()).toBe(false)
+    h.deliver('https://evil.example', { channel: RELAY_CHANNEL, type: 'ready' })
+    expect(h.events).toHaveLength(0)
+  })
+
+  it('never sends a command, so nothing is broadcast to an unknown document', () => {
+    h.player.load('abc123', 42)
+    h.player.play()
+    h.player.seek(7)
+    h.player.stop()
+    expect(h.posted).toHaveLength(0)
   })
 })
 

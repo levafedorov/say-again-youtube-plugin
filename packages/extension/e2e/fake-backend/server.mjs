@@ -51,7 +51,11 @@ function defaultState() {
     //   'error'       → reports a fatal player error (embedding refused)
     //   'never-ready' → loads but never reports ready (the timeout path)
     //   'missing'     → the relay itself 404s (backend unreachable / not deployed)
-    reviewPlayer: { mode: 'ok' },
+    // `silentVideoId` goes further: the relay behaves normally EXCEPT for one video id,
+    // which it neither reports ready for nor errors on. The mode is baked into the relay
+    // script at load time, so this is the only way to make a LATER card in a session go
+    // silent while the first one played — the mid-session silent-failure case.
+    reviewPlayer: { mode: 'ok', silentVideoId: null },
     // Auth for protected endpoints + the refresh flow.
     //   mode: 'accept' (any bearer ok) | 'reject-until-refresh' | 'reject-always'
     //   refreshMode: 'ok' | 'unauthenticated' (401 → sign out) | 'unavailable' (503 → keep working)
@@ -222,6 +226,7 @@ const server = createServer(async (req, res) => {
     const js = `(function(){
   var CHANNEL='sayagain-review-player'
   var MODE=${JSON.stringify(mode)}
+  var SILENT=${JSON.stringify(state.reviewPlayer.silentVideoId ?? null)}
   var stub=document.getElementById('stub')
   var t=0, playing=false, timer=null
   function toParent(m){ m.channel=CHANNEL; parent.postMessage(m,'*') }
@@ -242,6 +247,9 @@ const server = createServer(async (req, res) => {
       stub.textContent='stub player: '+d.videoId+' @'+d.start
       if(MODE==='error'){ return toParent({type:'error',code:'101'}) }
       if(MODE==='never-ready'){ return }
+      // A wedged embed: it swallowed the load and says nothing at all — no ready, no
+      // error. Only the card's own readiness timeout can rescue the learner from this.
+      if(SILENT && d.videoId===SILENT){ playing=false; return }
       playing=true
       start()
       toParent({type:'ready'})

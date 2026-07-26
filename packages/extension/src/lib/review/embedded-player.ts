@@ -59,9 +59,20 @@ export function createEmbeddedPlayer(
   const origin = options.origin ?? relayOrigin()
   const win = options.window ?? window
 
+  // No origin means the build's relay URL did not parse — there is nothing to check
+  // incoming messages against and nothing to address commands to. The alternative,
+  // accepting any sender and posting to '*', is the worse failure: the card lives inside
+  // youtube.com, surrounded by frames nobody here controls. So the player refuses to
+  // operate and stays inert; the component makes the same call up front and drops the
+  // card to text only (AC-18, DD-27).
+  if (!origin) {
+    const inert = () => {}
+    return { load: inert, play: inert, pause: inert, seek: inert, stop: inert, destroy: inert }
+  }
+
   const onMessage = (ev: MessageEvent) => {
     // Origin check first: the card lives on a page full of other frames.
-    if (origin && ev.origin !== origin) return
+    if (ev.origin !== origin) return
     const data = ev.data as (PlayerEvent & { channel?: string }) | null
     if (!data || data.channel !== RELAY_CHANNEL || !data.type) return
     onEvent(data)
@@ -69,7 +80,7 @@ export function createEmbeddedPlayer(
   win.addEventListener('message', onMessage)
 
   const send = (msg: Record<string, unknown>) => {
-    iframe.contentWindow?.postMessage({ ...msg, channel: RELAY_CHANNEL }, origin || '*')
+    iframe.contentWindow?.postMessage({ ...msg, channel: RELAY_CHANNEL }, origin)
   }
 
   return {

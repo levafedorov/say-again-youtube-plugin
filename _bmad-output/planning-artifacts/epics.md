@@ -1640,7 +1640,8 @@ isolated world, fires exactly once per real navigation, and is silent on churn. 
 SPA navigation deterministically drivable in e2e for the first time, which closes the
 "not automatable" gap on AC-86.
 
-**Spec ids:** new FR33, AC-89, DD-22, T-61; revised UN-62, SRS §4.16, DD-11/DD-17/DD-19/DD-20.
+**Spec ids:** new FR33, FR34, AC-89, AC-90, DD-22, DD-23, T-61; revised UN-62, SRS §4.2, §4.16,
+DD-11/DD-17/DD-19/DD-20, and T-10 (revised — resolved for the watch page by DD-23); reuses AC-77.
 No backend, storage, schema, or manifest change. Canary coverage of the event itself is
 deliberately deferred (DW-58).
 
@@ -1757,6 +1758,11 @@ watching, or the moment was already placed,
 > is youtube.com itself or a `chrome-extension://` page, so the card frames a **backend-served relay
 > page** (DD-27). Story 12.2 is deliberately built to work with no player at all, so the fallback —
 > text-only cards — costs nothing but reach.
+
+**Spec ids:** new UN-64, SRS §4.17, FR35, FR36, FR37, FR38, FR39, FR40, NFR20, A-19, A-20, A-21,
+AC-91, AC-92, AC-93, AC-94, AC-95, AC-96, DD-24, DD-25, DD-26, DD-27, UX-DR-21, UX-DR-22, T-62,
+T-63, T-64, T-65; revised UN-10, UN-23, UN-25, AC-16, AC-17, AC-18, AC-41, AC-43; constrained by
+CON-05. Adds the first new `cards` columns since Epic 3 and the first conditional cloud write.
 
 ### Story 12.1: Card SRS State & the Swappable Scheduler
 

@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" type="device">
   <diagram name="Backend Architecture" id="arch-08">
-    <mxGraphModel dx="1100" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="860" math="0" shadow="0">
+    <mxGraphModel dx="1100" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -10,55 +10,62 @@
         </mxCell>
 
         <mxCell id="httpL" value="HTTP layer (Hono) — routing + middleware" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="40" y="80" width="720" height="150" as="geometry" />
+          <mxGeometry x="40" y="80" width="720" height="215" as="geometry" />
         </mxCell>
-        <mxCell id="routes" value="Routes&#10;/auth · /cards · /profile · /translate · /webhooks/stripe" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
+        <mxCell id="routes" value="Routes&#10;/auth · /cards (+ /:id/review) · /profile · /translate · /billing · /webhooks/stripe · /review-player.*" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
           <mxGeometry x="60" y="125" width="330" height="85" as="geometry" />
         </mxCell>
         <mxCell id="mw" value="Middleware&#10;verify session JWT (local) · Zod validation (DD-12) · Stripe signature · error mapping → { error: { code, message } }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
           <mxGeometry x="410" y="125" width="330" height="85" as="geometry" />
         </mxCell>
+        <mxCell id="relaybox" value="Review-player relay (DD-27) — THE ONE EXCEPTION to top→down layering&#10;GET /review-player.html · GET /review-player.js — static, unauthenticated, reads no user data, holds no state.&#10;Answered HERE and nowhere else: no session to verify, no body to validate, nothing to orchestrate — it descends into neither the service nor the provider layer." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#000000;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="60" y="220" width="680" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="reviewiframe" value="Review card &lt;iframe&gt;&#10;(inside the YouTube page)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#000000" vertex="1" parent="1">
+          <mxGeometry x="820" y="220" width="240" height="60" as="geometry" />
+        </mxCell>
 
         <mxCell id="svcL" value="Service layer — business logic, vendor-agnostic; per-user scoping on every data op (DD-05). Depends only on the provider interfaces below." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#000000;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="40" y="270" width="720" height="160" as="geometry" />
+          <mxGeometry x="40" y="330" width="720" height="160" as="geometry" />
         </mxCell>
         <mxCell id="svcAuth" value="AuthService" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="52" y="350" width="128" height="60" as="geometry" />
+          <mxGeometry x="52" y="410" width="128" height="60" as="geometry" />
         </mxCell>
         <mxCell id="svcCards" value="CardsService" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="188" y="350" width="128" height="60" as="geometry" />
+          <mxGeometry x="188" y="410" width="128" height="60" as="geometry" />
         </mxCell>
         <mxCell id="svcProfile" value="ProfileService" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="324" y="350" width="128" height="60" as="geometry" />
+          <mxGeometry x="324" y="410" width="128" height="60" as="geometry" />
         </mxCell>
         <mxCell id="svcTrans" value="TranslationService" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="460" y="350" width="128" height="60" as="geometry" />
+          <mxGeometry x="460" y="410" width="128" height="60" as="geometry" />
         </mxCell>
         <mxCell id="svcSub" value="SubscriptionService" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="596" y="350" width="128" height="60" as="geometry" />
+          <mxGeometry x="596" y="410" width="128" height="60" as="geometry" />
         </mxCell>
 
         <mxCell id="provL" value="Provider layer (boundaries) — the only code that imports a specific vendor SDK" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#000000;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="40" y="470" width="720" height="190" as="geometry" />
+          <mxGeometry x="40" y="530" width="720" height="190" as="geometry" />
         </mxCell>
         <mxCell id="repo" value="Data repositories&#10;cards · profiles · videos&#10;(Postgres via supabase-js)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="60" y="525" width="210" height="110" as="geometry" />
+          <mxGeometry x="60" y="585" width="210" height="110" as="geometry" />
         </mxCell>
         <mxCell id="idp" value="IdentityProvider&#10;sign up/in/out (Supabase Auth)&#10;verify session JWT (local)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="290" y="525" width="200" height="110" as="geometry" />
+          <mxGeometry x="290" y="585" width="200" height="110" as="geometry" />
         </mxCell>
         <mxCell id="tp" value="TranslationProvider&#10;translate(text, targetLang)&#10;(third-party API, server key)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="510" y="525" width="230" height="110" as="geometry" />
+          <mxGeometry x="510" y="585" width="230" height="110" as="geometry" />
         </mxCell>
 
         <mxCell id="stripe" value="Stripe&#10;(Payment Link + webhook)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
           <mxGeometry x="820" y="115" width="240" height="70" as="geometry" />
         </mxCell>
         <mxCell id="supa" value="Supabase&#10;Postgres + Auth" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#000000;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="140" y="700" width="260" height="90" as="geometry" />
+          <mxGeometry x="140" y="760" width="260" height="90" as="geometry" />
         </mxCell>
         <mxCell id="transapi" value="Translation API&#10;(third party)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000" vertex="1" parent="1">
-          <mxGeometry x="515" y="705" width="230" height="60" as="geometry" />
+          <mxGeometry x="515" y="765" width="230" height="60" as="geometry" />
         </mxCell>
 
         <mxCell id="e1" value="HTTPS · opaque token" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;fontColor=#000000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ext" target="httpL"><mxGeometry relative="1" as="geometry" /></mxCell>
@@ -69,9 +76,10 @@
         <mxCell id="e6" value="server-held key" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;fontColor=#000000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="tp" target="transapi"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e7" value="webhook (signature verified)" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;fontColor=#000000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="stripe" target="httpL"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="tcache" value="Translation cache (Postgres `translations`)&#10;checked before the API call; key (target_lang, hash(text))&#10;translations are immutable" style="note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#000000;align=left;spacingLeft=6" vertex="1" parent="1">
-          <mxGeometry x="780" y="595" width="290" height="90" as="geometry" />
+          <mxGeometry x="780" y="655" width="290" height="90" as="geometry" />
         </mxCell>
         <mxCell id="e8" value="check / store (on miss)" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;dashed=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="tp" target="tcache"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" value="static HTML/JS straight back out&#10;frame-ancestors = YouTube origins only" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;fontColor=#000000;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="relaybox" target="reviewiframe"><mxGeometry relative="1" as="geometry" /></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

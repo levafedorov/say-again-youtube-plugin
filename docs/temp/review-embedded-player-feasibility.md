@@ -1,4 +1,4 @@
-Updated: 2026-07-24
+Updated: 2026-07-25
 
 # Review card's embedded player — Feasibility Spike
 

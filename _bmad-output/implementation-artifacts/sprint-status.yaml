@@ -86,9 +86,9 @@ development_status:
   epic-8-retrospective: optional
 
   # Epic 9: Theme Following & Dashboard
-  epic-9: in-progress
-  9-1-theme-follows-youtube: review
-  9-2-dashboard-cards-deck: review
+  epic-9: done
+  9-1-theme-follows-youtube: done
+  9-2-dashboard-cards-deck: done
   epic-9-retrospective: optional
 
   # Epic 10: Quiet Load & Ad Quiescence

@@ -8,13 +8,13 @@
         <mxCell id="ext" value="Browser Extension (WXT, Vue 3, Pinia)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
           <mxGeometry x="40" y="60" width="360" height="410" as="geometry" />
         </mxCell>
-        <mxCell id="cs" value="Content Script&#10;(capture, replay, sidebar, settings)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+        <mxCell id="cs" value="Content Script&#10;(capture, replay, cards panel, settings)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="60" y="100" width="150" height="70" as="geometry" />
         </mxCell>
         <mxCell id="bg" value="Background Worker&#10;(session, API client)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="230" y="100" width="150" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="popup" value="Popup&#10;(account status, Upgrade)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
+        <mxCell id="review" value="Review sheet + session&#10;(cards panel — both surfaces)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf" vertex="1" parent="1">
           <mxGeometry x="60" y="200" width="150" height="55" as="geometry" />
         </mxCell>
         <mxCell id="authpage" value="Auth page (new tab)&#10;sign up / sign in" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;dashed=1" vertex="1" parent="1">
@@ -34,11 +34,11 @@
         </mxCell>
 
         <mxCell id="yt" value="YouTube Page (DOM, subtitles, player)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450" vertex="1" parent="1">
-          <mxGeometry x="60" y="510" width="320" height="50" as="geometry" />
+          <mxGeometry x="60" y="500" width="320" height="50" as="geometry" />
         </mxCell>
 
         <mxCell id="node" value="Node.js 24 Backend (Hono) — the single API" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;verticalAlign=top;fontStyle=1" vertex="1" parent="1">
-          <mxGeometry x="480" y="80" width="240" height="240" as="geometry" />
+          <mxGeometry x="480" y="80" width="240" height="290" as="geometry" />
         </mxCell>
         <mxCell id="auth" value="/auth (sign up / in / session)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
           <mxGeometry x="500" y="120" width="200" height="30" as="geometry" />
@@ -46,7 +46,7 @@
         <mxCell id="profile" value="/profile (settings + status)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
           <mxGeometry x="500" y="160" width="200" height="30" as="geometry" />
         </mxCell>
-        <mxCell id="cards" value="/cards (CRUD + bulk upload)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
+        <mxCell id="cards" value="/cards (CRUD + bulk + /:id/review)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
           <mxGeometry x="500" y="200" width="200" height="30" as="geometry" />
         </mxCell>
         <mxCell id="translate" value="POST /translate" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
@@ -54,6 +54,9 @@
         </mxCell>
         <mxCell id="hook" value="POST /webhooks/stripe" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6" vertex="1" parent="1">
           <mxGeometry x="500" y="280" width="200" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="relayroute" value="GET /review-player.html + .js&#10;(static, unauthenticated — DD-27)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00" vertex="1" parent="1">
+          <mxGeometry x="500" y="320" width="200" height="40" as="geometry" />
         </mxCell>
 
         <mxCell id="supabase" value="Supabase (behind Node)&#10;Postgres + Auth&#10;cards, profiles" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1">
@@ -63,21 +66,43 @@
           <mxGeometry x="810" y="270" width="180" height="40" as="geometry" />
         </mxCell>
         <mxCell id="stripe" value="Stripe (Payment Link + webhook)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666" vertex="1" parent="1">
-          <mxGeometry x="480" y="360" width="240" height="50" as="geometry" />
+          <mxGeometry x="480" y="410" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="nest1" value="YouTube page (host document) — watch or dashboard" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="440" y="490" width="520" height="310" as="geometry" />
+        </mxCell>
+        <mxCell id="nest2" value="Plugin shadow host &#8594; review sheet (DD-03, DD-27)" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="480" y="555" width="440" height="225" as="geometry" />
+        </mxCell>
+        <mxCell id="nest3" value="&lt;iframe&gt; https://&lt;backend&gt;/review-player.html&#10;the relay — OUR https origin, served by the Node backend" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="520" y="620" width="360" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="nest4" value="&lt;iframe&gt; https://www.youtube.com/embed/&lt;id&gt; — plays" style="fontColor=#000000;rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="560" y="690" width="280" height="55" as="geometry" />
+        </mxCell>
+
+        <mxCell id="relaywhy" value="Why the relay is load-bearing (DD-27):&#10;YouTube's embed REFUSES to play when its immediate&#10;parent document is youtube.com itself (onError 152) or a&#10;chrome-extension:// page (153). An ordinary https parent&#10;is accepted even when nested inside a YouTube page." style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="40" y="580" width="360" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="relaysec" value="frame-ancestors = the three YouTube origins ONLY;&#10;the same list gates inbound postMessage commands.&#10;No chrome-extension:// origin is listed — the sheet&#10;never renders anywhere but inside a YouTube page." style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="40" y="705" width="360" height="90" as="geometry" />
         </mxCell>
 
         <mxCell id="e1" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="cs" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
-        <mxCell id="e2" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="popup" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e3" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="authpage" target="bg"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e4" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="bg" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e5" value="DOM + player" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="adapter" target="yt"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e6" value="all API: auth, cards, translate (opaque token)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="bg" target="node"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e7" value="Postgres + Auth" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="node" target="supabase"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e8" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="translate" target="transapi"><mxGeometry relative="1" as="geometry" /></mxCell>
-        <mxCell id="e9" value="open Payment Link (client_reference_id)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="popup" target="stripe"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" value="open Payment Link (client_reference_id)" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="cs" target="stripe"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e10" value="webhook" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="stripe" target="hook"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e11" value="local cache" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="sync" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
         <mxCell id="e12" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="merge" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e13" value="due queue computed locally (DD-24)" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="review" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e14" value="postMessage, origin-validated both ways&#10;&#9662; load / play / pause / seek / stop&#10;&#9652; relay-ready / ready / state / progress / error" style="fontColor=#000000;startArrow=classic;endArrow=classic;html=1;exitX=1;exitY=0.15;exitDx=0;exitDy=0;entryX=1;entryY=0.2;entryDx=0;entryDy=0;labelPosition=right;align=left;verticalAlign=middle;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="nest2" target="nest3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e15" value="YouTube IFrame API&#10;(postMessage, both ways)" style="fontColor=#000000;startArrow=classic;endArrow=classic;html=1;exitX=1;exitY=0.62;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;labelPosition=right;align=left;verticalAlign=middle;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="nest3" target="nest4"><mxGeometry relative="1" as="geometry" /></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

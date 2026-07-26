@@ -11,7 +11,7 @@ surface:
 
 # Story 9.1: Theme Follows YouTube
 
-Status: review
+Status: done
 
 ## Story
 

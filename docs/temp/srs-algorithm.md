@@ -1,6 +1,6 @@
 # SRS Algorithm Decision
 
-**Updated:** 2026-07-24
+**Updated:** 2026-07-25
 
 > **Scope:** Spaced repetition **review** entered MVP scope on 2026-07-24 (`docs/mvp/srs.md` §4.17, Epic 12); statistics, export and the library page stay deferred (T-8). The SM-2 decision below is **implemented** — the scheduler interface and the SM-2 rules are specified in `docs/mvp/dd.md` DD-25, the card fields in DD-24, the trade-off in T-62. FSRS remains the target-stage algorithm.
 

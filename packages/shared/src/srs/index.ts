@@ -7,7 +7,7 @@ import type { Scheduler } from './types.js'
 export const scheduler: Scheduler = sm2
 
 export * from './types.js'
-export { sm2, MIN_EASE, MAX_EASE, MAX_INTERVAL_DAYS } from './sm2.js'
+export { sm2, MIN_EASE, INITIAL_EASE, MAX_EASE, MAX_INTERVAL_DAYS } from './sm2.js'
 
 /**
  * Default number of cards offered on the session start screen, capped by the due

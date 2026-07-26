@@ -2,7 +2,7 @@
 // Zod 4 Mini schema — runtime validation on POST /cards; Card type inferred from it.
 // StoredCard in the extension MUST be structurally identical to Card (AC11).
 import * as z from 'zod/mini'
-import { MAX_EASE, type SrsState } from './srs/index.js'
+import { INITIAL_EASE, MAX_EASE, MAX_INTERVAL_DAYS, MIN_EASE, type SrsState } from './srs/index.js'
 
 export const CardSchema = z.object({
   id: z.string().check(z.uuid()),
@@ -51,7 +51,12 @@ export function withSrsDefaults(card: Card): CardWithSrs {
     ...card,
     srs_due_at: card.srs_due_at ?? card.created_at,
     srs_interval_days: card.srs_interval_days ?? 0,
-    srs_ease: card.srs_ease ?? MAX_EASE,
+    // INITIAL_EASE, never MAX_EASE: a pre-Epic-12 card has simply never been rated, so it
+    // must start where a freshly captured card starts. Reading the ceiling here would hand
+    // every card in an existing collection the ease of a card the learner had repeatedly
+    // called easy. This value also matches the `srs_ease` column default in migration 007,
+    // so a card defaulted by Postgres and one defaulted here are indistinguishable.
+    srs_ease: card.srs_ease ?? INITIAL_EASE,
     srs_reps: card.srs_reps ?? 0,
     srs_reviewed_at: card.srs_reviewed_at ?? null,
   }
@@ -83,12 +88,24 @@ export function fromSrsState(state: SrsState): Required<Pick<Card, 'srs_due_at' 
 // Body of POST /cards/:id/review (DD-26). `srs_reviewed_at` is required and
 // non-nullable here — it is the conflict key the server compares against, so a
 // rating that does not carry one cannot be ordered and must be rejected.
+//
+// Unlike the srs_* fields on CardSchema above, these are tight on purpose. This body is
+// written straight into the timestamptz/double-precision columns, and a value Postgres
+// cannot cast surfaces as a 503 "storage temporarily unavailable", which the extension
+// reads as transient and retries forever. One malformed rating would then wedge the
+// outbox, and because hydration only runs once the outbox drains, the user's cards would
+// quietly stop arriving from their other devices with nothing shown on screen. Rejecting
+// the same value as `validation_failed` (400) makes the client drop it instead (DD-26).
+// The bounds come from the scheduler so there is exactly one source of truth.
 export const ReviewRequestSchema = z.object({
-  srs_due_at: z.string(),
-  srs_interval_days: z.number(),
-  srs_ease: z.number(),
-  srs_reps: z.number(),
-  srs_reviewed_at: z.string(),
+  // Offsets allowed as well as `Z`: any of these casts cleanly to timestamptz, and the
+  // point of the check is to keep unparseable text out of the database, not to dictate
+  // which legal ISO spelling a client may use.
+  srs_due_at: z.string().check(z.iso.datetime({ offset: true })),
+  srs_interval_days: z.number().check(z.gte(0), z.lte(MAX_INTERVAL_DAYS)),
+  srs_ease: z.number().check(z.gte(MIN_EASE), z.lte(MAX_EASE)),
+  srs_reps: z.int().check(z.gte(0)),
+  srs_reviewed_at: z.string().check(z.iso.datetime({ offset: true })),
 })
 
 export type ReviewRequest = z.infer<typeof ReviewRequestSchema>

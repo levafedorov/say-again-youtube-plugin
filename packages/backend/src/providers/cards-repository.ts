@@ -44,6 +44,11 @@ function srsColumns(card: Card) {
 const CARDS_TABLE = 'cards'
 const VIDEOS_TABLE = 'videos'
 
+// Epic 12 (DD-26): the database function that performs the conditional rating UPDATE —
+// defined in migration 009, which must be applied BEFORE this backend is deployed (an
+// absent function answers PGRST202, which the service reports as a retryable 503).
+const APPLY_REVIEW_FN = 'apply_card_review'
+
 // Postgres unique-violation code — used to treat natural-key conflicts as success (AC2).
 const PG_UNIQUE_VIOLATION = '23505'
 
@@ -223,24 +228,34 @@ export function createSupabaseCardsRepository(
     },
 
     async applyReview(userId, id, state) {
-      // Scoped to the caller's own card (so it can neither touch another user's row
-      // nor resurrect a deleted one) AND to a strictly newer rating timestamp. Zero
-      // rows affected is a legitimate outcome — the caller treats it as success.
-      const { error } = await client
-        .from(CARDS_TABLE)
-        .update({
-          srs_due_at: state.srs_due_at,
-          srs_interval_days: state.srs_interval_days,
-          srs_ease: state.srs_ease,
-          srs_reps: state.srs_reps,
-          srs_reviewed_at: state.srs_reviewed_at,
-          // `updated_at` has a default but no trigger — set it explicitly or a rating
-          // would leave the row's modification time stale.
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', id)
-        .eq('user_id', userId)
-        .or(`srs_reviewed_at.is.null,srs_reviewed_at.lt.${state.srs_reviewed_at}`)
+      // The whole conditional UPDATE lives in the database (migration 009): scoped to the
+      // caller's own card (so it can neither touch another user's row nor resurrect a
+      // deleted one) AND to a strictly newer rating timestamp. Zero rows affected is a
+      // legitimate outcome — the caller treats it as success (DD-26).
+      //
+      // Why an RPC rather than the PostgREST query builder: the "newer than the stored
+      // one" half of that predicate has no builder form — `srs_reviewed_at is null OR
+      // srs_reviewed_at < <incoming>` can only be written as an `or=(…)` filter STRING, and
+      // in that syntax a comma separates conditions. Interpolating a caller-supplied value
+      // into it meant the value could append conditions of its own and defeat the guard,
+      // and any value Postgres could not read as a timestamp killed the whole statement
+      // (see the header of migration 009 for the full reasoning and why it was never
+      // exploitable in practice). Passed as rpc arguments these are real bound parameters
+      // of declared SQL types — nothing is assembled from strings, and a value that is not
+      // a timestamp comes back as a Postgres data exception the service turns into a 400
+      // instead of a retry-forever 503.
+      //
+      // `updated_at` is refreshed inside the function (it has a default but no trigger),
+      // so it is deliberately absent from the arguments here.
+      const { error } = await client.rpc(APPLY_REVIEW_FN, {
+        p_card_id: id,
+        p_user_id: userId,
+        p_due_at: state.srs_due_at,
+        p_interval_days: state.srs_interval_days,
+        p_ease: state.srs_ease,
+        p_reps: state.srs_reps,
+        p_reviewed_at: state.srs_reviewed_at,
+      })
       if (error) throw error
     },
 

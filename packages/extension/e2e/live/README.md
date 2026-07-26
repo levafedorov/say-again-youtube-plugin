@@ -1,0 +1,108 @@
+# Live checks — the real extension against the real YouTube
+
+**Updated:** 2026-07-26
+
+Everything in `e2e/` next door runs against **local snapshots** of YouTube and a fake
+backend. That is what makes it fast, deterministic and safe to run on every change — and
+it is also its blind spot: a snapshot has no YouTube router, no embedded player, no
+recommendations and, above all, **no ads**. A whole class of behaviour is invisible to it.
+
+This folder is the other half. It runs the **production build of the extension** in a real
+Chromium against **live youtube.com**, by hand, when you have touched something the
+snapshots cannot see.
+
+It is slow (minutes, mostly spent waiting out real ads), it needs the network, and YouTube
+can change under it. That is the trade. Do not try to put it in CI — see "Why this is not
+a canary" below.
+
+## Running it
+
+```bash
+# 1. Build the PRODUCTION bundle (not --mode e2e, which points at the fake backend)
+pnpm --filter @say-again/extension build
+
+# 2. Run every check, in a visible browser
+pnpm --filter @say-again/extension e2e:live
+
+# just one file
+pnpm --filter @say-again/extension e2e:live deck-jump
+
+# no window (you lose the ability to see what happened — rarely what you want)
+HEADLESS=1 pnpm --filter @say-again/extension e2e:live
+```
+
+Exit code is 1 if any check **failed**. A check can also come back **INCONCLUSIVE** — most
+often "an ad was still playing when the observation window ran out". That is not a failure
+and does not fail the run: the honest response is to run it again, not to conclude the
+code is broken.
+
+The browser always launches with `--mute-audio`. Do not remove it: these runs are headed
+by design and they play real videos.
+
+## When to run it
+
+- anything touching **navigation or seeking** — `youtube-player-adapter.ts`,
+  `navigation-trigger.ts`, `land-on-moment.ts`
+- anything touching the **review player** — it frames a relay page which frames YouTube's
+  embed, and the snapshot harness stubs the embed entirely
+- before a release, as a smoke test that YouTube has not moved under us
+
+## What is checked today
+
+| File | Check | Why it cannot live in the snapshot harness |
+|---|---|---|
+| `checks/deck-jump.mjs` | deck jump lands on the saved moment, waiting out any ad | needs YouTube's real router **and** a real ad break — a measured pre-roll ran 75 s |
+| `checks/deck-jump.mjs` | a jump the user abandons never yanks them later | needs a stale timer to survive inside one real document across two real navigations |
+
+## Writing a new check
+
+A check file exports `checks: [{ name, why, run({ page, ctx, serviceWorker, log }) }]` and
+each `run` returns `{ status: 'pass' | 'fail' | 'inconclusive', detail }`. `why` is printed
+when the check fails, so write it for whoever is reading a red run at speed.
+
+Use the helpers in `harness.mjs` rather than driving the page directly — they exist because
+of the traps below.
+
+## The traps
+
+Every one of these produces a **wrong result rather than an error**, which is why they are
+handled once in `harness.mjs` instead of in each check. They cost real time to find.
+
+1. **`say-again-ui` is never "visible".** It is a zero-box shadow-root host, so the default
+   `waitForSelector` (which waits for visibility) times out forever on a page where
+   everything is fine. Wait with `{ state: 'attached' }`.
+2. **The consent lightbox swallows every click.** Its real `<button>` sits inside nested
+   shadow roots, so a `querySelectorAll` from the document cannot see it; its accessible
+   name comes from `aria-label` ("Reject the use of cookies…"), not the visible "Reject
+   all"; and a programmatic `element.click()` does **nothing**, because Polymer does not
+   act on it. The harness sidesteps all of that with consent cookies and keeps a real
+   Playwright click as the fallback.
+3. **Extension storage persists between checks.** The profile is stable, and both the
+   panel's open/closed state and the deck-replay latch are persisted — so a second check
+   that blindly clicks "Cards" *closes* an already-open panel. Always `reseed()`.
+4. **Real ads dwarf every reasonable timeout.** A pre-roll measured at **75 seconds**, and
+   the landing logic waits ads out by design (up to five minutes). Any window shorter than
+   that reads a perfectly healthy landing as a failure.
+5. **To test something that lives in one document, navigate in-page.** A stale timer in the
+   content script dies with its document, so a `page.goto` return would measure an empty
+   room and pass. Use `navigateInPage()`, which dispatches `yt-navigate` on `ytd-app` the
+   way the extension itself does (DD-23).
+
+## Why this is not a canary
+
+A canary would tell us **automatically** when YouTube renames `yt-navigate-finish` or stops
+accepting `yt-navigate` — the detection gap recorded as **DW-58**, alongside the adapter
+selectors in DD-11. This harness is the expensive half of that job done: launching the real
+extension against live YouTube and asserting on real playback. What is still missing is the
+scheduling — somewhere to run it on a timer, and somewhere for a failure to be seen. Until
+that exists, this stays a thing a human runs deliberately.
+
+## Ephemera
+
+`.output/live-profile/` is the browser profile (cookies, so the consent dialog is answered
+once). It is inside `.output/`, so it is already ignored by git. Delete it if a run starts
+behaving strangely.
+
+The video ids are ordinary public videos picked only for being long-lived. If one is taken
+down a check fails for the wrong reason — override with `LIVE_VIDEO_A` / `LIVE_VIDEO_B` /
+`LIVE_VIDEO_C`.

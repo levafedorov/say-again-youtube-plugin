@@ -91,6 +91,14 @@ pnpm --filter @say-again/extension exec playwright install chromium
 - `*.spec.ts` — the tests, one file per area. The authoritative list of spec
   files and what each covers is the table in `COVERAGE.md` (kept in sync there,
   not here — the old sidebar/settings specs were retired under T-56).
+- `live/` — the deliberate opposite of everything above: the production build
+  against **real youtube.com**, run by hand. It exists because a snapshot has no
+  YouTube router, no embedded player and no ads, so a whole class of behaviour is
+  invisible here. Run it after touching navigation, seeking or the review player:
+  `pnpm --filter @say-again/extension e2e:live`. It is a separate runner (plain
+  `.mjs`, not `*.spec.ts`), so it never joins the run above. See
+  [`live/README.md`](./live/README.md) — especially its list of traps, each of
+  which produces a wrong result rather than an error.
 
 **→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
 mapped to the MVP story, plus the helper/fixture reference.

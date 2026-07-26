@@ -164,7 +164,9 @@ describe('review store — the session (AC-92, AC-17, AC-43, AC-96)', () => {
     await store.rate('good', NOW)
     expect(store.tally.again).toBe(1)
     expect(store.tally.good).toBe(1)
-    expect(store.ratingsGiven).toBe(2)
+    // TWO ratings for ONE distinct card — the contrast the summary draws (AC-43).
+    const ratingsGiven = Object.values(store.tally).reduce((sum, n) => sum + n, 0)
+    expect(ratingsGiven).toBe(2)
     expect(store.reviewedCount).toBe(1) // one distinct card
   })
 

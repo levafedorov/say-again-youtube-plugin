@@ -40,6 +40,7 @@
           @retry="onCardsRetry"
           @open-settings="settingsWindowOpen = true"
           :due-count="reviewDueCount"
+          :review-available="reviewAvailable"
           @open-review="onReviewOpen"
           @close="uiStore.setDashboardOpen(false)"
           @sign-in="accountActions.openAuth"
@@ -109,15 +110,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { SUPPORTED_LANGUAGES, type Rating } from '@say-again/shared'
+import { SUPPORTED_LANGUAGES } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import ReviewPlayer from '../../components/redesign/ReviewPlayer.vue'
-import ReviewSheet, {
-  type ReviewSheetCard,
-  type ReviewSheetPhase,
-} from '../../components/redesign/ReviewSheet.vue'
-import { useReviewStore } from '../../stores/review'
-import { dueCards } from '../../lib/review/review-queue'
+import ReviewSheet from '../../components/redesign/ReviewSheet.vue'
+import { useReviewSession } from '../../lib/review/use-review-session'
 import CardsPanel, {
   type CardsPanelCard,
   type FooterStatus,
@@ -304,89 +301,25 @@ onUnmounted(() => {
   unwatchRetry = null
 })
 
-// "Now" for the due calculation. Re-stamped when the sheet is opened (so the badge,
-// the due list and the start screen cannot disagree) AND on a slow tick, because a
-// frozen "now" would leave a card saved after mount — or one whose interval elapsed
-// while the panel sat open — permanently absent from the badge.
-const REVIEW_TICK_MS = 30_000
-const reviewNow = ref(new Date())
-let reviewTickTimer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  reviewTickTimer = setInterval(() => {
-    reviewNow.value = new Date()
-  }, REVIEW_TICK_MS)
-})
-onUnmounted(() => {
-  if (reviewTickTimer) clearInterval(reviewTickTimer)
-})
-
-// ---- Epic 12 (Story 12.2): the review session ------------------------------------
-// The store owns the session; this app owns the card list it runs over and the panel
-// it renders inside. Opening reads the CURRENT cards so the due count is never stale.
-const reviewStore = useReviewStore()
-
-const reviewSheetPhase = computed<ReviewSheetPhase>(() =>
-  reviewStore.phase === 'closed' ? 'start' : (reviewStore.phase as ReviewSheetPhase),
-)
-
-const reviewSheetCard = computed<ReviewSheetCard | null>(() => {
-  const card = reviewStore.currentCard
-  if (!card) return null
-  return {
-    id: card.id,
-    phrase_text: card.phrase_text,
-    translation: card.translation,
-    video_id: card.video_id,
-    video_title: card.video_title,
-    timestamp_seconds: card.timestamp_seconds,
-    phrase_end_seconds: card.phrase_end_seconds ?? null,
-  }
-})
-
-// The badge counts what is due across the WHOLE collection, not the filtered view —
-// "this video only" is a browsing filter, not a scope for the learning loop.
-const reviewDueCount = computed(() => {
-  // Touch the tick so the count also refreshes on its own as intervals elapse; the
-  // actual comparison uses a fresh Date so a card saved a moment ago counts at once.
-  void reviewNow.value
-  return dueCards(phrasesStore.cards, new Date()).length
-})
-
-function onReviewOpen() {
-  reviewNow.value = new Date()
-  reviewStore.openReview(phrasesStore.cards, reviewNow.value)
-}
-
-function onReviewStart() {
-  reviewStore.start(phrasesStore.cards, new Date())
-}
-
-async function onReviewRate(rating: Rating) {
-  await reviewStore.rate(rating, new Date())
-}
-
-
-// ---- Epic 12 (Story 12.4): the review card's own player ---------------------------
-// The player is OFFERED, never assumed (DD-27): the moment the relay or the embed says
-// it cannot play, the card drops to text only and the session carries on.
-const reviewPlayerFailed = ref(false)
-
-function onReviewPlayerUnavailable(reason: string) {
-  reviewPlayerFailed.value = true
-  console.info('[SayAgain] review player unavailable:', reason)
-}
-
-// Each card gets a fresh verdict — one dead video must not condemn the next card.
-watch(
-  () => reviewStore.currentCard?.id,
-  () => {
-    reviewPlayerFailed.value = false
-  },
-)
-
-const reviewMediaAvailable = computed(
-  () => !reviewPlayerFailed.value && !!reviewSheetCard.value?.video_id,
-)
+// ---- Epic 12 (Stories 12.2 / 12.4): the review session ----------------------------
+// The SAME shared seam the watch App uses — the due-count badge and its clock, the card
+// mapped into the sheet's shape, open / start / rate, and the player's per-card
+// availability verdict. Reviewing must behave identically wherever the panel was opened
+// from, so there is exactly one implementation of this wiring.
+// No `onOpen` here: the watch page pauses its video when a session starts (AC-95), and
+// on a home/search/channel page there is no video to pause.
+const {
+  store: reviewStore,
+  dueCount: reviewDueCount,
+  reviewAvailable,
+  sheetPhase: reviewSheetPhase,
+  sheetCard: reviewSheetCard,
+  mediaAvailable: reviewMediaAvailable,
+  open: onReviewOpen,
+  start: onReviewStart,
+  rate: onReviewRate,
+  onPlayerUnavailable: onReviewPlayerUnavailable,
+} = useReviewSession({ phrasesStore })
 
 </script>
 

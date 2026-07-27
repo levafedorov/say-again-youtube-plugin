@@ -215,7 +215,7 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
   on by default for new services.
 - Attach the runtime service account — this is what makes ADC work.
 
-> **Delivery risk — cold start versus the review player's 6-second budget.**
+> **Delivery risk — cold start versus the review player's 6-second budget (DW-62).**
 > The review card waits `PLAYER_READY_TIMEOUT_MS = 6000`
 > (`packages/extension/src/lib/review/embedded-player.ts`) for the relay page
 > **and** the YouTube embed inside it to report ready; past that it degrades to a
@@ -232,7 +232,11 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
 > relay as a static file from GitHub Pages via `WXT_REVIEW_RELAY_URL` — no cold
 > start and no backend dependency for review at all, at the cost of a second
 > deploy target, which is exactly what the one-button rule exists to avoid.
-> Decide from the measurement, not in advance.
+> **Deliberately not pre-solved** (Lev, 2026-07-27): 6 s should be ample, since the
+> backend already owes a fresh translation in 2 s (NFR4) — a cold start large
+> enough to eat this budget would breach that stricter requirement first, and
+> review would not be where it surfaced. Tracked as **DW-62**; decide from the
+> measurement, not in advance.
 
 ### 5.5 Prod DB migrations — automated in the deploy button
 

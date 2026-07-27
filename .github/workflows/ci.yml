@@ -28,19 +28,19 @@ jobs:
       # extension/backend typecheck and all Vitest runs resolve @say-again/shared
       # to compiled output, not source (Story 2.1, AC8).
       - name: Build shared
-        run: pnpm --filter shared build
+        run: pnpm --filter @say-again/shared build
 
       - name: Typecheck shared
-        run: pnpm --filter shared typecheck
+        run: pnpm --filter @say-again/shared typecheck
 
       - name: Typecheck extension
-        run: pnpm --filter extension typecheck
+        run: pnpm --filter @say-again/extension typecheck
 
       - name: Typecheck backend
-        run: pnpm --filter backend typecheck
+        run: pnpm --filter @say-again/backend typecheck
 
       - name: Run tests
-        run: pnpm --filter '*' test
+        run: pnpm -r test
 
   # Playwright suite against the BUILT extension in real Chromium. Fully
   # self-contained (local YouTube snapshots + fake backend on :3100 started by
@@ -64,13 +64,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build shared
-        run: pnpm --filter shared build
+        run: pnpm --filter @say-again/shared build
 
       - name: Install Playwright Chromium
-        run: pnpm --filter extension exec playwright install chromium --with-deps
+        run: pnpm --filter @say-again/extension exec playwright install chromium --with-deps
 
       - name: Build extension and run e2e
-        run: pnpm --filter extension e2e:build
+        run: pnpm --filter @say-again/extension e2e:build
 
   # Prod-mode store zip: canary for prod-build breakage and the exact artifact
   # Lev uploads to the Chrome Web Store (docs/DELIVERY.md §4/§6).
@@ -93,13 +93,26 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build shared
-        run: pnpm --filter shared build
+        run: pnpm --filter @say-again/shared build
 
       - name: Build store zip
         env:
           WXT_BACKEND_URL: ${{ secrets.PROD_WXT_BACKEND_URL || 'https://prod-backend-not-configured.invalid' }}
           WXT_STRIPE_PAYMENT_LINK: ${{ secrets.PROD_WXT_STRIPE_PAYMENT_LINK }}
-        run: pnpm --filter extension zip
+        run: pnpm --filter @say-again/extension zip
+
+      # A build step that produces nothing must not be able to report success.
+      # `pnpm --filter` exits 0 when the filter matches NO project (it just prints
+      # "No projects matched the filters"), so without this the previous step is
+      # green whether or not it did any work, and the only symptom is an upload
+      # failing three steps later with no clue why. Listing the directory means the
+      # log always carries the ground truth.
+      - name: Verify the store zip was produced
+        run: |
+          echo "--- packages/extension/.output ---"
+          ls -la packages/extension/.output/ || true
+          test -n "$(find packages/extension/.output -maxdepth 1 -name '*.zip' -print -quit)" \
+            || { echo "::error::No .zip in packages/extension/.output — the zip step produced nothing."; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:

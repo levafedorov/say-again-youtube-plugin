@@ -15,11 +15,26 @@ export default defineConfig({
   // (fake backend :3100 + chrome-mv3-e2e) fully independent of the dev stack (real
   // backend :3000 + chrome-mv3) — both run at the same time, no port/folder collision.
   outDirTemplate: '{{browser}}-mv{{manifestVersion}}{{modeSuffix}}',
+  // The e2e harness serves the review relay over https (fulfilled by Playwright from
+  // the fake backend): a page on https://www.youtube.com cannot frame an http origin —
+  // mixed content is blocked before the request is made — so the :3100 backend URL
+  // cannot double as the relay origin there. Production keeps the default
+  // `${WXT_BACKEND_URL}/review-player.html` — the SAME origin as the backend, which is
+  // why the relay needs no host_permissions entry of its own (framing a document and
+  // exchanging postMessages require no host grant; only fetch does).
+  vite: (env) => ({
+    define:
+      env.mode === 'e2e'
+        ? { 'import.meta.env.WXT_REVIEW_RELAY_URL': JSON.stringify('https://relay.sayagain.test/review-player.html') }
+        : {},
+  }),
   // Manifest is a FUNCTION so it is built after mode-specific .env files are loaded
   // (T-32, CI/CD prereq P1): the backend origin in host_permissions is derived from
   // the same WXT_BACKEND_URL the runtime reads (src/lib/config.ts). A hardcoded origin
   // that drifts from the env var silently blocks background fetches — no CORS error,
-  // just a network failure. The mode-aware fallback keeps the e2e stack on :3100 and
+  // just a network failure — and a hardcoded LOCALHOST origin makes a production build
+  // impossible outright: the store bundle would be asking for permission to reach the
+  // developer's own machine. The mode-aware fallback keeps the e2e stack on :3100 and
   // everything else on :3000 when the env var is absent.
   manifest: ({ mode }) => {
     const backendOrigin = new URL(

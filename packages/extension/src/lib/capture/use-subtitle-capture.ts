@@ -8,6 +8,16 @@ export interface SelectedPhrase {
   timestamp: number
   x: number
   y: number
+  /** Present when the popup reopens as a saved deck card's replica (Story 8.2, FR29):
+   *  the single selectedPhrase watcher in content/App.vue presets the stored
+   *  translation instead of calling the translate API (T-59) and opens the popup in
+   *  the saved state. Carried ON the phrase so the intent and the phrase are atomic
+   *  across the watcher's reset cascade (DD-17). */
+  preset?: {
+    translation: string | null
+    lang: string | null
+    cardId: string
+  }
 }
 
 // Used only when the timing source has no answer (transcript not yet loaded,
@@ -47,6 +57,12 @@ export function useSubtitleCapture(
   }
 
   function handleMouseUp() {
+    // While an ad is playing, no subtitle interaction (DD-21, AC-87). This is the
+    // ONE place a native-caption selection becomes a selectedPhrase, so guarding it
+    // here covers the whole downstream pipeline (popup open, translate, save) — the
+    // selectable-caption CSS is also ad-scoped, but this backs up a selection begun
+    // just before the ad (or via triple-click).
+    if (adapter.isAdPlaying()) return
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed) return
     const range = selection.getRangeAt(0)

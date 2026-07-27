@@ -31,6 +31,8 @@
         :looping="loopActive"
         :saved="cardSaved"
         :precise-timing="capturePreciseTiming"
+        :words="captureKaraoke?.dispWords ?? null"
+        :karaoke-index="captureKaraokeIndex"
         @play-again="onPlay"
         @loop="toggleLoop"
         @save="onSave"
@@ -66,7 +68,12 @@
          both wired to the settings store so changes apply instantly (AC-38) and persist
          (AC-39). Offline (registered) → read-only + "Not synced" footer (Story 3.7). -->
     <Teleport v-if="popupMountEl && settingsWindowOpen" :to="popupMountEl">
+      <!-- data-sa-theme="dark" (hard, not the live theme): on the watch page the
+           settings window sits OVER the dark player, and over-video surfaces never
+           theme (SRS §4.15, AC-80) — like YouTube's own player menus. The dashboard
+           renders the same window with the live theme instead (Story 9.2). -->
       <SettingsWindow
+        data-sa-theme="dark"
         :open="settingsWindowOpen"
         :native-language-code="settingsStore.nativeLanguage"
         :hover-to-pause="settingsStore.hoverToPause"
@@ -132,7 +139,9 @@
       :enter-from-class="$style.slideHidden"
       :leave-to-class="$style.slideHidden"
     >
-      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide">
+      <!-- data-sa-theme drives the shared --sa-* tokens (DD-18): the panel is a
+           page-level surface, so it follows YouTube's live theme (AC-79). -->
+      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
         <CardsPanel
           :account="cardsAccount"
           :cards="cardsPanelCards"
@@ -150,19 +159,60 @@
           @retry="onCardsRetry"
           @toggle-filter="uiStore.setCurrentVideoOnly(!uiStore.currentVideoOnly)"
           @open-settings="onCardsOpenSettings"
+          :due-count="reviewDueCount"
+          :review-available="reviewAvailable"
+          @open-review="onReviewOpen"
           @close="uiStore.setCardsPanelOpen(false)"
           @sign-in="openCardsAuth"
           @go-pro="onCardsUpgrade"
           @manage-subscription="onCardsManageSubscription"
           @sign-out="onCardsSignOut"
         />
+
+        <!-- The review sheet renders INSIDE the panel's bounds (AC-91) — absolutely
+             positioned over the same fixed container, never a full-page surface. -->
+        <ReviewSheet
+          v-if="reviewStore.open"
+          :phase="reviewSheetPhase"
+          :due-count="reviewStore.dueCount"
+          :next-due-at="reviewStore.nextDue"
+          :session-size="reviewStore.sessionSize"
+          :max-size="reviewStore.maxSize"
+          :position="reviewStore.position"
+          :total="reviewStore.sessionTotal"
+          :revealed="reviewStore.revealed"
+          :card="reviewSheetCard"
+          :previews="reviewStore.previews"
+          :tally="reviewStore.tally"
+          :reviewed-count="reviewStore.reviewedCount"
+          :media-available="reviewMediaAvailable"
+          @set-size="reviewStore.setSize"
+          @start="onReviewStart"
+          @reveal="reviewStore.reveal"
+          @rate="onReviewRate"
+          @abort="reviewStore.abort"
+          @close="reviewStore.close"
+        >
+          <template #media>
+            <!-- Deliberately NOT keyed by card id: the same relay frame is reused and
+                 simply told to load the next video (AC 12.4.5). Remounting it per card
+                 would tear down and re-create the player — the very cost the relay
+                 exists to avoid. -->
+            <ReviewPlayer
+              :video-id="reviewSheetCard?.video_id ?? ''"
+              :start-seconds="reviewSheetCard?.timestamp_seconds ?? 0"
+              :end-seconds="reviewSheetCard?.phrase_end_seconds ?? null"
+              @unavailable="onReviewPlayerUnavailable"
+            />
+          </template>
+        </ReviewSheet>
       </div>
     </Transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
 import { SUPPORTED_LANGUAGES, type SupportedLanguageCode } from '@say-again/shared'
 import { isEditableTarget } from '../../lib/keyboard/is-editable-target'
 import CapturePopup, {
@@ -172,7 +222,15 @@ import FirstRunLanguageWindow, {
   type LanguageOption,
 } from '../../components/redesign/FirstRunLanguageWindow.vue'
 import SettingsWindow from '../../components/redesign/SettingsWindow.vue'
+// Shared theme tokens (DD-18) — one plain-CSS definition site for the --sa-*
+// palette. Imported once here; WXT injects it into the say-again-ui shadow root
+// and the caption-layer hosts copy it into theirs (readMainShadowCss).
+import '../../lib/theme/theme-tokens.css'
+import { useYouTubeTheme } from '../../lib/theme/use-youtube-theme'
 import RollingSubtitles from '../../components/redesign/RollingSubtitles.vue'
+import ReviewPlayer from '../../components/redesign/ReviewPlayer.vue'
+import ReviewSheet from '../../components/redesign/ReviewSheet.vue'
+import { useReviewSession } from '../../lib/review/use-review-session'
 import CardsPanel, {
   type CardsPanelCard,
   type FooterStatus,
@@ -185,7 +243,10 @@ import FirstCaptureHint from '../../components/redesign/FirstCaptureHint.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
+import { findSelectionEndMs } from '../../lib/capture/timedtext'
+import { phraseKaraoke } from '../../lib/capture/phrase-karaoke'
 import { useLoop } from '../../lib/player-ui/use-loop'
+import { useFragmentKaraoke } from '../../lib/player-ui/use-fragment-karaoke'
 import {
   createMainWorldBodyTimingSource,
   requestBufferedTranscript,
@@ -207,13 +268,21 @@ import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
 import { useTranslation } from '../../lib/translation/use-translation'
-import type { TranslationSnapshot } from '../../lib/storage/card'
+import type { StoredCard, TranslationSnapshot } from '../../lib/storage/card'
+import {
+  consumePendingCardReplay,
+  setPendingCardReplay,
+} from '../../lib/storage/pending-card-replay-repository'
+import {
+  getReplayLatch,
+  setReplayLatch,
+  clearReplayLatch,
+  REPLAY_LATCH_TTL_MS,
+  type ReplayLatch,
+} from '../../lib/storage/pending-card-replay-latch'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
-import { startUpgrade, manageSubscription, openAuthPage as requestOpenAuthPage } from '../../lib/messaging/auth-client'
-import { consumePendingUpgrade, setPendingUpgrade } from '../../lib/upgrade/pending-upgrade'
-import { useForegroundRefresh } from '../../lib/profile/use-foreground-refresh'
-import { useUpgradeActivationPoll } from '../../lib/profile/use-upgrade-activation-poll'
+import { useAccountActions } from '../../lib/cards/use-account-actions'
 
 const degraded = ref(false)
 // Story 6.3: whether the redesign first-run language window is open (replaces the MVP
@@ -245,9 +314,33 @@ const bannerSaved = ref(false)
 // flashes the notice. Cleared the instant a transcript arrives. `noSubsDismissed` lets
 // the user close the notice for this mount (a fresh /watch re-mount resets both).
 const NO_SUBS_SETTLE_MS = 4000
+// Story 8.2: how often the ad-aware opener re-checks whether the real target video is
+// on screen (ad finished, player rendered) before opening a pending deck replica.
+const PENDING_REPLAY_POLL_MS = 400
 const noSubsSettled = ref(false)
 const noSubsDismissed = ref(false)
 let noSubsTimer: ReturnType<typeof setTimeout> | null = null
+// Story 8.2 robustness: the ad-aware poll that opens a pending deck replica. Cleared
+// on unmount (this component's poll stops) — but the latch itself survives, so the
+// NEXT mount (a hydration/ad remount) re-arms and re-opens.
+let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
+// Story 10.1 (DD-20): the "Subtitles not detected." notice must not flash from a
+// one-shot check at mount before the player has hydrated, and must never STICK once
+// a player appears. Same 4 s settle-grace concept as NO_SUBS_SETTLE_MS: only surface
+// the notice if the player is STILL absent after the grace; then a self-heal poll
+// clears it the moment a player shows up. With the mount now gated on the player
+// (index.ts), on a real watch page the player is already present here and neither
+// timer ever arms — the notice becomes a genuine "the page settled and there is
+// really no player" statement (timeout/page-complete mounts only).
+const DEGRADED_SETTLE_MS = 4000
+let degradedSettleTimer: ReturnType<typeof setTimeout> | null = null
+let degradedHealTimer: ReturnType<typeof setInterval> | null = null
+// Story 10.2 (DD-21): a same-video card "play" pressed while an ad is showing must not
+// seek the ad's <video>; the seek is deferred until the ad ends. Bounded by
+// REPLAY_LATCH_TTL_MS so a stuck ad never spins forever; cleared on unmount and reset
+// by a newer click.
+let cardsPlayAdTimer: ReturnType<typeof setTimeout> | null = null
+let cardsPlayAdDeadline = 0
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
 
@@ -266,11 +359,13 @@ function applyRetryState(state: TranslationRetryState) {
   stalledIds.value = next
 }
 const adapter = new YouTubePlayerAdapter()
+// Live YouTube theme ('dark' | 'light') for the page-level surfaces (DD-18).
+const { theme: youTubeTheme } = useYouTubeTheme()
 const phrasesStore = usePhrasesStore()
 const uiStore = useUiStore()
 const settingsStore = useSettingsStore()
 const authStore = useAuthStore()
-const { translationState, translate, resetTranslation } = useTranslation()
+const { translationState, translate, resetTranslation, presetTranslation } = useTranslation()
 // Worker→content push listener (AC15): the only push in the otherwise-pull model.
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 // PROTOTYPE: json3 transcript via main-world sniffer (raw response body).
@@ -444,7 +539,10 @@ function onFirstCaptureHintDismiss() {
 // unavailable" on a failed/offline translate (worker 503) — parity with the MVP card,
 // not a silent blank line; otherwise the translated text.
 const captureTranslationState = computed<CaptureTranslationState>(() => {
-  if (!settingsStore.nativeLanguage) return 'no-language'
+  // Story 8.2 edge: a deck replica carries its stored translation even when no native
+  // language is set NOW — don't let the "Choose language" chip mask it.
+  if (!settingsStore.nativeLanguage && !selectedPhrase.value?.preset?.translation)
+    return 'no-language'
   const status = translationState.value.status
   if (status === 'loading') return 'loading'
   if (status === 'error') return 'error'
@@ -500,6 +598,26 @@ function toggleLoop() {
   toggleFragmentLoop(phrase.timestamp, fragmentEndSec(phrase.text, phrase.timestamp))
 }
 
+// Story 8.3 (FR30, AC-78): the captured phrase's per-word karaoke timeline for the
+// in-card sand highlight. A computed, so a deck replica (Story 8.2) that opened
+// BEFORE the destination transcript arrived gains the karaoke the moment the words
+// land. Gated on perWord — a line-level track has no per-word signal (the pure
+// module also guards a degenerate all-equal timeline). All mismatches → undefined →
+// the popup renders the plain phrase (never a misaligned highlight).
+const captureKaraoke = computed(() => {
+  const phrase = selectedPhrase.value
+  if (!phrase || !transcriptStore.perWord) return undefined
+  return phraseKaraoke(phrase.text, transcriptStore.words, phrase.timestamp * 1000)
+})
+// The highlight clock runs only while the fragment is replaying/looping; during the
+// loop's silent gap the player clock rests just before the segment end, so the pill
+// rests on the last word — the shadowing beat. Inactive → −1 (no pill).
+const { karaokeIndex: captureKaraokeIndex } = useFragmentKaraoke(
+  adapter,
+  fragmentPlaybackActive,
+  () => captureKaraoke.value?.startsMs,
+)
+
 // A modal capture surface being open forces the video paused REGARDLESS of the
 // hover-to-pause setting (redesign fix): the capture popup (selectedPhrase) so you can
 // read/decide on the frame you grabbed, and the first-run language window so the
@@ -523,26 +641,17 @@ useHoverToPause(
 // on Go Pro re-pulls the profile on a bounded schedule until the account reads Pro, so a
 // paid user flips to Pro on their own without a manual reload (fixes the single-pull race
 // the foreground refresh alone loses). `activatingPro` drives the banner notice.
-const { activating: activatingPro, arm: armProActivation, poke: pokeProActivation } =
-  useUpgradeActivationPoll({
-    refresh: () => authStore.refresh(),
-    isActive: () => authStore.isPro,
-  })
-
-// Re-pull the profile when the user returns to this tab (Story 4.2, AC16): after
-// paying in the Stripe tab, switching back to YouTube reflects pro without a manual
-// reload. The trigger lives entirely in the composable (the single seam) — see its
-// architecture note; this call only says WHAT to do on foreground. refresh()
-// short-circuits for a signed-out user, so this is a cheap no-op when anonymous.
-// While a post-upgrade activation poll is running, `poke()` it instead so the return
-// runs one immediate re-pull (and doesn't double up with the poll's own refresh).
-useForegroundRefresh(() => {
-  if (activatingPro.value) {
-    pokeProActivation()
-    return
-  }
-  authStore.refresh().catch((err) => console.error('[SayAgain] foreground profile re-pull failed', err))
-})
+// The shared account-actions seam (Story 9.2 extraction): Sign in / Go Pro /
+// Manage subscription / Sign out + the post-upgrade activation poll and the
+// foreground profile re-pull. One implementation for both containers (this watch
+// App and DashboardApp) — the flows and failure copy cannot drift.
+const accountActions = useAccountActions({ authStore, uiStore })
+const activatingPro = accountActions.activating
+// Template handler names kept (CapturePopup / PlayerBanner / CardsPanel bind them).
+const openCardsAuth = accountActions.openAuth
+const onCardsUpgrade = accountActions.upgrade
+const onCardsManageSubscription = accountActions.manageSubscription
+const onCardsSignOut = accountActions.signOut
 
 // ---- Story 5.2: control-bar Cards button + slide-in CardsPanel --------------------
 // The button (PlayerCardsControl) toggles uiStore.cardsPanelOpen; the panel below
@@ -623,18 +732,181 @@ function onCardsRetry(id: string) {
   browser.runtime.sendMessage(msg).catch((err) => console.error('[SayAgain] retry translation failed', err))
 }
 
+// Story 8.2 (FR29): open the capture popup as a REPLICA of a saved card — the same
+// selectedPhrase path as a live capture, with the stored translation carried as a
+// preset (the watcher below shows it with NO translate call, T-59) and the saved
+// (green-check) state. x/y are unused by the popup (it self-centres in the caption
+// layer), so 0/0 is safe for a synthetic phrase.
+function openCardReplica(card: StoredCard) {
+  selectedPhrase.value = {
+    text: card.phrase_text,
+    timestamp: card.timestamp_seconds,
+    x: 0,
+    y: 0,
+    preset: {
+      translation: card.translation_status === 'done' ? card.translation : null,
+      lang: card.translation_lang,
+      cardId: card.id,
+    },
+  }
+}
+
+// The precise spoken end (sec) of the card's PHRASE in the current transcript, or
+// undefined when it can't be placed — either yet (the destination transcript is still
+// loading) or at all (manual / line-level captions). This is exactly resolveLoopEnd's
+// per-word branch; surfacing it lets the cross-video replay tell a real phrase end from
+// resolveLoopEnd's whole-line FALLBACK, so it can wait for the timing instead of
+// replaying the entire caption line.
+function precisePhraseEndSec(card: StoredCard): number | undefined {
+  const endMs = findSelectionEndMs(transcriptStore.words, card.phrase_text, card.timestamp_seconds * 1000)
+  return endMs !== undefined && endMs / 1000 > card.timestamp_seconds ? endMs / 1000 : undefined
+}
+
+// Cross-video arrival (DD-17): on the destination page the transcript lands AFTER the
+// video is ready, so replaying immediately would use resolveLoopEnd's fallback — the
+// whole caption line — instead of the saved phrase. WAIT (bounded) for the per-word
+// timing so the replay covers exactly the phrase and then pauses, like Loop / Play
+// again. The card is open meanwhile, which force-pauses the video, so waiting costs the
+// user nothing. On a manual / line-level track (never precise) or once the deadline
+// passes, replay with the fallback end — still better than nothing. Also keeps retrying
+// while the player <video> is briefly missing. Stops the moment the user moves on.
+function replayPendingCard(card: StoredCard, attempt = 0) {
+  if (selectedPhrase.value?.preset?.cardId !== card.id) return
+  const MAX_REPLAY_ATTEMPTS = 16 // ~8s at 500ms — enough for the destination transcript to land
+  const preciseEnd = precisePhraseEndSec(card)
+  // Hold off while the transcript is still loading (no precise end yet) — but not past
+  // the deadline, so a captionless / line-level video still replays (with the fallback).
+  if (preciseEnd === undefined && attempt < MAX_REPLAY_ATTEMPTS) {
+    setTimeout(() => replayPendingCard(card, attempt + 1), 500)
+    return
+  }
+  const end = preciseEnd ?? fragmentEndSec(card.phrase_text, card.timestamp_seconds)
+  if (replayFragment(card.timestamp_seconds, end)) return
+  if (attempt >= MAX_REPLAY_ATTEMPTS) return
+  setTimeout(() => replayPendingCard(card, attempt + 1), 500)
+}
+
+// Story 8.2 (cross-video replay, robustness): resolve a pending deck replay for the
+// video we just mounted on. Prefer the in-memory latch — it survives YouTube's
+// hydration/ad remounts (which rebuild this whole app); otherwise consume the one-shot
+// reload-surviving record and latch it. Either way, hand off to the ad-aware opener.
+async function resolvePendingReplay(mountVideoId: string) {
+  let latch = getReplayLatch()
+  if (latch && latch.videoId !== mountVideoId) {
+    // Latched for a different video (the user SPA-navved elsewhere): retire it.
+    clearReplayLatch()
+    latch = null
+  }
+  if (!latch) {
+    const rec = await consumePendingCardReplay(mountVideoId)
+    if (!rec) return
+    latch = { cardId: rec.cardId, videoId: rec.videoId, expiresAt: Date.now() + REPLAY_LATCH_TTL_MS }
+    setReplayLatch(latch)
+  }
+  armPendingReplay(latch)
+}
+
+// Open the replica ONLY once the REAL target video is on screen — never over a
+// pre-roll/mid-roll ad or mid-hydration (the user asked for the card to appear AFTER
+// the ad). Polls until: still the right video, no ad, the player is rendered, and the
+// document has finished loading. Bounded by the latch's expiry so a stuck ad never
+// spins forever. Re-armed fresh on every remount; its timer is cleared on unmount
+// while the latch persists, so the next mount picks up where this one left off.
+function armPendingReplay(latch: ReplayLatch) {
+  const attempt = () => {
+    pendingReplayTimer = null
+    const current = getReplayLatch()
+    if (!current || current.cardId !== latch.cardId) return // dismissed / superseded
+    if (Date.now() >= current.expiresAt) {
+      clearReplayLatch()
+      return
+    }
+    const ready =
+      adapter.getCurrentVideoId() === current.videoId &&
+      !adapter.isAdPlaying() &&
+      !!adapter.getPlayerRoot() &&
+      document.readyState === 'complete'
+    if (!ready) {
+      pendingReplayTimer = setTimeout(attempt, PENDING_REPLAY_POLL_MS)
+      return
+    }
+    const card = phrasesStore.cards.find((c) => c.id === current.cardId)
+    if (!card) {
+      clearReplayLatch()
+      return
+    }
+    // Re-show the replica (a remount cleared the previous component's selectedPhrase);
+    // fire the one-time replay only on the FIRST open so a later remount doesn't yank
+    // playback back to the phrase start.
+    openCardReplica(card)
+    if (!current.opened) {
+      current.opened = true
+      nextTick(() => replayPendingCard(card))
+    }
+  }
+  attempt()
+}
+
 // Play / delete mirror Sidebar.onPlay / onDelete (same-video seek vs cross-video
 // navigate; permanent delete). The panel emits the card id, so resolve the card.
-function onCardsPlay(id: string) {
+// Story 8.2 (AC-76/AC-77): playing a card also reopens it as a capture-popup replica —
+// same video synchronously; cross video through the one-shot storage handoff (DD-17).
+// Open the replica, then replay the saved fragment ONCE and leave it paused at the end
+// (redesign #2 — the user resumes). The replay starts AFTER the selectedPhrase watcher's
+// flush: its stopLoop() would otherwise kill the just-started playback. No player video
+// → the same non-blocking notice.
+async function openSameVideoReplica(card: StoredCard) {
+  openCardReplica(card)
+  await nextTick()
+  if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
+    uiStore.flash("Couldn't replay — player not found.")
+  }
+}
+
+// Story 10.2 (DD-21, AC-88): the same-video card was played during an ad. Poll until the
+// ad ends (player back, no ad) and only then open the replica + replay the fragment, so
+// we never seek the ad's <video>. Bounded by REPLAY_LATCH_TTL_MS; cancelled if the user
+// navigates to a different video, and reset if a different card is played meanwhile.
+function deferSameVideoReplay(card: StoredCard) {
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
+  }
+  cardsPlayAdDeadline = Date.now() + REPLAY_LATCH_TTL_MS
+  const attempt = () => {
+    cardsPlayAdTimer = null
+    if (adapter.getCurrentVideoInfo().videoId !== card.video_id) return // navigated away
+    if (Date.now() >= cardsPlayAdDeadline) return // stuck ad — give up quietly
+    if (adapter.isAdPlaying() || !adapter.getPlayerRoot()) {
+      cardsPlayAdTimer = setTimeout(attempt, PENDING_REPLAY_POLL_MS)
+      return
+    }
+    void openSameVideoReplica(card)
+  }
+  attempt()
+}
+
+async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    // Same video: replay the saved fragment ONCE, then leave it paused at the end
-    // (redesign #2 — the user resumes). No player video → the same non-blocking notice.
-    if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
-      uiStore.flash("Couldn't replay — player not found.")
+    // Same video. If an ad is showing we must not seek the ad's <video> — defer the
+    // replica open + fragment replay until the ad ends (DD-21, AC-88). Otherwise open now.
+    if (adapter.isAdPlaying()) {
+      deferSameVideoReplay(card)
+    } else {
+      await openSameVideoReplica(card)
     }
   } else {
+    // Cross video: write the one-shot handoff FIRST — awaited, so the record lands
+    // before the full-reload navigation tears the page down (DD-17). A failed write
+    // still navigates (the old behavior): the video opens at the moment, just without
+    // the auto-opened card.
+    try {
+      await setPendingCardReplay({ cardId: card.id, videoId: card.video_id, setAt: Date.now() })
+    } catch (err) {
+      console.error('[SayAgain] failed to write the pending card replay', err)
+    }
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
   }
 }
@@ -643,56 +915,8 @@ function onCardsDelete(id: string) {
   phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
 }
 
-// Account actions mirror Sidebar's wiring: Sign in / Go Pro reuse the worker flows;
-// Sign out reuses the store. (openSettings is a Story 6.4 placeholder — see below.)
-function openCardsAuth() {
-  requestOpenAuthPage().catch((err) => console.error('[SayAgain] open auth page failed', err))
-}
-
-async function onCardsUpgrade() {
-  try {
-    const res = await startUpgrade()
-    if (res.ok) {
-      // Checkout tab opened — start watching for the webhook to activate the account.
-      armProActivation()
-      return
-    }
-    if (res.reason === 'signed-out') setPendingUpgrade()
-    else if (res.reason === 'unavailable') uiStore.flash('Upgrade is temporarily unavailable.')
-    else uiStore.flash("Couldn't start the upgrade — try again.")
-  } catch (err) {
-    console.error('[SayAgain] start upgrade failed', err)
-    uiStore.flash("Couldn't start the upgrade — try again.")
-  }
-}
-
-// Pro-only: open the Stripe Customer Portal (where the user can cancel). The worker
-// mints the one-time portal URL and opens it in a new tab (billing/manage). On failure
-// surface a non-blocking notice — never leave the click silently dead. Copy matches
-// the legacy SidebarAccount so the two account surfaces speak one language: a transient
-// 503/network says "try again in a moment", everything else (incl. a 404 from data
-// drift / a cancel racing the click) shares the generic retry notice.
-async function onCardsManageSubscription() {
-  try {
-    const res = await manageSubscription()
-    if (res.ok) return // the portal tab opened — nothing to show inline.
-    console.error('[SayAgain] manage subscription did not open a tab:', res.reason)
-    uiStore.flash(
-      res.reason === 'unavailable'
-        ? 'Subscription management is temporarily unavailable — try again in a moment.'
-        : "Couldn't open subscription management — try again.",
-    )
-  } catch (err) {
-    console.error('[SayAgain] manage subscription failed', err)
-    uiStore.flash("Couldn't open subscription management — try again.")
-  }
-}
-
-function onCardsSignOut() {
-  // Promise.resolve tolerates a void- or promise-returning signOut without an
-  // unhandled rejection. Story 5.3 routes account actions through one shared surface.
-  Promise.resolve(authStore.signOut()).catch((err) => console.error('[SayAgain] sign out failed', err))
-}
+// (Account actions — Sign in / Go Pro / Manage subscription / Sign out — live in
+// the shared useAccountActions seam above, Story 9.2.)
 
 // Story 6.4 (AC-37): the CardsPanel gear opens the redesign settings window (the MVP
 // Sidebar + its own settings view stay available too — Variant A).
@@ -709,23 +933,40 @@ function onSettingsSelectLanguage(code: string) {
 }
 
 watch(selectedPhrase, (newPhrase) => {
+  // Story 8.2 robustness: retire the deck-replay latch the moment the user dismisses
+  // the card (→ null) or captures a DIFFERENT phrase, so the latch (which re-opens the
+  // replica across YouTube's hydration/ad remounts) never fights the user's own
+  // actions. Re-opening the SAME replica keeps its own latch (cardId matches).
+  if (!newPhrase?.preset || getReplayLatch()?.cardId !== newPhrase.preset.cardId) {
+    clearReplayLatch()
+  }
   // Any selection change (new capture, Save, Dismiss, Esc) ends a running Loop.
   stopLoop()
   clearReplayError()
   clearSaveFeedback()
   resetTranslation()
   firstRunLanguageOpen.value = false
-  // New/cleared selection → this phrase is no longer "saved" (reset the green-check state).
-  cardSaved.value = false
+  // New/cleared selection → this phrase is no longer "saved" (reset the green-check
+  // state). A deck replica (Story 8.2) IS the saved card, so it opens already-saved —
+  // the popup shows the green check and its own `saved` guard blocks a duplicate save.
+  cardSaved.value = !!newPhrase?.preset
   // Once the popup is gone (Save / Dismiss / Esc), stop pinning the video for a
   // strip capture. A new native capture leaves this false (only onStripCapture
   // sets it), so the native path's hover behavior is unchanged.
   if (!newPhrase) stripCaptureOpen.value = false
   if (!newPhrase) return
   // Opening the capture card means the user has learned the select-to-save gesture, so
-  // retire the first-capture coach hint right here — not only on the first save (redesign fix).
-  uiStore.markFirstCaptureHintDone()
-  if (settingsStore.nativeLanguage) {
+  // retire the first-capture coach hint right here — not only on the first save (redesign
+  // fix). A deck replica is NOT that gesture (the card may have synced from another
+  // device), so it leaves the hint alone.
+  if (!newPhrase.preset) uiStore.markFirstCaptureHintDone()
+  if (newPhrase.preset?.translation) {
+    // Story 8.2 (FR29/T-59): a deck replica with a stored translation shows it with NO
+    // translate call — even when its stored language differs from the current native
+    // language. A replica whose translation is still pending (preset.translation null)
+    // falls through to the normal flow below.
+    presetTranslation(newPhrase.preset.translation)
+  } else if (settingsStore.nativeLanguage) {
     // AC 8: language already set — translate immediately, no window
     translate(newPhrase.text, settingsStore.nativeLanguage as SupportedLanguageCode)
   } else if (!uiStore.firstRunLanguagePrompted) {
@@ -780,10 +1021,28 @@ watch(
   },
 )
 
-onMounted(() => {
-  if (!adapter.getPlayerRoot()) {
+// DD-20: arm the degraded-notice settle grace + self-heal (see the timer decls above).
+function armDegradedWatch() {
+  if (adapter.getPlayerRoot()) return // player already present → never degraded
+  degradedSettleTimer = setTimeout(() => {
+    degradedSettleTimer = null
+    if (adapter.getPlayerRoot()) return // player arrived during the grace
     degraded.value = true
-  }
+    // Self-heal: if a player appears later (slow hydration, ad→content swap), clear
+    // the notice and stop polling — it must never persist for the session (AC-85).
+    degradedHealTimer = setInterval(() => {
+      if (!adapter.getPlayerRoot()) return
+      degraded.value = false
+      if (degradedHealTimer !== null) {
+        clearInterval(degradedHealTimer)
+        degradedHealTimer = null
+      }
+    }, PENDING_REPLAY_POLL_MS)
+  }, DEGRADED_SETTLE_MS)
+}
+
+onMounted(() => {
+  armDegradedWatch()
   // Rolling-subtitles Step 3 (nav-gap fix): this component tree is re-created on
   // every SPA navigation to a new /watch page, so its transcript listener attaches
   // AFTER the player may already have fetched (or cache-served) the new video's
@@ -809,7 +1068,10 @@ onMounted(() => {
   noSubsTimer = setTimeout(() => {
     if (!transcriptStore.captured) noSubsSettled.value = true
   }, NO_SUBS_SETTLE_MS)
-  phrasesStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
+  phrasesStore
+    .hydrate()
+    .then(() => resolvePendingReplay(mountVideoId))
+    .catch((err) => console.error('[SayAgain] failed to hydrate phrases', err))
   // Live sidebar update: background worker writes local:cards when a pending
   // translation resolves → watch fires here → store updates → sidebar re-renders
   // reactively without a reload (AC 3, AC 6). Unwatch in onUnmounted.
@@ -846,15 +1108,7 @@ onMounted(() => {
       // consumePendingUpgrade() clears the flag either way (one-shot).
       authStore
         .refresh()
-        .then(() => {
-          if (consumePendingUpgrade() && authStore.signedIn) {
-            startUpgrade()
-              .then((res) => {
-                if (res.ok) armProActivation() // checkout tab opened → watch for activation
-              })
-              .catch((err) => console.error('[SayAgain] pending upgrade re-issue failed', err))
-          }
-        })
+        .then(() => accountActions.consumePendingUpgradeAfterSessionChange())
         .catch((err) => console.error('[SayAgain] auth re-pull failed', err))
       // Re-hydrate settings from the new session (Story 3.7 AC1): on sign-in an
       // open sidebar picks up the cloud settings + subscription without a reload;
@@ -895,6 +1149,26 @@ onUnmounted(() => {
   if (noSubsTimer !== null) {
     clearTimeout(noSubsTimer)
     noSubsTimer = null
+  }
+  // Stop THIS component's pending-replay poll (a hydration/ad remount unmounts us);
+  // the latch itself is left intact so the next mount re-arms and re-opens the replica.
+  if (pendingReplayTimer !== null) {
+    clearTimeout(pendingReplayTimer)
+    pendingReplayTimer = null
+  }
+  // Story 10.1 (DD-20): tear down the degraded-notice settle grace + self-heal poll.
+  if (degradedSettleTimer !== null) {
+    clearTimeout(degradedSettleTimer)
+    degradedSettleTimer = null
+  }
+  if (degradedHealTimer !== null) {
+    clearInterval(degradedHealTimer)
+    degradedHealTimer = null
+  }
+  // Story 10.2 (DD-21): stop the same-video ad-defer poll.
+  if (cardsPlayAdTimer !== null) {
+    clearTimeout(cardsPlayAdTimer)
+    cardsPlayAdTimer = null
   }
   stopLoop()
   clearReplayError()
@@ -967,7 +1241,13 @@ async function onSave() {
       status: tState.status === 'done' ? 'done' : 'pending',
       lang: settingsStore.nativeLanguage,
     }
-    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot)
+    // Store the phrase's spoken END alongside its start (T-66). Review replays the card
+    // inside an embedded player with no transcript of its own, so this is the only moment
+    // the phrase's real extent is knowable — without it review can only fall back to a
+    // fixed span, which plays the whole caption line the phrase sat in.
+    const endMs = findSelectionEndMs(transcriptStore.words, target.text, target.timestamp * 1000)
+    const phraseEnd = endMs !== undefined && endMs / 1000 > target.timestamp ? endMs / 1000 : null
+    await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot, phraseEnd)
     // The selection moved on during the await → the saved card is gone; don't touch the new
     // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
     if (selectedPhrase.value !== target) return
@@ -1050,6 +1330,29 @@ function onOutsideClick(e: MouseEvent) {
   })
   if (!isInsideOurUi) clearSelection()
 }
+
+// ---- Epic 12 (Stories 12.2 / 12.4): the review session ----------------------------
+// The shared review-session seam: the due-count badge and its clock, the card mapped
+// into the sheet's shape, open / start / rate, and the player's per-card availability
+// verdict. One implementation for both containers (this watch App and DashboardApp) —
+// a fix to the review flow reaches both surfaces at once.
+// `onOpen` is the ONE difference between them: on the watch page a starting session
+// pauses the host page's video, so the learner never hears two soundtracks at once
+// (AC-95). It is deliberately NOT resumed afterwards — opening review is a decision to
+// stop watching. The dashboard has no video and passes nothing.
+const {
+  store: reviewStore,
+  dueCount: reviewDueCount,
+  reviewAvailable,
+  sheetPhase: reviewSheetPhase,
+  sheetCard: reviewSheetCard,
+  mediaAvailable: reviewMediaAvailable,
+  open: onReviewOpen,
+  start: onReviewStart,
+  rate: onReviewRate,
+  onPlayerUnavailable: onReviewPlayerUnavailable,
+} = useReviewSession({ phrasesStore, onOpen: () => adapter.pause() })
+
 </script>
 
 <style module>

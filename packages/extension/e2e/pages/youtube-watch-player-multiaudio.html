@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Multi-audio Test Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      YouTube /watch snapshot with a SCRIPTABLE mock of the player's undocumented
+      caption/audio JS API, for the "pick the ASR subtitle that matches the current
+      audio track" test (auto-captions.spec.ts). The real MAIN-world sniffer
+      (timedtext-sniffer.content.ts) drives these methods exactly as it does on
+      youtube.com — no shortcut into the transcript store.
+
+      The mock reads its scenario LAZILY from `window.__SA_E2E` at CALL time, so a
+      test can openWatch() first, then set the tracklist / audio track, then let the
+      sniffer select. Until a test sets it, getOption returns an empty tracklist, so
+      any premature auto-enable (e.g. App.vue's mount trigger) just harmlessly retries.
+
+        window.__SA_E2E = {
+          tracks: CaptionTrack[],          // getOption('captions','tracklist')
+          audio: object | null,            // getAudioTrack() return value
+        }
+        window.ytInitialPlayerResponse     // optional — source B fallback
+
+      setOption('captions','track', t) records the SELECTED track's languageCode into
+      `window.__saSelectedTrack` (ignoring the off-toggle's empty `{}`), which the test
+      asserts with expect.poll.
+    -->
+    <div id="movie_player" class="html5-video-player">
+      <video></video>
+      <div class="ytp-caption-window-container">
+        <div class="caption-window">
+          <span class="ytp-caption-segment">Hola que tal</span>
+        </div>
+      </div>
+    </div>
+    <script>
+      ;(function () {
+        var player = document.getElementById('movie_player')
+        player.loadModule = function () {
+          /* no-op: the mock tracklist is always "loaded" */
+        }
+        player.getOption = function (module, option) {
+          if (module === 'captions' && option === 'tracklist') {
+            var cfg = window.__SA_E2E
+            return (cfg && cfg.tracks) || []
+          }
+          return undefined
+        }
+        player.getAudioTrack = function () {
+          var cfg = window.__SA_E2E
+          return cfg ? cfg.audio : undefined
+        }
+        player.setOption = function (module, option, value) {
+          // The sniffer clears the track with `{}` (off) then re-selects the picked
+          // track (on). Record only the real selection so the assertion is stable.
+          if (module === 'captions' && option === 'track' && value && value.languageCode) {
+            window.__saSelectedTrack = {
+              languageCode: value.languageCode,
+              kind: value.kind,
+              // 'translationLanguage' key must be present and null → forced original
+              // (no auto-translation). Distinguish "explicitly null" from "absent".
+              translationLanguage: 'translationLanguage' in value ? value.translationLanguage : 'ABSENT',
+            }
+          }
+        }
+      })()
+    </script>
+  </body>
+</html>

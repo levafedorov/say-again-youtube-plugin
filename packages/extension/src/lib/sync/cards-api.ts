@@ -2,7 +2,7 @@
 // pure injectable deps (fetch + baseUrl); no direct network imports.
 // No token refresh on 401 — that's Story 3.6 (AC12).
 import { CardSchema } from '@say-again/shared'
-import type { Card } from '@say-again/shared'
+import type { Card, SrsState } from '@say-again/shared'
 
 export interface CardApiDeps {
   fetch: typeof globalThis.fetch
@@ -72,6 +72,37 @@ export async function deleteCard(
     const res = await deps.fetch(`${deps.baseUrl}/cards/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
+    })
+    if (res.ok) return { ok: true }
+    return { ok: false, code: parseErrorCode(await res.json().catch(() => ({}))) }
+  } catch {
+    return { ok: false, code: 'network_error' }
+  }
+}
+
+// Epic 12 (DD-26, FR40): deliver one rating. The server applies it only if it is
+// newer than the stored one — an older rating still answers 200, because "the stored
+// state already wins" is a resolved conflict, not a failure to retry.
+export async function postReview(
+  deps: CardApiDeps,
+  token: string,
+  id: string,
+  state: SrsState,
+): Promise<CardApiResult> {
+  try {
+    const res = await deps.fetch(`${deps.baseUrl}/cards/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        srs_due_at: state.due_at,
+        srs_interval_days: state.interval_days,
+        srs_ease: state.ease,
+        srs_reps: state.reps,
+        srs_reviewed_at: state.reviewed_at,
+      }),
     })
     if (res.ok) return { ok: true }
     return { ok: false, code: parseErrorCode(await res.json().catch(() => ({}))) }

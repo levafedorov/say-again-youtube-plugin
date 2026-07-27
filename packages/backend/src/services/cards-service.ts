@@ -1,16 +1,33 @@
 // CardsService: vendor-agnostic user-scoped orchestration (DD §5.1).
 // Mirrors translation-service.ts: depends on CardsRepository interface only;
 // maps store errors to serviceUnavailable (AC10); userId always first arg (AC8/AC9).
-import type { Card } from '@say-again/shared'
+import type { Card, ReviewRequest } from '@say-again/shared'
 import type { CardsRepository } from '../providers/cards-repository.js'
 import type { ProfilesService } from './profiles-service.js'
-import { limitReached, serviceUnavailable } from './errors.js'
+import { limitReached, serviceUnavailable, validationFailed } from './errors.js'
+
+// Postgres SQLSTATE class 22 is "data exception": the statement was fine, the VALUE the
+// caller supplied was not storable in that column — an unreadable timestamp (22007), a
+// number outside the column's range (22003), a string that is not a valid uuid/integer
+// (22P02). Mirrors profiles-service.ts's isMissingRowError: branch on the stable `code`,
+// never on the message text (PostgREST passes the SQLSTATE through verbatim).
+//
+// This class must NOT become service_unavailable. A 503 tells the extension "transient,
+// try again", so a permanently-unstorable value would be retried forever; and because
+// runSyncPass only hydrates once the outbox is FULLY drained, that one stuck operation
+// silently stops the whole account's cards from syncing down from its other devices.
+// Nothing in class 22 can ever succeed on a retry, so it is a client-side error (400).
+function isUnstorableValueError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code
+  return typeof code === 'string' && code.startsWith('22')
+}
 
 export interface CardsService {
   list(userId: string): Promise<Card[]>
   create(userId: string, card: Card): Promise<void>
   bulkCreate(userId: string, cards: Card[]): Promise<void>
   delete(userId: string, id: string): Promise<void>
+  review(userId: string, id: string, state: ReviewRequest): Promise<void>
 }
 
 export interface CardsServiceDeps {
@@ -137,6 +154,35 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
         await deps.repository.bulkCreate(userId, toInsert)
       } catch (err) {
         logger.error('[cards] bulkCreate failed', err)
+        throw serviceUnavailable('Card storage is temporarily unavailable.', err)
+      }
+    },
+
+    async review(userId, id, state) {
+      // Deliberately NO limit precheck: rating an existing card creates nothing, so
+      // a full free account must still be able to review (FR40). A card that is gone
+      // (or a rating older than the stored one) updates zero rows — that is success,
+      // not `not_found`: throwing would wedge the op in the client's outbox forever.
+      try {
+        await deps.repository.applyReview(userId, id, state)
+      } catch (err) {
+        // Two DISTINCT error classes, same as billing-service.ts's store-read vs
+        // never-subscribed split. A value the store cannot accept at all is PERMANENT, and
+        // ReviewRequestSchema cannot be the only defence against it: the card id comes from
+        // the URL, so no body schema ever sees it (a non-uuid id → 22P02), and a rep count
+        // can be a perfectly valid JSON integer that still overflows the `integer` column
+        // (→ 22003). The schema validates the request's shape; only Postgres knows what
+        // actually fits in a column. Reporting that as 503 would have the client retry it
+        // forever and, via the drain-before-hydrate gate, stall the account's whole
+        // down-sync. It is the request that is wrong, so it is a 400.
+        if (isUnstorableValueError(err)) {
+          logger.error('[cards] review: rejected an unstorable rating value', err)
+          throw validationFailed(
+            'This rating contains a value the card store cannot accept.',
+            err,
+          )
+        }
+        logger.error('[cards] review failed', err)
         throw serviceUnavailable('Card storage is temporarily unavailable.', err)
       }
     },

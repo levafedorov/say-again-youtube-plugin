@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-25 | **Status:** Approved
 
 ---
 
@@ -21,22 +21,25 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 - Restyled settings, authentication, and upgrade surfaces (settings as an in-page window with a language sub-screen; auth and upgrade as standalone full pages)
 - Optional account creation and cloud sync (Supabase)
 - Subscription via Stripe to lift the 100-card limit
+- **Dashboard** — entry into the cards panel from YouTube pages with no video open (home feed, search, channels), via a right-edge tab with a compact card count (see §4.14)
+- **Theme following** — page-level surfaces automatically match YouTube's light/dark theme; over-video surfaces stay dark (see §4.15)
+- **Spaced repetition review** — a review session launched from the cards panel: due count, session size, a listen-first card that plays its own moment, four ratings, and a session summary; SRS state lives on the card and syncs to the cloud (see §4.17)
 
 **Out of scope (deferred to later stages)**
 - Full-screen library page, search, and video filter
 - Context window / capture mode and post-replay behavior settings
-- Spaced repetition review, session management, and statistics
-- Export to CSV / Anki
+- Review statistics, streaks and retention; export to CSV / Anki
+- Cram mode and a configurable daily review limit (T-63)
 - Live transcript panel
-- Multi-device offline merge and SRS-state conflict resolution
+- Carrying local SRS state through the **first-sign-in bulk upload** onto a card that already exists in the cloud (T-64). Steady-state rating sync and last-write-wins conflict resolution **are** in scope (§4.17, FR40).
 - 30-day archival / grace period after cancellation
 - Safari support; mobile browsers; other video platforms
 
-**Out of scope — deferred from the minimalist redesign pass** (see `considerations.md` T-50–T-53)
-- Dashboard / opening cards when no video is playing, from the YouTube home feed (T-50)
-- Light/dark theme switching for page-level surfaces; surfaces over the dark video stay dark (T-51)
+**Out of scope — deferred from the minimalist redesign pass** (see `considerations.md` T-52–T-53)
 - Microphone / speak-aloud pronunciation practice (T-52)
 - Automatic looping / auto-repeat with timing calibration — Loop and repeat ship as plain buttons only (T-53)
+
+*(The dashboard (T-50) and theme switching (T-51) left this list on 2026-07-23 — now in scope: §4.14 / §4.15, AC-79…AC-83, Epic 9. Spaced repetition review left it on 2026-07-24 — now in scope: §4.17, AC-16…AC-18, AC-41, AC-43, AC-91…AC-96, FR35…FR40, Epic 12. T-8 narrows accordingly.)*
 
 ---
 
@@ -102,6 +105,9 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 
 - The system shall seek the player to the phrase timestamp (±1 second) and resume playback.
 - The system shall never re-download or buffer video content independently of YouTube's player.
+- **Deck replay reopens the card replica (FR29).** Playing a saved card from the cards panel shall reopen the capture popup **prefilled from the stored card** — phrase, stored translation, saved (green-check) state — over the video at the card's moment, and play the saved fragment once. This holds for same-video replay and for cross-video replay (which keeps the full page reload); the stored translation is displayed with **no new translate request** (§4.6 stores the translation precisely so reopening needs no second API call; language-change behavior is T-59). A card whose stored translation is still pending falls back to the normal translate flow (AC-76, AC-77).
+- The cross-video reopen handoff shall be **one-shot** (DD-17): a plain reload of a video shall never spontaneously reopen a card.
+- The reopened card replica obeys all normal capture-popup rules (Play again / Loop / Close / Esc); its Save control shows the already-saved state, so a duplicate card cannot be created from it (UX-DR-15).
 
 ### 4.3 Cards Panel
 
@@ -146,7 +152,7 @@ The system shall support optional account creation and cloud sync via Supabase.
 - Upon first sign-in, the system shall upload all local storage cards to the cloud account, skipping any card that already exists in the account (the same phrase from the same video moment). First-sign-in upload runs after the first *successful* sign-in (i.e. after email confirmation for email/password accounts).
 - After sign-in, the cloud account is the source of truth; cards shall load from the cloud on supported devices, providing cross-device access.
 - A signed-in session shall persist across access-token expiry: the system shall refresh it transparently, without asking the user to sign in again. The user is signed out only on explicit Sign out or when the session can no longer be refreshed.
-- **Deferred:** multi-device offline merge, SRS-state synchronization, and last-write-wins conflict resolution are target-stage features and are not implemented in MVP.
+- **SRS state syncs with the card** (§4.17, FR40): a rating is written to the local card first, then delivered to the backend as a review operation; conflicts are resolved by last-write-wins on the rating timestamp, applied identically on the server and during hydration (AC-94, DD-26). **Deferred:** carrying local SRS state through the *first-sign-in bulk upload* onto a card that already exists in the cloud — that card is skipped as before and its local schedule does not overwrite the cloud one (T-64).
 
 ### 4.8 Subscription and Tier Management
 
@@ -198,17 +204,94 @@ The system shall show a **banner notice over the player** (top center, styled li
 
 The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The strip anchoring/scroll mechanism is **finalized and shipped — defined in DD-16** (own shadow host inside `#movie_player`, finalized from the spike outcome); the requirements below are surface-neutral.
 
-- **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
+- **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. Every strip line shall sit on a **fully opaque black plate** (no element-level transparency), so the text stays legible over bright video; the dimming of neighbor lines applies to the **text only** (its alpha falls with distance from the viewed line), never to the plate (AC-75). The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
 - **Karaoke word-highlight.** On auto-generated (ASR) captions the current word shall be highlighted (warm-sand `#ecc79c` pill) as it is spoken. On manual captions, per-word timing may be unavailable; the system shall degrade to a **line-level** highlight.
 - **Capture from the strip.** Selecting a phrase from the rolling strip shall open the capture popup exactly as selecting from the native caption line does (§4.1). The capture popup floats over the strip.
 - **Whole-line shadowing.** A **white control-bar pill** shall act on the whole current line (as distinct from the blue capture-popup pill that acts on a picked fragment).
+- **In-card karaoke during fragment playback.** While the capture popup's fragment is being replayed or looped (Play again / Loop, §4.1), the phrase **inside the popup** shall carry the same per-word warm-sand karaoke highlight as the strip, advancing with the audio as a speak-along cue (AC-78, UX-DR-16). Per-word (ASR) tracks only; whenever the phrase cannot be matched one-to-one to timed words, the popup shall show the plain phrase — a misaligned highlight shall never be shown.
 - **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`); the study's middle layer — a line-level strip from caption appearance time — is a **deferred enhancement, not a safety layer** (T-55, DD-16): without json3 the user simply sees YouTube's normal captions. A no-captions video is covered by the "no subtitles" player notice (§4.12).
+
+### 4.14 Dashboard (cards entry with no video open)
+
+The system shall provide an entry into the cards panel on YouTube pages where no video is open (UN-60), per `minimal-design-dashboard.html` and DD-19.
+
+- **Where.** All `www.youtube.com` pages without a watch player — the home feed, search results, channel pages, subscription/feed pages. Excluded: `/watch` (the control-bar Cards button already serves it), `/shorts`, `/embed`, `/live`, and non-`www` subdomains (YouTube Music, Studio).
+- **The tab.** A small tab sits at the vertical middle of the page's right edge: the cards icon over the **compact card count**. It is accent-blue with white content in **both** themes (the one deliberate non-theming surface on the page — it is the brand-colored entry point). The tab is shown even at 0 cards (discoverability; no number is rendered at 0), and remains visible behind the opened panel.
+- **Compact count.** Below 1 000 — the exact number; 1 000–9 999 — one decimal plus `k`, with a trailing `.0` dropped (`1.2k`); 10 000–999 999 — rounded thousands (`15k`); 1 000 000 and up — one decimal plus `m` (`1.2m`). The compact form is used **only on the tab**; the panel itself and the watch-page control-bar badge keep the full number.
+- **The panel.** Clicking the tab slides in the **same cards panel** as on the watch page (§4.3), from the page's right edge, full page height, over the feed content — with these differences: the **"Current video only" filter is absent** (no current video exists), the footer's no-subtitles status never applies, and **playing a card always navigates** to the card's video page at its timestamp (§4.2 cross-video behavior).
+- **Settings.** The panel header's gear opens the settings window (§4.10) centered over the page — no player is required.
+- **State.** The dashboard panel's open/closed state is device-local, persists across reloads and SPA navigation among no-video pages, and is **independent** of the watch-page panel's open state (leaving the watch page with the panel open must not surprise-open the dashboard panel, and vice versa).
+
+### 4.15 Theme following
+
+The system shall render its **page-level surfaces** in the theme YouTube itself is using (UN-61), with **no user-facing theme setting** (DD-18).
+
+- **Signal.** YouTube marks dark mode with the `dark` attribute on the page's root element. The system shall read it at mount and observe changes live: flipping YouTube's theme re-colors open extension surfaces immediately, without remount or reload.
+- **What switches.** The cards panel (watch page and dashboard), the dashboard surface, and the settings window **when opened outside the player** (on the dashboard).
+- **What stays dark.** Everything over the video: the rolling strip, capture popup, control-bar pills and Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window **when opened on the watch page** (it renders over the dark player, like YouTube's own player menus). The auth and upgrade tab pages also stay dark (they are standalone pages that cannot see YouTube's theme).
+- **Exception.** The dashboard tab stays accent-blue in both themes (§4.14).
+
+### 4.16 Mount readiness & ad quiescence
+
+The system shall not paint its own surfaces before YouTube's own UI for that page has appeared, and shall suppress all subtitle interaction while an ad is playing (UN-62, UN-63, DD-20, DD-21).
+
+- **Mount readiness (UN-62, DD-20).** The content script shall mount its shadow-root UI only after a per-surface **"settled" signal**, a bounded page fallback, or a hard timeout — whichever comes first:
+  - On a `/watch` page the signal is the presence of the **video player root**; on a no-video page it is YouTube's **rendered masthead** (its own top chrome, hydrated with content — not a bare stub).
+  - If the signal never appears (an unrecognized YouTube layout), the system shall fall back to the document's `readyState = 'complete'`; and past a **hard 5-second ceiling** it shall mount regardless. The extension must **never fail to appear** (NFR11).
+  - Within one page-load a surface that has settled once **stays settled**: repeated SPA remounts of the same surface do not re-wait, so the UI never re-hides on navigation. Navigating between two no-video pages shall keep the dashboard surface mounted (no teardown, no blink); and a watch page whose URL merely churns during hydration — the **same** `?v=` video — shall keep its app mounted too (so an auto-opened deck replica does not flicker). Only a navigation to a **different** video shall do the full per-video remount (the load-bearing store reset, DD-19).
+  - The "Subtitles not detected." player notice (§4.12) shall appear only **after** the page has settled and a further short grace with still no player, and shall clear by itself if a player later appears — it must never stick for the session.
+
+- **Navigation detection (UN-62, DD-22).** The system shall detect in-page navigation from **the platform's own "navigation finished" announcement**, so that it reacts once per real navigation and not to cosmetic URL rewriting. It shall additionally keep a **URL-change watchdog** running at all times: if the platform's announcement does not arrive for a navigation the watchdog has observed, the system shall route that navigation anyway, within roughly **3 seconds**. Readiness (above) still gates the mount in both cases — the announcement means the page navigated, not that its player is usable.
+
+- **Ad quiescence (UN-63, DD-21).** While the player is showing an ad (`ad-showing` / `ad-interrupting`), the system shall disable **every path that interacts with the subtitle area**: subtitle text is not selectable, a text selection cannot open the capture popup, hover-to-pause does not hold the ad paused, and playing a saved card for the **currently-open** video defers its seek until the ad ends. A capture popup **already open** when the ad begins is left open (no work is lost). Surfaces that merely display saved cards (the control-bar Cards button and the cards panel) remain usable — only interaction with the player and its subtitles is suppressed.
+
+### 4.17 Spaced Repetition Review
+
+The system shall schedule saved cards for spaced repetition and present them in a review session launched from the cards panel (UN-10, UN-23, UN-25, UN-64, DD-24…DD-27), per `minimal-design-review.html` and UX-DR-21 / UX-DR-22.
+
+**Scheduling state**
+
+- Every card shall carry its own SRS state — next due moment, current interval, easiness factor, repetition count, and the timestamp of the last rating (FR35, DD-24). The state is part of the card contract and syncs to the cloud with the card.
+- The scheduling algorithm shall be **SM-2**, isolated behind a scheduler interface so a different algorithm (FSRS) can replace it later without changing the review UI, the card storage shape, or requiring a destructive migration (DD-25, A-19, T-62).
+- A newly saved card enters the review queue **immediately** — its first due moment is its save moment. Permanently deleting a card destroys its SRS state with it.
+- Cards that existed before this feature shipped shall be migrated with default state and become due immediately (FR35).
+
+**The queue**
+
+- The **due set** is every card whose next due moment is at or before now, ordered oldest-due first, ties broken by save date (oldest first) so a backlog drains in the order it built up (FR36).
+- The due count shall be computed **locally**, from the local card cache, so it is correct offline.
+
+**Session**
+
+- The session shall be launched from a **review control in the cards-panel header** — an icon carrying a badge with the due count (UX-DR-21). It is present on both the watch page and the dashboard, and the whole review surface renders as a **sheet inside the cards-panel bounds**, never as a full-page takeover (AC-91).
+- The **start screen** shall show the due count, a −/N/+ session-size stepper clamped to `[1, due]` and pre-filled with the default session size (20, capped by the due count), and Start (AC-41). *(A configurable daily review limit and the per-day cap of target AC-42 are deferred — T-63.)*
+- When **nothing is due**, the control shall carry no badge and shall open an "all caught up" state naming when the next card returns; an empty session can never be started (AC-91).
+- During the session the system shall show progress (a track and "n / N") and an abort control. Aborting shall keep every rating already given (AC-96).
+- The session shall end when the chosen number of cards has been rated, and shall show a **summary**: total reviewed plus the count of each rating (AC-43).
+- A review card transition must complete within 300 ms (NFR20).
+
+**The card**
+
+- **Before reveal** the card shall show only the media half playing the saved moment, the session progress, and **"Show answer"** — no phrase, no translation, no video title (AC-92).
+- The media half shall play the card's moment through the review card's **own embedded YouTube IFrame player**, mounted via the backend-served relay page (DD-27, CON-05), so a session may mix cards from different videos with **no navigation and no page reload** (UN-64, AC-95). The host page's own player shall be paused while the session plays, so two audio streams never overlap.
+- The moment is a **segment, not the rest of the video**: on card open it plays **once** and the player then **pauses**. **Play again** plays the segment once more and pauses again; **Loop** repeats it with a silent gap until switched off, and switching it off resumes rather than stranding the player paused. This is the same model as the capture popup, the strip pill and the deck (T-53) and shares their implementation, so the four surfaces cannot drift apart.
+- The segment is the **saved phrase**, not the caption line it sat in: the phrase's spoken end is captured at save time (when per-word timing can place it) and stored on the card, because a card replayed from another video has no transcript to consult. A card saved without one — captured before the field existed, or from line-level captions — falls back to the project's shared end-of-segment seam and its captionless span (T-66).
+- **After reveal** the card shall additionally show the phrase, its stored translation, "video · timestamp", and the four rating buttons **Again / Hard / Good / Easy**, each labelled with the interval that choice produces (AC-92).
+- **Again** reschedules the card for re-review within the same session and lowers the easiness factor; **Hard** grows the interval slowly; **Good** grows it as scheduled; **Easy** grows it faster (AC-17).
+- **Fallback floor.** If the video is unavailable (deleted, private, embedding refused), the relay or the player fails to become ready within its timeout, or the browser is offline, the card shall fall back to **phrase text only** with no playback; reveal and rating are unaffected (AC-18, UX-DR-22). A card that falls back mid-session shall not end the session.
+
+**Sync (registered users)**
+
+- A rating shall be applied to the local card **first**; the confirmation and the next card never wait on the network (NFR7).
+- The rating shall then be queued in the outbox and sent to the backend as a **review** operation; while offline it stays queued and is retried on reconnect, so no rating is lost (AC-93, NFR8, FR40).
+- **Conflict resolution is last-write-wins by rating timestamp**, applied identically on both sides: the backend stores an incoming rating only if it is newer than the stored one, and a hydration keeps the local SRS state of any card whose local rating is newer than the cloud's (AC-94, DD-26).
+- Review shall work fully offline from the local cache: the queue, the schedule and the ratings are all computed and stored locally (UN-25, AC-93).
 
 ---
 
 ## 5. Non-functional Requirements
 
-This section is the **definition site for the NFR ids** cited across `epics.md`, the story files, and the design documents. NFR1–NFR18 carry the numbering established during epic planning; NFR19 was added by the redesign pass.
+This section is the **definition site for the NFR ids** cited across `epics.md`, the story files, and the design documents. NFR1–NFR18 carry the numbering established during epic planning; NFR19 was added by the redesign pass; NFR20 by the spaced-repetition-review pass (Epic 12).
 
 ### Performance
 - **NFR1:** The capture popup must appear within 500 ms of text selection.
@@ -218,6 +301,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 - **NFR5:** The content script memory footprint must not exceed 50 MB during a typical YouTube session.
 - **NFR6:** All sync and translation API calls must be non-blocking; no background network request may freeze the extension UI.
 - **NFR19:** Steady-state karaoke highlighting (§4.13) must not introduce visible jank and must keep the content-script memory within the ≤50 MB budget (NFR5) on a long (1-hour) video.
+- **NFR20:** A review card transition (§4.17) — rating accepted until the next card is on screen and its moment begins to load — must complete within 300 ms. Buffering of the embedded player's video is exempt, but a loading state must be shown immediately.
 
 ### Reliability
 - **NFR7:** The save confirmation must not be shown until the local storage write (for anonymous users) or the local cache write completes successfully. Cloud sync is fire-and-forget and must not block the confirmation.
@@ -253,11 +337,16 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-13 | When hover-to-pause is enabled, hovering over the subtitle area pauses the video within 300 ms. |
 | AC-14 | Moving the cursor away from the subtitle area resumes playback from the paused position. |
 | AC-15 | When the 100-card limit is reached, the Save action is disabled and the limit is shown in three coordinated places — the capture popup (Save dimmed + quiet "You've saved 100 cards" + Go Pro), the cards-panel footer (amber + Go Pro), and a player banner (amber + Go Pro). Play again and Loop stay active. |
+| AC-16 | A review session presents due cards oldest-due first and plays the source video moment automatically on card open. |
+| AC-17 | The four ratings produce distinct scheduling outcomes: Again brings the card back inside the same session and lowers the easiness factor; Hard grows the interval slowly; Good grows it as scheduled; Easy grows it faster than scheduled. Every rating writes a new due moment onto the card. |
+| AC-18 | If the source video is unavailable, embedding is refused, the player does not become ready within its timeout, or the browser is offline, the review card displays phrase text only without attempting playback; reveal and rating still work. |
 | AC-20 | Signing in for the first time uploads all local storage cards to the user's cloud account. |
 | AC-21 | First-sign-in upload skips cards that already exist in the account (the same phrase from the same video moment); no duplicates appear. |
 | AC-37 | Settings are accessible from the cards-panel header (gear) while watching a video, opening as a centered in-page window over a dimmed background. |
 | AC-38 | Settings changes take effect immediately without a page reload. |
 | AC-39 | Settings persist across page reloads and browser restarts. |
+| AC-41 | The review session start screen shows the number of cards due and a −/N/+ session-size stepper clamped to [1, due], pre-filled with the default session size (20, capped by the due count). *(Narrowed from target: a configurable daily review limit and the per-day cap of target AC-42 are deferred — T-63.)* |
+| AC-43 | On session completion a summary shows the total number of cards reviewed and the count of each rating given (Again / Hard / Good / Easy). |
 | AC-48 | On first phrase selection with no native language configured, the extension prompts the user to choose the translation language from the searchable supported list (type to filter), presented as a "Choose your language" window over the video, before the capture popup shows a translation. Close/Esc must not trap the user. No automatic detection or pre-fill. |
 | AC-49 | The capture popup displays an automatic translation in the configured native language within 2 seconds of selection (within 500 ms when cached), with a loading indicator while in flight. |
 | AC-50 | A user can sign up and sign in with Supabase authentication; after sign-in, cards load from the cloud account. |
@@ -285,12 +374,34 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-72 | The upgrade page shows a single primary CTA that reflects guest / free / Pro state. |
 | AC-73 | The rolling subtitle strip shows the current line sharp with dimmed neighbors, highlights the current word (line-level on manual captions) as it is spoken, lets the user scroll/click back through history, and offers a "back to now" control that turns to the accent color when scrolled off the live line. A phrase can be selected directly from the strip to open the capture popup. |
 | AC-74 | The native caption line is hidden only while the strip has live data; when the caption track is missing, not json3, or absent, the native captions remain/return and the strip is never shown blank or frozen (never worse than native). |
+| AC-75 | Non-current (history/upcoming) strip lines sit on a fully opaque black plate — computed background `rgb(0,0,0)` with no element-level opacity below 1 — while the dimming-with-distance look is preserved by fading the text alpha only; the current line stays visually distinct (sharp, larger, solid black). |
+| AC-76 | Same video: clicking a saved card in the cards panel replays its fragment once and opens the capture popup prefilled with the card's phrase and stored translation in the saved (green-check) state, issuing no translate request. |
+| AC-77 | Cross video: clicking a saved card navigates to the card's video at its moment; after the page loads — and after any pre-roll ad and YouTube's hydration remounts — the same prefilled popup opens automatically (and stays) and the fragment plays once, issuing no translate request; the handoff is one-shot — a subsequent plain reload of that video does not reopen the card. |
+| AC-78 | While the capture popup's fragment is replayed or looped on a per-word (ASR) transcript, the word being spoken is highlighted inside the popup with the warm-sand karaoke pill, advancing word-by-word; during the loop's silent gap the pill rests on the phrase's last word (the shadowing beat); when fragment playback is not active — including after a replay's end-of-fragment pause — no highlight is shown; with no per-word match the plain phrase is shown and no highlight appears. |
+| AC-79 | Page-level surfaces (cards panel, dashboard panel, settings opened on the dashboard) render light when YouTube's root element has no `dark` attribute and dark when it does; flipping YouTube's theme while a surface is open re-colors it live, with no remount, reload, or user-facing theme setting. |
+| AC-80 | Over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, and the settings window on a watch page) stay dark in both YouTube themes; the auth and upgrade tab pages stay dark. |
+| AC-81 | On `www.youtube.com` pages without a watch player (home feed, search, channels, feeds — not `/watch`, `/shorts`, `/embed`, `/live`, and not other subdomains), a right-edge tab shows the cards icon with the compact count, stays accent-blue in both themes, is present even at 0 cards (no number rendered at 0), and opens/closes the cards panel. |
+| AC-82 | The compact count formats as: exact below 1 000; `1.2k` (one decimal, `.0` dropped) for 1 000–9 999; `15k` (rounded thousands) for 10 000–999 999; `1.2m` from 1 000 000. Compact is used only on the dashboard tab — the panel and the control-bar badge keep the full number. |
+| AC-83 | The dashboard panel is the watch-page cards panel minus the "Current video only" filter; clicking a card navigates to the card's video at its timestamp; the gear opens settings without a player; the panel's open state persists across reloads and SPA navigation and is independent of the watch-page panel state. |
+| AC-84 | While a YouTube page is still loading and its surface signal is not yet present, no SayAgain surface is attached to the page; the surface mounts once the per-surface signal appears (watch: player root; no-video: rendered masthead), or on `document.readyState = 'complete'`, or at a 5-second hard ceiling — whichever is first — so the UI always appears within 5 seconds and never before YouTube's own UI for that page. (UN-62, DD-20) |
+| AC-85 | On a watch page that mounts with no player present yet, "Subtitles not detected." is shown only after a ~4-second settle grace still finds no player, and is cleared automatically if a player subsequently appears; it never persists for the rest of the session. (UN-62, DD-20) |
+| AC-86 | Navigating between two `www.youtube.com` pages without a video keeps the dashboard right-edge tab mounted across the navigation (no teardown, no blink); a watch page whose URL only churns during hydration (same `?v=`) keeps its app mounted too (an auto-opened deck replica does not flicker); only a navigation to a **different** video does the full per-video remount. (UN-62, DD-20, DD-19) |
+| AC-87 | While an ad is playing, subtitle text in the player is not selectable, a drag-selection over it does not open the capture popup, and hovering the subtitle area does not pause the video; when the ad ends all three behave normally again. A capture popup already open when the ad started remains open. (UN-63, DD-21) |
+| AC-88 | While an ad is playing, pressing Play on a saved card for the currently-open video defers the seek until the ad ends and then plays the fragment; cross-video card play is unaffected (it already lands after any pre-roll ad, AC-77). (UN-63, DD-21, DD-17) |
+| AC-89 | In-page navigation is driven by YouTube's own navigation announcement, so a real navigation is acted on once and same-video URL churn is not acted on at all. If that announcement stops arriving, navigation still works off the URL watchdog: the destination surface mounts within ~3 seconds and the extension logs one console warning per page. (UN-62, DD-22, FR33) |
+| AC-90 | Playing a saved card for a different video **from a watch page** moves to that video without reloading the page — no white flash, no cold page start — and the destination **begins at the card's moment** instead of playing its opening and jumping forward a moment later. The card is reopened as before (AC-77). If YouTube's router does not accept the request, the previous full-reload behavior happens instead, with the same end state. Playing a card from a no-video page (the dashboard deck) continues to load the destination page normally, since only a real page load makes YouTube apply the `?t=` moment. (UN-62, DD-23, T-10, FR34) |
+| AC-91 | The cards-panel header (watch page and dashboard) carries a review control — an icon with a badge showing the due count — that opens the review sheet **inside the panel's bounds**, never as a full-page surface. At zero due the badge is absent and the sheet opens on an "all caught up" state naming when the next card is due; an empty session cannot be started. (UN-10, UX-DR-21, DD-27) |
+| AC-92 | Before reveal a review card shows only the media half, the session progress ("1 / 10") and "Show answer" — no phrase, translation or video title. After reveal it additionally shows the phrase, the stored translation, "video · timestamp" and the four rating buttons, each labelled with the interval that rating produces. (UX-DR-21, FR38) |
+| AC-93 | A card saved during the session's own browsing is due immediately. With the network unavailable a session runs end-to-end from the local cache: ratings apply instantly, survive a page reload, and are delivered to the cloud automatically once connectivity returns — none is lost. (UN-25, FR40, NFR8) |
+| AC-94 | When the same card carries conflicting SRS state locally and in the cloud, the state with the **newer rating timestamp** wins — the backend rejects an older incoming rating, and a hydration keeps the newer local state instead of overwriting it. (FR40, DD-26) |
+| AC-95 | A review session plays each card's moment through the review card's own embedded player: consecutive cards from different videos play one after another with **no page navigation and no reload**, and the host page's own player is paused for the duration so audio never overlaps. (UN-64, CON-05, DD-27) |
+| AC-96 | Aborting a session keeps every rating already given (those cards keep their new schedule) and returns to the cards panel; the session otherwise ends when the chosen number of cards has been rated. (FR37) |
 
 ---
 
 ## 7. Functional Requirement Register (FR)
 
-This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
+This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8, FR31–FR32 by Epic 10, FR35–FR40 by Epic 12. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
 
 | ID | Requirement | Defined in / see |
 |---|---|---|
@@ -322,6 +433,18 @@ This register is the **definition site for the FR ids** cited across `epics.md` 
 | FR26 | When a subscription ends, the account reverts to the free tier; existing cards stay viewable and new saves are blocked while over the 100-card limit. | §4.8, AC-53 |
 | FR27 | The settings surface (native language, hover-to-pause) is accessible while watching; changes take effect immediately, persist across reloads, and sync to the cloud for registered users. | §4.10, AC-37, AC-38, AC-39, AC-60 |
 | FR28 | If no native language is configured, prompt the user on first phrase selection to choose from a searchable supported-language list before showing a translation. | §4.10, AC-48 |
+| FR29 | Playing a saved card from the cards panel reopens the capture popup prefilled from the stored card (phrase, stored translation, saved state) at the card's moment — including across a cross-video navigation — with no new translate call. | §4.2, AC-76, AC-77, DD-17, T-59 |
+| FR30 | During capture-popup fragment replay/loop, the popup shows the per-word warm-sand karaoke highlight on the phrase as it is spoken (ASR tracks; degrades to the plain phrase). | §4.13, AC-78, UX-DR-16 |
+| FR31 | Gate the content-script UI mount on a per-surface YouTube-settled signal (watch: player root; no-video: rendered masthead) with a `readyState`-complete fallback and a 5 s hard-timeout backstop; keep a settled surface mounted across same-surface SPA remounts (dashboard→dashboard and same-`?v=` watch churn do not tear down; only a different video remounts); and surface the no-player notice only after a settle grace, clearing it automatically if a player appears. | §4.16, AC-84, AC-85, AC-86, DD-20 |
+| FR32 | While an ad is playing, suppress all subtitle interaction — the selectable-caption CSS is scoped off, a selection cannot open the capture popup, hover-to-pause does not hold, and same-video card replay defers until the ad ends — without closing a capture popup that was already open. | §4.16, AC-87, AC-88, DD-21 |
+| FR33 | Trigger in-page navigation routing from the platform's own "navigation finished" announcement (once per real navigation, silent on same-video URL churn), behind a navigation-source seam, and keep a URL-change watchdog permanently armed so a navigation the announcement misses is still routed within ~3 s, with one console warning per page. | §4.16, AC-89, DD-22, T-61 |
+| FR34 | Perform cross-video deck replay from a watch page as an in-page navigation, by asking the platform's own router to navigate, and fall back to the full page load when the router does not accept it or when there is no player to navigate within (the dashboard deck). | §4.2, AC-90, AC-77, DD-23, T-10 |
+| FR35 | Every card carries SRS state (next due moment, interval, easiness factor, repetitions, last-rating timestamp) as part of the shared card contract; existing local and cloud cards are migrated with defaults and become due immediately; the scheduling algorithm is SM-2 behind a swappable scheduler interface. | §4.17, AC-17, DD-24, DD-25, A-19, A-20 |
+| FR36 | The due queue is every card due at or before now, ordered oldest-due first (ties: oldest save first), computed locally from the card cache; a newly saved card is due immediately and a permanent delete destroys its SRS state. | §4.17, AC-16, AC-93 |
+| FR37 | The review session is launched from the cards-panel header control, opens a start screen (due count + session-size stepper clamped to [1, due]) or the "all caught up" state, shows progress and an abort control, and ends in a summary of total + rating distribution. | §4.17, AC-41, AC-43, AC-91, AC-96, UX-DR-21 |
+| FR38 | The review card plays the moment on open, shows only media + progress + "Show answer" before reveal, and phrase + translation + "video · timestamp" + four interval-labelled ratings after reveal; it degrades to phrase text only when playback is impossible. | §4.17, AC-18, AC-92, UX-DR-21, UX-DR-22 |
+| FR39 | The review card owns an embedded YouTube IFrame player, mounted through the backend-served relay page inside the plugin's shadow host: it loads the card's video, seeks to the card's timestamp, plays the moment **once and then pauses**, offers Play again (once more, then pause) and Loop (repeat with a gap), pauses the host page's own player while the session is active, and requires no navigation or reload when the next card is from another video. | §4.17, AC-95, CON-05, DD-27 |
+| FR40 | A rating is written to the local card first and queued as a `review` outbox operation delivered to `POST /cards/:id/review`; the backend applies it only if its rating timestamp is newer than the stored one, and hydration merges SRS state by the same rule instead of overwriting it. | §4.17, AC-93, AC-94, DD-26 |
 
 ---
 
@@ -347,3 +470,6 @@ Derived/architectural requirements established during solutioning. This register
 - **A-16:** Backend error contract: one `{ error: { code, message } }` shape defined in `shared/`; code set: unauthenticated (401), validation_failed (400), limit_reached (403), not_found (404), translation_unavailable (503), service_unavailable (503), internal (500).
 - **A-17:** Session token is a Supabase JWT verified **locally** on every request against the project's **JWKS** (asymmetric signing keys, fetched from `SUPABASE_JWKS_URL` and cached via `createRemoteJWKSet`; signature + `exp`/`aud` checked) — no round-trip to Supabase Auth per request. *(Corrected 2026-07-23: the original entry claimed HS256 with `SUPABASE_JWT_SECRET`; the project uses asymmetric keys — see Story 3.1 Dev Agent Record and `packages/backend/src/http/middleware/require-auth.ts`.)*
 - **A-18:** The native-language list (Google Translation target languages subset) is defined once in packages/shared, ships in the bundle, and needs no network call. The picker is a searchable autocomplete over this fixed list.
+- **A-19:** The spaced-repetition scheduler is a **pure module in `packages/shared`** behind a `Scheduler` interface (`initial`, `next(state, rating, now)`, `preview(state, now)`), with an SM-2 implementation. It has no dependency on Vue, storage, or the network, and the review UI never reads algorithm internals — the rating-button captions come from `preview()`. Replacing SM-2 with FSRS means adding a second implementation and additive fields, never a destructive migration.
+- **A-20:** SRS state is carried as **five flat fields** on the shared `Card` contract (`srs_due_at`, `srs_interval_days`, `srs_ease`, `srs_reps`, `srs_reviewed_at`), mapping 1:1 to five `cards` columns. They are **optional** in the Zod schema and normalised through one shared helper at every boundary, so a client built before Epic 12 can still `POST /cards` without a `validation_failed`.
+- **A-21:** The review player's YouTube embed is framed through a **backend-served relay page** on the backend's own https origin. YouTube's embed refuses to play when its immediate parent document is `youtube.com` itself or a `chrome-extension://` page (observed `onError` 152 / 153 — see `docs/temp/review-embedded-player-feasibility.md`); an ordinary https parent is accepted even when nested inside a YouTube page. The relay exposes only play / pause / seek / loop / state over `postMessage`, validates origins in both directions, and its unavailability degrades the card to text-only (AC-18).

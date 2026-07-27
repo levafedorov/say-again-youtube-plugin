@@ -103,6 +103,9 @@ export default defineContentScript({
       getOption?: (module: string, option: string, args?: unknown) => unknown
       setOption?: (module: string, option: string, value: unknown) => void
       loadModule?: (module: string) => void
+      // Undocumented: returns the CURRENTLY SELECTED audio track. Shape is
+      // version-unstable, so getCurrentAudioLanguage() below reads it defensively.
+      getAudioTrack?: () => unknown
     }
 
     const getMoviePlayer = (): PlayerApi | null => {
@@ -112,12 +115,119 @@ export default defineContentScript({
       return null
     }
 
-    const pickAsrTrack = (tracklist: CaptionTrack[]): CaptionTrack | undefined => {
+    // --- Detect the language of the CURRENTLY PLAYING audio track ---------------
+    // A multi-audio video (original + dubs) has several ASR caption tracks — one per
+    // audio-track language. We must pick the ASR track whose language MATCHES what the
+    // user is HEARING, otherwise the karaoke strip runs a different language than the
+    // audio. YouTube's audio-track API is undocumented and its object shape drifts
+    // between player versions, so every read below is best-effort and any failure /
+    // unknown shape returns `undefined` — which makes pickAsrTrack fall back to the
+    // previous "first ASR" behavior (single-audio videos are therefore untouched).
+
+    // BCP-47-ish language tag: en, en-US, pt-BR, zh-Hans, ...
+    const LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/
+    // YouTube's audio track carries its language in an id shaped `<lang>.<n>` — e.g.
+    // "en-US.4" (original) or "ar.10" (auto-dub) — nested under an OBFUSCATED key that
+    // drifts between player versions (seen as `fz`). We match the VALUE pattern, not the
+    // key, so a minifier rename can't break it. Verified live on a real multi-audio video
+    // (getAudioTrack() has NO top-level languageCode; the readable code lives only here).
+    const AUDIO_TRACK_ID_RE = /"([a-z]{2,3}(?:-[A-Za-z0-9]+)?)\.\d+"/
+
+    // Source A: extract the language code from the getAudioTrack() object.
+    const langFromAudioTrackObj = (t: unknown): string | undefined => {
+      if (!t || typeof t !== 'object') return undefined
+      const o = t as Record<string, unknown>
+      // A clean field if a (future) player version exposes one.
+      for (const k of ['languageCode', 'lang', 'languageName']) {
+        const v = o[k]
+        if (typeof v === 'string' && LANG_RE.test(v)) return v
+      }
+      // Otherwise the `<lang>.<n>` audio-track id. NOTE: do NOT fall back to scanning the
+      // whole object for `lang=` — the nested caption-track URLs carry `&lang=en&`, which
+      // would misreport the CAPTION language as the AUDIO language (that bug picked "en"
+      // for every audio track, dub or not).
+      try {
+        const m = JSON.stringify(o).match(AUDIO_TRACK_ID_RE)
+        if (m) return m[1]
+      } catch {
+        /* ignore — fall through to undefined */
+      }
+      return undefined
+    }
+
+    // Source B: fall back to the page-level player response, mapping the audio track to
+    // its caption track. Well-documented shape, but describes the DEFAULT audio track
+    // (fine for "select at start"; we don't chase mid-video audio switches).
+    const audioLangFromInitialResponse = (activeId?: unknown): string | undefined => {
+      try {
+        const r = (window as unknown as { ytInitialPlayerResponse?: Record<string, unknown> })
+          .ytInitialPlayerResponse
+        const renderer = (
+          r?.captions as { playerCaptionsTracklistRenderer?: Record<string, unknown> } | undefined
+        )?.playerCaptionsTracklistRenderer
+        const audio = renderer?.audioTracks as
+          | Array<Record<string, unknown>>
+          | undefined
+        const caps = renderer?.captionTracks as Array<{ languageCode?: string }> | undefined
+        if (!Array.isArray(audio) || !Array.isArray(caps)) return undefined
+        const defaultIdx =
+          typeof renderer?.defaultAudioTrackIndex === 'number'
+            ? (renderer.defaultAudioTrackIndex as number)
+            : 0
+        const at =
+          (activeId != null &&
+            audio.find((a) => a?.id === activeId || a?.audioTrackId === activeId)) ||
+          audio[defaultIdx] ||
+          audio[0]
+        const indices = at?.captionTrackIndices as number[] | undefined
+        const capIdx =
+          indices?.[0] ?? (at?.defaultCaptionTrackIndex as number | undefined)
+        const code = capIdx != null ? caps[capIdx]?.languageCode : undefined
+        return typeof code === 'string' ? code : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    const getCurrentAudioLanguage = (player: PlayerApi): string | undefined => {
+      let track: unknown
+      try {
+        track = player.getAudioTrack?.()
+      } catch {
+        /* ignore — undocumented API */
+      }
+      const direct = langFromAudioTrackObj(track)
+      if (direct) return direct
+      const activeId =
+        track && typeof track === 'object'
+          ? ((track as Record<string, unknown>).id ??
+            (track as Record<string, unknown>).audioTrackId)
+          : undefined
+      return audioLangFromInitialResponse(activeId)
+    }
+
+    const baseLang = (c?: string): string => (c ?? '').toLowerCase().split('-')[0]
+
+    const pickAsrTrack = (
+      tracklist: CaptionTrack[],
+      audioLang?: string,
+    ): CaptionTrack | undefined => {
       if (!Array.isArray(tracklist) || tracklist.length === 0) return undefined
-      // ORIGINAL-language auto-generated track → gives per-word timing (karaoke).
-      const asr = tracklist.find((t) => t?.kind === 'asr')
+      const asr = tracklist.filter((t) => t?.kind === 'asr')
       // No ASR: fall back to the first/default (manual) track — line-level karaoke.
-      return asr ?? tracklist[0]
+      if (asr.length === 0) return tracklist[0]
+      // Single audio (one ASR track): unchanged behavior — don't even read the audio API.
+      if (asr.length === 1) return asr[0]
+      // Multi-audio: prefer the ASR track whose language matches the current audio.
+      if (audioLang) {
+        const want = audioLang.toLowerCase()
+        const exact = asr.find((t) => (t.languageCode ?? '').toLowerCase() === want)
+        if (exact) return exact
+        const base = asr.find((t) => baseLang(t.languageCode) === baseLang(audioLang))
+        if (base) return base
+      }
+      // Audio language unknown or no match → first ASR (previous behavior).
+      return asr[0]
     }
 
     // Bounded retry: at mount the player element may not be upgraded yet, or the
@@ -292,11 +402,26 @@ export default defineContentScript({
         retry()
         return
       }
-      const track = pickAsrTrack(tracklist)
-      if (!track) {
+      // Read the current audio-track language so a multi-audio video selects the ASR
+      // subtitle that matches what the user hears (best-effort; undefined → first ASR).
+      let audioLang: string | undefined
+      try {
+        audioLang = getCurrentAudioLanguage(player)
+      } catch {
+        audioLang = undefined
+      }
+      const picked = pickAsrTrack(tracklist, audioLang)
+      if (!picked) {
         autoEnableInFlight.delete(videoId)
         return
       }
+      // Force the ORIGINAL spoken language: clear any translation. YouTube auto-translates
+      // captions to the viewer's preferred subtitle language (account/locale) — e.g. an
+      // English ASR served as `lang=en&tlang=ar` → the strip shows Arabic though the audio
+      // is English. Our strip is for the ORIGINAL words (language learning), never a
+      // machine translation. Selecting the track with translationLanguage:null makes YouTube
+      // fetch the untranslated body (verified live: the timedtext request drops `tlang`).
+      const track: CaptionTrack = { ...picked, translationLanguage: null }
       // Player + tracklist are ready; hand off to the self-verifying force-fetch. It
       // replicates the user's manual off→on toggle to make YouTube re-request the
       // timedtext body (merely re-selecting a cached/already-on track issues NO network

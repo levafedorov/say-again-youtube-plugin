@@ -27,6 +27,7 @@ describe('ui store', () => {
       first_capture_hint_done: true,
       first_run_language_prompted: true,
       cards_panel_open: true,
+      dashboard_open: true,
     }
     vi.mocked(repo.getState).mockResolvedValue(persisted)
 
@@ -39,6 +40,7 @@ describe('ui store', () => {
     expect(store.firstCaptureHintDone).toBe(true)
     expect(store.firstRunLanguagePrompted).toBe(true)
     expect(store.cardsPanelOpen).toBe(true)
+    expect(store.dashboardOpen).toBe(true)
   })
 
   it('toggleSidebar() flips sidebarOpen and persists the full state', () => {
@@ -52,7 +54,31 @@ describe('ui store', () => {
       first_capture_hint_done: false,
       first_run_language_prompted: false,
       cards_panel_open: false,
+      dashboard_open: false,
     })
+  })
+
+  it('setDashboardOpen()/toggleDashboard() flip dashboardOpen and persist it — independent of cardsPanelOpen (9.2)', () => {
+    const store = useUiStore()
+
+    store.setDashboardOpen(true)
+    expect(store.dashboardOpen).toBe(true)
+    // The watch-page panel state is untouched — the two decks keep independent state (DD-19).
+    expect(store.cardsPanelOpen).toBe(false)
+    expect(repo.setState).toHaveBeenCalledWith({
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: false,
+      first_run_language_prompted: false,
+      cards_panel_open: false,
+      dashboard_open: true,
+    })
+
+    store.toggleDashboard()
+    expect(store.dashboardOpen).toBe(false)
+    expect(repo.setState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dashboard_open: false, cards_panel_open: false }),
+    )
   })
 
   it('setCurrentVideoOnly() sets the ref and persists the full state', () => {
@@ -66,6 +92,7 @@ describe('ui store', () => {
       first_capture_hint_done: false,
       first_run_language_prompted: false,
       cards_panel_open: false,
+      dashboard_open: false,
     })
   })
 
@@ -81,6 +108,7 @@ describe('ui store', () => {
       first_capture_hint_done: true,
       first_run_language_prompted: false,
       cards_panel_open: false,
+      dashboard_open: false,
     })
 
     // Idempotent: a second call is a no-op (no extra persist), so App.vue's count
@@ -102,6 +130,7 @@ describe('ui store', () => {
       first_capture_hint_done: false,
       first_run_language_prompted: true,
       cards_panel_open: false,
+      dashboard_open: false,
     })
 
     // Idempotent: a second call is a no-op (the first-run window is shown once).

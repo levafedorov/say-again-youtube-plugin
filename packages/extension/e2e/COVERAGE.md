@@ -1,4 +1,5 @@
 # E2E coverage map
+**Updated:** 2026-07-26
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -22,11 +23,17 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | Helper | What it does |
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
-| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` v1) before the page mounts, so the store hydrates from them. |
+| `resetBackend` / `configureBackend` / `backendState` | The fake backend's control API from a spec: restore defaults, shallow-merge a scenario (`{ translate: { mode: 'unavailable' } }`), and read back `{ counts, received, cardIds, cards }` for assertions. `resetBackend` runs automatically before every test. |
+| `seedSignedIn` | Seed a session straight into storage (`auth-session` + `profile-cache`) so a spec starts signed in — `{ pro: true }` gives `subscription_status: 'active'` and no card limit — without driving a real auth flow. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
+| `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
 | `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
+| `simulateYtNavigate` | Drive a real in-page (SPA) navigation: `history.pushState` + a `yt-navigate-finish` `CustomEvent` dispatched from the page's main world — what YouTube itself does (DD-22). |
+| `simulateUrlChangeOnly` | Change the URL **without** announcing it: YouTube's same-video hydration churn, and the shape of a YouTube that stopped firing the event. Routed by the URL watchdog only. |
+| `WATCHDOG_ROUTE_TIMEOUT_MS` / `WATCHDOG_ELAPSED_MS` | Ceiling for asserting the watchdog *did* route (8 s), and a fixed wait after which it definitely *would have* (3.8 s = 1 s poll + 2 s grace + margin) for proving a non-event. |
 
 ## Fixtures (`pages/`)
 
@@ -39,6 +46,9 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
 | `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
 | `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext | The "No subtitles here" player banner and no-subtitles footer state. |
+| `youtube-watch-player-multiaudio.html` | Player + a **scriptable mock** of the caption/audio JS API (`getOption`/`setOption`/`getAudioTrack`), reading its scenario from `window.__SA_E2E` and recording the selected track into `window.__saSelectedTrack` | Auto-enable ASR track selection by audio-track language (`auto-captions.spec.ts`). |
+| `youtube-home.html` | The home feed: masthead + a video grid, **no** player and no caption line | The no-video (dashboard) surface — the right-edge tab + the deck (`dashboard.spec.ts`, and the "review from the dashboard" / "moving between no-video pages" cases). Opened via the `openHome` fixture, which routes `https://www.youtube.com/` and `/?**`. |
+| `youtube-watch-delayed.html` | **No** `#movie_player` + a subresource (`e2e-hang.png`) the spec leaves pending so `document.readyState` stays `interactive` | Mount-readiness boundary (`settle.spec.ts`): makes "extension appears before YouTube settled" observable — nothing may mount until the spec injects a player or the 5 s hard timeout fires. Navigate with `waitUntil:'domcontentloaded'`. |
 
 ## Coverage by story
 
@@ -88,6 +98,7 @@ default + toggle-OFF-persist-across-reload coverage moved to `settings-window.sp
 | hover › hovering a caption pauses the video, leaving resumes it (toggle ON) | With hover ON, mouseover the caption pauses the (playing) video; leaving resumes it. |
 | hover › hovering does NOT pause when the toggle is OFF | With hover OFF, hovering the caption leaves the video playing. |
 | hover › an open first-run language window keeps the video paused after the cursor leaves the caption (2.6 / 6.3) | The open first-run language window is a second "keep paused" source; closing it resumes playback. |
+| hover › opening the capture card pauses the video even when pause-on-hover is OFF | Redesign fix #3: with hover OFF the video plays through the selection, but the open capture popup forces the pause anyway (so the grabbed frame can be read); Escape dismisses the card and playback resumes. |
 
 ### Story 1.7 — card limit & enforcement — `limit.spec.ts`
 Retired the legacy sidebar coupling (T-56): the steady-state footer count/limit wording is
@@ -136,6 +147,7 @@ AC-71: icon buttons carry the styled instant `.tip` label (CSS opacity-on-hover,
 | hover-labels › the control-bar Cards button carries a Cards title (DD-15 surface) | The Teleported control-bar Cards button has `title="Cards"` (the label renders above it — DD-15 b). |
 | hover-labels › the cards-panel header buttons carry titles | "This video only" / "Settings" / "Close" header buttons each carry their `title`. |
 | hover-labels › the capture popup pill buttons carry titles | Play again / Loop / Save / Close (Esc) popup-pill buttons each carry their `title`. |
+| hover-labels › at the card limit the Save button title becomes "Limit reached" | At 100 cards the popup's Save is relabelled "Limit reached" and its `title` tracks the state (the label is not left lying about what the button does). |
 
 ### Story 6.4 — settings window — `settings-window.spec.ts`
 The redesign settings window (a centered in-page window over a dimmed backdrop) opened from the CardsPanel gear, wired to the real settings store.
@@ -247,6 +259,8 @@ states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-
 | 5.3 › deleting a card removes it from the list and from storage | The first Delete control (aria-label "Delete card") removes the newest card from the DOM and shrinks `local:cards` 3→2. |
 | 5.3 › clicking a card from another video navigates to that video | A card whose `video_id` ≠ the current video → click → full navigation to that video's URL (mirrors the sidebar Play test). |
 | 5.3 › "This video only" filter narrows the list to the current video | The header focus button (aria-label "This video only") hides other-video cards, keeps this video's. |
+| 5.3 › the panel open state persists across a reload | Opening the deck writes `local:ui.cards_panel_open=true`; after a reload the deck comes back open with the seeded card on screen and no second click (migrated from the retired sidebar's open-state test). |
+| 5.3 › dangerous characters in a card render as literal text (no HTML injection) | A phrase `x <b> & "y"` matches `getByText(…, { exact: true })` as ONE text node — an injected `<b>` would split it, so this proves Vue escaped it (the stored-verbatim half stays in save.spec). |
 | 5.3 › footer normal: "N/100 cards" count when a transcript is present | With a captured transcript and under the limit → footer shows the auto count "3/100 cards". |
 | 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. |
 | 5.3 › footer limit: "You've saved 100 cards" even with a transcript | 100 cards + a transcript → the `limit` status beats `auto`; footer shows the limit line. |
@@ -275,21 +289,198 @@ A one-time "Select a phrase to save it" pill in the player's caption layer, show
 |---|---|
 | first-capture-hint › shows the coach pill for a first-time user once a transcript is live | No cards + no transcript → hidden; injecting a transcript → the pill appears. |
 | first-capture-hint › dismissing the hint (X) hides it, and it stays gone after a reload | Clicking Dismiss hides it; `firstCaptureHintDone` is persisted, so re-opening the watch page (with a transcript) never brings it back. |
-| first-capture-hint › never shows for a returning user who already has saved cards | Seeding cards (prior saves) → the hint stays hidden even with a live transcript (the gesture is already learned). |
-| first-capture-hint › the first save retires the hint (AC-64) | On a caption fixture with a live transcript the hint shows; a real capture+Save (first card) retires it. |
-| first-capture-hint › does not resurrect after the user deletes every card | Seed one card (hint already retired), delete it via the panel back to zero cards → the persisted flag keeps the hint from returning. |
+| first-capture-hint › never shows once retired in a prior session (persisted flag, not card count) | Seeding the persisted `first_capture_hint_done` flag — NO cards — keeps the hint hidden even with a live transcript. Retirement is a first-session flag, not "this user has saved something". |
+| first-capture-hint › opening the capture card retires the hint (AC-64) — before any save | On a caption fixture with a live transcript the hint shows; merely SELECTING a phrase (the capture card opens) retires it — no Save is performed at all (redesign fix: the gesture is learned the moment it is used). |
+| first-capture-hint › does not resurrect after the user deletes every card (retirement is not card-count based) | Seed the retired flag AND one card, delete that card via the panel back to zero → the persisted flag keeps the hint from returning (Lev's fix #12). |
 
-### Epic 7 — rolling subtitle strip — `strip.spec.ts`
-OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
+### Epic 7 (+ Story 8.1) — rolling subtitle strip — `strip.spec.ts`
+The biggest spec file (19 tests): Epic 7's strip itself, the **Story 8.1** solid-plate
+legibility fix, and the redesign's selection / loop / capture polish that all lives on the
+same surface. OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
 | Test | Verifies |
 |---|---|
 | strip › renders our own strip with the transcript lines when a matching transcript is live (7.1) | No strip lines before a transcript; after posting a matching-videoId transcript the strip draws OUR line inside the player. |
 | strip › the strip stays off (native kept) when the transcript is for a different video (floor, 7.3) | A transcript posted with a mismatched videoId never draws (never-worse-than-native floor). |
 | strip › ASR captions get the warm-sand karaoke pill; it advances with the clock (7.2) | At t=0.6s the sand pill is on "charlie"; stepping to 0.9s moves it to "delta". |
-| strip › clicking a line seeks the player to that line's moment (7.4) | Clicking the second line (cue start 2000ms) seeks `video.currentTime` to ~2s. |
+| strip › non-current lines sit on a fully opaque black plate; only the text dims (8.1, AC-75) | **Story 8.1** — the neighbour line's plate computes solid `rgb(0,0,0)` at `opacity:1` (no element-level transparency), and the dimming-with-distance lives on the text color's alpha instead; the current line's plate is the same solid black. The repo's only 8.1 coverage. |
+| strip › clicking a line seeks the player to that line’s moment (7.4) | Clicking the second line (cue start 2000ms) seeks `video.currentTime` to ~2s. |
 | strip › the white control-bar pill offers whole-line controls while the strip is live (7.5) | While the strip draws, the ControlBarPill (Back to now / Play again / Loop) is Teleported into the control bar via the shared useControlBarHost. |
 | strip › Play again on the pill replays the current line from its start (7.5) | At t=1.0s (mid line 1, start 0), Play again seeks `video.currentTime` back to ~0. |
+| strip › drag-capturing a phrase from a line opens the card WITHOUT seeking/playing (redesign #3) | A short drag can still make the browser fire a click, which used to seek to the line start and resume playback the instant the card appeared. The card opens and the clock stays where it was. |
+| strip › looping a line holds that line (karaoke on its last word), never jumping to the next (redesign #2) | With the whole-line loop running, moving the clock past line 2's start keeps the display pinned to line 1 and the sand pill resting on its last word ("delta"), not a line-2 word. |
+| strip › Play again replays the line then PAUSES at its end — the user resumes (redesign #2) | Play again seeks to the line start and plays; at the line's end the video is left **paused** and stays paused — a single play-through, not a loop. |
+| strip › looping a SUB-phrase stops at the phrase end, not the line/next line (redesign phrase loop) | Drag-select "alpha bravo" (spoken end 0.6s) out of the line "alpha bravo charlie delta" (line end 2.0s) → Loop pauses at 0.7s. Pins the loop to the captured phrase, not the cue boundary. |
+| strip › a selection spanning two lines keeps the boundary space and clears after capture | Dragging from the end of line 1 into line 2 captures "delta echo", never "deltaecho"; the native selection is then cleared so a later Play again can't re-read a stale range. |
+| strip › a drag-selection shows the custom soft-blue rounded highlight plaque | While the drag is live, `useSelectionOverlay` draws its own soft-blue plaques (rgb 126,178,255) inside the strip shadow root — not the native `::selection`. |
+| strip › while selecting on a wide player, an overshoot past the pill stays on the strip (pointer, not video) | On a 1400px player, a point 100px past the text mid-drag still hit-tests to the strip (band `pointer-events:auto` during a selection) with a `pointer` cursor — it does not fall through to the video and flip to a text caret. |
+| strip › while the strip is live, the hidden native caption line is click-through (no caret over the strip) | Hiding the native `.caption-window` also sets `pointer-events:none`, so in fullscreen (where YouTube lays it over ours) it can't intercept the pointer. |
+| strip › saving from the capture card keeps it open and turns Save into a green check (redesign) | After Save the "Saved phrase" dialog stays open and Save becomes the green "Saved" state — no auto-close, so Play again / Loop remain reachable. |
+| strip › only the text (+ the gap right above/below it) captures — the band beside the text falls through | On a wide player, the centre of the line hit-tests to the strip text; 200px to its right hit-tests to nothing of ours (falls through to the video). |
+| strip › whole-block (line-level) captions: no karaoke pill, and the capture card offers only Save | A json3 body with one seg per event (manual/incognito captions — all words share one start) draws plainly: no sand pill, and the capture card hides Play again / Loop because per-word timing doesn't exist. |
 | strip › the caption band is click-through except on the text lines (finding #1) | The `.subzone` band is `pointer-events:none` so the video's click-to-pause / dblclick-fullscreen keep working; only the text lines capture. |
+
+### Story 8.2 — deck replay opens the card replica — `deck-replay.spec.ts`
+Clicking a saved card in the deck reopens the capture popup as a prefilled **replica** of
+that card: the phrase, the STORED translation and the green "Saved" state, with NO
+`/translate` call (FR29, AC-76/AC-77, DD-17, T-59). Cross-video goes through the one-shot
+`local:pendingCardReplay` handoff that survives the full page reload. Same ASR transcript
+shape as `strip.spec.ts`, so a replay that stops at 0.6s proves the saved PHRASE was
+replayed and not the whole line. Story 8.1's plates and this file share the
+`youtube-watch-player-cards` snapshot.
+| Test | Verifies |
+|---|---|
+| deck-replay › same video: the popup opens prefilled + saved, with NO translate request (AC-76) | Clicking a seeded card on its own video shows phrase + stored translation + the "Saved" button, and `counts.translate` is still 0. |
+| deck-replay › same video: a replica whose stored language differs still shows it as-is (T-59) | Native language `fr`, card translated to `ru` → the stored Russian is shown untouched, still with no translate call. |
+| deck-replay › cross video: full reload lands on the card moment and auto-opens the replica; the handoff is one-shot (AC-77) | Clicking an other-video card fully reloads to `?v=OTHER_VID&t=30`, the replica opens by itself with no translate call, `pendingCardReplay` is consumed, and a plain reload does NOT reopen it. |
+| deck-replay › a same-video hydration churn does NOT rebuild the app — the open deck replica stays put (no flicker, Story 10.3) | An unannounced same-video URL churn (+ a mid-roll ad) leaves the popup visible and the `say-again-ui` host the SAME element, asserted after the full watchdog window (1 s poll + 2 s grace) has elapsed. |
+| deck-replay › cross video: the auto-replay covers the saved PHRASE and pauses, not the whole line | The auto-replay WAITS for the destination transcript, then plays from 0 and pauses past the phrase end (0.6s) — a whole-line replay would still be playing at 0.7s. |
+| deck-replay › a card with a pending translation falls back to the normal translate flow | With no stored translation the popup shows a LIVE pipeline result (`[ru] …`) and the API genuinely is called — the no-call rule applies only to stored translations. |
+
+### Story 8.3 — in-card sand karaoke — `card-karaoke.spec.ts`
+While the capture card's fragment is looped/replayed, the phrase INSIDE the card wears the
+same warm-sand pill (`rgb(236,199,156)`) as the strip, resting on the phrase's last word
+through the loop's silent gap, and no pill at all when playback isn't active (FR30, AC-78).
+The fixture `<video>` has no media, so the clock is driven by hand as in `strip.spec.ts`.
+| Test | Verifies |
+|---|---|
+| card-karaoke › the card phrase wears the sand pill during Loop and rests on the last word in the gap (AC-78) | No pill before playback; Loop seeks to the phrase start → "alpha", then the pill tracks "bravo" / "charlie" with the clock and rests on the last word; stopping the loop removes it. |
+| card-karaoke › a line-level (whole-block) track degrades to the plain phrase — no word spans, no pill (AC-78 degrade) | With whole-block captions the card renders plain text — zero per-word `<span>`s — instead of a highlight that would jump straight to the last word and stick. |
+
+### Story 9.1 — theme follows YouTube — `theme.spec.ts`
+YouTube marks dark mode with the `dark` attribute on `<html>`; the snapshot pages ship WITHOUT it, so the harness default is exactly YouTube's light mode. Tests flip the attribute via `page.evaluate` — the same signal a real theme switch produces (no reload; the extension's MutationObserver reacts live). Colors are asserted as computed values of the shared `--sa-*` tokens (`theme-tokens.css`): panel `#181818` dark / `#fff` light, settings sheet `#202020`.
+| Test | Verifies |
+|---|---|
+| theme › no dark attribute → the cards panel renders light (AC-79) | Default (light) page: the open panel's deck computes `data-sa-theme="light"`, white background, near-black text. |
+| theme › html[dark] set before opening → the cards panel renders dark (AC-79) | With `html[dark]`, the panel opens in the dark palette — no regression vs the pre-theme look. |
+| theme › flipping YouTube theme re-colors the OPEN panel live, both ways (AC-79) | Toggling the attribute with the panel open re-colors it in place (light→dark→light), proving the MutationObserver path — no remount. |
+| theme › the settings window over the player stays dark in light theme (AC-80) | On a light page, the watch-page settings sheet keeps the dark palette (`data-sa-theme="dark"` hard-bound — over-video surfaces never theme). |
+
+### Story 9.2 — dashboard: cards deck from no-video pages — `dashboard.spec.ts`
+The home feed is served from the `youtube-home.html` snapshot (no player; routes for `https://www.youtube.com/` and `/?**` in `fixtures.ts`, opened via the `openHome` fixture). The content script routes its mount by surface (`content/index.ts`): the watch app on `/watch`, the thin dashboard app (right-edge tab + the same CardsPanel minus the video filter) on other `www.youtube.com` pages.
+| Test | Verifies |
+|---|---|
+| dashboard › the tab appears on the home feed with a compact count; the deck is closed (AC-81) | The "Open cards" tab mounts on the home page showing the count; no deck content until clicked. |
+| dashboard › the tab is shown even at 0 cards, with no number rendered (AC-81) | Discoverability at zero: the tab is present, the count label is absent. |
+| dashboard › big counts go compact on the tab only — the panel keeps the full number (AC-82) | 1 500 seeded cards → `1.5k` on the tab; the opened panel shows full numbers (the free-tier limit footer). |
+| dashboard › no dashboard tab on a watch page; no control-bar Cards button on the home feed (AC-81, DD-19) | Surface routing: each opener exists only on its own surface. |
+| dashboard › tab click slides the deck in; it has no "This video only" filter; X closes it (AC-83) | Open/close + `filterAvailable=false` (no current video to filter by). |
+| dashboard › the deck open state persists across a reload — its own key (AC-83) | `dashboard_open` (ui-state v5) survives a reload, independent of `cards_panel_open`. |
+| dashboard › clicking a card navigates to its video at the timestamp (AC-83) | Full-reload cross-video navigation to `watch?v=…&t=…` (T-10 path), served from the local snapshot. |
+| dashboard › the gear opens the settings window with no player present (AC-83) | SettingsWindow renders in a plain fixed host (no Teleport, no caption-layer host). |
+| dashboard › the deck follows YouTube theme; the tab stays accent-blue in both (AC-79, AC-81) | Light/dark deck via `html[dark]`; the tab is the deliberate non-theming brand surface. |
+
+### Auto-enable captions — ASR track by audio-track language — `auto-captions.spec.ts`
+A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable must pick the ASR subtitle whose language matches the CURRENTLY PLAYING audio track, so the karaoke strip runs the same language the user hears — not just the first ASR. Drives the REAL main-world sniffer against the `youtube-watch-player-multiaudio` mock: a test sets `window.__SA_E2E = { tracks, audio }` (+ optional `ytInitialPlayerResponse`), fires `request-auto-captions` (as App.vue does on mount), and asserts `window.__saSelectedTrack.languageCode`.
+| Test | Verifies |
+|---|---|
+| auto-captions › multi-audio: exact language match | Spanish audio + tracklist [en, es] → the **es** ASR is selected (the old code picked the first, en). |
+| auto-captions › multi-audio: base-language match | en-US audio (no exact entry) matches the plain **en** ASR (`en-US` ↔ `en`). |
+| auto-captions › multi-audio: no match falls back to the first ASR | fr audio with no fr ASR → the first ASR (**en**), never empty. |
+| auto-captions › multi-audio: real getAudioTrack shape | Real object (no top-level languageCode; language in a nested `"<lang>.<n>"` id like `es-US.4`, plus a caption URL carrying `&lang=en&`) → the parse reads the AUDIO id (**es**), not the caption URL. |
+| auto-captions › forces the ORIGINAL language | The selected track has `translationLanguage` EXPLICITLY null → YouTube fetches the untranslated body (defeats account/locale auto-translate, e.g. English ASR served as `tlang=ar`). |
+| auto-captions › multi-audio: source-B fallback via ytInitialPlayerResponse | No usable `getAudioTrack()`; the default audio track maps through `playerCaptionsTracklistRenderer.audioTracks` to the **es** caption track. |
+| auto-captions › single-audio regression | One ASR track + no audio API data → the sole ASR (**en**) is selected unchanged (single-audio videos untouched). |
+
+### Story 10.1 — mount-readiness boundary — `settle.spec.ts`
+The content script gates its mount on a per-surface "YouTube settled" signal (watch → player root; no-video → rendered masthead) with a `readyState`-complete fallback and a 5 s hard-timeout backstop (DD-20). The delayed fixture withholds both signals so the wait is observable; the spec then drives the signal by injecting a `#movie_player`.
+| Test | Verifies |
+|---|---|
+| settle › does not paint any surface before the player appears, then mounts with no false notice | With no player and `readyState=interactive`, `say-again-ui` stays unmounted through a 1.5 s quiet window; injecting a `#movie_player` mounts it within one poll, and no "Subtitles not detected." shows (AC-84). |
+| settle › mounts at the hard timeout when nothing settles, shows the no-player notice, then self-heals | With nothing ever settling, the UI still appears at the 5 s ceiling (never fails to appear, AC-84/T-60); the notice surfaces after its ~4 s grace and then **clears itself** when a player is injected late (AC-85). |
+
+### Story 10.2 — no subtitle interaction during ads — `ad-quiescence.spec.ts`
+While an ad plays (`ad-showing` on the player root, `adapter.isAdPlaying()`), the native-caption select→capture pipeline and same-video card replay are suppressed (DD-21). The strip and its controls are already ad-gated (Epic 7 `active`); these cover the paths OUTSIDE that gate. Ads are simulated by toggling `ad-showing` (as `deck-replay.spec.ts` does). The **selectable-caption CSS scope** itself (`:not(.ad-showing):not(.ad-interrupting)`) is pinned by a unit test (`src/lib/adapters/youtube-player-adapter.test.ts`) — the bare e2e fixtures have no base `user-select:none` to observe, so the JS guard is what's asserted here.
+| Test | Verifies |
+|---|---|
+| ad-quiescence › a native-caption selection during an ad does not open the capture popup; after the ad it does | With `ad-showing` set, a full drag-select of the caption never opens the "Saved phrase" popup (the handleMouseUp `isAdPlaying` guard); removing the class → the same gesture opens it (AC-87). |
+| ad-quiescence › playing a same-video card during an ad defers the seek until the ad ends | With `ad-showing` set, clicking a same-video card's Play does NOT seek the ad's `<video>` (currentTime stays away from the 42 s moment) and opens no replica; removing the class → the deferred replay seeks to 42 and opens the replica (AC-88). |
+
+### Story 11.2 — in-page SPA navigation — `spa-navigation.spec.ts`
+Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-finish` event (DD-22), so a test can finally reproduce a genuine in-page navigation instead of standing one up with a full page load: `simulateYtNavigate` changes the URL and dispatches the event from the page's main world (the isolated-world listener receives it — DOM events cross the boundary). `simulateUrlChangeOnly` omits the event, which is both YouTube's same-video hydration churn and the shape of a YouTube that stopped firing it. Every test proves the document was never reloaded by marking `window` beforehand, and detects a rebuild by comparing the `say-again-ui` host's DOM identity.
+| Test | Verifies |
+|---|---|
+| spa-navigation › switching to another video in-page rebuilds the app for the new video | An announced navigation to a different `?v=` produces exactly one overlay carried by a **new** host (the load-bearing per-video remount) with no page load (AC-86, AC-89, DD-19). |
+| spa-navigation › the same video re-announced does not rebuild anything | Same `?v=` with cosmetic params only → the host is the **same** element even after the watchdog window elapses; nothing flickers (AC-86, Story 10.3). |
+| spa-navigation › moving between two no-video pages keeps the dashboard tab mounted | home → search → channel, all announced: the tab stays visible on the **same** host, no teardown (AC-86 — the case previously listed as not automatable). |
+| spa-navigation › navigating from a no-video page onto a video swaps the surface in-page | dashboard → watch: the right-edge tab is gone, one overlay remains, no page load (DD-19). |
+| spa-navigation › a navigation YouTube never announces is still routed, by the URL watchdog | URL changed with **no** event → the app still remounts for the new video within poll + grace. The fallback drill: this goes red if the watchdog is ever removed (AC-89, DD-22, T-61). |
+
+> **Promoted out of "Not automatable here" by Story 11.2:** the **dashboard tab no-blink
+> across in-page SPA navigation** case (AC-86). It used to be listed as undrivable because
+> "WXT patches history in the isolated world" — which was never true (WXT polls the URL).
+> Once the extension began routing on YouTube's own navigation event (DD-22), a test could
+> reproduce a real in-page navigation, and the case is covered by the third row above.
+> In-page SPA navigation IS automatable here; do not re-add it to that list.
+
+### Story 12.2 — the review session — `review-session.spec.ts`
+| Test | Verifies |
+|---|---|
+| entry › the header shows a review button badged with the due count | The launcher exists in the cards-panel header and its badge carries the number due (AC-91). |
+| entry › the review sheet opens INSIDE the cards panel | The sheet's box is contained by the panel's — never a full-page takeover (AC-91). |
+| entry › with nothing due there is no badge and the sheet says "all caught up" | Zero due → no badge, the all-caught-up state, and no way to start an empty session (AC-91). |
+| entry › the size stepper is clamped to the number of cards due | Default 20 capped by the 3 due; "More cards" disabled at the ceiling, "Fewer cards" disabled at 1 (AC-41). |
+| entry › Start begins a session of exactly the chosen size | Stepping 5 → 3 then Start gives "1 / 3" (AC-41). |
+| card › before reveal the card hides the phrase, translation and video title | Only the media half, the hint, Show answer and the progress line (AC-92). |
+| card › Show answer reveals phrase, translation, source and four graded buttons | Reveal shows all four, each labelled with the interval it produces (`<1m` / `8m` / `1d` / `4d`) (AC-92, DD-25). |
+| card › with no player the card falls back to text only and still works | The text-only floor: reveal and rating unaffected (AC-18). Story 12.4 adds the player. |
+| card › rating writes the new schedule onto the card and advances | `local:cards` shows the rated card moved a day out with `srs_reps` 1; progress advances (AC-17). |
+| card › Again brings the same card back before the session ends | The card returns after the others, without lengthening the session (AC-17). |
+| ending › ending the session early keeps the ratings already given | Abort → panel back, the one rated card keeps its new schedule (AC-96). |
+| ending › finishing shows how many cards were reviewed and the rating breakdown | Summary count + per-rating tallies (AC-43). |
+| ending › the badge drops as cards leave the due queue | After reviewing everything the badge is gone. |
+| reach › a card saved just now is already due | Capture → Save → the badge reads 1 (AC-93). Regression guard for a frozen "now". |
+| reach › review is available from the dashboard too | Same flow from the home feed, with no video open (AC-91). |
+
+### Story 12.3 — rating sync & last-write-wins — `review-sync.spec.ts`
+| Test | Verifies |
+|---|---|
+| a rating given while signed in reaches the backend | `POST /cards/:id/review` receives the card id and the new state (FR40). |
+| ratings given with no network are delivered once it returns, none lost | Three ratings with the socket destroyed stay correct locally, then all three reach the backend after `cardsReview` flips to `ok` (AC-93). |
+| an older rating loses to a newer stored one, and still succeeds | The stored (newer) schedule is untouched and the request answers 200 — the conflict is resolved, not retried (AC-94). |
+| a hydrate does not overwrite a newer local rating | With the cloud copy left unreviewed, a hydrate keeps this device's newer schedule (AC-94, DD-26). |
+| rating a card on a full free account is accepted | `cardsPost` in `limit` mode; the review still lands — a rating is not a save (FR40). |
+| a rating for a card the cloud no longer has is dropped | A 404 dequeues the op instead of wedging the outbox (DD-26). |
+
+**Fake-backend control (`/__test/config`)**: `cardsReview: { mode }` — `ok` (applies the same conditional last-write-wins rule as the real repository) | `unavailable` (503) | `network` (socket destroyed) | `not-found` (404). `/__test/state` additionally exposes `counts.cardsReview`, `received.reviews` and the full `cards` rows.
+
+**Note for anyone extending `review-sync.spec.ts`**: for a signed-in user the cloud is authoritative for *which* cards exist, and the first-sign-in merge bulk-uploads whatever is in local storage. So each spec seeds the same cards on both sides, and "a card the cloud does not have" is not a state these specs can construct.
+
+### Story 12.4 — the review card's own player — `review-player.spec.ts`
+| Test | Verifies |
+|---|---|
+| the card loads its video and moment into the player | The relay is told the card's `videoId` and start second, and the "Playing the moment" chip appears (AC-16, FR39). |
+| the next card from a DIFFERENT video plays with no navigation and no reload | The relay switches video while `page.url()` is unchanged — the whole point of the relay (AC-95). |
+| the host page video is paused while a session runs | No two soundtracks at once (AC-95). |
+| Play again re-seeks the moment | The relay receives a seek back to the card's timestamp (FR39). |
+| a video the player refuses drops the card to text only | `reviewPlayer: 'error'` → the text-only floor, and reveal + rating still work (AC-18). |
+| a relay that never reports ready falls back once the timeout elapses | `reviewPlayer: 'never-ready'` → the readiness timeout decides (AC-18). |
+| an unreachable relay (backend down) also falls back to text only | `reviewPlayer: 'missing'` (404) → same floor (AC-18, DD-27). |
+| one dead video does not condemn the next card | The verdict is per card, not per session. |
+| a card mid-session whose video goes silent still falls back, and rating still works | Card 1 plays (so the relay frame is reused, not remounted), then card 2's video answers nothing — no ready, no error. The readiness timeout is armed per card, so the text-only floor still catches it (AC-18, AC-95). |
+| the moment plays once, then the video pauses instead of running on | The segment model: it stops inside the moment rather than running into the rest of the video (Lev's live-review finding, 2026-07-25). |
+| Play again repeats the moment and stops again | A second pass seeks back and pauses again. |
+| Loop repeats the moment until it is switched off | Repeats on its own; switching the loop off resumes rather than stranding the player paused. |
+| a card that carries its phrase end stops at the phrase, not at the line span | The segment is what the learner SAVED: a card with a ~2 s phrase end stops there, not at the captionless fallback span (Lev's live-review finding, 2026-07-25). |
+| a card saved before the field still plays, on the fallback span | Cards with no stored end keep working — longer, but still bounded, and they still stop (T-66). |
+
+**Harness notes — the clock.** The stub relay keeps a real 1x clock and reports it, because
+the card's replay/loop is driven by the reported position — a stub that never ticked would
+make "plays once and stops" untestable. That is why the three segment specs above run in
+real seconds (a segment is ~6 s, a loop gap another ~6 s) and carry their own longer timeout.
+
+**Harness notes — the relay.** The fake backend serves its own relay page driving a LOCAL stub, so no
+spec touches real YouTube; the stub speaks the same `sayagain-review-player` protocol as
+the production relay. Modes via `/__test/config`: `reviewPlayer: { mode: 'ok' | 'error' |
+'never-ready' | 'missing', silentVideoId }`. The mode is baked into the relay script when
+it loads, so flipping it mid-session has no effect on an already-framed relay;
+`silentVideoId` exists for exactly that case — the relay behaves normally except for the
+one video id it refuses to answer for at all (no ready, no error).
+
+The relay is served to the browser from **`https://relay.sayagain.test`**, fulfilled by
+`fixtures.ts` from the fake backend. Reason: a page on `https://www.youtube.com` cannot
+frame an `http://localhost` origin — mixed content is blocked before the request is made —
+and the relay must remain a separate origin from both youtube.com and the extension, which
+is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL` there.
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 
@@ -298,12 +489,15 @@ OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, 
 | `GET /__test/health` | Readiness probe (Playwright waits on it). |
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
 | `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
-| `GET /__test/state` | Read `{ counts, received, cardIds }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
+| `GET /__test/state` | Read `{ counts, received, cardIds, cards }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
 | `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok. |
 | `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
 | `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
 | `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
 | `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
+| `POST /cards/:id/review` | Rating sync (12.3). Applies the real repository's CONDITIONAL update — a stored rating that is already newer wins and the call still answers 200 (zero rows affected is a success). `cardsReview.mode`: `ok` \| `unavailable` (503) \| `network` (socket destroyed) \| `not-found` (404). Counted in `counts.cardsReview`, bodies in `received.reviews`. |
+| `GET /review-player.html` | The review relay page (12.4), served to the browser as `https://relay.sayagain.test/review-player.html` via the `fixtures.ts` route. `reviewPlayer.mode: 'missing'` → 404, which is how "an unreachable relay" is staged. |
+| `GET /review-player.js` | The stub player itself: same `sayagain-review-player` channel and message shapes as the production relay, driving a `<div>` instead of a YouTube iframe. `reviewPlayer.mode` / `silentVideoId` are baked in **at load time**, so a mid-session config flip cannot reach an already-framed relay. |
 | `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
 ## Not automatable here (by design)
@@ -324,3 +518,16 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.
+- **That YouTube still fires `yt-navigate-finish`** (11.1, DD-22, T-61) — the SPA
+  navigation tests above dispatch the event themselves, which proves how the extension
+  HANDLES it but can never prove YouTube still SENDS it (the fixtures have no YouTube
+  router at all). This is canary territory (DD-11) and is deliberately deferred as
+  DW-58: if the event vanishes the extension degrades to the URL watchdog rather than
+  breaking, so the canary buys earlier warning, not correctness.
+
+- **The review card's REAL playback** (12.4) — the specs drive a local stub relay, so
+  they prove the extension's half of the bridge and every fallback, but not YouTube's
+  own behaviour. Real embedding policy (a video whose owner disabled embedding, an
+  age-gated video, an ad inside the embed), the browser's real autoplay-with-sound
+  policy, and the 152/153 refusals themselves stay manual/canary — see
+  `docs/temp/review-embedded-player-feasibility.md`.

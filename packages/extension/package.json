@@ -9,6 +9,7 @@
     "test": "vitest run --passWithNoTests",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:build": "wxt build --mode e2e && playwright test -c e2e/playwright.config.ts",
+    "e2e:live": "node e2e/live/run.mjs",
     "zip": "wxt zip"
   },
   "dependencies": {

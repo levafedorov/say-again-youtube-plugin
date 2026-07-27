@@ -1,8 +1,8 @@
 # SRS Algorithm Decision
 
-**Updated:** 2026-07-23
+**Updated:** 2026-07-25
 
-> **Scope:** Spaced repetition is **out of MVP scope** — deferred to a later stage (see `docs/mvp/srs.md` §1 "Out of scope", `docs/mvp/considerations.md` T-8). This note is therefore a later/target-stage concern; SM-2 is **not** an MVP DD task.
+> **Scope:** Spaced repetition **review** entered MVP scope on 2026-07-24 (`docs/mvp/srs.md` §4.17, Epic 12); statistics, export and the library page stay deferred (T-8). The SM-2 decision below is **implemented** — the scheduler interface and the SM-2 rules are specified in `docs/mvp/dd.md` DD-25, the card fields in DD-24, the trade-off in T-62. FSRS remains the target-stage algorithm.
 
 ## Decision
 
@@ -30,6 +30,8 @@ FSRS adds fields on top of SM-2 fields; SM-2 fields can be kept and extended whe
 - Define migration path from SM-2 state to FSRS state
 
 ## What needs to be addressed when the review stage is first built
+
+> **Answered by Epic 12:** hand-rolled SM-2 (with Anki-style learning steps) in `packages/shared/src/srs/`; the card fields are the five `srs_*` fields of DD-24, sized to take FSRS fields additively; the interface is DD-25 and is the only thing the review UI talks to.
 
 - Choose SM-2 implementation (library or hand-rolled)
 - Define card schema for SM-2 fields with forward compatibility in mind (leave room for FSRS fields)

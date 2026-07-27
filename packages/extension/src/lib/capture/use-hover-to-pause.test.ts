@@ -43,10 +43,11 @@ afterEach(() => {
 const inside = { id: 'inside' }
 const outside = { id: 'outside' }
 
-function makeAdapter(opts: { paused?: boolean } = {}) {
+function makeAdapter(opts: { paused?: boolean; ad?: boolean } = {}) {
   const adapter = {
     isWithinSubtitle: (node: unknown) => node === inside,
     isPaused: () => opts.paused ?? false,
+    isAdPlaying: () => opts.ad ?? false,
     pause: vi.fn(() => true),
     play: vi.fn(() => true),
     // Unused by the composable, present only to satisfy the interface.
@@ -81,6 +82,18 @@ describe('useHoverToPause', () => {
     const adapter = makeAdapter()
     const unmount = mountComposable(() => useHoverToPause(adapter, () => false))
 
+    listeners.mouseover(over(inside))
+    expect(adapter.pause).not.toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('does not hold the ad paused when hovering during an ad (Story 10.2, DD-21)', () => {
+    const adapter = makeAdapter({ ad: true })
+    const unmount = mountComposable(() => useHoverToPause(adapter, () => true))
+
+    // Hover-to-pause is ON and the cursor is in the subtitle area, but an ad is
+    // playing → the ad must not be paused.
     listeners.mouseover(over(inside))
     expect(adapter.pause).not.toHaveBeenCalled()
 

@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { errorHandler } from './http/error-handler.js'
 import { createTranslateRoute } from './http/routes/translate.js'
+import { createReviewPlayerRoute } from './http/routes/review-player.js'
 import { createAuthRoute } from './http/routes/auth.js'
 import { createCardsRoute } from './http/routes/cards.js'
 import { createProfileRoute } from './http/routes/profile.js'
@@ -71,7 +72,14 @@ export function createApp(deps: AppDeps): Hono {
     if (c.req.path === '/webhooks/stripe') return next()
     return globalBodyLimit(c, next)
   })
+  // Mounted first and dependency-free (CI/CD prereq P4): the platform health check has
+  // to distinguish "the container came up" from "a collaborator is unhappy", so this
+  // route must not touch Supabase, Stripe or the translation provider.
   app.route('/health', createHealthRoute())
+  // The review player relay (Epic 12, DD-27): a static, unauthenticated page mounted at
+  // the root so its URL is stable and cache-friendly. It exists only because YouTube
+  // refuses its own embed inside youtube.com / chrome-extension:// documents (A-21).
+  app.route('/', createReviewPlayerRoute())
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))

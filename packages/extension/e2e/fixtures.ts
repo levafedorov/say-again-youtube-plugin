@@ -26,6 +26,7 @@ export const test = base.extend<{
   context: BrowserContext
   extensionId: string
   openWatch: (fixture?: string, videoId?: string) => Promise<Page>
+  openHome: () => Promise<Page>
   autoResetBackend: void
 }>({
   // Auto fixture: reset the fake backend to defaults before EVERY test, in every
@@ -72,6 +73,43 @@ export const test = base.extend<{
       route.fulfill({ contentType: 'text/html', body: fixtureHtml(name) })
     })
 
+    // The home feed (Story 9.2 dashboard surface): serve the local home snapshot
+    // for the bare origin URL — same deterministic-bytes / real-URL trick as
+    // /watch. Only the exact root path is routed (with or without a query), so
+    // /watch and any future page routes stay unaffected.
+    await context.route('https://www.youtube.com/', (route) => {
+      route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
+    })
+    await context.route('https://www.youtube.com/?**', (route) => {
+      route.fulfill({ contentType: 'text/html', body: fixtureHtml('youtube-home') })
+    })
+
+    // The review player relay (Epic 12, DD-27). A page on https://www.youtube.com cannot
+    // frame the http fake backend — mixed content is blocked before the request is made —
+    // so the e2e build points the relay at an https host that does not exist and we
+    // fulfil it here from the fake backend's own relay routes. That keeps the harness
+    // honest: the relay is still a SEPARATE origin from both youtube.com and the
+    // extension, which is the whole reason the relay exists (A-21).
+    await context.route('https://relay.sayagain.test/review-player.*', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      // Wrapped because the review card can request the relay exactly as a test ends:
+      // the API response is then disposed with the context and the handler would throw
+      // INTO the finishing test. A late relay request is never what a spec is asserting,
+      // so failing it quietly is correct.
+      try {
+        const upstream = await context.request.get(`http://localhost:3100${path}`)
+        const status = upstream.status()
+        const body = upstream.ok() ? await upstream.text() : 'not available'
+        await route.fulfill({
+          status,
+          contentType: path.endsWith('.js') ? 'application/javascript' : 'text/html',
+          body,
+        })
+      } catch {
+        await route.abort().catch(() => {})
+      }
+    })
+
     await use(context)
     await context.close()
   },
@@ -92,6 +130,17 @@ export const test = base.extend<{
       if (fixture) params.set('fixture', fixture)
       const page = await context.newPage()
       await page.goto(`https://www.youtube.com/watch?${params.toString()}`)
+      return page
+    })
+  },
+
+  // Open the YouTube home feed (served from the youtube-home snapshot) — the
+  // dashboard surface mounts here (Story 9.2). Mirrors openWatch.
+  openHome: async ({ context, extensionId }, use) => {
+    void extensionId
+    await use(async () => {
+      const page = await context.newPage()
+      await page.goto('https://www.youtube.com/')
       return page
     })
   },

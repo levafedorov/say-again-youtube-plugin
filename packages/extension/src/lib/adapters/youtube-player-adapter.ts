@@ -1,4 +1,5 @@
 import type { VideoPlayerAdapter, VideoInfo } from './video-player-adapter'
+import { landOnMoment } from '../navigation/land-on-moment'
 
 // This adapter is the ONLY module that knows YouTube's caption/player markup.
 // Every other module reaches this DOM through the VideoPlayerAdapter interface,
@@ -26,6 +27,36 @@ const LIVE_BADGE_SELECTOR = '.ytp-live-badge'
 // caption intent as `aria-pressed` ("true" = captions on). Reading it lets our strip
 // honor a manual "turn subtitles off" via the native button instead of ignoring it.
 const SUBTITLES_BUTTON_SELECTOR = '.ytp-subtitles-button'
+// YouTube's top chrome (the search/logo/avatar bar). It is the first stable, always-
+// present piece of a no-video page and the readiness signal for the dashboard mount
+// (DD-20): present AND populated means YouTube has hydrated its own UI, so we can
+// paint the dashboard tab without it flashing in first. A bare server-rendered stub
+// has the element but no children, so we require child elements to tell them apart.
+const MASTHEAD_SELECTORS = ['ytd-masthead', '#masthead-container'] as const
+// YouTube's root Polymer element. It owns the router: it handles a `yt-navigate`
+// event carrying a navigation endpoint, which is how its own links navigate without
+// reloading the page. Dispatching one is how a cross-video deck jump stays in-page
+// (DD-23) — we do not fabricate history state, we ask YouTube to navigate.
+const YT_APP_SELECTOR = 'ytd-app'
+
+/**
+ * The navigation endpoint shape YouTube's router expects for a watch page — the same
+ * object its own thumbnails carry. Deliberately WITHOUT `startTimeSeconds`: YouTube
+ * does not honor it on an in-page navigation (verified live 2026-07-25 — the address
+ * bar gets `&t=`, the video still starts at 0), so carrying it would only advertise a
+ * guarantee that does not exist.
+ *
+ * Exported for unit tests — building this wrong fails silently as a no-op navigation.
+ */
+export function watchNavigationEndpoint(videoId: string, url: string) {
+  const path = url.startsWith('http') ? new URL(url).pathname + new URL(url).search : url
+  return {
+    commandMetadata: {
+      webCommandMetadata: { url: path, webPageType: 'WEB_PAGE_TYPE_WATCH', rootVe: 3832 },
+    },
+    watchEndpoint: { videoId },
+  }
+}
 
 // Resolve the element to query from: the element itself, or a text node's parent.
 function elementFor(node: Node | null): Element | null {
@@ -50,6 +81,12 @@ const HIDE_SKIP_AHEAD_STYLE_ID = 'sayagain-hide-skip-ahead'
 const SUGGESTED_ACTION_SELECTOR = '.ytp-suggested-action, .ytp-timely-actions-content'
 
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
+  // Cancel handle for the landing watcher armed by the last cross-video deck jump
+  // (DD-23), or null when nothing is pending. The watcher polls the DOM every 50ms for
+  // up to five minutes, so it MUST be owned by something: dropping the handle would
+  // leave one live poll per deck jump, all racing to place a position.
+  private cancelLanding: (() => void) | null = null
+
   // Single seam for the underlying <video>; null when the player isn't rendered.
   // The 'video' tag-name overload already types this as HTMLVideoElement | null,
   // so no cast is needed.
@@ -120,18 +157,113 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   navigateTo(url: string, timestamp: number): void {
-    // Same video → seek in place; different video → full reload with the
-    // timestamp in the `t` param (T-10: a content script can't do smooth SPA
-    // cross-video navigation behind YouTube's isTrusted gate).
+    // Any landing still armed belongs to the PREVIOUS jump, and the moment a new
+    // navigation is asked for it is stale — the user has changed their mind. Retire it
+    // first, before anything else can return early, so that a same-video seek and a
+    // failed in-page navigation drop it too. Otherwise the old watcher keeps polling
+    // and, if the user ever returns to that video within the five-minute ceiling,
+    // yanks them to a moment they abandoned (DD-23).
+    this.cancelLanding?.()
+    this.cancelLanding = null
+
+    // Same video → seek in place.
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
     const targetId = new URL(url).searchParams.get('v') ?? ''
     if (currentId && currentId === targetId) {
       this.seekTo(timestamp)
-    } else {
-      const dest = new URL(url)
-      if (timestamp > 0) dest.searchParams.set('t', String(Math.floor(timestamp)))
-      window.location.href = dest.toString()
+      return
     }
+    const dest = new URL(url)
+    if (timestamp > 0) dest.searchParams.set('t', String(Math.floor(timestamp)))
+
+    // Different video: ask YouTube's own router to navigate in-page (DD-23) — but
+    // only FROM a watch page, and deliberately so. There, the destination's timestamp
+    // is delivered by the DD-17 replay opener, which already waits ads out before it
+    // touches playback and has been shipped since Story 8.2.
+    //
+    // Off a watch page (the dashboard deck) there is no player and no replay opener,
+    // so nothing would carry the timestamp: the reload is what makes `?t=` work, and
+    // it works THROUGH ad breaks because YouTube itself applies it. Do NOT "improve"
+    // this into an in-page navigation plus our own seek — measured live, a seek cannot
+    // reliably tell the destination's media from an ad pod YouTube leaves unflagged,
+    // and scrubbing into one fast-forwards the ad to its end, after which autoplay
+    // carries the user off to an entirely different video (T-10, DD-23).
+    // Which media is loaded RIGHT NOW, before we ask the router to move. The URL flips
+    // synchronously but the player keeps playing the old video for a moment, so this is
+    // what tells "the destination is loaded" from "we are still on the page we left".
+    const mediaBefore = this.getVideo()?.currentSrc ?? ''
+
+    if (this.getPlayerRoot() && this.requestInPageNavigation(targetId, dest.toString())) {
+      // The router lands on the destination at 0 and the DD-17 opener only places the
+      // position once the page has settled, so without this the user watches a second
+      // of the opening and is then yanked forward. Hold the new video quiet and seek at
+      // the first instant a seek can stick.
+      if (timestamp > 0) this.landOnMoment(targetId, timestamp, mediaBefore)
+      return
+    }
+
+    window.location.href = dest.toString()
+  }
+
+  /** Arrive AT the saved moment rather than at the start and then jump (DD-23). */
+  private landOnMoment(videoId: string, timestamp: number, mediaBefore: string): void {
+    // Keep the cancel handle: the watcher outlives this call by design (it waits ads
+    // out), so the next navigation needs a way to retire it.
+    this.cancelLanding = landOnMoment({
+      target: timestamp,
+      isAtDestination: () => this.getCurrentVideoId() === videoId,
+      isAdPlaying: () => this.isAdPlaying(),
+      media: () => {
+        const video = this.getVideo()
+        if (!video) return null
+        // The URL is not proof the player has moved: YouTube's router changes it
+        // synchronously and swaps the media a beat later. Seeking in that window scrubs
+        // the video the user just LEFT (observed live: a seek landing on the previous
+        // video's timeline). `currentSrc` is per-media, so a value that still matches
+        // the one captured before navigating means the swap has not happened yet.
+        if (!video.currentSrc || video.currentSrc === mediaBefore) return null
+        // readyState >= HAVE_METADATA. `duration` is NaN until then, so it is only
+        // meaningful once this is true — hence both travel together.
+        return { hasMetadata: video.readyState >= 1, duration: video.duration }
+      },
+      getTime: () => this.getCurrentTime(),
+      seek: (to) => void this.seekTo(to),
+      // Arrive PAUSED and let whoever opens the card start playback: otherwise the saved
+      // moment plays as we land, and again a beat later when the card replays it.
+      // Pausing once, after a completed seek, is safe — the earlier attempt that wedged
+      // the player pinned it repeatedly WHILE the media was still loading (DD-23).
+      hold: () => void this.pause(),
+      isPlaying: () => !this.isPaused(),
+      release: () => void this.play(),
+    })
+  }
+
+  /**
+   * Ask YouTube's router to navigate in-page. Returns whether it accepted.
+   *
+   * `ytd-app` handles a `yt-navigate` event carrying a navigation endpoint — the same
+   * object its own links use. The handler runs SYNCHRONOUSLY, so by the time
+   * dispatchEvent returns the URL has already changed if the request landed; that
+   * makes "did it work?" a plain check instead of a timer, and a router that stops
+   * accepting the event degrades straight to the full reload. It also fires YouTube's
+   * usual yt-navigate-start/finish pair, so the navigation trigger (DD-22) picks the
+   * remount up through the ordinary path — nothing special-cases a deck jump.
+   */
+  private requestInPageNavigation(videoId: string, url: string): boolean {
+    const app = document.querySelector(YT_APP_SELECTOR)
+    if (!app || !videoId) return false
+    try {
+      app.dispatchEvent(
+        new CustomEvent('yt-navigate', {
+          detail: { endpoint: watchNavigationEndpoint(videoId, url) },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+    } catch {
+      return false
+    }
+    return this.getCurrentVideoId() === videoId
   }
 
   getCurrentVideoId(): string {
@@ -262,6 +394,21 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     return AD_PLAYER_CLASSES.some((c) => player.classList.contains(c))
   }
 
+  isMastheadRendered(): boolean {
+    // The no-video "YouTube settled" signal (DD-20). True only when the masthead
+    // element exists AND has been populated with children — a hydrated top bar, not
+    // a bare stub — so the dashboard surface never paints before YouTube's own UI.
+    for (const sel of MASTHEAD_SELECTORS) {
+      try {
+        const el = document.querySelector(sel)
+        if (el && el.childElementCount > 0) return true
+      } catch {
+        // Ignore malformed-selector / detached-DOM edge cases and keep probing.
+      }
+    }
+    return false
+  }
+
   isMiniplayer(): boolean {
     // The mini-player is its own element; its `active` attribute is set only while
     // the player is pinned to the corner and cleared when it expands back to the
@@ -314,9 +461,17 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
   }
 
   getSubtitleSelectableCss(): string {
+    // Scoped to NON-AD playback (DD-21): while an ad is showing, YouTube stamps
+    // `ad-showing` / `ad-interrupting` on the player root, so these rules stop
+    // matching and the native captions revert to non-selectable (default cursor,
+    // no text selection) the instant the ad starts — with no JS timing window. So
+    // the user can never select or capture a "phrase" from ad text. The JS guard in
+    // use-subtitle-capture (isAdPlaying) backs this up for a selection begun just
+    // before the ad. AD_PLAYER_CLASSES lists these same classes for the JS side.
+    const notAd = `.html5-video-player:not(.${AD_PLAYER_CLASSES[0]}):not(.${AD_PLAYER_CLASSES[1]})`
     return `
-    ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }
-    .caption-window { cursor: text !important; }
+    ${notAd} ${CAPTION_SEGMENT_SELECTOR} { user-select: text !important; cursor: text !important; }
+    ${notAd} .caption-window { cursor: text !important; }
   `
   }
 }

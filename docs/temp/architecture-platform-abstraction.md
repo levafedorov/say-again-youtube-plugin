@@ -1,8 +1,25 @@
-Updated: 2026-06-09
+> **Historical — largely absorbed into `docs/mvp/dd.md`.** The `VideoPlayerAdapter` seam is
+> built and specified in **dd.md §4.2** (a wider interface than sketched here, with a defined
+> failure contract, plus the sibling `NavigationSource` seam in §4.1); the API-first boundary
+> is realised by the backend in **dd.md §5** and by the `(platform, video_id)` natural key in
+> **dd.md §6**. Cite those sections, not this note. Kept because `docs/target/srs.md` cites it
+> for the "future platform adapters" claim — see **What actually remains** below.
+Updated: 2026-07-26
 
 # Architecture — Platform Abstraction
 
 Design notes for future-proofing the architecture without over-engineering the current build.
+Written 2026-06-09, before the MVP build; kept for the reasoning, not as a plan.
+
+## What actually remains (2026-07-26)
+
+Only the **second platform itself**. The seams this note asked for exist: the MVP ships the
+YouTube implementation of `VideoPlayerAdapter` behind a platform-agnostic layer, subtitle-DOM
+knowledge is behind adapter methods, navigation is a separate subscription-shaped seam, and the
+stored card carries `platform` so another platform's cards coexist without a schema change.
+What has never been written is a Bilibili (or other) adapter implementation, and the mobile /
+standalone web clients the API-first boundary was drawn for. The sections below are the original
+reasoning that produced those seams.
 
 ---
 

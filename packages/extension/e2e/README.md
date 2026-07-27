@@ -52,20 +52,53 @@ pnpm --filter @say-again/extension exec playwright install chromium
   `*://*.youtube.com/*`, so the page URL must stay on youtube.com. `context.route`
   intercepts the navigation and serves `pages/youtube-watch.html` instead — the
   URL is real, the bytes are ours and deterministic.
+- **The review relay lives on a THIRD origin** — `https://relay.sayagain.test`, a
+  host that does not exist, route-fulfilled by `fixtures.ts` from the fake
+  backend's own `/review-player.html` + `/review-player.js`. This surprises
+  everyone, and it is deliberate, for two separate reasons:
+  1. A page on `https://www.youtube.com` **cannot frame `http://localhost`** —
+     the browser blocks the mixed-content request before it is ever made, so
+     pointing the relay straight at `:3100` simply never loads.
+  2. The relay **must not share the host page's origin at all**: YouTube's embed
+     refuses to play when its immediate parent is youtube.com (A-21). Being a
+     separate origin from both youtube.com and the extension is the entire reason
+     the relay exists, so the harness has to preserve that or it would be proving
+     something the real product never does.
+
+  The e2e build points `WXT_REVIEW_RELAY_URL` at that host. The page served there
+  is a **local stub** that speaks the real relay's `sayagain-review-player`
+  protocol while driving a `<div>` instead of a YouTube iframe — so no spec
+  touches real YouTube. See the review-player harness notes in `COVERAGE.md`.
 
 ## Structure
 
 - `fixtures.ts` — launches the persistent context with the extension, exposes
-  `context` / `extensionId` / `openWatch(fixture?, videoId?)`, wires the route.
-  `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID` served from
-  `pages/name.html` (default fixture: `youtube-watch`).
+  `context` / `extensionId` / `openWatch(fixture?, videoId?)` / `openHome()`,
+  wires the routes. `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID`
+  served from `pages/name.html` (default fixture: `youtube-watch`). `openHome()`
+  is its no-video twin: it opens `youtube.com/` from `pages/youtube-home.html`,
+  which is where the dashboard surface (right-edge tab + cards deck) mounts.
+  It also fulfils the `https://relay.sayagain.test` review-relay route.
 - `helpers.ts` — storage read/seed via the service worker, card + settings
-  seeding, `selectCaption` / `dragSelectCaption`.
-- `pages/*.html` — local YouTube-watch snapshots (see the fixtures table in
-  `COVERAGE.md`).
+  seeding, `selectCaption` / `dragSelectCaption`, `seedSignedIn`, the fake
+  backend's control API (`resetBackend` / `configureBackend` / `backendState`)
+  and the SPA-navigation drivers (`simulateYtNavigate` / `simulateUrlChangeOnly`).
+- `pages/*.html` — local YouTube snapshots: watch pages plus the home feed (see
+  the fixtures table in `COVERAGE.md`).
+- `fake-backend/server.mjs` — scripted API responses AND, since Epic 12, a real
+  **served page**: the review-player relay (`/review-player.html` +
+  `/review-player.js`). It is no longer only a JSON stub.
 - `*.spec.ts` — the tests, one file per area. The authoritative list of spec
   files and what each covers is the table in `COVERAGE.md` (kept in sync there,
   not here — the old sidebar/settings specs were retired under T-56).
+- `live/` — the deliberate opposite of everything above: the production build
+  against **real youtube.com**, run by hand. It exists because a snapshot has no
+  YouTube router, no embedded player and no ads, so a whole class of behaviour is
+  invisible here. Run it after touching navigation, seeking or the review player:
+  `pnpm --filter @say-again/extension e2e:live`. It is a separate runner (plain
+  `.mjs`, not `*.spec.ts`), so it never joins the run above. See
+  [`live/README.md`](./live/README.md) — especially its list of traps, each of
+  which produces a wrong result rather than an error.
 
 **→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
 mapped to the MVP story, plus the helper/fixture reference.
@@ -82,10 +115,17 @@ mapped to the MVP story, plus the helper/fixture reference.
   their failure means YouTube changed its markup, not that the build broke.
 - Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
 
-Coverage now spans Epics 1–7 client flows (capture/replay/hover, translation, the
-auth page, signed-in account + cloud settings, token refresh, cloud cards + sign-in
-merge + the free-limit backstop, upgrade/billing, the redesign CardsPanel/strip, and
-offline/session-lost signals) — see `COVERAGE.md` for the full per-spec map.
+Coverage now spans Epics 1–12 client flows. Epics 1–7: capture/replay/hover,
+translation, the auth page, signed-in account + cloud settings, token refresh, cloud
+cards + sign-in merge + the free-limit backstop, upgrade/billing, the redesign
+CardsPanel + rolling strip, and the offline/session-lost signals. Since then:
+**Epic 8** — solid subtitle plates, deck replay reopening the saved card as a prefilled
+replica, and the in-card sand karaoke; **Epic 9** — theme following YouTube light/dark
+and the dashboard deck on no-video pages; **Epic 10** — the mount-settle boundary and
+ad quiescence; **Epic 11** — genuine in-page SPA navigation (driven through YouTube's
+own `yt-navigate-finish` event, plus the URL watchdog fallback); **Epic 12** — the
+spaced-repetition review session, rating sync with last-write-wins, and the review
+card's own player over the relay. See `COVERAGE.md` for the full per-spec map.
 
 ## Known issue found here — RESOLVED (Story 6.1)
 

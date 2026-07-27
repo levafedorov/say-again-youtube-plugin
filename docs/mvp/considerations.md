@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-07-23 | **Status:** Approved
+**Updated:** 2026-07-25 | **Status:** Approved
 
 ---
 
@@ -62,12 +62,12 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **Full / target approach:** Migrate registered users to IndexedDB; define schema + migration.
 - **Revisit when:** Subscribed users accumulate large collections, or SRS state is added.
 
-### T-8 — No spaced repetition, statistics, export, library, transcript
+### T-8 — No review statistics, export, library page, transcript
 
-- **MVP choice:** No spaced repetition, statistics, export, library page, or transcript in MVP (SRS §1).
-- **What we give up:** The full review loop and management surfaces are absent.
-- **Full / target approach:** All of these, per `docs/target/` and the `temp/` notes (SRS algorithm, library page, cram mode).
-- **Revisit when:** After MVP validates the core capture + pay loop.
+- **MVP choice:** No review statistics, export, library page, or transcript in MVP (SRS §1). *(Spaced repetition **review** left this row on 2026-07-24 — it is in MVP scope as SRS §4.17 / Epic 12. The rest stays deferred.)*
+- **What we give up:** The user reviews but cannot see how they are doing over time, cannot take their collection elsewhere, and manages cards only through the panel.
+- **Full / target approach:** All of these, per `docs/target/` and the `temp/` notes (library page, cram mode).
+- **Revisit when:** After the review loop has run with real users for a few weeks.
 
 ### T-9 — Overlays inline, Reka UI for behavior only
 
@@ -82,6 +82,7 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **What we give up:** A reload pause and possible ad on cross-video replay.
 - **Full / target approach:** No clean fix from a content script (isTrusted gate); accepted.
 - **Revisit when:** YouTube exposes a usable client-side navigation API (unlikely).
+- **RESOLVED for the watch page — 2026-07-25 (Story 11.3, DD-23).** The "no clean fix" premise was **wrong**, and why it looked right for so long is worth recording: the earlier spike tested synthetic `popstate`/`pushState`, which YouTube's router genuinely does ignore. But the router does not listen to history at all — it listens for a **`yt-navigate` event carrying a navigation endpoint**, the same object its own thumbnails use. Verified live 2026-07-25, including **from an extension's isolated world**: the URL, the player and the page all change with no reload, and YouTube fires its usual `yt-navigate-start`/`finish` pair. No `isTrusted` gate is involved. Deck replay from a watch page is now in-page. The reload survives only where there is no player to navigate within (the dashboard deck) — there the timestamp rides on `?t=`, which only a real page load makes YouTube apply.
 
 ### T-11 — Sign out clears the local card cache
 
@@ -329,21 +330,21 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 
 ## Redesign-scope trade-offs (decided 2026-07-13)
 
-Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-50–T-53 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10).
+Deliberate cuts to the **UI/UX redesign** scope — the minimalist design captured in `docs/mvp/ux.md` + the `dd/minimal-design-*.html` mockups. Decided with Lev on 2026-07-13 while planning the redesign as an extension of the MVP stage (docs go into `docs/mvp/`, not a new `release/` stage). These items appear in the mockups (or are known future ideas) but are **out of this redesign pass**. T-52–T-53 are mirrored in `srs.md` §1 "Out of scope" (DOC_RULES rule 10); T-50/T-51 were closed by Epic 9 on 2026-07-23 and left that list.
 
-### T-50 — Dashboard is out of this pass
+### T-50 — Dashboard is out of this pass *(closed 2026-07-23 — built by Epic 9, Story 9.2)*
 
 - **Redesign choice:** The dashboard — an entry into the cards when no video is open (a tab at the edge of the YouTube home feed, `minimal-design-dashboard.html`) — is not built. The cards panel stays bound to the video watch page.
 - **What we give up:** The user cannot open their collection from the YouTube home feed — only while on a video page.
 - **Full / mockup approach:** A separate dashboard surface over the home feed + the "short counter" for large numbers (1.2k/15k), as in the mockup.
-- **Revisit when:** As a separate pass after the base redesign, or in the points-of-parity layer.
+- **Revisit when:** ~~As a separate pass after the base redesign, or in the points-of-parity layer.~~ **Closed:** shipped as SRS §4.14 / UX-DR-18 / DD-19 (Epic 9, Story 9.2) — with one refinement over the original row: the tab lives on **all** no-video `www.youtube.com` pages (home, search, channels, feeds), not the home feed alone.
 
-### T-51 — Light/dark theme is out of this pass
+### T-51 — Light/dark theme is out of this pass *(closed 2026-07-23 — built by Epic 9, Story 9.1)*
 
 - **Redesign choice:** The theme toggle for page-level surfaces (cards panel, dashboard, info, recommendations) from the mockups is not built. Everything over the dark video (player, subtitles, popup) is always dark anyway — that does not change.
 - **What we give up:** The plugin's page-level surfaces do not adapt to YouTube's light/dark theme — one fixed look.
 - **Full / mockup approach:** A full pass over all page-level screens with theme switching + a "theme" button, as marked in the mockup map (`docs/mvp/ux.md` §3).
-- **Revisit when:** The same later pass as the dashboard (T-50).
+- **Revisit when:** ~~The same later pass as the dashboard (T-50).~~ **Closed:** shipped as SRS §4.15 / UX-DR-17 / DD-18 (Epic 9, Story 9.1) — with one refinement over the mockups: no "theme" button of our own; the theme **follows YouTube's** automatically (Lev's decision, 2026-07-23). The over-video always-dark rule is unchanged; the settings window over the player stays dark, and switches theme only on the dashboard.
 
 ### T-52 — Microphone deferred
 
@@ -392,6 +393,79 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 - **What we give up:** The banner is a capture-time signal: until the user translates-and-fails there is no signal (just watching a video offline → no banner; settings are read-only in their own window meanwhile). An anonymous user never sees "Server problem" (a 503 for an anonymous user → no banner, only "Translation unavailable" on the card). The "session ended" notice fires on LIVE detection only: if the session dies with no open tabs, the next open shows the quiet sign-in prompt without the notice (`sessionLostPrompt` is not persisted). The flags reset on a session change and on the first successful translation.
 - **Full / target approach:** Persist `sessionLostPrompt`; optionally a single "offline" source derived from the real card-sync status instead of translation-as-proxy.
 - **Revisit when:** The quiet sign-in becomes a complaint, or a precise sync signal is needed.
+
+---
+
+## Epic 8 trade-offs (2026-07-23)
+
+### T-59 — Deck replay shows the stored translation even after a language change
+
+- **Choice:** Reopening a saved card from the deck (FR29, AC-76/AC-77) always shows the **stored** translation and never issues a translate request — even when the card's `translation_lang` differs from the user's *current* native language. Lev's explicit constraint: deck replay must not call the translate API; the translation the user saved is the translation they see.
+- **What we give up:** After switching the native language, replayed older cards show their translation in the previous language, with no mismatch indicator. Recovery is natural: re-capturing the phrase from the strip produces a fresh translation in the current language.
+- **Full / target approach:** Detect the mismatch and offer an explicit, user-triggered "retranslate" affordance on the reopened card (still no automatic call), served from the backend translation cache where possible.
+- **Revisit when:** Users report confusion after changing their native language, or a retranslate affordance is planned for the deck.
+
+---
+
+## Epic 10 trade-offs (2026-07-24)
+
+### T-60 — "YouTube settled" is a heuristic, not a guaranteed event
+
+- **Choice:** The mount-readiness boundary (DD-20) waits on **specific DOM signals** — the video player root on `/watch`, YouTube's rendered masthead on no-video pages — with `document.readyState = 'complete'` as a fallback and a hard 5-second timeout as the absolute backstop. There is no official "this surface's DOM is usable" event to key on, so we approximate it with the same markers our already-safe surfaces use.
+- **Narrowed by DD-22 (Epic 11):** YouTube *does* announce **navigation** (`yt-navigate-finish`), and the routing trigger now uses it — so the "no event to key on" limitation no longer applies to *when a navigation happened*. It still applies to **readiness**: the event fires before the new player DOM is necessarily usable, so the DOM-signal heuristic below stays exactly where it is. See T-61 for the new trade-off the event itself brings.
+- **What we give up:** On an unrecognized YouTube layout (an A/B experiment that renames or restructures these elements) the signal never fires, so the surface mounts only at the `readyState` fallback or the 5 s ceiling — i.e. it can appear later than ideal, or briefly over a page that has not visually settled. The extension still always appears (the timeout guarantees it), but the "no flicker" promise degrades to "no worse than mounting at page load" for that variant.
+- **Full / target approach:** Broaden the signal set as new layouts are observed (canary tests, DD-11), and/or add a short `requestAnimationFrame` "two frames painted" confirmation on top of the DOM signal. A `MutationObserver`-based settle detector was considered and rejected for now — harder to unit-test with fake timers, for no perceptible gain once a concrete DOM signal exists.
+- **Revisit when:** Canary/manual testing shows the tab or a surface flashing on a YouTube layout the signals don't recognize, or the 5 s backstop is ever actually hit on a normal connection.
+
+## Epic 12 trade-offs (2026-07-24)
+
+### T-62 — SM-2 with learning steps instead of FSRS
+
+- **Choice:** The MVP schedules with SM-2 plus Anki-style learning steps (1 min / 8 min / 1 day / 4 days on a new card), behind the swappable `Scheduler` interface (DD-25).
+- **What we give up:** SM-2 does not model per-user memory; its intervals are less accurate than FSRS, especially for a user whose retention differs from the average, and it cannot use review history it never stored.
+- **Full / target approach:** FSRS (stability / difficulty / retrievability) added as a second `Scheduler` implementation. The card fields are additive — SM-2 state is kept and extended, never dropped — so the migration is not destructive.
+- **Revisit when:** The review loop is validated and enough rating history exists to be worth fitting, or users report schedules that feel wrong.
+
+### T-63 — Session size only; no daily review limit, no per-day cap, no statistics
+
+- **Choice:** The start screen's stepper is pre-filled from a constant default (20 cards) rather than from a user setting. There is **no** "Daily review limit" settings row, no `profiles` column for it, and no per-day cap that ends a session early (target AC-42 is not implemented).
+- **What we give up:** A user who wants a standing daily dose has to set it every session, and a user who reviews in several sittings can exceed what a daily limit would have allowed.
+- **Full / target approach:** The target settings row "Daily review limit — 5–100 / Unlimited, default 20" (`target/srs.md` §4.10), a `profiles.daily_review_limit` column, and a per-day reviewed counter that closes the session at the cap (target AC-42), alongside the statistics surface (target AC-44…AC-47).
+- **Revisit when:** Statistics ship — the per-day counter is the same data, so building the cap before the counter would mean building it twice.
+
+### T-64 — First-sign-in bulk upload does not carry SRS state onto a pre-existing cloud card
+
+- **Choice:** `POST /cards/bulk` keeps its skip-on-conflict semantics. A card reviewed while anonymous, whose phrase/video/moment already exists in the cloud from another device, is skipped — its local schedule does not overwrite the cloud row's, and the local id it was rated under does not exist server-side, so its queued `review` op resolves to "zero rows, success" and is dropped.
+- **What we give up:** In that one crossing (reviewed offline while signed out **and** the same card already in the account from another device) the local schedule silently loses to the cloud one. Steady-state rating sync for signed-in users is unaffected — that path is exact last-write-wins (AC-94).
+- **Full / target approach:** `target/srs.md` §4.7's real merge — resolve the incoming card to the cloud row by natural key and apply the same last-write-wins comparison per field during the bulk upload.
+- **Revisit when:** Multi-device use becomes common, or a user reports a schedule reset after signing in.
+
+### T-65 — Review audio depends on a backend-served relay page
+
+- **Choice:** The review card's player is framed through a small relay page served from the backend's own https origin (DD-27). YouTube refuses to play its embed when the parent document is `youtube.com` itself or a `chrome-extension://` page — measured, with controls, in `docs/temp/review-embedded-player-feasibility.md` — so there is no configuration the extension can reach on its own.
+- **What we give up:** Playback in review now has a dependency the rest of the local-first design does not: if the backend is unreachable, every review card degrades to text-only (the same path as offline). It also adds one `postMessage` hop and a static asset the backend must keep serving and keep `frame-ancestors`-correct.
+- **Full / target approach:** The target-stage library page is itself an ordinary https page, so it hosts the player directly and the relay disappears there. If YouTube ever stops refusing the direct embed, the relay becomes removable — the re-check triggers are listed in the feasibility note.
+- **Revisit when:** The library page ships, or a canary test shows the direct embed working (or the relay failing).
+
+---
+
+### T-66 — Cards saved before the phrase end existed replay the whole caption line
+
+- **Choice:** The phrase's spoken end is now captured and stored on the card (`phrase_end_seconds`), so review plays the **saved phrase**. Cards saved *before* that field — and cards from line-level captions, where per-word timing does not exist — have no end and fall back to the shared captionless span, which plays the whole caption line the phrase sat in.
+- **What we give up:** For those cards the moment is longer than what the learner selected. It always plays and always stops; only the extent is wrong.
+- **Full / target approach:** Backfilling is impossible from stored data alone — the extent was only ever knowable while the source video's transcript was loaded. A future pass could re-derive it opportunistically when the learner happens to open that video again, or simply let the collection age out.
+- **Revisit when:** Enough of the collection predates the field that review feels loose, or a transcript-backed backfill becomes cheap for another reason.
+
+*(Recorded first as "the end is a fallback span" on 2026-07-24 and narrowed on 2026-07-25 after Lev reported in live review that the card replayed the entire line — the stored end is that row's "full approach", now shipped.)*
+
+## Epic 11 trade-offs (2026-07-24)
+
+### T-61 — Routing depends on an undocumented YouTube internal
+
+- **Choice:** The navigation trigger (DD-22) keys on `yt-navigate-finish`, an event YouTube's own router fires. It is not a documented or contractual API — it is an internal of a page we do not own, and YouTube may rename, restructure, or stop firing it at any time without notice. We accept that dependency because it is the only precise, once-per-real-navigation signal available, and because the failure is designed to be survivable rather than fatal: the URL poll stays permanently armed as a watchdog.
+- **What we give up:** If the event disappears, every navigation degrades to the watchdog path — up to ~3 seconds (1 s poll + 2 s grace) before the surface mounts, and the Epic 10 flicker class returns, because the poll again sees YouTube's same-video URL churn. The user still gets a working extension, just a slower and slightly jumpier one. Nothing tells *us* it happened except a single `console.warn` in the user's own browser console — which almost no user will ever look at (the same detection hole as T-18).
+- **Full / target approach:** A daily canary test against live YouTube (DD-11) that fails loudly when a real navigation stops firing the event, so we learn before users do. Deferred as `DW` rather than built with Epic 11 precisely because the watchdog makes the failure non-breaking; the canary buys earlier warning, not correctness.
+- **Revisit when:** The watchdog warning is ever actually reported from the field, or the canary infrastructure (DD-11) gets built for any other reason — at which point this test is the cheapest one to add.
 
 ---
 

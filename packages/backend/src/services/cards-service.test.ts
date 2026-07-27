@@ -47,6 +47,7 @@ function makeRepo(overrides: Partial<CardsRepository> = {}): CardsRepository {
     // not present) so the pre-4.2 tests below exercise the create path unchanged.
     countByUser: vi.fn(async () => 0),
     existsForUser: vi.fn(async () => false),
+    applyReview: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -325,6 +326,158 @@ describe('CardsService.delete', () => {
     })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
     await expect(service.delete('user-123', 'card-id-abc')).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Epic 12 (DD-26, FR40): review() — rating an existing card is not a save.
+// ---------------------------------------------------------------------------
+
+const REVIEW_STATE = {
+  srs_due_at: '2026-08-01T00:00:00.000Z',
+  srs_interval_days: 4,
+  srs_ease: 2.5,
+  srs_reps: 1,
+  srs_reviewed_at: '2026-07-25T12:00:00.000Z',
+}
+
+describe('CardsService.review (Epic 12)', () => {
+  it('records the rating for the calling user', async () => {
+    const repo = makeRepo()
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    await service.review('user-1', 'card-1', REVIEW_STATE)
+    expect(repo.applyReview).toHaveBeenCalledWith('user-1', 'card-1', REVIEW_STATE)
+  })
+
+  it('never runs the card-limit precheck — a full free account can still review', async () => {
+    const profiles = makeProfilesService(100)
+    const repo = makeRepo({ countByUser: vi.fn(async () => 100) })
+    const service = createCardsService({ repository: repo, profilesService: profiles })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).resolves.toBeUndefined()
+    expect(repo.countByUser).not.toHaveBeenCalled()
+  })
+
+  it('maps a store failure to service_unavailable', async () => {
+    const repo = makeRepo({
+      applyReview: vi.fn(async () => {
+        throw new Error('pg down')
+      }),
+    })
+    const service = createCardsService({
+      repository: repo,
+      profilesService: makeProfilesService(),
+      logger: { error: vi.fn() },
+    })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+
+  it('treats "no such card" as success — a deleted card must not wedge the outbox', async () => {
+    // The repository's conditional UPDATE simply affects zero rows; it does not throw.
+    const repo = makeRepo({ applyReview: vi.fn(async () => {}) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    await expect(service.review('user-1', 'missing', REVIEW_STATE)).resolves.toBeUndefined()
+  })
+
+  it('treats a LOST last-write-wins comparison as success too (older rating, zero rows)', async () => {
+    // An older rating matches no row for exactly the same reason a deleted card does —
+    // the database predicate excludes it. Both are resolved outcomes, not failures, so
+    // the operation leaves the client's outbox instead of being retried forever.
+    const repo = makeRepo({ applyReview: vi.fn(async () => {}) })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
+    const olderRating = { ...REVIEW_STATE, srs_reviewed_at: '2020-01-01T00:00:00.000Z' }
+    await expect(service.review('user-1', 'card-1', olderRating)).resolves.toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// review(): a value the store cannot accept is the CLIENT's error (400), never a
+// retryable outage (503). Reported in review 2026-07-26: the extension retries a 503
+// forever, and runSyncPass only hydrates once the outbox is FULLY drained — so one
+// permanently-failing rating used to stall that account's entire down-sync silently.
+// The codes below are real Postgres SQLSTATEs; PostgREST passes them through verbatim.
+// ---------------------------------------------------------------------------
+
+describe('CardsService.review — unstorable values are 400, outages are 503', () => {
+  function reviewingService(thrown: unknown) {
+    const repo = makeRepo({
+      applyReview: vi.fn(async () => {
+        throw thrown
+      }),
+    })
+    const service = createCardsService({
+      repository: repo,
+      profilesService: makeProfilesService(),
+      logger: { error: vi.fn() },
+    })
+    return { repo, service }
+  }
+
+  it('an unreadable rating timestamp → validation_failed (400), not a retry-forever 503', async () => {
+    // 22007 = invalid_datetime_format. The shared schema validates that the field is a
+    // string; it cannot validate that Postgres can read it as an instant.
+    const { service } = reviewingService({
+      code: '22007',
+      message: 'invalid input syntax for type timestamp with time zone: "yesterday-ish"',
+    })
+    await expect(
+      service.review('user-1', 'card-1', { ...REVIEW_STATE, srs_reviewed_at: 'yesterday-ish' }),
+    ).rejects.toMatchObject({ code: 'validation_failed' })
+  })
+
+  it('an unreadable due date → validation_failed (400) as well', async () => {
+    const { service } = reviewingService({ code: '22007', message: 'invalid input syntax' })
+    await expect(
+      service.review('user-1', 'card-1', { ...REVIEW_STATE, srs_due_at: 'not-a-date' }),
+    ).rejects.toMatchObject({ code: 'validation_failed' })
+  })
+
+  it('a repetition count outside the column range → validation_failed (400)', async () => {
+    // 22003 = numeric_value_out_of_range (srs_reps is a plain integer column).
+    const { service } = reviewingService({ code: '22003', message: 'integer out of range' })
+    await expect(
+      service.review('user-1', 'card-1', { ...REVIEW_STATE, srs_reps: 1e18 }),
+    ).rejects.toMatchObject({ code: 'validation_failed' })
+  })
+
+  it('a card id that is not a uuid → validation_failed (400)', async () => {
+    // 22P02 = invalid_text_representation. The id comes from the URL, which no body
+    // schema ever sees.
+    const { service } = reviewingService({
+      code: '22P02',
+      message: 'invalid input syntax for type uuid: "../../etc"',
+    })
+    await expect(service.review('user-1', '../../etc', REVIEW_STATE)).rejects.toMatchObject({
+      code: 'validation_failed',
+    })
+  })
+
+  it('a genuine store outage still maps to service_unavailable (503) so the client retries', async () => {
+    // 08006 = connection_failure: transient, and retrying IS the right behaviour here.
+    const { service } = reviewingService({ code: '08006', message: 'connection failure' })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+
+  it('an error with no SQLSTATE at all stays a 503 (unknown = assume transient)', async () => {
+    const { service } = reviewingService(new Error('socket hang up'))
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
+      code: 'service_unavailable',
+    })
+  })
+
+  it('a missing database function (migration 009 not yet applied) stays a 503 — it self-heals', async () => {
+    // PGRST202 is PostgREST's "function not found in the schema cache". Retrying is
+    // correct: once the migration lands, the queued ratings flush on the next pass.
+    const { service } = reviewingService({
+      code: 'PGRST202',
+      message: 'Could not find the function public.apply_card_review',
+    })
+    await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
   })

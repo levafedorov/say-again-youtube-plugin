@@ -30,11 +30,11 @@ This document provides the complete epic and story breakdown for Say Again Youtu
 
 Per DEV_RULES §2, this document **defines no requirements — it cites them**. Definition sites:
 
-- **FR1–FR28** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
+- **FR1–FR30** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
 - **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
 - **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
-- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-13** (redesign) — `docs/mvp/ux.md`.
+- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-22** (redesign) — `docs/mvp/ux.md`.
 - **UN-xx** (user needs) — `docs/mvp/urs.md`.
 - **DD-xx** (design decisions) — `docs/mvp/dd.md`.
 - **T-xx** (trade-offs/deferrals) — `docs/mvp/considerations.md`.
@@ -69,6 +69,8 @@ FR25: Epic 4 — Stripe Customer Portal for managing/cancelling the subscription
 FR26: Epic 4 — subscription ends → free tier; cards stay visible, new saves blocked
 FR27: Epic 1 (hover-to-pause, local) + Epic 2 (native language picker + settings panel) + Epic 3 (cloud sync via /profile)
 FR28: Epic 2 — first-run prompt: pick the translation language before the first translation
+FR29: Epic 8 — deck replay reopens the capture popup as a prefilled card replica (same and cross video, no translate call)
+FR30: Epic 8 — in-card per-word karaoke during capture-popup fragment replay/loop
 
 ---
 
@@ -92,9 +94,9 @@ Source of truth: SRS §4.1/§4.1a/§4.3/§4.8/§4.10/§4.12/§4.13 and §6 (AC-4
 
 **Defined in `docs/mvp/srs.md` §6.** The redesign changed AC-15 (three-place limit display), AC-37 (settings host), AC-48 (first-run language window) and added AC-63…AC-74.
 
-### Redesign deferrals (stay OUT — considerations T-50…T-53)
+### Redesign deferrals (stay OUT — considerations T-52…T-53)
 
-Defined in `docs/mvp/considerations.md`: T-50 (dashboard / no-video entry), T-51 (light/dark theme for page-level surfaces), T-52 (microphone / speak-aloud practice — the mockup's voice button is omitted from the pills), T-53 (automatic looping / timing calibration — Loop ships as a plain button).
+Defined in `docs/mvp/considerations.md`: T-52 (microphone / speak-aloud practice — the mockup's voice button is omitted from the pills), T-53 (automatic looping / timing calibration — Loop ships as a plain button). *(T-50 (dashboard) and T-51 (theme) were closed 2026-07-23 and became Epic 9.)*
 
 ### Redesign requirement → epic coverage
 
@@ -142,6 +144,28 @@ The over-video informational and onboarding surfaces plus the restyled standalon
 ### Epic 7: Rolling Subtitles, Karaoke & Capture-from-Strip
 The plugin's own rolling subtitle strip replaces the native caption line — current line sharp, neighbors dimmed, per-word karaoke following the audio, scroll-back history with a "back to now" control, and capture directly from the strip — all on the mandatory 3-layer fallback floor that is never worse than native, rendered in our own overlay under the masthead without injecting into the player DOM.
 **Requirements covered:** UX-DR-03 (white pill), UX-DR-11 (warm-sand), UX-DR-13; DD-16; SRS §4.13; AC-01 (strip), AC-73, AC-74; UN-59.
+
+### Epic 8: Strip Legibility & Deck Replay Deepening
+Post-redesign polish that deepens the practice loop: the strip's history/upcoming lines become fully legible over bright video (solid black plates, text-only dimming), playing a saved card from the deck reopens the capture popup as a prefilled replica of that card at its moment — same and cross video, without a new translate call — and the in-card phrase gains the same warm-sand karaoke speak-along cue during loop/replay.
+**Requirements covered:** UX-DR-14, UX-DR-15, UX-DR-16; FR29, FR30; DD-17; SRS §4.2, §4.13; AC-75, AC-76, AC-77, AC-78; T-59; UN-06, UN-58, UN-59.
+
+### Epic 9: Theme Following & Dashboard
+The extension's page-level surfaces automatically match YouTube's light/dark theme (no toggle of our own), and the cards collection becomes reachable from YouTube pages with no video open — a right-edge tab with a compact count slides the cards panel in over the home feed, search, or a channel page.
+**Requirements covered:** UN-60, UN-61; UX-DR-17, UX-DR-18; DD-18, DD-19; SRS §4.14, §4.15; AC-79, AC-80, AC-81, AC-82, AC-83.
+*(Numbered Epic 9 — this theme + dashboard track was originally drafted as Epic 8, renumbered when the parallel subtitle-polish track claimed Epic 8 the same week.)*
+
+### Epic 10: Quiet Load & Ad Quiescence
+The extension stops fighting YouTube's own timing: its surfaces appear only after YouTube's UI for the page has settled (no early flash-in, no blink on navigation, no stuck "no subtitles" notice), and while an ad is playing all subtitle interaction is disabled (native captions are not selectable, the capture popup can't open from them, hover-to-pause doesn't hold, and same-video card replay waits for the ad to end).
+**Requirements covered:** UN-62, UN-63; UX-DR-19, UX-DR-20; DD-20, DD-21; SRS §4.16; FR31, FR32; AC-84, AC-85, AC-86, AC-87, AC-88; T-60. Extends DD-17 (ad/hydration resilience) from the single deck-replay case to a general boundary.
+
+### Epic 11: Native SPA Navigation Trigger with Poll Fallback
+In-page navigation is routed from YouTube's own `yt-navigate-finish` announcement instead of being inferred from a once-a-second URL poll, behind a navigation-source seam, with the poll kept armed as a watchdog. Cross-video deck replay from a watch page becomes a real in-page navigation that lands on the card's moment.
+**Requirements covered:** UN-62; DD-22, DD-23; SRS §4.2, §4.16; FR33, FR34; AC-77, AC-89, AC-90; T-10, T-61.
+
+### Epic 12: Spaced Repetition Review
+The saved cards become a learning loop. Every card carries its own review schedule, and a session launched from the cards panel plays each card's moment, asks the learner to recall it, and reschedules it from their answer. Scope is the **session only** — statistics, export and the library page stay deferred (T-8, T-63). The scheduling algorithm is SM-2 behind a swappable interface (DD-25, T-62) so FSRS can replace it later without a destructive migration.
+**Requirements covered:** UN-10, UN-23, UN-25, UN-64; UX-DR-21, UX-DR-22; DD-24, DD-25, DD-26, DD-27; SRS §4.17; FR35, FR36, FR37, FR38, FR39, FR40; NFR20; A-19, A-20, A-21; AC-16, AC-17, AC-18, AC-41, AC-43, AC-91, AC-92, AC-93, AC-94, AC-95, AC-96; T-62, T-63, T-64, T-65; CON-05.
+
 
 ---
 
@@ -1365,3 +1389,497 @@ So that the strip is a first-class capture surface.
 
 **Given** the mockup's voice/microphone button,
 **Then** it is **omitted** from the pills (T-52).
+
+---
+
+## Epic 8: Strip Legibility & Deck Replay Deepening
+
+Post-redesign polish that deepens the practice loop. The strip's history/upcoming lines become fully legible over bright video (solid black plates, text-only dimming — UX-DR-14, AC-75). Playing a saved card from the deck reopens the capture popup as a prefilled replica of that card at its moment — same and cross video, with the stored translation and no new translate call (FR29, UX-DR-15, DD-17, T-59, AC-76/AC-77). And the in-card phrase gains the same warm-sand karaoke speak-along cue during loop/replay (FR30, UX-DR-16, AC-78).
+
+### Story 8.1: Solid Subtitle Plates
+
+As a language learner,
+I want the history and upcoming subtitle lines to sit on solid black plates,
+So that the strip stays readable over bright video scenes.
+
+**Acceptance Criteria:**
+
+**Given** the rolling strip with a live transcript,
+**When** I look at a non-current (history/upcoming) line,
+**Then** it sits on a **fully opaque black plate** — no element-level transparency — while the text alone dims with distance on the existing curve, and the current line remains visually distinct (AC-75, UX-DR-14).
+
+**Given** the strip's existing interactions,
+**When** I use karaoke, drag-selection, line click/seek, wheel history scroll, hover-to-pause, and "back to now",
+**Then** they all behave exactly as before (regression: AC-73, AC-74 stay intact).
+
+---
+
+### Story 8.2: Deck Replay Opens the Card Replica
+
+As a language learner,
+I want playing a saved card to bring back the full capture card at its moment,
+So that I can re-practice a phrase with its translation without re-capturing or re-translating it.
+
+**Acceptance Criteria:**
+
+**Given** a saved card from the video I am watching,
+**When** I click it in the cards panel,
+**Then** the fragment replays once **and** the capture popup opens prefilled with the card's phrase and stored translation in the saved (green-check) state, with **no translate request** (AC-76, FR29, UX-DR-15).
+
+**Given** a saved card from a different video,
+**When** I click it in the cards panel,
+**Then** the page navigates to that video at the card's moment and, after load, the same prefilled popup opens automatically and the fragment plays once, with **no translate request**; the handoff is **one-shot** — a subsequent plain reload does not reopen the card (AC-77, DD-17).
+
+**Given** the reopened card replica,
+**When** I use Play again / Loop / Close / Esc,
+**Then** all normal capture-popup rules apply, and Save shows the already-saved state so no duplicate card can be created (UX-DR-15).
+
+**Given** a card whose stored translation is still pending (null),
+**When** its replica opens,
+**Then** the normal translate flow runs instead (spinner → text / error) (FR29 edge; §4.6 pending path).
+
+**Given** a card whose stored `translation_lang` differs from my current native language,
+**When** its replica opens,
+**Then** the stored translation is shown as-is with no API call (T-59).
+
+---
+
+### Story 8.3: In-Card Sand Karaoke During Loop/Replay
+
+As a language learner,
+I want the phrase inside the capture card to light up word-by-word while the fragment plays,
+So that I know exactly what to speak along, like in the subtitles.
+
+**Acceptance Criteria:**
+
+**Given** an open capture popup on a per-word (ASR) transcript,
+**When** Play again or Loop runs,
+**Then** the word being spoken is highlighted inside the popup with the **warm-sand karaoke pill** (UX-DR-11 colors), advancing word-by-word (AC-78, FR30, UX-DR-16).
+
+**Given** the loop's silent gap (the shadowing beat),
+**When** the fragment is not audibly playing but the loop is still running,
+**Then** the highlight rests on the phrase's last word; when fragment playback is not active at all — including after a replay's end-of-fragment pause — no highlight is shown (AC-78).
+
+**Given** a line-level transcript, an unmatched phrase, or display words that cannot be paired one-to-one with timed words,
+**When** the popup is open,
+**Then** the plain phrase is shown with no highlight — a misaligned highlight is never shown (AC-78 degrade).
+
+**Given** a deck-replica card (Story 8.2) opened before the destination video's transcript has arrived,
+**When** the per-word transcript becomes available,
+**Then** the in-card karaoke starts working automatically; until then the card degrades gracefully (plain phrase).
+
+---
+
+## Epic 9: Theme Following & Dashboard
+
+The extension's page-level surfaces automatically match YouTube's light/dark theme, and the cards collection becomes reachable from YouTube pages with no video open. Closes redesign deferrals T-50/T-51 (considerations.md, closed 2026-07-23).
+
+> No backend, data-model, or sync changes. Story 9.1 is styles + one observer composable; Story 9.2 adds a second thin content-script surface reusing the existing presentational CardsPanel. 9.2 builds on 9.1 (dashboard surfaces are born themed), so the stories are serialized.
+
+### Story 9.1: Theme Follows YouTube
+
+As a language learner,
+I want the extension's page-level surfaces to match the light/dark theme I use on YouTube,
+So that the plugin looks native instead of clashing with the page.
+
+**Acceptance Criteria:**
+
+**Given** YouTube in light mode (no `dark` attribute on the page root),
+**When** I open the cards panel,
+**Then** it renders in the light palette (per the `fullpage-mockup`/`dashboard` mockup light values) with the accent unchanged (AC-79).
+
+**Given** YouTube in dark mode,
+**When** I open the cards panel,
+**Then** it renders in the dark palette exactly as before this story — no visual regression.
+
+**Given** the cards panel (or settings on the dashboard) is open,
+**When** I flip YouTube's theme in YouTube's own menu,
+**Then** the open surface re-colors live — no remount, reload, or flicker of the wrong theme on first paint (AC-79).
+
+**Given** the over-video surfaces (rolling strip, capture popup, control-bar pills/Cards button, in-player deck, player banner, first-capture hint, first-run language window, settings window on a watch page) and the auth/upgrade tab pages,
+**When** YouTube is in light mode,
+**Then** they stay dark (AC-80).
+
+**Given** the extension's stylesheets,
+**Then** all theme-dependent colors are defined once in a shared token block (`--sa-*`, DD-18) and components consume only tokens — no per-component palette duplication remains in the themed surfaces.
+
+**Given** the extension's settings storage,
+**Then** no theme preference is stored anywhere — the theme is derived from YouTube's page state alone (DD-18).
+
+---
+
+### Story 9.2: Dashboard — Cards Deck from No-Video Pages
+
+As a language learner,
+I want a visible way into my saved cards on YouTube pages where no video is open,
+So that I can review my collection without first opening some video.
+
+**Acceptance Criteria:**
+
+**Given** a `www.youtube.com` page without a watch player (home feed, search results, a channel page),
+**When** the content script mounts,
+**Then** a right-edge tab appears at mid-height — cards icon + compact count, accent-blue in both themes, present even at 0 cards (no number rendered at 0) (AC-81).
+
+**Given** a watch page, a Shorts page, an embed, or a non-`www` YouTube subdomain,
+**Then** no dashboard tab appears (the watch page keeps its control-bar Cards button; the others get nothing) (AC-81, DD-19).
+
+**Given** the saved-card count,
+**Then** the tab shows it compactly — exact below 1 000, `1.2k` for 1 000–9 999, `15k` for 10 000–999 999, `1.2m` from 1 000 000 — while the panel and the control-bar badge keep the full number (AC-82).
+
+**Given** the tab,
+**When** I click it,
+**Then** the cards panel slides in from the page's right edge over the feed — the same panel as the watch page, minus the "Current video only" filter — and closes from its X (or the tab) (AC-83).
+
+**Given** the panel is open on the dashboard,
+**When** I click a saved card,
+**Then** the browser navigates to that card's video at its timestamp and plays it (existing cross-video `navigateTo` path) (AC-83).
+
+**Given** the panel header's gear,
+**When** I click it on a dashboard page,
+**Then** the settings window opens centered over the page, fully functional without a player, themed per YouTube (AC-83, AC-79).
+
+**Given** the dashboard panel's open state,
+**When** I reload or navigate among no-video pages,
+**Then** the open/closed state persists (its own device-local key, independent of the watch-page panel state) (AC-83, DD-19).
+
+**Given** account actions in the panel (sign in, Go Pro, manage subscription, sign out),
+**When** used from the dashboard,
+**Then** they behave exactly as on the watch page — same flows, same failure notices.
+
+---
+
+## Epic 10: Quiet Load & Ad Quiescence
+
+The extension's own surfaces appear only after YouTube's UI for the page has settled, and while an ad plays all subtitle interaction is disabled. Generalizes the ad/hydration resilience DD-17 introduced for the single deck-replay case into a shared mount-readiness boundary (DD-20) and an ad-quiescence boundary for the capture pipeline (DD-21).
+
+> No backend, data-model, or sync changes. Story 10.1 adds the readiness boundary and fixes two concrete flickers; Story 10.2 adds the ad-quiescence guards to the native-caption capture pipeline. 10.2 branches off 10.1 (they touch nearby seams in `App.vue` and the adapter), so the stories are serialized.
+
+### Story 10.1: YouTube-Settled Mount Boundary
+
+As a language learner,
+I want the extension's on-screen parts to appear only after YouTube's page has loaded and settled,
+So that the plugin feels like part of the page instead of flashing in early and then jumping or disappearing.
+
+**Acceptance Criteria:**
+
+**Given** a `/watch` page whose video player has not yet appeared,
+**When** the content script runs,
+**Then** no SayAgain surface is attached to the page until the player root appears (or the readyState/timeout backstop), so nothing flashes in before the player (AC-84, DD-20).
+
+**Given** a no-video `www.youtube.com` page whose masthead has not yet rendered,
+**When** the content script runs,
+**Then** the dashboard tab is not attached until YouTube's masthead is rendered with content (or the backstop), and it appears within 5 seconds regardless (AC-84, DD-20).
+
+**Given** a watch page that mounts with no player present,
+**When** ~4 seconds pass with still no player,
+**Then** "Subtitles not detected." is shown — and if a player appears afterward the notice clears itself; it never sticks for the session (AC-85, DD-20).
+
+**Given** I move between two no-video pages (home → search → a channel),
+**When** each navigation happens,
+**Then** the right-edge dashboard tab stays mounted the whole time (no teardown, no blink); a watch page whose URL only churns during hydration (same `?v=`) also keeps its app mounted (no deck-replica flicker), and only a navigation to a **different** video does the full per-video remount (AC-86, DD-20, DD-19).
+
+**Given** an unrecognized YouTube layout where neither signal ever appears,
+**Then** the UI still mounts at `document.readyState = 'complete'` or the 5-second hard ceiling — the extension never fails to appear (AC-84, T-60, NFR11).
+
+### Story 10.2: No Subtitle Interaction During Ads
+
+As a language learner,
+I want the extension to leave the subtitles alone while an ad is playing,
+So that I never capture ad wording or fight the ad.
+
+**Acceptance Criteria:**
+
+**Given** an ad is playing,
+**When** I move the cursor over the subtitle area and try to drag-select,
+**Then** the text is not selectable (no text cursor) and no capture popup opens; when the ad ends, selection and capture work normally again (AC-87, DD-21).
+
+**Given** an ad is playing and hover-to-pause is enabled,
+**When** I hover over the subtitle area,
+**Then** the ad is not held paused (AC-87, DD-21).
+
+**Given** a capture popup I opened from real content just before a mid-roll ad begins,
+**When** the ad starts,
+**Then** the popup stays open — my in-progress work is not torn away (AC-87, DD-21).
+
+**Given** an ad is playing on the currently-open video,
+**When** I press Play on a saved card for that same video,
+**Then** the seek is deferred until the ad ends and then the fragment plays; cross-video card play is unaffected (it already lands after any pre-roll, AC-77) (AC-88, DD-21, DD-17).
+
+**Given** an ad is playing,
+**When** I open the Cards button / cards panel,
+**Then** they remain usable for viewing saved cards — only interaction with the player and its subtitles is suppressed (AC-87, DD-21).
+
+### Story 10.3: Same-Video Hydration Churn Does Not Rebuild the App
+
+As a language learner,
+I want the extension to stop flickering when a video finishes loading,
+So that a card opened from the deck on the new video appears once and stays, instead of blinking out and back in.
+
+> Follow-up completing the DD-20 boundary for watch pages — no new spec ids; it revises the watch clause of AC-86 and DD-20. While YouTube hydrates a watch page it churns the URL several times on the SAME video; rebuilding the whole app on each churn made the auto-opened deck replica (DD-17) flicker out/in/out. The mount now skips the rebuild when `?v=` is unchanged.
+
+**Acceptance Criteria:**
+
+**Given** I open a saved card from the deck for a different video, so the page fully reloads onto that video and the replica opens,
+**When** YouTube churns the watch URL while hydrating (same `?v=`, e.g. dropping `?t=` / adding tracking params) — and even if a mid-roll ad starts,
+**Then** the app is not rebuilt: the replica stays visible the whole time (no out/in/out flicker) and the shadow host is the same element (AC-86, DD-20, DD-17).
+
+**Given** I navigate to a genuinely different video (`?v=` changes),
+**Then** the full per-video remount still happens (the stores reset) exactly as before (AC-86, DD-19).
+
+## Epic 11: Native SPA Navigation Trigger with Poll Fallback
+
+**Goal:** Route in-page navigation from YouTube's own `yt-navigate-finish` event instead of
+inferring it from a once-a-second URL poll, behind a navigation-source seam — and keep the
+poll permanently armed as a watchdog so navigation still works if that event ever disappears.
+
+**Why now:** the poll was never a navigation signal, only a proxy for one. It fires on every
+cosmetic URL rewrite YouTube performs while hydrating a watch page and is up to a second late,
+which is the root cause the Epic 10 guards (dashboard→dashboard, same-`?v=`) were built to
+paper over. A spike on live YouTube (2026-07-24) confirmed the event is catchable from the
+isolated world, fires exactly once per real navigation, and is silent on churn. It also makes
+SPA navigation deterministically drivable in e2e for the first time, which closes the
+"not automatable" gap on AC-86.
+
+**Spec ids:** new FR33, FR34, AC-89, AC-90, DD-22, DD-23, T-61; revised UN-62, SRS §4.2, §4.16,
+DD-11/DD-17/DD-19/DD-20, and T-10 (revised — resolved for the watch page by DD-23); reuses AC-77.
+No backend, storage, schema, or manifest change. Canary coverage of the event itself is
+deliberately deferred (DW-58).
+
+### Story 11.1: Navigation Trigger Seam — Native Event with Watchdog Fallback
+
+As a language learner,
+I want the extension to notice instantly and exactly once when I switch to another video,
+So that it never lags behind the page and never flickers while a page finishes loading.
+
+**Acceptance Criteria:**
+
+**Given** I click a recommendation and YouTube switches video without reloading the page,
+**When** YouTube announces the finished navigation,
+**Then** the extension re-mounts for the new video once, right away — and the URL watchdog
+noticing the same change a moment later does nothing (AC-89, DD-22).
+
+**Given** YouTube is still hydrating a watch page and keeps rewriting the URL on the SAME video,
+**When** those rewrites happen,
+**Then** nothing is torn down or rebuilt: YouTube announces no navigation, and the same-`?v=`
+guard absorbs whatever the watchdog reports (AC-86, AC-89, DD-22).
+
+**Given** a build of YouTube that no longer fires the navigation announcement,
+**When** I navigate between pages,
+**Then** the extension still follows me — the destination surface mounts within about three
+seconds — and one warning line is written to the browser console (AC-89, DD-22, T-61).
+
+**Given** any of the above,
+**When** the extension decides to mount,
+**Then** the readiness gate still applies (AC-84) and a different video still does the full
+per-video remount that resets the stores (AC-86, DD-19, DD-20).
+
+### Story 11.2: Synthetic SPA Navigation in E2E; Coverage Truth Restored
+
+As the team,
+We want automated tests to drive real in-page navigation,
+So that the no-blink and no-remount promises are proven by CI instead of by hand.
+
+**Acceptance Criteria:**
+
+**Given** the e2e harness,
+**When** a spec simulates a YouTube in-page navigation (URL change + the navigation event),
+**Then** the extension re-mounts for the new video with no page load, and the deck tab survives
+a no-video → no-video navigation without blinking (AC-86, AC-89) — the case previously recorded
+as impossible to automate.
+
+**Given** a simulated navigation where the event is deliberately NOT fired,
+**When** only the URL changes,
+**Then** the destination still mounts through the watchdog, proving the fallback path in CI
+(AC-89, DD-22).
+
+### Story 11.3: Cross-Video Deck Replay Navigates In-Page
+
+As a language learner,
+I want playing a card for another video to take me straight there,
+So that jumping to a saved moment feels like moving inside YouTube instead of restarting the page.
+
+> Reported by Lev while reviewing Epic 11: deck navigation still refreshed the page.
+> That was by design (T-10) — Epic 11 changed how the extension NOTICES navigation, not
+> how it TRIGGERS one. Re-testing the premise on live YouTube showed T-10 was wrong: its
+> "isTrusted gate" conclusion came from synthetic history calls, but YouTube's router
+> listens for a `yt-navigate` event, which an isolated-world content script CAN send.
+
+**Acceptance Criteria:**
+
+**Given** I am watching a video and press Play on a saved card for a different video,
+**When** the jump happens,
+**Then** the page does not reload — no white flash, no cold start — and the card reopens
+at its moment on the destination, exactly as before (AC-90, AC-77, DD-23).
+
+**Given** YouTube's router does not accept the navigation request,
+**When** I press Play on that card,
+**Then** the previous full page load happens instead and I still arrive at the right
+moment (AC-90, DD-23).
+
+**Given** I press Play on a card from a page with no video open (the dashboard deck),
+**Then** the destination page is loaded normally, because only a real page load makes
+YouTube apply the saved moment from the address (AC-90, AC-83, DD-23).
+
+### Story 11.4: The Deck Jump Begins At The Saved Moment
+
+As a language learner,
+I want the destination video to start at my saved moment,
+So that a deck jump lands me where I saved instead of showing me the opening first.
+
+> Reported by Lev after Story 11.3: "когда я нажимаю на карточку в колоде... видео
+> начинает играть с самого начала а потом переносит меня на место сохранения." Removing
+> the reload exposed this: YouTube starts every video at 0, and the DD-17 opener only
+> places the position once the whole page has settled.
+
+**Acceptance Criteria:**
+
+**Given** I press Play on a saved card for another video from a watch page,
+**When** the destination appears,
+**Then** it begins at my saved moment — I do not watch its opening and get pulled
+forward afterwards (AC-90, DD-23).
+
+**Given** the destination shows a pre-roll ad first,
+**When** the ad plays,
+**Then** the ad is neither scrubbed nor interrupted, and the video still begins at my
+moment once the ad ends (AC-90, AC-87, DD-21).
+
+**Given** the destination is already playing past its opening — because I started
+watching, or the moment was already placed,
+**Then** the position is left alone: nothing yanks playback out from under me (AC-90).
+---
+
+## Epic 12: Spaced Repetition Review
+
+> Adds the first new columns to `cards` since Epic 3 and the first **conditional** cloud write (DD-26).
+> Story 12.1 lands the contract, the algorithm and the storage/DB shape with no UI; 12.2 (the session,
+> over the local cards) and 12.3 (rating sync + conflict resolution) both branch off it and run **in
+> parallel** on disjoint surfaces; 12.4 adds the embedded player last. The player design is settled by
+> `docs/temp/review-embedded-player-feasibility.md`: YouTube refuses its embed when the parent document
+> is youtube.com itself or a `chrome-extension://` page, so the card frames a **backend-served relay
+> page** (DD-27). Story 12.2 is deliberately built to work with no player at all, so the fallback —
+> text-only cards — costs nothing but reach.
+
+**Spec ids:** new UN-64, SRS §4.17, FR35, FR36, FR37, FR38, FR39, FR40, NFR20, A-19, A-20, A-21,
+AC-91, AC-92, AC-93, AC-94, AC-95, AC-96, DD-24, DD-25, DD-26, DD-27, UX-DR-21, UX-DR-22, T-62,
+T-63, T-64, T-65; revised UN-10, UN-23, UN-25, AC-16, AC-17, AC-18, AC-41, AC-43; constrained by
+CON-05. Adds the first new `cards` columns since Epic 3 and the first conditional cloud write.
+
+### Story 12.1: Card SRS State & the Swappable Scheduler
+
+As a language learner,
+I want every card I save to carry its own review schedule,
+So that the extension knows what to show me and when, on this device and in my account.
+
+**Acceptance Criteria:**
+
+**Given** a card saved by the current build,
+**When** it is written to local storage and uploaded,
+**Then** it carries `srs_due_at` (= its save moment), `srs_interval_days = 0`, `srs_ease = 2.5`, `srs_reps = 0` and `srs_reviewed_at = null`, in local storage and in the `cards` table alike (FR35, DD-24, A-20).
+
+**Given** an extension that already holds cards from an earlier version,
+**When** it updates and reads the card list for the first time,
+**Then** the storage migration (v1 to v2) fills the five fields on every existing card without losing any other field, and every one of those cards is due immediately (FR35, NFR12).
+
+**Given** a card and one of the four ratings,
+**When** the scheduler is asked for the next state,
+**Then** Again brings the card back within the same session and lowers the easiness factor; Hard grows the interval slowly; Good grows it as scheduled; Easy grows it faster than scheduled; the easiness factor never leaves the 1.3 to 2.5 range; and every rating writes a new due moment (AC-17, DD-25).
+
+**Given** the review UI needs the four button captions,
+**When** it asks the scheduler for a preview,
+**Then** it receives the four resulting intervals and never computes a scheduling rule itself (A-19, DD-25).
+
+**Given** a client built before this story,
+**When** it posts a card with no SRS fields,
+**Then** the backend still accepts it and stores the defaults — the contract change is not a breaking one (A-20).
+
+### Story 12.2: The Review Session
+
+As a language learner,
+I want to press the review button and be taken through my due cards one at a time,
+So that I actually remember the phrases I saved instead of just collecting them.
+
+**Acceptance Criteria:**
+
+**Given** cards are due,
+**When** I open the cards panel on a watch page or on the dashboard,
+**Then** the header shows a review icon with a badge carrying the due count, and pressing it opens a sheet **inside the panel's bounds** — not a full-page surface (AC-91, UX-DR-21).
+
+**Given** nothing is due,
+**Then** the icon carries no badge and opens an "all caught up" state that names when the next card returns; there is no way to start an empty session (AC-91).
+
+**Given** the start screen with 12 cards due,
+**When** I use the stepper,
+**Then** the number is clamped to between 1 and 12, starts at the default session size (20, capped by the due count), and Start begins a session of exactly that many cards, taken oldest-due first (AC-41, AC-16, FR36).
+
+**Given** a card is on screen and not yet revealed,
+**Then** I see only the media half, "Listen and try to understand it", "Show answer", the progress track and the position counter — no phrase, no translation, no video title (AC-92).
+
+**Given** I press "Show answer",
+**Then** the phrase, its stored translation, "video · timestamp" and the four rating buttons appear, each labelled with the interval that rating produces (AC-92, DD-25).
+
+**Given** I rate a card,
+**Then** its new schedule is written to the card immediately, the next card appears within 300 ms, and Again brings that same card back before the session ends (AC-17, NFR20).
+
+**Given** I have rated some cards and abort the session,
+**Then** the session ends, the ratings already given are kept, and the cards panel is back (AC-96).
+
+**Given** I finish the last card of the session,
+**Then** a summary shows how many cards I reviewed and how many of each rating I gave (AC-43).
+
+**Given** I save a new card and open review straight afterwards,
+**Then** that card is already in the due queue (AC-93, FR36).
+
+### Story 12.3: Rating Sync & Last-Write-Wins
+
+As a language learner with an account,
+I want the ratings I give to follow me to my other devices, even when I rated them offline,
+So that my schedule is one schedule and not one per browser.
+
+**Acceptance Criteria:**
+
+**Given** I am signed in and rate a card,
+**When** the network is available,
+**Then** the rating is delivered to the backend and the stored card's schedule matches what I saw on screen (FR40).
+
+**Given** I am offline and rate several cards,
+**When** connectivity returns,
+**Then** every rating is delivered automatically, with none lost and none applied twice (AC-93, NFR8).
+
+**Given** the same card was rated on another device more recently than on this one,
+**When** my older rating reaches the backend,
+**Then** the backend keeps the newer stored schedule and my request still succeeds (AC-94, DD-26).
+
+**Given** I rated a card here and the cloud copy is older,
+**When** a hydration pass refreshes the local card list from the cloud,
+**Then** my newer schedule survives — the cloud copy does not overwrite it — while cards deleted in the cloud still disappear locally as before (AC-94, DD-26).
+
+**Given** I rate a card and then delete it before the rating has been sent,
+**Then** nothing about that card is sent to the backend and the deletion still is (DD-26).
+
+**Given** a free account already holding 100 cards,
+**When** I rate a card,
+**Then** the rating is accepted — rating an existing card is not a save and never hits the card limit (FR40, AC-15 unaffected).
+
+### Story 12.4: The Review Card's Own Player
+
+As a language learner,
+I want each review card to play its own moment right there in the panel,
+So that one session can mix cards from different videos without ever reloading my YouTube page.
+
+> The relay page (DD-27) is what makes this possible at all — see the feasibility note. If it is
+> unreachable, every criterion below falls through to the text-only floor rather than failing.
+
+**Acceptance Criteria:**
+
+**Given** a review card opens,
+**Then** its moment starts playing by itself in the card's own player, seeked to the saved timestamp, and I can replay or loop it before revealing (AC-16, FR39).
+
+**Given** the next card is from a different video,
+**When** I rate the current one,
+**Then** the next moment plays in the same card with no page navigation and no reload (AC-95, UN-64).
+
+**Given** a session is running,
+**Then** the host page's own video is paused for its duration, so I never hear two soundtracks at once (AC-95).
+
+**Given** the card's video is unavailable, refuses embedding, the relay or the player does not become ready in time, or I am offline,
+**Then** the card shows the phrase as text with a quiet "Video unavailable — text only" line, and reveal and rating still work exactly as before (AC-18, UX-DR-22, DD-27).

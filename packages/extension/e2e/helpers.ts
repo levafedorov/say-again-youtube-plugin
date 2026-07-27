@@ -20,8 +20,9 @@ export async function backendState(
   request: APIRequestContext,
 ): Promise<{
   counts: Record<string, number>
-  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[] }
+  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[]; reviews?: unknown[] }
   cardIds: string[]
+  cards?: Array<Record<string, unknown>>
 }> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
   return res.json()
@@ -112,6 +113,15 @@ export interface SeedCard {
   translation: string | null
   translation_status: 'pending' | 'done'
   translation_lang: string | null
+  // Epic 12 (DD-24): SRS state lives on the card. Seeds must carry it, because the
+  // seeded value metadata below claims v2 — see seedCards.
+  srs_due_at: string
+  srs_interval_days: number
+  srs_ease: number
+  srs_reps: number
+  srs_reviewed_at: string | null
+  /** Spoken end of the phrase; null means "fall back to the shared span" (T-66). */
+  phrase_end_seconds: number | null
 }
 
 // Build one valid card. `i` drives a unique id + an ascending created_at, so a
@@ -130,8 +140,27 @@ export function makeCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard
     translation: null,
     translation_status: 'pending',
     translation_lang: null,
+    // Due at its own save moment — what buildCard does in production (SRS §4.17).
+    // A spec that wants a card NOT due overrides srs_due_at with a future ISO time.
+    srs_due_at: created,
+    srs_interval_days: 0,
+    srs_ease: 2.5,
+    srs_reps: 0,
+    srs_reviewed_at: null,
+    phrase_end_seconds: null,
     ...overrides,
   }
+}
+
+/**
+ * N cards all due `minutesAgo` in the past — the shape a review spec wants.
+ * Ascending `created_at` keeps the oldest-due-first queue order predictable.
+ */
+export function makeDueCards(n: number, minutesAgo = 60, overrides: Partial<SeedCard> = {}): SeedCard[] {
+  const base = Date.now() - minutesAgo * 60_000
+  return Array.from({ length: n }, (_, i) =>
+    makeCard(i + 1, { srs_due_at: new Date(base + i * 1000).toISOString(), ...overrides }),
+  )
 }
 
 /** Seed N generated cards. */
@@ -142,8 +171,12 @@ export function makeCards(n: number, overrides: Partial<SeedCard> = {}): SeedCar
 // Seed local:cards BEFORE opening the watch page, so the content script hydrates
 // from them on mount. Writes both the value (`cards`) and WXT's version metadata
 // (`cards$`) so getValue() doesn't attempt a migration.
+//
+// The version MUST track CARDS_SCHEMA_VERSION (v2 since Epic 12). Leaving it at v1
+// would make every seeded spec run the v1 -> v2 migration on first read, quietly
+// rewriting the very data the spec just set up.
 export async function seedCards(context: BrowserContext, cards: SeedCard[]): Promise<void> {
-  await storageSet(context, { cards, cards$: { v: 1 } })
+  await storageSet(context, { cards, cards$: { v: 3 } })
 }
 
 /** Read the persisted cards array (or [] if unset). */
@@ -193,3 +226,45 @@ export async function seedSettings(
   // v2 migration on read, which resets native_language to null.
   await storageSet(context, { settings, settings$: { v: 2 } })
 }
+
+// ── In-page (SPA) navigation ──────────────────────────────────────────────────
+// Since Story 11.1 the extension routes navigation on YouTube's own
+// `yt-navigate-finish` event (DD-22), which makes SPA navigation drivable from a
+// test for the first time: change the URL, then announce it the way YouTube does.
+//
+// Both steps run in the page's MAIN world via page.evaluate. The content script
+// listens from the isolated world — DOM events cross that boundary, which is the
+// whole reason the listener can live there (and why Firefox keeps working).
+//
+// The fixtures are hand-written snapshots with no <ytd-app>, so we dispatch on
+// `document`; the real event is dispatched on <ytd-app> with bubbles + composed
+// and reaches the same capture-phase window listener either way. Nothing about
+// the page's DOM changes — this simulates YouTube's router, not its rendering.
+
+/** Drive a full in-page navigation: change the URL AND announce it (the healthy path). */
+export async function simulateYtNavigate(page: Page, url: string): Promise<void> {
+  await page.evaluate((next) => {
+    history.pushState(null, '', next)
+    document.dispatchEvent(new CustomEvent('yt-navigate-finish', { bubbles: true, composed: true }))
+  }, url)
+}
+
+/**
+ * Change the URL WITHOUT announcing it — what a YouTube that no longer fires
+ * `yt-navigate-finish` would look like. The extension must still route this,
+ * through the URL watchdog, within poll (≤1 s) + NATIVE_NAV_GRACE_MS (2 s).
+ * Also what YouTube's same-video hydration churn looks like (it fires no event).
+ */
+export async function simulateUrlChangeOnly(page: Page, url: string): Promise<void> {
+  await page.evaluate((next) => history.pushState(null, '', next), url)
+}
+
+/** Generous ceiling for asserting that the watchdog eventually routed (1 s poll + 2 s grace). */
+export const WATCHDOG_ROUTE_TIMEOUT_MS = 8000
+
+/**
+ * A fixed wait after which a watchdog-routed navigation would already have happened
+ * (1 s poll + 2 s grace + margin). Use it to prove a NON-event: that a URL change the
+ * extension is meant to ignore did not rebuild anything, even once the watchdog saw it.
+ */
+export const WATCHDOG_ELAPSED_MS = 3800

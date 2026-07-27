@@ -12,6 +12,10 @@ can carry a translation into your native language.
   **Cards** button; each card shows its translation (fetched in the background).
 - **Accounts & sync** — sign in with email or Google; local cards merge to the cloud on
   first sign-in and stay in sync afterwards.
+- **Review** — saved cards come back on a spaced-repetition schedule (SM-2): a session
+  launched from the cards panel plays each card's own saved moment inline, asks you to
+  recall it, and reschedules it from your answer — so one session can mix cards from
+  different videos with no navigation.
 - **Free vs Pro** — the free tier is capped at 100 cards; a Pro subscription (via Stripe)
   is unlimited. Subscription management is delegated to the Stripe Customer Portal.
 
@@ -36,9 +40,9 @@ accepted trade-offs). The e2e harness is documented in `packages/extension/e2e/R
 - A Chromium-based browser (Chrome / Edge / Brave). Firefox is a supported target via
   WXT but the primary manual flow is Chromium.
 - Backend secrets (Supabase / Google / Stripe) in `packages/backend/.env`, and the
-  extension build vars (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`) — see
-  `packages/extension/.env.example`. Without a backend the capture/replay UI still works;
-  translation, auth, sync, and billing need it.
+  extension build vars (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`, plus the **optional**
+  `WXT_REVIEW_RELAY_URL`) — see `packages/extension/.env.example`. Without a backend the
+  capture/replay UI still works; translation, auth, sync, and billing need it.
 
 ### Build the extension
 

@@ -118,6 +118,34 @@ test.describe('rolling subtitle strip (Epic 7)', () => {
       .toBe('delta')
   })
 
+  test('non-current lines sit on a fully opaque black plate; only the text dims (8.1, AC-75)', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch(FIXTURE)
+    await waitForApp(page)
+    await postStripTranscript(page, ASR_BODY)
+    await setClock(page, 0.1) // line 1 is live → line 2 is a non-current neighbour
+    await expect(page.getByText(LINE2)).toBeVisible()
+
+    const styles = await page.getByText(LINE2).evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { background: cs.backgroundColor, opacity: cs.opacity, color: cs.color }
+    })
+    // AC-75: the plate is solid black with NO element-level transparency…
+    expect(styles.background).toBe('rgb(0, 0, 0)')
+    expect(styles.opacity).toBe('1')
+    // …while the dimming-with-distance lives on the text color alpha (white, α in [0.5, 1)).
+    const alpha = Number(/^rgba\(255, 255, 255, (0\.\d+)\)$/.exec(styles.color)?.[1])
+    expect(alpha).toBeGreaterThanOrEqual(0.5)
+    expect(alpha).toBeLessThan(1)
+
+    // The current line's plate is the same solid black (it stays distinct by size/weight).
+    const curBg = await page.getByText(LINE1).evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(curBg).toBe('rgb(0, 0, 0)')
+  })
+
   test('clicking a line seeks the player to that line’s moment (7.4)', async ({ openWatch, context }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const page = await openWatch(FIXTURE)

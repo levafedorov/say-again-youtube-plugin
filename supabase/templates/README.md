@@ -32,34 +32,28 @@ Background: DD-05, and trade-offs T-22 / T-40 in `docs/mvp/considerations.md`.
 
 The layout mirrors the auth screen in `docs/mvp/dd/minimal-design-auth.html` —
 same near-black surface (`#0f0f0f`), same card border (`#262626`), the same accent
-blue (`#3ea6ff`), and the code shown in six separate cells exactly as the extension
-renders its input boxes. The email is the first thing a new user sees, so it should
-read as the same product, not as a system notice from somewhere else.
+blue (`#3ea6ff`), same type scale. The email is the first thing a new user sees,
+so it should read as the same product, not as a system notice from somewhere else.
 
 Email clients are not browsers: the layout is tables with inline styles, there are
 no web fonts, no icon fonts, no SVG and no external images (all of which are
 stripped, blocked or unsupported somewhere that matters). The brand badge is the
 letters `SA` rather than the Tabler icon used on screen, for the same reason.
 
-## The one fragile part: splitting the code into six cells
+## The code is one run of selectable text, not six boxes
 
-Each cell renders one character via `{{ slice .Token N N+1 }}`. `slice` is a
-built-in of Go's `text/template`, which is what Supabase renders these with — but
-Supabase does not document which built-ins it exposes, so this is **verified by
-sending a real email, not by reading docs**. Verified working on the prod project
-2026-07-27.
+An earlier draft mirrored the extension's six input cells literally, drawing each
+character in its own table cell. It looked closer to the screen and was worse to
+use: a code split across table cells cannot be swiped and copied in one gesture,
+and copying is what people actually do with a six-digit code — they do not retype
+it. So the code is a single `{{ .Token }}` run, kept at the same 20px as the cells
+had, with letter-spacing for legibility. Letter-spacing is presentation only; the
+copied text is the bare six digits.
 
-If a future Supabase change breaks it, the symptom is unmistakable: the boxes come
-out empty or the raw `{{ slice ... }}` text shows up in the email. The fallback is
-to replace the whole six-cell `<table>` with a single box:
-
-```html
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
-  <tr>
-    <td align="center" valign="middle" style="height:48px;padding:0 20px;background:#161616;border:1px solid #3ea6ff;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:26px;line-height:48px;letter-spacing:8px;color:#ffffff;">{{ .Token }}</td>
-  </tr>
-</table>
-```
+This also removed the templates' one undocumented dependency. Splitting the code
+required `{{ slice .Token N N+1 }}`, a Go `text/template` built-in that Supabase
+happens to expose but does not promise to keep. Plain `{{ .Token }}` is the one
+substitution Supabase actually documents.
 
 ## Changing them
 

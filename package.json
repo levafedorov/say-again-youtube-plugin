@@ -2,6 +2,7 @@
   "name": "say-again-root",
   "private": true,
   "scripts": {
+    "manual": "node scripts/manual-test.mjs",
     "build:extension": "pnpm --filter extension build",
     "dev:extension": "pnpm --filter extension dev",
     "dev:backend": "pnpm --filter backend dev",

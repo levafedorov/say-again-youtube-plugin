@@ -30,6 +30,27 @@ accepted trade-offs). The e2e harness is documented in `packages/extension/e2e/R
 
 ## Run locally
 
+### Everything at once (manual testing)
+
+```bash
+pnpm manual        # relay :4700 → cloudflared tunnel → extension build → backend :3000
+```
+
+One command brings up the whole manual-test stand and prints the folder to load in
+`chrome://extensions`. The order matters and is not rearrangeable: the tunnel's https
+address is **baked into the extension bundle** (`WXT_REVIEW_RELAY_URL`), so the build
+can only run once cloudflared has announced it. The address is new on every run —
+re-load (↻) an already-installed extension or the review player shows a black frame.
+
+Why a tunnel at all: a page on `https://www.youtube.com` cannot iframe a loopback
+address (Chrome blocks internet → localhost silently), so the review player needs a
+real internet origin. Only the two static relay files are exposed — the API stays on
+plain `localhost:3000`, since it is called by the extension's background worker, not by
+the YouTube page. Requires `cloudflared` on PATH.
+
+Flags: `--no-tunnel` (offline; review player stays black, everything else works),
+`--no-build`, `--no-backend`, `--relay-port` / `--backend-port`.
+
 ### Prerequisites
 
 - Node.js 24 and `pnpm` 10 (what CI runs; anything recent works for local dev)

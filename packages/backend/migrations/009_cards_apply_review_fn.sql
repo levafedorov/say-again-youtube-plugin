@@ -20,14 +20,20 @@
 -- to validation_failed (400) rather than a retry-forever 503.
 --
 -- NOTE (same caveat as 005/006/007/008): the canonical migration history lives in Supabase
--- (`list_migrations`); this directory is kept in parity for review. Apply to the live
--- project with `mcp__supabase__apply_migration` (a production DDL — requires explicit
--- approval) or `supabase db push`. NOT applied by the agent that wrote this file.
+-- (`list_migrations`); this directory is kept in parity for review.
 --
--- DEPLOY ORDER: apply this migration BEFORE deploying the backend that calls it. A backend
--- calling a function that does not exist yet gets PGRST202 → 503 → ratings stay queued in
--- the client outbox until the function appears, then flush (self-healing, but no rating
--- reaches the cloud in the meantime).
+-- STATUS: **APPLIED to the live project 2026-07-27**, on Lev's explicit instruction, ahead
+-- of the backend that calls it. Verified afterwards: `security invoker`, `search_path`
+-- pinned empty, EXECUTE granted to `service_role` only (anon/authenticated revoked), and a
+-- call against ids that cannot exist returns quietly rather than erroring. Do not re-apply
+-- as a matter of course — it is `create or replace`, so a re-run is harmless, but the live
+-- history is the record.
+--
+-- DEPLOY ORDER (satisfied for the live project, still true for any FRESH environment):
+-- apply this migration BEFORE deploying the backend that calls it. A backend calling a
+-- function that does not exist yet gets PGRST202 → 503 → ratings stay queued in the client
+-- outbox until the function appears, then flush (self-healing, but no rating reaches the
+-- cloud in the meantime).
 --
 -- Additive only: no column, index or constraint is touched, so dedup / idempotent re-save /
 -- the bulk overflow policy are unaffected. Re-runnable (`create or replace`).

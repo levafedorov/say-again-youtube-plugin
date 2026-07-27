@@ -1,0 +1,91 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="Review Session Flow" id="flow-09">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="start" value="User presses Review in the&#10;cards-panel header (watch or dashboard)" style="fontColor=#000000;ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="60" y="40" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="due" value="Any card due now?&#10;(queue derived from the cards the extension&#10;already holds — no endpoint, DD-24)" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="60" y="150" width="280" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="offline" value="This is why the whole session is correct&#10;OFFLINE: the due count, the queue and the&#10;next-due time are pure functions of the local&#10;card list. Nothing here waits on the network." style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="700" y="150" width="300" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="caught" value="All caught up&#10;+ when the next card returns" style="fontColor=#000000;ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="400" y="160" width="240" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="size" value="Start screen: choose session size.&#10;The queue is FROZEN here (§4.4) — cards rated&#10;during the session do not reshuffle it." style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="300" width="280" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="play" value="Card plays its saved moment through the&#10;relay-framed embed (DD-27)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="420" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fallback" value="Offline · relay unreachable · embed error&#10;(2/5/100/101/150/152/153) · not ready in time&#10;&#8594; text-only card, one quiet line.&#10;Rating is NEVER blocked by the player." style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="400" y="415" width="300" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rate" value="Reveal &#8594; user rates:&#10;again · hard · good · easy" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="530" width="280" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sched" value="scheduler.next(state, rating, now) — DD-25&#10;&#8594; srs_due_at · interval_days · ease · reps · reviewed_at" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="60" y="630" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="local" value="LOCAL WRITE FIRST — cardsRepository.update();&#10;the UI advances on this write (DD-26, NFR7)" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="60" y="740" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="more" value="More cards in the frozen queue?" style="fontColor=#000000;rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="60" y="850" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="summary" value="Session summary" style="fontColor=#000000;ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="400" y="870" width="220" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="outbox" value="Enqueue a `review` outbox op (§4.7, DD-26)&#10;coalescing: a pending `create` ABSORBS the rating ·&#10;a second `review` replaces the first (newer wins) ·&#10;a `delete` cancels it" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="700" y="730" width="340" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="post" value="POST /cards/:id/review&#10;conditional: scoped to the caller's user_id AND&#10;srs_reviewed_at IS NULL OR &lt; incoming" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="700" y="850" width="340" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="zero" value="ZERO ROWS AFFECTED IS SUCCESS&#10;(the stored rating was newer, or the card is gone).&#10;The op is dequeued either way &#8212; which is what makes&#10;retry and redelivery idempotent and stops a deleted&#10;card from wedging the outbox." style="fontColor=#000000;note;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;spacingLeft=8" vertex="1" parent="1">
+          <mxGeometry x="700" y="960" width="340" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="hydrate" value="Next hydration MERGES, never overwrites:&#10;membership + non-SRS fields from the cloud, but the&#10;side with the newer srs_reviewed_at keeps its schedule&#10;(DD-26) — same rule on both sides, so the outcome does&#10;not depend on which pass runs first" style="fontColor=#000000;rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="700" y="590" width="340" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="q1" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="start" target="due"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q2" value="no" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="due" target="caught"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q3" value="yes" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="due" target="size"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q4" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="due" target="offline"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q5" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="size" target="play"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q6" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="play" target="fallback"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q7" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="play" target="rate"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q8" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="rate" target="sched"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q9" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="sched" target="local"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q10" value="then, fire-and-forget" style="fontColor=#000000;endArrow=classic;html=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="local" target="outbox"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q11" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="local" target="more"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q12" value="flush (queued while offline)" style="fontColor=#000000;endArrow=classic;html=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="outbox" target="post"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q13" style="fontColor=#FFFFFF;endArrow=classic;html=1;dashed=1;" edge="1" parent="1" source="post" target="zero"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q14" value="later, on the next hydration" style="fontColor=#000000;endArrow=classic;html=1;dashed=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="post" target="hydrate"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q15" value="yes — next card" style="fontColor=#000000;endArrow=classic;html=1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="more" target="play"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="q16" value="no" style="fontColor=#FFFFFF;endArrow=classic;html=1;" edge="1" parent="1" source="more" target="summary"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

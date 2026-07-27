@@ -15,7 +15,7 @@ surface:
 
 # Story 9.2: Dashboard — Cards Deck from No-Video Pages
 
-Status: review
+Status: done
 
 ## Story
 

@@ -214,6 +214,43 @@ describe('runSyncPass — review ops (Epic 12)', () => {
     expect(result.hydrated).toBe(true) // a dropped op must not block the hydrate
   })
 
+  it('DROPS the rating when the server rejects the payload (400) — the identical bytes can only be rejected again', async () => {
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [reviewOp]),
+      postReview: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(reviewOp)
+    expect(result.failedCount).toBe(0)
+    // The point of dropping it: a kept op would gate the hydrate below forever, so the
+    // user's cards would quietly stop arriving from their other devices.
+    expect(result.hydrated).toBe(true)
+  })
+
+  it('DROPS a rejected delete too — the card is already gone on this device', async () => {
+    const deleteOp: OutboxOp = { kind: 'delete', id: 'not-a-uuid' }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [deleteOp]),
+      deleteCard: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(deleteOp)
+    expect(result.hydrated).toBe(true)
+  })
+
+  it('KEEPS a rejected create — dropping it would let the hydrate erase a card the user saved', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).not.toHaveBeenCalled()
+    expect(result.failedCount).toBe(1)
+    // Blocking the hydrate is the deliberate cost of not losing the card (DW-60).
+    expect(result.hydrated).toBe(false)
+  })
+
   it('sends ratings alongside creates and deletes, in queue order', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deleteOp: OutboxOp = { kind: 'delete', id: 'other' }

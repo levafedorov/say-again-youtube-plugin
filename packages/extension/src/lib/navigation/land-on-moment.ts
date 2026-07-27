@@ -92,10 +92,25 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
     timer = null
   }
 
+  // Whether the destination has EVER been the current video. Before the first arrival,
+  // "not at the destination" only means the router has not swapped yet, so we keep
+  // waiting. AFTER it, the same reading means something took the user somewhere else
+  // while we were still waiting — a second deck jump, a click on a recommendation, the
+  // back button. The ceiling is five minutes (it has to outlast a pre-roll ad), so
+  // without this latch the watcher survives that detour and is still armed if the user
+  // comes back to this video on their own later: it would then seek to the old saved
+  // moment and pause, which nobody asked for. Once we have arrived and left, this
+  // landing is dead for good (DD-23).
+  let hasArrived = false
+
   const tick = () => {
     // Still on the video we came from — the router flips the URL before it swaps the
     // media, and seeking in that window scrubs the video the user just left.
-    if (!isAtDestination()) return
+    if (!isAtDestination()) {
+      if (hasArrived) stop()
+      return
+    }
+    hasArrived = true
     // An ad owns the screen: never scrub it. The real video starts afterwards and this
     // poll catches it then.
     if (isAdPlaying()) return

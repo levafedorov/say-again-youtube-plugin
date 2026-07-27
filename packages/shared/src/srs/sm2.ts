@@ -7,7 +7,20 @@
 import type { Rating, Scheduler, SrsState } from './types.js'
 
 export const MIN_EASE = 1.3
-export const MAX_EASE = 2.5
+/**
+ * The ease a card starts life at — the textbook SM-2 default, and the value the
+ * `srs_ease` column defaults to in the database, so a card created by an old client and
+ * one created by the scheduler are scheduled identically.
+ */
+export const INITIAL_EASE = 2.5
+/**
+ * The ease ceiling. Deliberately ABOVE `INITIAL_EASE`: while the starting value and the
+ * ceiling were the same number, the `EASE_EASY` bonus below could only ever repay ease
+ * that an earlier Hard or Again had taken away — a card the learner finds genuinely
+ * trivial could never be sped up past the default, which is the whole point of the Easy
+ * button (DD-25).
+ */
+export const MAX_EASE = 3.0
 /** A card is never scheduled further out than this, however large the ease grows. */
 export const MAX_INTERVAL_DAYS = 365
 
@@ -33,12 +46,22 @@ const addDays = (now: Date, days: number): string =>
   new Date(now.getTime() + days * 86_400_000).toISOString()
 
 /**
+ * Has this card left the learning steps? Named and shared rather than computed inline,
+ * because BOTH the interval and the repetition counter hang off the answer: when the two
+ * decided it separately, a card could end up holding a learning-step interval while its
+ * counter already said "graduated", and the next Good would multiply eight minutes by the
+ * ease instead of granting the promised day (DD-25).
+ */
+function isGraduated(state: SrsState): boolean {
+  return state.reps >= 1 && state.interval_days > 0
+}
+
+/**
  * The interval a rating produces, in days. Split out from `next` so `preview`
  * and `next` can never disagree — the property the unit tests assert.
  */
 function intervalFor(state: SrsState, rating: Rating): number {
-  const graduated = state.reps >= 1 && state.interval_days > 0
-  if (!graduated) {
+  if (!isGraduated(state)) {
     if (rating === 'again') return STEP_AGAIN_DAYS
     if (rating === 'hard') return STEP_HARD_DAYS
     if (rating === 'good') return STEP_GOOD_DAYS
@@ -48,6 +71,20 @@ function intervalFor(state: SrsState, rating: Rating): number {
   if (rating === 'hard') return clampInterval(state.interval_days * HARD_FACTOR)
   if (rating === 'good') return clampInterval(state.interval_days * state.ease)
   return clampInterval(state.interval_days * state.ease * EASY_BONUS)
+}
+
+/**
+ * The repetition counter after a rating. `again` always sends the card back to the start
+ * of the learning steps. `hard` on a card that is STILL in those steps means "I sort of
+ * got it, show me again shortly" — it must not count as a repetition, or the card would
+ * be marked graduated while sitting on the 8-minute step and would then creep up in
+ * minute-sized jumps for the rest of the day instead of graduating to 1d on the next
+ * Good, which is what the button captions promise (DD-25, Anki's learning-step rule).
+ */
+function repsFor(state: SrsState, rating: Rating): number {
+  if (rating === 'again') return 0
+  if (rating === 'hard' && !isGraduated(state)) return state.reps
+  return state.reps + 1
 }
 
 function easeFor(state: SrsState, rating: Rating): number {
@@ -65,7 +102,7 @@ export const sm2: Scheduler = {
     return {
       due_at: now.toISOString(),
       interval_days: 0,
-      ease: MAX_EASE,
+      ease: INITIAL_EASE,
       reps: 0,
       reviewed_at: null,
     }
@@ -77,8 +114,7 @@ export const sm2: Scheduler = {
       due_at: addDays(now, interval_days),
       interval_days,
       ease: easeFor(state, rating),
-      // `again` sends the card back to the learning steps; anything else advances it.
-      reps: rating === 'again' ? 0 : state.reps + 1,
+      reps: repsFor(state, rating),
       reviewed_at: now.toISOString(),
     }
   },

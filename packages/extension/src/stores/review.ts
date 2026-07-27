@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { DEFAULT_SESSION_SIZE, RATINGS, scheduler, toSrsState, type Rating } from '@say-again/shared'
+import { DEFAULT_SESSION_SIZE, scheduler, toSrsState, type Rating } from '@say-again/shared'
 import type { StoredCard } from '../lib/storage/card'
 import { recordReview } from '../lib/review/record-review'
 import { dueCards, nextDueAt, sessionSizeBounds, takeSession } from '../lib/review/review-queue'
@@ -44,8 +44,6 @@ export const useReviewStore = defineStore('review', () => {
   /** 1-based position of the card being answered. */
   const position = computed(() => Math.min(completed.value + 1, Math.max(sessionTotal.value, 1)))
   const reviewedCount = computed(() => completed.value)
-  /** Ratings given — a card answered Again then Good counts in both (AC-43). */
-  const ratingsGiven = computed(() => RATINGS.reduce((sum, r) => sum + tally.value[r], 0))
   const maxSize = computed(() => Math.max(1, dueCount.value))
 
   /** Intervals (minutes) the four buttons will produce for the current card (DD-25). */
@@ -161,7 +159,6 @@ export const useReviewStore = defineStore('review', () => {
     completed,
     position,
     reviewedCount,
-    ratingsGiven,
     maxSize,
     previews,
     openReview,

@@ -58,6 +58,7 @@ import {
   PLAYER_READY_TIMEOUT_MS,
   PLAYER_STATE,
   RELAY_URL,
+  relayOrigin,
   type EmbeddedPlayerHandle,
   type PlayerEvent,
 } from '../../lib/review/embedded-player'
@@ -131,6 +132,19 @@ function giveUp(reason: string) {
   emit('unavailable', reason)
 }
 
+// The watchdog behind the text-only floor: if neither the relay nor the player has said
+// anything by the deadline, the card stops waiting and falls back (AC-18). It belongs to
+// the CARD, not to the mount — the relay frame is reused across cards (AC-95), so arming
+// it only on mount would leave cards 2..N of a session with no safety net against a
+// SILENT failure (a lost postMessage, a wedged embed, the network going away mid-session).
+// An explicit player error is handled separately, in onEvent.
+function armReadyTimeout() {
+  if (readyTimer) clearTimeout(readyTimer)
+  readyTimer = setTimeout(() => {
+    if (!sawReady) giveUp('timeout')
+  }, PLAYER_READY_TIMEOUT_MS)
+}
+
 function armFirstPass() {
   clock.reset(props.startSeconds)
   // The moment plays ONCE on open, then the video stops and waits for the learner.
@@ -187,12 +201,18 @@ onMounted(() => {
     emit('unavailable', 'offline')
     return
   }
+  // A build whose relay URL does not parse leaves no origin to trust incoming messages
+  // from and none to address commands to. Talking to whatever answers is not an option
+  // inside youtube.com, so the card refuses the player outright rather than half-wiring
+  // it — and the learner still gets the card, text only (AC-18, DD-27).
+  if (!relayOrigin()) {
+    emit('unavailable', 'relay-misconfigured')
+    return
+  }
   const frame = frameRef.value
   if (!frame) return
   player = createEmbeddedPlayer(frame, onEvent)
-  readyTimer = setTimeout(() => {
-    if (!sawReady) giveUp('timeout')
-  }, PLAYER_READY_TIMEOUT_MS)
+  armReadyTimeout()
 })
 
 // Next card, possibly a different video: reuse the same relay frame rather than
@@ -202,6 +222,8 @@ watch(
   () => {
     stop()
     sawReady = false
+    // The new card starts its own wait — see armReadyTimeout.
+    armReadyTimeout()
     clock.reset(props.startSeconds)
     clock.setPlaying(false)
     player?.load(props.videoId, props.startSeconds)

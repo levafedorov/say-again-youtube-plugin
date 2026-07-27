@@ -154,6 +154,37 @@ test.describe('the text-only floor (12.4)', () => {
 
     await expect(page.getByTestId('review-player-frame')).toBeVisible({ timeout: 10_000 })
   })
+
+  test('a card mid-session whose video goes silent still falls back, and rating still works (AC-18)', async ({ openWatch, context, request }) => {
+    // The first card plays, so the relay frame is never torn down (AC-95) — and it is
+    // exactly that reuse that used to leave cards 2..N without a readiness timeout. The
+    // second video answers nothing at all: no ready, no error. Without the per-card
+    // watchdog the learner sits in front of a black rectangle for the rest of the session.
+    await configureBackend(request, { reviewPlayer: { mode: 'ok', silentVideoId: 'VIDEO_DEAD' } })
+    await seedCards(context, [
+      makeCard(1, { video_id: 'VIDEO_LIVE', timestamp_seconds: 10, srs_due_at: new Date(Date.now() - 7200_000).toISOString() }),
+      makeCard(2, { video_id: 'VIDEO_DEAD', timestamp_seconds: 99, srs_due_at: new Date(Date.now() - 3600_000).toISOString() }),
+    ])
+    const page = await openWatch(FIXTURE)
+    await openPanel(page)
+    await startSession(page)
+
+    // Card 1 really played — the fallback below is about card 2, not a dead session.
+    await expect.poll(async () => stubLoaded(page), { timeout: 10_000 }).toMatchObject({ videoId: 'VIDEO_LIVE' })
+    await expect(page.getByTestId('review-playing-chip')).toBeVisible({ timeout: 10_000 })
+
+    await page.getByTestId('review-reveal').click()
+    await page.getByTestId('review-rate-good').click()
+
+    await expect.poll(async () => stubLoaded(page), { timeout: 10_000 }).toMatchObject({ videoId: 'VIDEO_DEAD' })
+    // …and the silence is broken by the timeout, not by the learner giving up.
+    await expect(page.getByTestId('review-no-player')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('review-player-frame')).toHaveCount(0)
+
+    await page.getByTestId('review-reveal').click()
+    await page.getByTestId('review-rate-good').click()
+    await expect(page.getByTestId('review-summary')).toBeVisible()
+  })
 })
 
 // ---------------------------------------------------------------------------

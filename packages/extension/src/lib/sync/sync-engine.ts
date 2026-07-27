@@ -65,6 +65,23 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
       // the cloud). Non-transient: retrying can never succeed, and the local schedule
       // is already correct — drop the op instead of wedging the queue behind it.
       await deps.dequeueOp(op)
+    } else if ((op.kind === 'review' || op.kind === 'delete') && result.code === 'validation_failed') {
+      // The server has rejected the payload itself (400). Like `not_found` above this is
+      // a verdict, not a hiccup: the identical bytes will be rejected on every retry, so
+      // keeping the op only costs the user the hydrate below — which is gated on a fully
+      // drained outbox, so ONE stuck op silently stops their cards arriving from their
+      // other devices, with nothing shown on screen. Dropping is the lesser harm here
+      // because little is lost: a rating is already applied locally (DD-26) and a delete
+      // has already removed the card on this device.
+      //
+      // Deliberately NOT extended to `create`: dropping a create means the card never
+      // reaches the cloud, and the align-on-403 hydrate below would then remove it
+      // locally too — silently losing something the user saved. A create that fails
+      // validation is close to impossible anyway (both sides validate with the SAME
+      // shared CardSchema), so the blunt behaviour is reserved for the case where the
+      // cost of being wrong is a lost card. The general "nothing bounds how long an op
+      // may keep failing" gap is recorded as DW-60.
+      await deps.dequeueOp(op)
     } else if (op.kind === 'create' && result.code === 'limit_reached') {
       // The server's free/anon 100-card backstop rejected this create (403, Story
       // 4.2 AC6). A 403 is non-transient — retrying never succeeds — so drop the op.

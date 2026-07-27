@@ -54,6 +54,7 @@ same services with its own keys and addresses.
 | Plane | dev (today) | prod (new) |
 |---|---|---|
 | Supabase project | current free project | **new second free project** (free tier allows two) |
+| Hosting region | existing dev region | **Frankfurt** — Supabase `eu-central-1`, Cloud Run `europe-west3` (same city). Single-region by design (free tier has no read replicas); co-locate backend + DB so the frequent server↔DB hop stays minimal. Region is fixed at project creation and can only be changed by migrating to a new project — chosen deliberately (Lev, 2026-07-24). |
 | Supabase DB schema | applied manually (historical) | `supabase db push` inside the deploy button (§5.5) |
 | Auth emails | Supabase Auth → **Resend** (custom SMTP set in the dev project's dashboard) | Supabase Auth → Resend on the prod project; needs a **verified sending domain** in Resend (the shared `resend.dev` address only mails your own account). SMTP config lives per-project in the Supabase dashboard, not in the repo/pipeline. |
 | Auth redirect URLs / Google OAuth | dev extension ID: `https://<dev-id>.chromiumapp.org/` | prod extension ID — **known only after first CWS publish** (§6.5); Google OAuth client must list both |

@@ -6,6 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "manual": "node scripts/manual-test.mjs",
     "build:extension": "pnpm --filter extension build",
     "dev:extension": "pnpm --filter extension dev",
     "dev:backend": "pnpm --filter backend dev",

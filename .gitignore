@@ -10,6 +10,7 @@ _bmad/config.user.toml
 /.claude/*
 !/.claude/settings.json
 !/.claude/agents
+!/.claude/commands
 !/.claude/skills
 /.claude/skills/*
 !/.claude/skills/doc-rules

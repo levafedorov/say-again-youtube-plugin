@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Backend container for Cloud Run (docs/temp/cicd-delivery-plan.md §5.1).
+# Backend container for Cloud Run (docs/DELIVERY.md §5.1).
 # Build stage compiles shared + backend with dev deps; the runtime stage gets a
 # pruned self-contained bundle from `pnpm deploy` — no dev deps, no workspace
 # symlinks, and no .env or key files (enforced by .dockerignore).

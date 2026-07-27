@@ -43,8 +43,11 @@ jobs:
         run: pnpm --filter '*' test
 
   # Playwright suite against the BUILT extension in real Chromium. Fully
-  # self-contained (local YouTube snapshots + fake backend on :3000 started by
+  # self-contained (local YouTube snapshots + fake backend on :3100 started by
   # Playwright itself) — needs no secrets and touches no real services.
+  # The sibling live-YouTube suite (e2e/live/) is deliberately NOT run here: it
+  # drives the real youtube.com, spends minutes waiting out real ads, and can end
+  # INCONCLUSIVE — an outcome no robot can act on (docs/DELIVERY.md §4).
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -70,7 +73,7 @@ jobs:
         run: pnpm --filter extension e2e:build
 
   # Prod-mode store zip: canary for prod-build breakage and the exact artifact
-  # Lev uploads to the Chrome Web Store (docs/temp/cicd-delivery-plan.md §4/§6).
+  # Lev uploads to the Chrome Web Store (docs/DELIVERY.md §4/§6).
   # Until the real prod secrets exist the backend URL falls back to a syntactically
   # valid placeholder, so the job stays green and still exercises the T-32
   # host_permissions derivation.

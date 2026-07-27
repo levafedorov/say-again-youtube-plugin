@@ -1,16 +1,17 @@
 # Documentation Map
 
-Updated: 2026-07-25
+Updated: 2026-07-27
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
 
-## The two rulebooks
+## The three rulebooks
 
 | File | Governs |
 |---|---|
 | `DEV_RULES.md` | How work is planned, branched, built, reviewed and merged |
 | `DOC_RULES.md` | Which documents exist, their stage structure, how they are written |
+| `DELIVERY.md` | How merged work reaches users: CI, CD, dev/prod split, rollout, verification |
 
 ## The documents
 
@@ -29,6 +30,7 @@ artifacts cite them.
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |
 | What is the full product vision? | `target/urs.md`, `target/srs.md` |
 | What was the prototype? (frozen) | `prototype/` |
+| How does a change reach real users? (CI, CD, prod bootstrap) | `DELIVERY.md` + diagrams in `delivery/` |
 | Loose future ideas / research notes | `temp/` |
 | Epic → story breakdown | `_bmad-output/planning-artifacts/epics.md` |
 | Story records, retros | `_bmad-output/implementation-artifacts/` |

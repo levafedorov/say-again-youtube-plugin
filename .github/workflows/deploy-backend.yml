@@ -1,14 +1,16 @@
-# Manual backend deploy to Cloud Run (docs/temp/cicd-delivery-plan.md §5.3).
+# Manual backend deploy to Cloud Run (docs/DELIVERY.md §5.3).
 # Triggered ONLY by the "Run workflow" button in the Actions tab — the button is
 # the prod approval gate. Runtime env vars live on the Cloud Run service and are
 # preserved across deploys; this workflow only swaps the image.
 #
-# One-time setup before the first run (plan §5.2, rollout phase 4):
+# One-time setup before the first run (docs/DELIVERY.md §5.2, rollout step 7):
 #   Repository secrets:  GCP_SA_KEY            — deployer service-account key JSON
 #                        SUPABASE_ACCESS_TOKEN — personal access token (CLI auth)
 #                        SUPABASE_DB_PASSWORD  — prod project database password
 #   Repository variables: GCP_PROJECT_ID       — GCP project id
-#                         GCP_REGION           — e.g. europe-west1
+#                         GCP_REGION           — europe-west3 (Frankfurt: same city
+#                                                as the prod Supabase project, so the
+#                                                backend↔DB hop stays local)
 #                         GCP_AR_REPO          — Artifact Registry docker repo name
 #                         CLOUD_RUN_SERVICE    — Cloud Run service name
 #                         SUPABASE_PROJECT_REF — PROD Supabase project ref
@@ -55,14 +57,26 @@ jobs:
       - name: Push image
         run: docker push "$IMAGE"
 
+      # --allow-unauthenticated is passed on EVERY deploy, not left to console
+      # state: the extension calls this service directly with its own JWT, and the
+      # review-player relay page (DD-27) must be fetchable by an ordinary browser
+      # inside an iframe. A service that came back private would not error here —
+      # review audio would just silently degrade to text-only cards.
+      # It is idempotent; on an already-public service it is a no-op.
       - name: Deploy to Cloud Run
         run: >
           gcloud run deploy ${{ vars.CLOUD_RUN_SERVICE }}
           --image "$IMAGE"
           --region ${{ vars.GCP_REGION }}
           --project ${{ vars.GCP_PROJECT_ID }}
+          --allow-unauthenticated
 
-      - name: Smoke test /health
+      # Two smoke tests, because they fail differently. /health proves the container
+      # booted and passed env validation; /review-player.html proves the one route
+      # a YouTube page frames is actually being served — a 404 there is invisible to
+      # /health and shows up only as review cards that quietly lose their audio.
+      - name: Smoke test /health and the review relay
         run: |
           URL=$(gcloud run services describe ${{ vars.CLOUD_RUN_SERVICE }} --region ${{ vars.GCP_REGION }} --project ${{ vars.GCP_PROJECT_ID }} --format 'value(status.url)')
           curl --fail --silent --show-error "$URL/health"
+          curl --fail --silent --show-error --output /dev/null "$URL/review-player.html"

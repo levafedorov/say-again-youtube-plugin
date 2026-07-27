@@ -1,9 +1,10 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-23
+**Updated:** 2026-07-27
 
-Companion to `DEV_RULES.md` (which governs how work is planned, built and merged).
-The entry point and full document map live in `docs/README.md`.
+Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
+and `DELIVERY.md` (which governs how merged work reaches users). The entry point
+and full document map live in `docs/README.md`.
 
 ---
 
@@ -15,12 +16,19 @@ docs/
   brs.md              — business requirements specification, shared across all stages
   DEV_RULES.md        — development process rules
   DOC_RULES.md        — documentation rules (this file)
+  DELIVERY.md         — delivery rules + runbook: CI, CD, dev/prod split, rollout
+  delivery/           — diagrams referenced by DELIVERY.md
   target/             — full product vision, all planned functionality (not yet built)
   prototype/          — completed stage (frozen)
   mvp/                — current active stage
   release/            — created when mvp is complete
   temp/               — future ideas, research notes, spike findings (short format)
 ```
+
+The three all-caps files in `docs/` root are the **rulebooks** and are
+stage-independent: `DEV_RULES` governs how work is made, `DOC_RULES` how it is
+written down, `DELIVERY` how it reaches users. They are never frozen with a stage,
+and they define no ID namespace.
 
 Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
 (epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,

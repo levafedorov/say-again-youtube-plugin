@@ -1,4 +1,4 @@
-# Secrets must never enter the build context (docs/temp/cicd-delivery-plan.md §3).
+# Secrets must never enter the build context (docs/DELIVERY.md §3).
 **/.env
 **/.env.*
 !**/.env.example

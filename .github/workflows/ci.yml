@@ -106,7 +106,9 @@ jobs:
       # "No projects matched the filters"), so without this the previous step is
       # green whether or not it did any work, and the only symptom is an upload
       # failing three steps later with no clue why. Listing the directory means the
-      # log always carries the ground truth.
+      # log always carries the ground truth — and it earned its place immediately:
+      # this step PASSING is what proved the zip existed and moved the search from
+      # the build to the upload, where the real cause was.
       - name: Verify the store zip was produced
         run: |
           echo "--- packages/extension/.output ---"
@@ -114,8 +116,15 @@ jobs:
           test -n "$(find packages/extension/.output -maxdepth 1 -name '*.zip' -print -quit)" \
             || { echo "::error::No .zip in packages/extension/.output — the zip step produced nothing."; exit 1; }
 
+      # include-hidden-files is REQUIRED here, not optional tidiness: since v4 this
+      # action skips hidden paths by default, and "hidden" includes anything inside a
+      # directory whose name starts with a dot — which is exactly where WXT writes,
+      # `.output/`. Without it the upload finds nothing and reports "No files were
+      # found with the provided path", while the zip is sitting right there. The glob
+      # stays narrow (*.zip at one level), so this cannot sweep up dotfiles.
       - uses: actions/upload-artifact@v4
         with:
           name: extension-store-zip
           path: packages/extension/.output/*.zip
+          include-hidden-files: true
           if-no-files-found: error

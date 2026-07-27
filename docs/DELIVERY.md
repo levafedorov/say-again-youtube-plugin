@@ -23,7 +23,8 @@ Decisions fixed by Lev: backend prod host = **Google Cloud Run** (2026-07-21);
 **two environments** (2026-07-21); prod deploys fire from a **manual button**
 (`workflow_dispatch`, 2026-07-21); recurring delivery must be **one button**, with
 no manual steps in service dashboards (2026-07-22); prod hosting region =
-**Frankfurt** (2026-07-27).
+**Frankfurt** (2026-07-27); the backend's public address is our own domain
+**`api.say-again.app`**, registered at Cloudflare (2026-07-27, §2.1).
 
 ---
 
@@ -73,14 +74,14 @@ services with its own keys and addresses.
 | Supabase project | current free project | **new second free project** (the free tier allows two) |
 | Hosting region | existing dev region | **Frankfurt** — Supabase `eu-central-1`, Cloud Run `europe-west3` (same city). Single-region by design (the free tier has no read replicas); co-locating backend and DB keeps the frequent server↔DB hop inside one city, which matters more than the user↔backend hop because one user action can cost several DB round-trips. Fixed at Supabase project creation — changing it later means migrating to a new project. |
 | Supabase DB schema | applied by hand, historically (§5.5) | `supabase db push` inside the deploy button (§5.5) |
-| Auth emails | Supabase Auth → **Resend** (custom SMTP, set in the dev project's dashboard) | Supabase Auth → Resend on the prod project; needs a **verified sending domain** in Resend (the shared `resend.dev` address only mails your own account). SMTP config lives per-project in the Supabase dashboard, not in the repo or the pipeline. |
+| Auth emails | Supabase Auth → **Resend** (custom SMTP, set in the dev project's dashboard) | Supabase Auth → Resend on the prod project, sending from **`say-again.app`** — verified in Resend 2026-07-27, region `eu-west-1`; its SPF, DKIM and DMARC records live in the Cloudflare zone (§2.1). A verified domain is required because the shared `resend.dev` address only mails your own account. SMTP config lives per-project in the Supabase dashboard, not in the repo or the pipeline. |
 | Auth redirect URLs / Google OAuth | dev extension ID: `https://<dev-id>.chromiumapp.org/` | prod extension ID — **known only after the first store publish** (§6.5); the Google OAuth client must list both |
 | Stripe mode | test mode: test keys, test Payment Link, `stripe listen` forwards webhooks to localhost | **live mode**: live keys, live Payment Link, dashboard webhook endpoint → Cloud Run URL; its own `STRIPE_WEBHOOK_SECRET` |
 | Stripe portal return | test-mode portal config | live-mode portal config; `STRIPE_PORTAL_RETURN_URL=https://www.youtube.com` (Story 4.3) |
 | GCP (Translate) | one GCP project, key file on the laptop | **same GCP project** — deliberate MVP simplification (one project for Translate + Cloud Run); auth via the attached service account, no key file (§3) |
-| Backend | `localhost:3000` (`pnpm dev:backend`) | Cloud Run service URL (`https://…run.app`) |
-| **Review player relay** (DD-27) | `localhost` cannot be framed from `youtube.com`, so manual testing needs a **tunnel**: `pnpm --filter @say-again/backend relay:only` + `cloudflared tunnel --url http://localhost:4700`, then build with `WXT_REVIEW_RELAY_URL=https://<tunnel>/review-player.html` | **no tunnel** — the backend serves the relay itself at `https://<cloud-run>/review-player.html`, which is already https and already public. `WXT_REVIEW_RELAY_URL` stays **unset** in prod and defaults to `${WXT_BACKEND_URL}/review-player.html`. |
-| Extension build | `WXT_BACKEND_URL=http://localhost:3000`, test payment link | prod Cloud Run URL, live payment link (values live in GitHub secrets, §3) |
+| Backend | `localhost:3000` (`pnpm dev:backend`) | **`https://api.say-again.app`** — our own domain in front of the Cloud Run service (§2.1) |
+| **Review player relay** (DD-27) | `localhost` cannot be framed from `youtube.com`, so manual testing needs a **tunnel**: `pnpm --filter @say-again/backend relay:only` + `cloudflared tunnel --url http://localhost:4700`, then build with `WXT_REVIEW_RELAY_URL=https://<tunnel>/review-player.html` | **no tunnel** — the backend serves the relay itself at `https://api.say-again.app/review-player.html`, which is already https and already public. `WXT_REVIEW_RELAY_URL` stays **unset** in prod and defaults to `${WXT_BACKEND_URL}/review-player.html`. |
+| Extension build | `WXT_BACKEND_URL=http://localhost:3000`, test payment link | `WXT_BACKEND_URL=https://api.say-again.app`, live payment link (values live in GitHub secrets, §3) |
 
 **Never crosses the environment boundary:** live Stripe keys never appear in a
 local `.env`; the prod Supabase secret key never sits on the laptop beyond the
@@ -88,6 +89,36 @@ one-time bootstrap; dev builds of the extension never point at the prod backend.
 
 **User data never crosses it either.** The two Supabase projects share no rows.
 Deploying to prod migrates *schema*, never data — see §5.5.
+
+### 2.1 The backend's public address is our own domain
+
+The extension is delivered by Google and updated in days, so **every address baked
+into a published build is frozen for a store-review cycle**: `WXT_BACKEND_URL`, the
+`host_permissions` origin derived from it (§6.1), and the review-relay URL a
+YouTube page frames (DD-27). Shipping the raw Cloud Run hostname would weld the
+store build to one provider, one region and one service name — a re-created
+service, a region move or a provider change would each cost a new submission and
+another review wait. `api.say-again.app` is the indirection that removes all
+three: re-pointing it takes a minute and never touches the store.
+
+Secondary benefit, worth naming because a human reads it: the store reviewer sees
+the permission list, and `api.say-again.app` reads as the extension's own backend
+where `say-again-backend-<hash>.europe-west3.run.app` reads as a stranger's server.
+
+**How it is wired, and why not the Google way.** Cloud Run's built-in domain
+mapping does not cover `europe-west3`, and Google's documented alternative is a
+global external Application Load Balancer — a paid, always-on resource (~$18–25/mo)
+for what amounts to one hostname rewrite. The domain is registered at **Cloudflare**
+(chosen over Namecheap for a usable DNS API: the agent writes records itself
+instead of dictating them, §10), so Cloudflare fronts the hostname instead — free,
+one-time, and invisible to the deploy button. The Cloud Run service keeps its
+`run.app` URL and `deploy-backend.yml` is unchanged; its smoke test deliberately
+keeps hitting the service directly, which is the right layer to test at that point
+in the pipeline.
+
+**Ordering constraint:** the domain must resolve to the deployed service **before**
+the first store submission (§8 step 10). Afterwards, changing the address costs a
+review cycle.
 
 ## 3. Secrets: where each value lives
 
@@ -317,10 +348,10 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 3 | Dockerfile + local `docker build` / `docker run` smoke test | agent | done — image builds, boots on dummy env, `/health` 200 |
 | 4 | `deploy-backend.yml` | agent | done |
 | 5 | Migration directory unified, whole set committed (DW-61) | agent | done 2026-07-27 |
-| 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP** with a verified sending domain); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **next** |
+| 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **in progress** — sending domain `say-again.app` verified 2026-07-27 (§2.1); project not created yet |
 | 7 | **One-time GCP setup** (§5.2) | **manual (Lev)** after one `gcloud auth login`; the agent can then drive `gcloud` | pending |
-| 8 | Cloud Run env vars set once; **press the deploy button** | **manual (Lev)** | pending |
-| 9 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → Cloud Run URL, portal config | **manual (Lev)**; the agent can build the storefront via the API with a restricted key | pending |
+| 8 | Cloud Run env vars set once; **press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | **manual (Lev)**; the agent writes the DNS | pending |
+| 9 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/...`, portal config | **manual (Lev)**; the agent can build the storefront via the API with a restricted key | pending |
 | 10 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
 | 11 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
 
@@ -347,7 +378,10 @@ start taking dumps.
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;
   `curl https://<cloud-run>/review-player.html` returns the relay page, and
-  **time that one from cold** (§5.4 risk note).
+  **time that one from cold** (§5.4 risk note). Then, with the domain pointed,
+  both URLs must answer identically under `https://api.say-again.app` — that is
+  the origin the published extension will actually call, so a green `run.app` and
+  a broken custom domain is a passing test of the wrong thing.
 - **Step 9:** Stripe dashboard "send test event" to the prod webhook → 2xx; the
   portal open/close round-trip returns to `https://www.youtube.com`.
 - **Steps 10–11:** install the store build and run the full journey against prod:
@@ -371,6 +405,12 @@ chat; no irreversible deletions; money and terms-of-service acceptance stay huma
 
 - GCP step-7 setup via the `gcloud` CLI after a single `gcloud auth login` by Lev
   (enable APIs, Artifact Registry, service accounts, roles).
+- DNS and sending-domain setup via the Cloudflare and Resend APIs, using
+  single-purpose tokens Lev creates and revokes (a Cloudflare token scoped to
+  DNS-edit on the one zone; a temporary Resend key deleted after verification).
+  *(Done 2026-07-27: `say-again.app` verified, SPF/DKIM/DMARC written.)* Note that
+  a narrow token beats a broad OAuth/MCP connection here — exposure is set by the
+  scope granted, not by the transport.
 - Supabase auth configuration (email templates with `{{ .Token }}`, redirect
   allow-list) via the Management API, using the same access token created for
   migrations; Lev creates the project and reviews the result.

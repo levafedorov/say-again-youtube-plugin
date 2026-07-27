@@ -103,9 +103,17 @@ describe('CardsRepository.applyReview (DD-26 — no filter string is built)', ()
 // migration can. This asserts the three parts of that predicate are still in the migration,
 // so deleting or loosening any of them fails the suite instead of silently letting a stale
 // rating from a second device overwrite a fresher schedule.
+// Path note: migrations live in the repo-root `supabase/migrations/` under Supabase's
+// timestamped naming, which is what `supabase db push` reads (DW-61 unification). The
+// hand-numbered `packages/backend/migrations/` directory this test used to read is gone.
 describe('migration 009 still carries the whole guard (DD-26)', () => {
   const sql = readFileSync(
-    fileURLToPath(new URL('../../migrations/009_cards_apply_review_fn.sql', import.meta.url)),
+    fileURLToPath(
+      new URL(
+        '../../../../supabase/migrations/20260727075115_cards_apply_review_fn.sql',
+        import.meta.url,
+      ),
+    ),
     'utf8',
   )
     // Strip `--` comments (the predicate is documented line-by-line inside the WHERE

@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-07-25 | **Status:** Approved
+**Updated:** 2026-07-27 | **Status:** Approved
 
 ---
 
@@ -231,13 +231,6 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **Full / target approach:** Add `cors()` to `/translate` when a non-extension browser client needs to call it directly.
 - **Revisit when:** A web or mobile client needs to call `POST /translate` from a browser context.
 
-### T-32 — Backend URL via WXT build env; `host_permissions` hardcoded
-
-- **MVP choice:** Backend base URL injected at extension build time via WXT env (`WXT_BACKEND_URL`) (Story 2.2, DD §5.5). `import.meta.env.WXT_BACKEND_URL` is read in `src/lib/config.ts` with a localhost fallback. The manifest `host_permissions` pattern (`http://localhost:3000/*`) is hardcoded rather than derived from the env var — using the `manifest: () => ({...})` function form to read `process.env.WXT_BACKEND_URL` at config time was judged unnecessary overhead for the MVP dev/prod split.
-- **What we give up:** The `host_permissions` origin and the runtime `BACKEND_URL` must stay in sync manually when the production URL is set; a mismatch silently blocks background fetches (no CORS error, just a network failure).
-- **Full / target approach:** Use the WXT `manifest: () => ({...})` function form to derive `host_permissions` from `process.env.WXT_BACKEND_URL` at build time — eliminates the manual sync.
-- **Revisit when:** A production backend URL is known and per-environment `host_permissions` scoping is needed.
-
 ### T-33 — Narrow cross-context `local:cards` write race accepted
 
 - **MVP choice:** Cross-context `local:cards` write race between the background worker and the content script is accepted with a narrow window (Story 2.3, AC 8). `cards-repository.ts` serializes writes within one JS context; background worker and content script are *separate* contexts with *separate* `writeChain` instances. Mitigation: the worker calls `update(id, patch)` *after* the network round-trip, not a stale full-array overwrite — the fresh read-modify-write inside `update` shrinks the lost-update window from "the whole network call" to "a few ms." A residual window still exists (no `chrome.storage` compare-and-swap primitive).
@@ -451,6 +444,7 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 - **Choice:** The review card's player is framed through a small relay page served from the backend's own https origin (DD-27). YouTube refuses to play its embed when the parent document is `youtube.com` itself or a `chrome-extension://` page — measured, with controls, in `docs/temp/review-embedded-player-feasibility.md` — so there is no configuration the extension can reach on its own.
 - **What we give up:** Playback in review now has a dependency the rest of the local-first design does not: if the backend is unreachable, every review card degrades to text-only (the same path as offline). It also adds one `postMessage` hop and a static asset the backend must keep serving and keep `frame-ancestors`-correct.
+- **Sharpened by the production hosting choice (2026-07-27):** "unreachable" turns out not to mean only an outage. In production the backend runs on Cloud Run scaled to zero, so an idle service has to cold-start *inside* the card's `PLAYER_READY_TIMEOUT_MS` (6 s) budget — which means the **first review after a quiet period can fall back to text-only on a perfectly healthy system**, and silently, since a fallback is not an error anywhere. To be measured at first deploy; the mitigations, in increasing order of cost, are listed in `docs/DELIVERY.md` §5.4.
 - **Full / target approach:** The target-stage library page is itself an ordinary https page, so it hosts the player directly and the relay disappears there. If YouTube ever stops refusing the direct embed, the relay becomes removable — the re-check triggers are listed in the feasibility note.
 - **Revisit when:** The library page ships, or a canary test shows the direct embed working (or the relay failing).
 
@@ -480,6 +474,7 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 
 Former trade-off rows whose recorded limitation has since been fixed. Kept as one-line records; the ids stay reserved.
 
+- **T-32** — the manifest `host_permissions` origin was hardcoded (`http://localhost:3000/*`) while the runtime read `WXT_BACKEND_URL`, so the two could drift once a production URL existed — a mismatch silently blocks background fetches. **Resolved 2026-07-21 (CI/CD prereq P1, `docs/DELIVERY.md` §6):** `wxt.config.ts` now uses the `manifest: () => ({...})` function form and derives the backend origin from the same `WXT_BACKEND_URL` the runtime reads (mode-aware localhost fallback: e2e → :3100, else :3000), so the manifest origin and the runtime URL can no longer drift.
 - **T-34** — exhausted translation retries left a card showing "Translating…" forever with no distinct failed state. **Resolved in the redesign polish (2026-07-21):** the deck derives a `failed` state from the retry bookkeeping (`attempts >= MAX_ATTEMPTS`) and `CardsPanel.vue` shows **"Translation failed" + Retry** (Retry → `translate/retry` → `clearRetryEntry` + a fresh pass). The underlying design stands and needed no schema change: retry bookkeeping (`attempts`, `nextAttemptAt`) lives in a separate `local:translation-retry` item, not on `StoredCard` (which mirrors the cloud `cards` schema) — exactly the "add a flag to the bookkeeping item" path the row anticipated.
 - **T-35** — keyboard events in the combobox picker passed through to YouTube's player shortcuts. **Resolved in Story 2.5** by a single target-filtered bubble-phase `keydown`/`keyup` guard on the overlay root (`isEditableTarget` predicate + `stopPropagation()`): stops keystrokes originating from any SayAgain text input before they reach YouTube's `document` listeners, while preserving Reka's internal navigation and YouTube shortcuts when no SayAgain input is focused.
 - **T-36** — hover-to-pause did not hold the pause while the cursor was over our own open UI. **Resolved in Story 2.6** by a third `interactionOpen: () => boolean` parameter to `use-hover-to-pause.ts` and a single `reconcile()` predicate (`enabled && (insideSubtitle || interactionOpen())`); the first-run prompt is the pause trigger, the settings picker deliberately is not. Single enforcement boundary in the composable — no pause calls in components. T-27 stays open; T-36 ≠ T-27.

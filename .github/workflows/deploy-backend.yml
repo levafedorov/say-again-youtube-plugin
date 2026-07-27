@@ -1,0 +1,82 @@
+# Manual backend deploy to Cloud Run (docs/DELIVERY.md §5.3).
+# Triggered ONLY by the "Run workflow" button in the Actions tab — the button is
+# the prod approval gate. Runtime env vars live on the Cloud Run service and are
+# preserved across deploys; this workflow only swaps the image.
+#
+# One-time setup before the first run (docs/DELIVERY.md §5.2, rollout step 7):
+#   Repository secrets:  GCP_SA_KEY            — deployer service-account key JSON
+#                        SUPABASE_ACCESS_TOKEN — personal access token (CLI auth)
+#                        SUPABASE_DB_PASSWORD  — prod project database password
+#   Repository variables: GCP_PROJECT_ID       — GCP project id
+#                         GCP_REGION           — europe-west3 (Frankfurt: same city
+#                                                as the prod Supabase project, so the
+#                                                backend↔DB hop stays local)
+#                         GCP_AR_REPO          — Artifact Registry docker repo name
+#                         CLOUD_RUN_SERVICE    — Cloud Run service name
+#                         SUPABASE_PROJECT_REF — PROD Supabase project ref
+name: Deploy backend
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPO }}/backend:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Database schema ships in the SAME button press, BEFORE the new code:
+      # supabase/migrations/*.sql not yet applied to the prod project are run in
+      # timestamp order (supabase.com/docs/guides/deployment/managing-environments).
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Apply database migrations to prod
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          supabase link --project-ref ${{ vars.SUPABASE_PROJECT_REF }}
+          supabase db push
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+
+      - name: Push image
+        run: docker push "$IMAGE"
+
+      # --allow-unauthenticated is passed on EVERY deploy, not left to console
+      # state: the extension calls this service directly with its own JWT, and the
+      # review-player relay page (DD-27) must be fetchable by an ordinary browser
+      # inside an iframe. A service that came back private would not error here —
+      # review audio would just silently degrade to text-only cards.
+      # It is idempotent; on an already-public service it is a no-op.
+      - name: Deploy to Cloud Run
+        run: >
+          gcloud run deploy ${{ vars.CLOUD_RUN_SERVICE }}
+          --image "$IMAGE"
+          --region ${{ vars.GCP_REGION }}
+          --project ${{ vars.GCP_PROJECT_ID }}
+          --allow-unauthenticated
+
+      # Two smoke tests, because they fail differently. /health proves the container
+      # booted and passed env validation; /review-player.html proves the one route
+      # a YouTube page frames is actually being served — a 404 there is invisible to
+      # /health and shows up only as review cards that quietly lose their audio.
+      - name: Smoke test /health and the review relay
+        run: |
+          URL=$(gcloud run services describe ${{ vars.CLOUD_RUN_SERVICE }} --region ${{ vars.GCP_REGION }} --project ${{ vars.GCP_PROJECT_ID }} --format 'value(status.url)')
+          curl --fail --silent --show-error "$URL/health"
+          curl --fail --silent --show-error --output /dev/null "$URL/review-player.html"

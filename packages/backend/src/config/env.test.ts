@@ -5,7 +5,6 @@ const FULL_ENV = {
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SECRET_KEY: 'secret-key',
   SUPABASE_JWKS_URL: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
-  GOOGLE_APPLICATION_CREDENTIALS: '/secrets/gcp.json',
   GCP_PROJECT_ID: 'my-gcp-project',
   STRIPE_SECRET_KEY: 'sk_test_123',
   STRIPE_WEBHOOK_SECRET: 'whsec_test_123',
@@ -19,7 +18,6 @@ describe('loadEnv', () => {
       supabaseUrl: 'https://example.supabase.co',
       supabaseSecretKey: 'secret-key',
       supabaseJwksUrl: 'https://example.supabase.co/auth/v1/.well-known/jwks.json',
-      googleApplicationCredentials: '/secrets/gcp.json',
       gcpProjectId: 'my-gcp-project',
       stripeSecretKey: 'sk_test_123',
       stripeWebhookSecret: 'whsec_test_123',
@@ -118,7 +116,6 @@ describe('loadEnv', () => {
       const missing = (err as EnvValidationError).missing
       expect(missing).toContain('SUPABASE_URL')
       expect(missing).toContain('SUPABASE_SECRET_KEY')
-      expect(missing).toContain('GOOGLE_APPLICATION_CREDENTIALS')
       expect(missing).toContain('GCP_PROJECT_ID')
     }
   })

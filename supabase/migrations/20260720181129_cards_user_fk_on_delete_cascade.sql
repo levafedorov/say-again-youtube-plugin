@@ -1,13 +1,15 @@
--- 006_cards_user_fk_on_delete_cascade (test-reset convenience, 2026-07-20)
+-- 20260720000000_cards_user_fk_on_delete_cascade (was 006) (test-reset convenience, 2026-07-20)
 -- Make cards.user_id cascade when the owning auth.users row is deleted, so deleting a
 -- user removes all of their cards automatically. profiles already cascades (see 002);
 -- cards was created without it, so a user could not be cleanly deleted / left orphaned
 -- card rows behind — awkward for test resets. videos and translations are shared,
 -- non-user-scoped catalogs (no user_id) and are deliberately left untouched.
--- NOTE: the canonical migration history lives in Supabase (list_migrations →
--- cards_user_fk_on_delete_cascade, applied 2026-07-20); this dir is kept in parity for
--- review. Apply to the live project with mcp__supabase__apply_migration (production DDL,
--- requires explicit approval) or `supabase db push`.
+-- NOTE: THIS DIRECTORY IS THE SOURCE OF TRUTH for the schema, not the live project.
+-- Filenames carry the live history's own version keys, and `supabase db push` (run by
+-- the deploy button) applies whatever a target project has not seen yet. Applying DDL
+-- to a project WITHOUT committing the file here is what caused DW-61 — three migrations
+-- went live and were never written down, and for weeks the repo could not rebuild the
+-- database with nothing saying so. See docs/DELIVERY.md §5.5.
 -- Idempotent: only swaps the constraint when it is not already ON DELETE CASCADE
 -- (confdeltype 'c'), so re-running is a no-op.
 do $$

@@ -1,0 +1,147 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="ai-automation-map" name="AI automation map">
+    <mxGraphModel dx="1500" dy="950" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ================= ZONES ================= -->
+        <mxCell id="z_lev" value="LEV — authority (accounts, money, consent)" style="rounded=1;fillColor=#14231b;strokeColor=#5bb86a;fontColor=#a5d6a7;verticalAlign=top;fontSize=14;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="320" height="720" as="geometry" />
+        </mxCell>
+        <mxCell id="z_agent" value="AGENT (Claude) — hands" style="rounded=1;fillColor=#1d1730;strokeColor=#9a7fd1;fontColor=#d1c4e9;verticalAlign=top;fontSize=14;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="420" y="40" width="500" height="840" as="geometry" />
+        </mxCell>
+        <mxCell id="z_boot" value="Bootstrap — once" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#d1c4e9;verticalAlign=top;fontSize=12;fontStyle=1;align=left;spacing=8;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="440" y="90" width="460" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="z_rec" value="Operations — recurring" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#d1c4e9;verticalAlign=top;fontSize=12;fontStyle=1;align=left;spacing=8;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="440" y="520" width="460" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="z_srv" value="Services (reached via API, not dashboards)" style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#90caf9;verticalAlign=top;fontSize=14;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="980" y="40" width="340" height="640" as="geometry" />
+        </mxCell>
+        <mxCell id="z_never" value="NEVER DELEGATED&#10;• payments and card&#10;• terms-of-service acceptance&#10;• destructive ops without rollback&#10;• store review timing" style="rounded=1;fillColor=#2d1212;strokeColor=#e57373;fontColor=#ef9a9a;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="980" y="720" width="340" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- ================= LEV ================= -->
+        <mxCell id="g1" value="gcloud auth login&#10;(once)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="100" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="g2" value="Supabase access token&#10;(once, also used by migrations)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="180" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="g3" value="Restricted Stripe LIVE key&#10;(once)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="260" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="g4" value="CWS developer account&#10;($5, card — human only)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="340" width="260" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="g5" value="Per-session go-ahead&#10;+ review of agent reports&#10;and drafts" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="430" width="260" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ================= AGENT: bootstrap ================= -->
+        <mxCell id="b1" value="GCP setup: enable APIs, Artifact Registry,&#10;service accounts + roles" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="130" width="420" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="Supabase auth config: email templates&#10;({{ .Token }}), redirect allow-list" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="196" width="420" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="Stripe storefront (idempotent script):&#10;product, price, Payment Link, webhook, portal" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="262" width="420" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="b4" value="Privacy-policy page (authored + hosted)" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="328" width="420" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="b5" value="Store zip upload + publish" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="388" width="420" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ================= AGENT: recurring ================= -->
+        <mxCell id="r1" value="Post-deploy verify: real prod scenarios&#10;(translate, sign-in, webhook) + log sweep" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="560" width="420" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="Weekly routine: security/perf advisors,&#10;failed webhook deliveries, dependency updates" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="640" width="420" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="Release captain: version bump, changelog,&#10;attach CI zip, draft store-listing update" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="460" y="720" width="420" height="66" as="geometry" />
+        </mxCell>
+
+        <!-- ================= SERVICES ================= -->
+        <mxCell id="s_gcp" value="Google Cloud&#10;(gcloud CLI)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="100" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="s_sb" value="Supabase&#10;(Management API + MCP)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="190" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="s_stripe" value="Stripe&#10;(REST API)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="280" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="s_pages" value="GitHub Pages&#10;(inside the repo)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="370" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="s_cws" value="Chrome Web Store&#10;(Publish API)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="460" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: grants (dashed, Lev -> agent tasks) ================= -->
+        <mxCell id="eg1" value="access" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5bb86a;fontColor=#a5d6a7;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="g1" target="b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eg2" value="access" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5bb86a;fontColor=#a5d6a7;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="g2" target="b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eg3" value="access" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5bb86a;fontColor=#a5d6a7;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="g3" target="b3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eg4" value="access" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5bb86a;fontColor=#a5d6a7;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="g4" target="b5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eg5" value="go / review" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5bb86a;fontColor=#a5d6a7;labelBackgroundColor=#1b1b1b;html=1;dashed=1;fontStyle=1;" edge="1" parent="1" source="g5" target="z_agent">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: agent tasks -> services ================= -->
+        <mxCell id="eb1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="b1" target="s_gcp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eb2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="b2" target="s_sb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eb3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="b3" target="s_stripe">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eb4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="b4" target="s_pages">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eb5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="b5" target="s_cws">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="er1a" value="logs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="r1" target="s_gcp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="er1b" value="logs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="r1" target="s_sb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="er2a" value="advisors" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="r2" target="s_sb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="er2b" value="failed webhooks" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="r2" target="s_stripe">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="er3" value="publish (after approval)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="r3" target="s_cws">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: reports back to Lev ================= -->
+        <mxCell id="erep" value="reports and drafts" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d95ca0;fontColor=#f8bbd0;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="r3" target="g5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

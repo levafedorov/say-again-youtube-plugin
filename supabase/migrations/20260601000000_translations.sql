@@ -12,3 +12,9 @@ create table if not exists public.translations (
   created_at  timestamptz not null default now(),
   primary key (target_lang, text_hash)
 );
+
+-- RLS as defense-in-depth backstop, mirroring every other table. In the dev
+-- project this was enabled implicitly by the platform's ensure_rls event
+-- trigger (rls_auto_enable) rather than by this file — made explicit here
+-- (2026-07-23) so prod bootstrap does not depend on platform behavior.
+alter table public.translations enable row level security;

@@ -1,9 +1,11 @@
 -- 007_cards_srs_state — spaced-repetition state on the card (mvp/dd.md DD-24, Epic 12).
 --
--- NOTE (same caveat as 005/006): the canonical migration history lives in Supabase
--- (`list_migrations`); this directory is kept in parity for review. Apply to the live
--- project with `mcp__supabase__apply_migration` (a production DDL — requires explicit
--- approval) or `supabase db push`.
+-- NOTE: THIS DIRECTORY IS THE SOURCE OF TRUTH for the schema, not the live project.
+-- Filenames carry the live history's own version keys, and `supabase db push` (run by
+-- the deploy button) applies whatever a target project has not seen yet. Applying DDL
+-- to a project WITHOUT committing the file here is what caused DW-61 — three migrations
+-- went live and were never written down, and for weeks the repo could not rebuild the
+-- database with nothing saying so. See docs/DELIVERY.md §5.5.
 --
 -- Additive only: no column is dropped or renamed, and no SRS column joins the unique
 -- natural key, so dedup / idempotent re-save / the bulk overflow policy are unaffected.

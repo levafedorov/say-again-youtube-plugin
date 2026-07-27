@@ -1,0 +1,391 @@
+# Delivery Rules — SayAgain
+
+**Updated:** 2026-07-27
+
+Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
+and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
+a merge: how code is verified (CI), how the backend and the extension reach real
+users (CD), and how the dev and prod environments stay separate.
+
+It is both a design record and a runbook — the operational half is §§5–9, and the
+human-only steps are marked **manual (Lev)** throughout.
+
+Visual companions in `docs/delivery/` (styled for the dark drawio theme):
+`delivery-map.drawio` (every process and where things end up) and
+`ai-automation-map.drawio` (§10). Related IDs elsewhere: DD-27 (review relay),
+T-65 (review audio depends on the relay), `dd.md` §5.5 (env-var contract).
+
+**Status:** the pipeline exists and is verified in the repo; **prod does not exist
+yet**. Everything marked "prod" below is a target waiting on the one-time
+bootstrap in §8 — that bootstrap is the only thing between here and a live release.
+
+Decisions fixed by Lev: backend prod host = **Google Cloud Run** (2026-07-21);
+**two environments** (2026-07-21); prod deploys fire from a **manual button**
+(`workflow_dispatch`, 2026-07-21); recurring delivery must be **one button**, with
+no manual steps in service dashboards (2026-07-22); prod hosting region =
+**Frankfurt** (2026-07-27).
+
+---
+
+## 1. Big picture
+
+```
+laptop ── git push ──> GitHub Actions CI (typecheck, unit tests, e2e, prod-zip)
+                                │ green
+                                ▼
+                   manual button (workflow_dispatch)
+                     │                        │
+                     ▼                        ▼
+        (a) migrations ──> prod DB      (b) extension zip ──> Lev uploads
+            Docker image ──> Cloud Run      ──> Chrome Web Store review
+            (backend, ~minutes)                 (days) ──> users
+```
+
+Terms used throughout:
+
+- **CI** (continuous integration) — a robot on GitHub that runs all checks on
+  every push and pull request (`.github/workflows/ci.yml`). It never touches prod
+  and needs no production secrets.
+- **CD** (continuous delivery) — a robot that ships verified code
+  (`.github/workflows/deploy-backend.yml`): applies pending DB migrations, builds
+  the backend container, deploys it to Cloud Run. Triggered manually, never
+  automatically.
+
+The pipeline produces three artifacts: a **verified commit** (CI green), a
+**backend container image** (deployed to Cloud Run), and an **extension zip**
+(uploadable to the Chrome Web Store).
+
+**One asymmetry worth naming up front:** the backend is delivered by us and is
+live within minutes; the extension is delivered by Google and takes days of store
+review. So a change spanning both must be **backward-compatible in the backend
+first** — deploy the backend, let it serve the old and the new extension at the
+same time, and only then submit the extension. There is no way to make the two
+land together.
+
+## 2. Environment model: dev vs prod
+
+Two fully separate environments. "Dev" is exactly what exists today — nothing
+about the current workflow changes. "Prod" is a second, parallel set of the same
+services with its own keys and addresses.
+
+| Plane | dev (today) | prod (new) |
+|---|---|---|
+| Supabase project | current free project | **new second free project** (the free tier allows two) |
+| Hosting region | existing dev region | **Frankfurt** — Supabase `eu-central-1`, Cloud Run `europe-west3` (same city). Single-region by design (the free tier has no read replicas); co-locating backend and DB keeps the frequent server↔DB hop inside one city, which matters more than the user↔backend hop because one user action can cost several DB round-trips. Fixed at Supabase project creation — changing it later means migrating to a new project. |
+| Supabase DB schema | applied by hand, historically (§5.5) | `supabase db push` inside the deploy button (§5.5) |
+| Auth emails | Supabase Auth → **Resend** (custom SMTP, set in the dev project's dashboard) | Supabase Auth → Resend on the prod project; needs a **verified sending domain** in Resend (the shared `resend.dev` address only mails your own account). SMTP config lives per-project in the Supabase dashboard, not in the repo or the pipeline. |
+| Auth redirect URLs / Google OAuth | dev extension ID: `https://<dev-id>.chromiumapp.org/` | prod extension ID — **known only after the first store publish** (§6.5); the Google OAuth client must list both |
+| Stripe mode | test mode: test keys, test Payment Link, `stripe listen` forwards webhooks to localhost | **live mode**: live keys, live Payment Link, dashboard webhook endpoint → Cloud Run URL; its own `STRIPE_WEBHOOK_SECRET` |
+| Stripe portal return | test-mode portal config | live-mode portal config; `STRIPE_PORTAL_RETURN_URL=https://www.youtube.com` (Story 4.3) |
+| GCP (Translate) | one GCP project, key file on the laptop | **same GCP project** — deliberate MVP simplification (one project for Translate + Cloud Run); auth via the attached service account, no key file (§3) |
+| Backend | `localhost:3000` (`pnpm dev:backend`) | Cloud Run service URL (`https://…run.app`) |
+| **Review player relay** (DD-27) | `localhost` cannot be framed from `youtube.com`, so manual testing needs a **tunnel**: `pnpm --filter @say-again/backend relay:only` + `cloudflared tunnel --url http://localhost:4700`, then build with `WXT_REVIEW_RELAY_URL=https://<tunnel>/review-player.html` | **no tunnel** — the backend serves the relay itself at `https://<cloud-run>/review-player.html`, which is already https and already public. `WXT_REVIEW_RELAY_URL` stays **unset** in prod and defaults to `${WXT_BACKEND_URL}/review-player.html`. |
+| Extension build | `WXT_BACKEND_URL=http://localhost:3000`, test payment link | prod Cloud Run URL, live payment link (values live in GitHub secrets, §3) |
+
+**Never crosses the environment boundary:** live Stripe keys never appear in a
+local `.env`; the prod Supabase secret key never sits on the laptop beyond the
+one-time bootstrap; dev builds of the extension never point at the prod backend.
+
+**User data never crosses it either.** The two Supabase projects share no rows.
+Deploying to prod migrates *schema*, never data — see §5.5.
+
+## 3. Secrets: where each value lives
+
+Inventory = every var validated in `packages/backend/src/config/env.ts` plus the
+extension build vars. Rule: a value lives in exactly one place per environment;
+the repo carries only names (`.env.example`), never values.
+
+| Variable | local dev (`.env`) | GitHub Actions secrets | Cloud Run env vars |
+|---|---|---|---|
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | live-mode values |
+| `GCP_PROJECT_ID` | value | — | value |
+| `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
+| `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
+| `GCP_SA_KEY` (deployer key JSON) | — | ✔ (deploy workflow only) | — |
+| `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
+| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | ✔ prod values (`PROD_`-prefixed; used by the extension prod build) | — |
+| `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
+
+Notes:
+
+- GitHub holds only what its robots need: deploy credentials and the two
+  public-by-nature extension build values. All backend runtime secrets are set
+  **once** on the Cloud Run service; deploys swap the image and preserve env
+  vars, so CD never handles runtime secrets.
+- **GitHub Environments** (named secret sets with protection rules) are gated by
+  repo visibility and plan. If unavailable, use `PROD_`-prefixed repo secrets.
+  With a manual `workflow_dispatch` trigger the button is already the approval
+  gate, so protection rules add little for a solo project either way.
+- Key hygiene (verified 2026-07-21): the GCP service-account key file under
+  `packages/backend/` is gitignored and has never been in git history. Standing
+  rule: keys never enter the repo or the Docker image — `.dockerignore` enforces
+  the second half.
+- Upgrade path (not MVP): GCP Secret Manager for runtime secrets; Workload
+  Identity Federation instead of the deployer key.
+
+## 4. CI
+
+Triggers: push to `main`, pull requests to `main`. Three jobs:
+
+1. **ci** — install → build `shared` → typecheck ×3 → unit tests (816 as of
+   2026-07-27: 40 shared + 244 backend + 532 extension).
+2. **e2e** — `playwright install chromium --with-deps`, then
+   `pnpm --filter extension e2e:build`. The suite drives the **built extension**
+   in real Chromium against local YouTube snapshots and a fake backend on
+   **:3100**, so it needs no secrets and touches no real service. The
+   `:3100` / `.output/chrome-mv3-e2e` split is what lets the e2e stack and a
+   developer's dev stack (`:3000` / `.output/chrome-mv3`) run at the same time.
+3. **extension-build** — prod-mode `pnpm --filter extension zip` with
+   `PROD_WXT_BACKEND_URL` / `PROD_WXT_STRIPE_PAYMENT_LINK` from GitHub secrets;
+   uploads the zip as a workflow artifact. Two purposes: a canary for prod-build
+   breakage, and the exact file Lev uploads to the store. Until the real prod
+   secrets exist the backend URL falls back to a syntactically valid placeholder,
+   so the job stays green **and still exercises the host_permissions derivation**
+   that a hardcoded origin would have hidden.
+
+**Deliberately NOT in CI — the live-YouTube suite**
+(`packages/extension/e2e/live/`). It runs the production build against the real
+youtube.com, so it is slow by nature (minutes, mostly waiting out real ads — a
+measured pre-roll ran 75 s), needs a visible browser, and has a third outcome
+besides pass/fail: `INCONCLUSIVE`. A robot cannot act on that, and wiring it into
+CI would make the trunk red for reasons nobody introduced. It stays a **manual
+gate** — run it after navigation/seeking or review-player changes, and before a
+release (see `CLAUDE.md`).
+
+Deliberately deferred: linting (no linter is configured anywhere in the repo;
+setting up ESLint for a Vue 3 + TS monorepo is its own task) and coverage gates.
+
+## 5. CD backend: Cloud Run
+
+### 5.1 Dockerfile
+
+Multi-stage build at the repo root:
+
+- **Build stage** — `node:24-slim`, pnpm via corepack (which reads the root
+  `packageManager` field, so the version matches local dev and CI instead of
+  being pinned a second time). Manifests and the lockfile are copied first so the
+  dependency layer caches across code edits; `shared` builds before `backend`
+  because its `exports` point at `dist/`. Finishes with
+  `pnpm --filter backend --prod deploy --legacy /app` — a pruned, self-contained
+  bundle with no dev deps and no workspace symlinks. (`--legacy` is required on
+  pnpm 10 for a workspace that does not use injected dependencies.)
+- **Run stage** — slim `node:24`, copy the pruned bundle, `USER node`,
+  `node dist/index.js`. No `.env`, no key files; `.dockerignore` keeps them out
+  of the build context entirely.
+
+### 5.2 One-time GCP setup — **manual (Lev)**, agent supplies exact `gcloud` commands
+
+1. Enable APIs: Cloud Run, Artifact Registry.
+2. Create an Artifact Registry docker repository in `europe-west3`.
+3. Create a **deployer** service account (roles: Artifact Registry Writer, Cloud
+   Run Admin, Service Account User); create a key → GitHub secret `GCP_SA_KEY`.
+4. Create/confirm a **runtime** service account with Cloud Translation access; it
+   is attached to the Cloud Run service and is what replaces the key file (§3).
+
+### 5.3 Deploy workflow (`deploy-backend.yml`)
+
+`workflow_dispatch` only — the button in the Actions tab **is** the prod approval
+gate. Steps, in order:
+
+1. `supabase link --project-ref <prod>` + `supabase db push` — pending migrations
+   first, so new code never meets an old schema (§5.5).
+2. Authenticate to GCP (`google-github-actions/auth@v2`, `credentials_json`).
+3. `docker build` → push to Artifact Registry, tagged with the commit SHA — so
+   every deploy is traceable to an exact commit, and a rollback is a re-deploy of
+   an older tag.
+4. `gcloud run deploy --allow-unauthenticated`.
+5. Smoke test: `curl --fail <service-url>/health`.
+
+**Why the button only appears once this is on `main`:** GitHub reads
+`workflow_dispatch` robots from the default branch. A deploy workflow sitting on
+an unmerged branch produces no button at all — merge first, then the button
+appears.
+
+### 5.4 Runtime configuration
+
+Set once on the Cloud Run service, from the §2/§3 matrices:
+
+- **Ingress: allow unauthenticated.** Not a shortcut — the extension calls the
+  backend directly carrying its own JWT, and the review relay page must be
+  fetchable by an ordinary browser. The workflow passes `--allow-unauthenticated`
+  explicitly rather than relying on console state, so a re-created service cannot
+  come back private and silently break review audio.
+- **Min instances 0** (scale to zero — free at MVP traffic). Startup CPU boost is
+  on by default for new services.
+- Attach the runtime service account — this is what makes ADC work.
+
+> **Delivery risk — cold start versus the review player's 6-second budget.**
+> The review card waits `PLAYER_READY_TIMEOUT_MS = 6000`
+> (`packages/extension/src/lib/review/embedded-player.ts`) for the relay page
+> **and** the YouTube embed inside it to report ready; past that it degrades to a
+> text-only card (DD-27's fallback floor, recorded as T-65). With min instances 0,
+> the first review after an idle period pays a container cold start inside that
+> same 6 s. The failure is quiet — the learner just gets a card with no audio — so
+> it will not surface as an error anywhere.
+> **Do:** measure it during step-8 verification (§9) by requesting
+> `/review-player.html` cold and timing it. If the cold path eats the budget, the
+> options in increasing order of cost are: (a) accept it — one silent text-only
+> card after idleness; (b) have the review session pre-warm the relay when the
+> session opens rather than when the first card renders; (c) `--min-instances=1`,
+> which leaves the free tier (an always-on instance is billed); (d) serve the
+> relay as a static file from GitHub Pages via `WXT_REVIEW_RELAY_URL` — no cold
+> start and no backend dependency for review at all, at the cost of a second
+> deploy target, which is exactly what the one-button rule exists to avoid.
+> Decide from the measurement, not in advance.
+
+### 5.5 Prod DB migrations — automated in the deploy button
+
+Decision revised 2026-07-22 (Lev: recurring delivery must be one button, no manual
+SQL). Follows the official Supabase multi-environment flow.
+
+- **The repository is the source of truth.** Migration files live in
+  `supabase/migrations/<timestamp>_<name>.sql` under Supabase's timestamped
+  naming, and those timestamps ARE the live history's version keys.
+  This reverses an earlier belief — the old file headers claimed "the canonical
+  history lives in Supabase; this directory is kept in parity for review" — and
+  that belief is exactly what caused **DW-61**: three migrations were applied live
+  and never committed, so for weeks the repo could not rebuild the database and
+  nothing said so. Two consequences worth stating as rules: never keep a second
+  migration directory, and never apply DDL to a project without committing the
+  file in the same change.
+- The deploy workflow runs `supabase link` + `supabase db push` **before**
+  building and deploying the image: one button ships schema and code, in the only
+  safe order. `db push` applies only what the target project has not seen, so
+  pressing the button with no new migrations is a database no-op — including the
+  very first press, which bootstraps the empty prod DB with the whole set.
+- **Per release the rule collapses to: merge the migration file, press the button.**
+- **Prod updates preserve user data.** Migrations are additive schema changes
+  applied to the existing database; the database is never recreated and rows are
+  never touched unless a migration's own SQL says so.
+- Caveat, if the CLI is ever pointed at **dev**: mark `001` as applied first
+  (`supabase migration repair --status applied 20260601000000`). It is the only
+  file with no entry in the dev history — the `translations` table was created
+  before migration tracking was switched on. Every other filename already matches.
+
+## 6. CD extension: Chrome Web Store
+
+1. **Prerequisite — T-32 (P1): done.** `wxt.config.ts` derives the
+   `host_permissions` backend origin from `WXT_BACKEND_URL` via the
+   `manifest: () => ({…})` function form. This is not cosmetic: a hardcoded
+   `http://localhost:3000` makes a production build impossible, because the store
+   bundle would be asking for permission to reach the developer's own machine.
+   Verified by building with a real Cloud Run URL — both `host_permissions` and
+   the review relay resolve to that origin.
+2. **Build:** the CI `extension-build` artifact (§4) is the uploadable zip.
+3. **One-time CWS registration — manual (Lev):** developer account ($5 one-time),
+   then the first listing: name, description, icons, screenshots, category, and a
+   **privacy policy URL** — required for extensions requesting `storage` /
+   `identity`. The policy is live at
+   `https://levafedorov.github.io/say-again-privacy-policy/` (repo
+   `say-again-privacy-policy`, GitHub Pages); Lev does a final content pass before
+   submission. The first review takes days.
+4. **Versioning:** bump the extension `version` (still `0.0.1`) before every zip
+   intended for the store; a patch bump per upload is enough. The store rejects a
+   re-upload of a version it already has.
+5. **Post-publish loop closure:** the published extension gets its permanent
+   **prod extension ID** → add `https://<prod-id>.chromiumapp.org/` to the Google
+   OAuth client and the prod Supabase redirect allow-list → verify Google sign-in
+   end to end. **Until this step prod Google sign-in cannot work** — and it cannot
+   be done earlier, because the ID does not exist until Google issues it.
+6. Later (out of scope): automated store upload via the CWS API from CI.
+
+## 7. Prerequisite code changes — all done
+
+| | Change | State |
+|---|---|---|
+| **P1** | derive `host_permissions` from `WXT_BACKEND_URL` (T-32) | done; re-asserted when `main` merged, where it had regressed to a hardcoded origin |
+| **P2** | `packages/backend/.env.example` (names + comments only) | done |
+| **P3** | `GOOGLE_APPLICATION_CREDENTIALS` no longer required — falls back to ADC on Cloud Run; local dev keeps the file path | done |
+| **P4** | `GET /health`, dependency-free and mounted first | done |
+| **P5** | drop the unused `SUPABASE_PUBLISHABLE_KEY` line from the local `packages/backend/.env` | **manual (Lev)** — the file is untracked and exists only on the laptop |
+| **P6** | root `package.json`: `engines.node`, `packageManager` | done |
+
+## 8. Rollout order
+
+Each step is labeled **agent** (executable by the coding agent) or **manual (Lev)**
+(external dashboards, payments, accounts).
+
+| # | Step | Who | State |
+|---|---|---|---|
+| 1 | Prereq code changes P1–P6 | agent | done (P5 is Lev's, §7) |
+| 2 | CI: `e2e` + `extension-build` jobs | agent | done |
+| 3 | Dockerfile + local `docker build` / `docker run` smoke test | agent | done — image builds, boots on dummy env, `/health` 200 |
+| 4 | `deploy-backend.yml` | agent | done |
+| 5 | Migration directory unified, whole set committed (DW-61) | agent | done 2026-07-27 |
+| 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP** with a verified sending domain); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **next** |
+| 7 | **One-time GCP setup** (§5.2) | **manual (Lev)** after one `gcloud auth login`; the agent can then drive `gcloud` | pending |
+| 8 | Cloud Run env vars set once; **press the deploy button** | **manual (Lev)** | pending |
+| 9 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → Cloud Run URL, portal config | **manual (Lev)**; the agent can build the storefront via the API with a restricted key | pending |
+| 10 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
+| 11 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
+
+Deferred backlog: lint, Workload Identity Federation, Secret Manager, CWS publish
+automation. *(Custom SMTP is NOT deferred — Resend is a launch requirement,
+configured in step 6; the built-in Supabase sender caps at a few emails an hour
+and would block real signups.)*
+
+**Free-tier gap worth knowing before real users arrive:** the Supabase free tier
+has **no automatic backups**. Nothing is wrong today — there is no user data — but
+the first real signup is the trigger to move the prod project to a paid tier or to
+start taking dumps.
+
+## 9. Verification per phase
+
+- **Steps 1–5:** CI green including e2e; the zip artifact downloads and loads via
+  `chrome://extensions` → "Load unpacked".
+- **Step 6:** a test signup email arrives carrying an OTP code. (Tables appear
+  later — the first button press applies the migrations.)
+- **Step 8:** the deploy run is green **including the migration step**; the prod
+  Supabase dashboard shows the full schema — `translations`, `profiles`, `videos`,
+  `cards` with its six `srs_*` / `phrase_end_seconds` columns, and the
+  `apply_card_review` function; `curl https://<cloud-run>/health` → 200; a
+  translate call through the deployed backend succeeds — this is what proves ADC
+  and Translate access, since nothing else exercises the attached service account;
+  `curl https://<cloud-run>/review-player.html` returns the relay page, and
+  **time that one from cold** (§5.4 risk note).
+- **Step 9:** Stripe dashboard "send test event" to the prod webhook → 2xx; the
+  portal open/close round-trip returns to `https://www.youtube.com`.
+- **Steps 10–11:** install the store build and run the full journey against prod:
+  sign in (email + Google) → capture → translate → **review a card with audio**
+  (the relay path end to end, which no snapshot test can cover) → pay (smallest
+  live charge, then refund) → manage subscription → cancel → the limit returns
+  to 100.
+
+## 10. AI-agent automation beyond CI/CD
+
+Pipelines cover the repeating code path. The remaining **manual (Lev)** steps
+split into *authority* (accounts, money, consent — always Lev) and *hands*
+(clicking through dashboards) — and the hands part is automatable, because every
+dashboard involved has an API the agent already has tooling for.
+
+Ground rules: live-service actions run only on Lev's explicit in-session
+go-ahead; keys live in vaults (GitHub secrets, local `gcloud auth`), never in
+chat; no irreversible deletions; money and terms-of-service acceptance stay human.
+
+**Bootstrap (one-time), agent-executed after Lev grants access:**
+
+- GCP step-7 setup via the `gcloud` CLI after a single `gcloud auth login` by Lev
+  (enable APIs, Artifact Registry, service accounts, roles).
+- Supabase auth configuration (email templates with `{{ .Token }}`, redirect
+  allow-list) via the Management API, using the same access token created for
+  migrations; Lev creates the project and reviews the result.
+- Stripe live storefront as an **idempotent** script via the Stripe API with a
+  **restricted** live key: product, price, Payment Link, webhook endpoint → Cloud
+  Run URL, portal configuration. Reproducible 1:1 in test mode first.
+- Privacy policy page authored by the agent, hosted on GitHub Pages. *(Done.)*
+- Chrome Web Store zip upload and publish via the CWS API, after Lev's one-time
+  registration; listing texts and screenshots stay Lev-approved.
+
+**Recurring, agent-operated:**
+
+- Post-deploy verification beyond `/health`: real scenarios against prod
+  (translate, sign-in, webhook test event) plus a log sweep — Cloud Run via
+  `gcloud`, Supabase via MCP `get_logs` / `get_advisors` — for new error patterns.
+- Scheduled routines (weekly): Supabase security and performance advisors, failed
+  Stripe webhook deliveries, dependency updates — delivered as a report.
+- Release captain: bump the extension version, changelog from commits, attach the
+  CI zip, draft the store listing update — from a single "prepare release".
+
+Not delegated, ever: card and payment details, terms-of-service acceptance, store
+review timing, destructive operations with no rollback path.

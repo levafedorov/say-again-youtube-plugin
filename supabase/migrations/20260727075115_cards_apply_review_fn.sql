@@ -19,8 +19,12 @@
 -- is rejected by Postgres as a data exception (SQLSTATE class 22), which CardsService maps
 -- to validation_failed (400) rather than a retry-forever 503.
 --
--- NOTE (same caveat as 005/006/007/008): the canonical migration history lives in Supabase
--- (`list_migrations`); this directory is kept in parity for review.
+-- NOTE: THIS DIRECTORY IS THE SOURCE OF TRUTH for the schema, not the live project.
+-- Filenames carry the live history's own version keys, and `supabase db push` (run by
+-- the deploy button) applies whatever a target project has not seen yet. Applying DDL
+-- to a project WITHOUT committing the file here is what caused DW-61 — three migrations
+-- went live and were never written down, and for weeks the repo could not rebuild the
+-- database with nothing saying so. See docs/DELIVERY.md §5.5.
 --
 -- STATUS: **APPLIED to the live project 2026-07-27**, on Lev's explicit instruction, ahead
 -- of the backend that calls it. Verified afterwards: `security invoker`, `search_path`

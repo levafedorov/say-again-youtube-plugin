@@ -1,0 +1,188 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="cicd-map" name="CI-CD map">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ================= ZONES ================= -->
+        <mxCell id="z1" value="YOUR MACHINE — dev environment" style="rounded=1;fillColor=#14231b;strokeColor=#5bb86a;fontColor=#a5d6a7;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="460" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="z2" value="Dev services (free / test keys)" style="rounded=1;fillColor=#26200f;strokeColor=#d9a24a;fontColor=#ffe0a3;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="640" width="460" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="z3" value="GITHUB" style="rounded=1;fillColor=#1d1730;strokeColor=#9a7fd1;fontColor=#d1c4e9;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="540" y="40" width="440" height="660" as="geometry" />
+        </mxCell>
+        <mxCell id="z3ci" value="CI — checks (automatic, every push and PR)" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#d1c4e9;verticalAlign=top;fontSize=12;fontStyle=1;align=left;spacing=8;whiteSpace=wrap;html=1;dashed=0;" vertex="1" parent="1">
+          <mxGeometry x="560" y="180" width="400" height="210" as="geometry" />
+        </mxCell>
+        <mxCell id="z4" value="GOOGLE CLOUD — prod" style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#90caf9;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="40" width="500" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="z5" value="Prod services (live keys)" style="rounded=1;fillColor=#26200f;strokeColor=#d9a24a;fontColor=#ffe0a3;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="500" width="500" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="z6" value="Extension delivery to users" style="rounded=1;fillColor=#2a1220;strokeColor=#d95ca0;fontColor=#f8bbd0;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="690" width="500" height="180" as="geometry" />
+        </mxCell>
+
+        <!-- ================= YOUR MACHINE ================= -->
+        <mxCell id="n_code" value="Code&#10;(git, worktrees)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="100" width="190" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_env" value=".env — dev settings&#10;(addresses and keys)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="100" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_backend_dev" value="Backend&#10;localhost:3000" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="240" width="190" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="n_ext_dev" value="Extension&#10;(dev build)&#10;in your Chrome" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="240" width="170" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n_docker_local" value="docker build —&#10;local container&#10;smoke test (/health)" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="70" y="420" width="190" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ================= DEV SERVICES ================= -->
+        <mxCell id="n_sb_dev" value="Supabase&#10;(dev project)" style="rounded=1;fillColor=#33290f;strokeColor=#d9a24a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="690" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_stripe_test" value="Stripe&#10;(test mode)" style="rounded=1;fillColor=#33290f;strokeColor=#d9a24a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="210" y="690" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_translate_dev" value="Google Translate&#10;(same GCP project&#10;as prod)" style="rounded=1;fillColor=#33290f;strokeColor=#d9a24a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="360" y="690" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ================= GITHUB ================= -->
+        <mxCell id="n_repo" value="Repository&#10;(branches)" style="rounded=1;fillColor=#2a2140;strokeColor=#9a7fd1;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="570" y="90" width="180" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_job1" value="Typecheck +&#10;unit tests" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="580" y="220" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_job2" value="E2E: Chromium&#10;drives the extension" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="580" y="300" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_job3" value="Prod build of the&#10;extension (zip)" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="770" y="220" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_artifact" value="Artifact:&#10;store zip" style="rounded=1;fillColor=#2a2140;strokeColor=#9a7fd1;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="770" y="300" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_secrets" value="Vault: secrets&#10;and variables&#10;(prod settings for the robots)" style="rounded=1;fillColor=#2a2140;strokeColor=#9a7fd1;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="570" y="430" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_deploy" value="BUTTON: deploy-backend&#10;(CD — delivery,&#10;pressed only by Lev)" style="rounded=1;fillColor=#2a2140;strokeColor=#e57373;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="570" y="560" width="210" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ================= GOOGLE CLOUD ================= -->
+        <mxCell id="n_ar" value="Artifact Registry —&#10;album of Docker&#10;image versions" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="100" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_cloudrun" value="Cloud Run —&#10;prod backend&#10;(prod settings live here;&#10;Google access via attached&#10;service account, no key file)" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="240" width="210" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="n_translate" value="Translate API" style="rounded=1;fillColor=#16324a;strokeColor=#4a90d9;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="260" width="170" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ================= PROD SERVICES ================= -->
+        <mxCell id="n_sb_prod" value="Supabase&#10;(prod project — to create)" style="rounded=1;fillColor=#33290f;strokeColor=#d9a24a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="545" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_stripe_live" value="Stripe&#10;(live mode)" style="rounded=1;fillColor=#33290f;strokeColor=#d9a24a;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="545" width="200" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ================= DELIVERY ================= -->
+        <mxCell id="n_cws" value="Chrome Web Store&#10;(review takes days)" style="rounded=1;fillColor=#3a1a2c;strokeColor=#d95ca0;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="740" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_user" value="User's browser&#10;+ extension&#10;(prod build)" style="rounded=1;fillColor=#3a1a2c;strokeColor=#d95ca0;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="740" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ================= LEGEND ================= -->
+        <mxCell id="legend" value="Solid arrow — automatic.&#10;Dashed — manual step (Lev)." style="rounded=1;fillColor=#1b1b1b;strokeColor=#777777;fontColor=#cfd8dc;whiteSpace=wrap;html=1;align=left;spacing=8;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="540" y="740" width="300" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: dev ================= -->
+        <mxCell id="e14" value="pnpm dev" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_code" target="n_backend_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" value="build (wxt)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_code" target="n_ext_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" value="settings" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_env" target="n_backend_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" value="requests" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_ext_dev" target="n_backend_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e21" value="docker build" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_code" target="n_docker_local">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="n_backend_dev" target="n_sb_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="n_backend_dev" target="n_stripe_test">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e20" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;html=1;" edge="1" parent="1" source="n_backend_dev" target="n_translate_dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: to GitHub and inside ================= -->
+        <mxCell id="e1" value="git push" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;fontStyle=1;" edge="1" parent="1" source="n_code" target="n_repo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="every push and PR&#10;wakes the robots" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_repo" target="z3ci">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="stores" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_job3" target="n_artifact">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="prod URL and payment link" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_secrets" target="n_job3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="GCP access key" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_secrets" target="n_deploy">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: backend deploy ================= -->
+        <mxCell id="e6" value="docker build + push&#10;(image is rebuilt from source&#10;on the GitHub machine)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_deploy" target="n_ar">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="run this version&#10;+ /health smoke test" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_ar" target="n_cloudrun">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="translate" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_cloudrun" target="n_translate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="database + auth" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_cloudrun" target="n_sb_prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="webhook: payment done" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_stripe_live" target="n_cloudrun">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES: extension delivery ================= -->
+        <mxCell id="e11" value="Lev downloads the zip&#10;and uploads it (manual)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#e57373;fontColor=#ef9a9a;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="n_artifact" target="n_cws">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="install /&#10;auto-update" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_cws" target="n_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="requests (https)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_user" target="n_cloudrun">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

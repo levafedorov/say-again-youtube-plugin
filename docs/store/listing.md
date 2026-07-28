@@ -8,8 +8,10 @@ store's own review compares the listing, the privacy policy and the manifest aga
 each other, and a disagreement between them is the most common reason a first
 submission comes back.
 
-Assets live next door: `icon-source.png` (1024×1024, also the store icon),
-`screenshots/1280x800/`. The privacy policy is at
+Assets live next door: `icon-128.png` — **this is the file the store icon field
+takes**, it accepts 128×128 and nothing else — plus `icon-source.png` (1024×1024,
+the master the shipped sizes are cut from) and `screenshots/1280x800/`.
+The privacy policy is at
 `https://levafedorov.github.io/say-again-privacy-policy/` (repo
 `say-again-privacy-policy`, GitHub Pages).
 

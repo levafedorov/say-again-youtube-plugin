@@ -106,15 +106,48 @@ the permission list, and `api.say-again.app` reads as the extension's own backen
 where `say-again-backend-<hash>.europe-west3.run.app` reads as a stranger's server.
 
 **How it is wired, and why not the Google way.** Cloud Run's built-in domain
-mapping does not cover `europe-west3`, and Google's documented alternative is a
-global external Application Load Balancer — a paid, always-on resource (~$18–25/mo)
-for what amounts to one hostname rewrite. The domain is registered at **Cloudflare**
-(chosen over Namecheap for a usable DNS API: the agent writes records itself
-instead of dictating them, §10), so Cloudflare fronts the hostname instead — free,
-one-time, and invisible to the deploy button. The Cloud Run service keeps its
-`run.app` URL and `deploy-backend.yml` is unchanged; its smoke test deliberately
-keeps hitting the service directly, which is the right layer to test at that point
-in the pipeline.
+mapping does not cover `europe-west3` (supported list: `asia-east1`,
+`asia-northeast1`, `asia-southeast1`, `europe-north1`, `europe-west1`,
+`europe-west4`, `us-central1`, `us-east1`, `us-east4`, `us-west1`), and Google's
+documented alternative is a global external Application Load Balancer — a paid,
+always-on resource (~$18–25/mo) for what amounts to one hostname rewrite. The
+domain is registered at **Cloudflare** (chosen over Namecheap for a usable DNS
+API: the agent writes records itself instead of dictating them, §10), so
+Cloudflare fronts the hostname instead — free, one-time, and invisible to the
+deploy button. The Cloud Run service keeps its `run.app` URL and
+`deploy-backend.yml` is unchanged; its smoke test deliberately keeps hitting the
+service directly, which is the right layer to test at that point in the pipeline.
+
+**The mechanism, established by trying it 2026-07-28.** A plain proxied `CNAME`
+is NOT enough: Cloud Run routes by the request's Host header, so a request
+arriving as `api.say-again.app` reaches Google and comes back **404 from the
+Google frontend** — TLS fine, DNS fine, wrong host. The obvious fix, a Cloudflare
+**Origin Rule** rewriting the Host header, is a **paid** feature. What works on
+the free plan is a three-line **Worker** (`say-again-api`) that rewrites the URL's
+hostname and refetches:
+
+```js
+const ORIGIN = '<service>-<hash>-ey.a.run.app'
+export default {
+  async fetch(request) {
+    const url = new URL(request.url)
+    url.hostname = ORIGIN
+    return fetch(new Request(url, request))
+  },
+}
+```
+
+bound to `api.say-again.app` via **Workers → Domains → Add Domain**, entering only
+the subdomain part (`api`) — an empty field silently claims the **root** domain,
+which must stay free for the product page Stripe's activation review needs.
+Adding the domain this way makes Cloudflare create the placeholder record
+(`AAAA api.say-again.app → 100::`, proxied) and issue the certificate itself; no
+manual DNS record is needed, and one added by hand only gets in the way.
+
+**Consequence to remember:** the Cloud Run hostname is now hardcoded in two
+places — the Worker and nothing else. Re-creating the service (new hash) means
+editing the Worker. That is still cheaper than a store review cycle, which is the
+whole point of §2.1, but it is not zero.
 
 **Ordering constraint:** the domain must resolve to the deployed service **before**
 the first store submission (§8 step 10). Afterwards, changing the address costs a
@@ -374,7 +407,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 5 | Migration directory unified, whole set committed (DW-61) | agent | done 2026-07-27 |
 | 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
 | 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
-| 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | agent presses nothing — Lev's button; the agent writes the DNS | pending |
+| 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
 | 9 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | pending |

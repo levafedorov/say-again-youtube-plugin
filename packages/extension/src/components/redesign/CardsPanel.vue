@@ -377,7 +377,11 @@ function stateOf(card: CardsPanelCard): 'failed' | 'loading' | 'nolang' | 'done'
 const countText = computed(() => {
   const total = props.savedCount
   // Pro is unlimited, so drop the "/limit" — a Pro user has no cap to count toward.
-  const cardsLabel = (n: number) => (props.pro ? `${n} cards` : `${n}/${props.limitCount} cards`)
+  // The singular matters at exactly one — and "1 cards" lands on the FIRST save, the one
+  // moment the learner is looking straight at this footer. The fraction form is left
+  // plural on purpose: "1/100 cards" counts toward a hundred, so "cards" is correct there.
+  const cardsLabel = (n: number) =>
+    props.pro ? `${n} ${n === 1 ? 'card' : 'cards'}` : `${n}/${props.limitCount} cards`
   if (isEmpty.value) {
     return props.emptyReason === 'inVideo'
       ? `0 in this video · ${total} total`

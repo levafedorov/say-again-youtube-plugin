@@ -129,11 +129,11 @@ the repo carries only names (`.env.example`), never values.
 | Variable | local dev (`.env`) | GitHub Actions secrets | Cloud Run env vars |
 |---|---|---|---|
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
-| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | live-mode values |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **test-mode values at launch** (see §8), live-mode after Stripe activation |
 | `GCP_PROJECT_ID` | value | — | value |
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
-| `GCP_SA_KEY` (deployer key JSON) | — | ✔ (deploy workflow only) | — |
+| `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
 | `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | ✔ prod values (`PROD_`-prefixed; used by the extension prod build) | — |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
@@ -205,14 +205,38 @@ Multi-stage build at the repo root:
   `node dist/index.js`. No `.env`, no key files; `.dockerignore` keeps them out
   of the build context entirely.
 
-### 5.2 One-time GCP setup — **manual (Lev)**, agent supplies exact `gcloud` commands
+### 5.2 One-time GCP setup — **manual (Lev)**, in the web console
 
-1. Enable APIs: Cloud Run, Artifact Registry.
+`gcloud` is not installed on the dev machine, so this is console work, not
+commands. Order matters: 3 before 5, 5 before the first button press.
+
+1. Enable APIs: Cloud Run, Artifact Registry, **IAM Service Account Credentials**
+   (the last one is what performs the impersonation in step 4).
 2. Create an Artifact Registry docker repository in `europe-west3`.
-3. Create a **deployer** service account (roles: Artifact Registry Writer, Cloud
-   Run Admin, Service Account User); create a key → GitHub secret `GCP_SA_KEY`.
-4. Create/confirm a **runtime** service account with Cloud Translation access; it
-   is attached to the Cloud Run service and is what replaces the key file (§3).
+3. **Deployer** service account (`github-deployer`), roles: Artifact Registry
+   Writer, Cloud Run Admin, Service Account User.
+4. **Workload Identity Federation instead of a downloadable key** (Lev,
+   2026-07-28 — reversing the same day's "no deploy robot"). Pool + OIDC provider
+   for `https://token.actions.githubusercontent.com`, mapping `google.subject` ←
+   `assertion.sub` and `attribute.repository` ← `assertion.repository`, and — the
+   one step that must not be skipped — an **attribute condition**
+   `assertion.repository == '<owner>/<repo>'`. Without it every repository on
+   GitHub can enter the pool, which is strictly worse than the key this replaces.
+   Then grant `roles/iam.workloadIdentityUser` on the deployer SA to
+   `principalSet://…/attribute.repository/<owner>/<repo>`. The provider's full
+   resource name is a **variable, not a secret** — no credential is created, so
+   there is nothing to rotate or revoke.
+5. **Runtime** service account with Cloud Translation access, attached to the
+   Cloud Run service — this is what replaces the key file (§3). The deploy
+   workflow re-pins it on every deploy via `--service-account`.
+6. **Create the Cloud Run service by hand, once, before the first button press.**
+   The workflow sets no env vars by design (§3), so a service created by the
+   button would boot with an empty environment, fail `config/env.ts` fail-fast,
+   never turn healthy, and fail the deploy. Create it in the console on the
+   placeholder image `us-docker.pkg.dev/cloudrun/container/hello` with the full
+   §3 env set, the runtime SA attached, unauthenticated ingress and min
+   instances 0; the first press then swaps only the image and preserves all of it.
+   Do **not** set `PORT` — Cloud Run injects it.
 
 ### 5.3 Deploy workflow (`deploy-backend.yml`)
 
@@ -348,17 +372,29 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 3 | Dockerfile + local `docker build` / `docker run` smoke test | agent | done — image builds, boots on dummy env, `/health` 200 |
 | 4 | `deploy-backend.yml` | agent | done |
 | 5 | Migration directory unified, whole set committed (DW-61) | agent | done 2026-07-27 |
-| 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **in progress** — sending domain `say-again.app` verified 2026-07-27 (§2.1); project not created yet |
-| 7 | **One-time GCP setup** (§5.2) | **manual (Lev)** after one `gcloud auth login`; the agent can then drive `gcloud` | pending |
-| 8 | Cloud Run env vars set once; **press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | **manual (Lev)**; the agent writes the DNS | pending |
-| 9 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/...`, portal config | **manual (Lev)**; the agent can build the storefront via the API with a restricted key | pending |
-| 10 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
-| 11 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
+| 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
+| 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
+| 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | agent presses nothing — Lev's button; the agent writes the DNS | pending |
+| 9 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
+| 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
+| 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | pending |
 
-Deferred backlog: lint, Workload Identity Federation, Secret Manager, CWS publish
-automation. *(Custom SMTP is NOT deferred — Resend is a launch requirement,
-configured in step 6; the built-in Supabase sender caps at a few emails an hour
-and would block real signups.)*
+**Why Stripe moved from step 9 to last (Lev, 2026-07-28).** Stripe's activation
+review wants a reachable product; a published store listing satisfies it far more
+directly than any written description, and an account activated weeks before its
+first transaction reads as suspicious. The backend nevertheless refuses to boot
+without the three Stripe vars (`config/env.ts` fail-fast), so **launch runs on the
+test-mode keys** — real keys, no real money — swapped in the Cloud Run console on
+activation day with no rebuild. `WXT_STRIPE_PAYMENT_LINK` is left **unset** in the
+store build, so Upgrade shows the AC12 "temporarily unavailable" notice rather than
+opening a page banded "TEST MODE". Consequence to accept knowingly: the first
+published build cannot take money, and turning that on costs one store review cycle.
+
+Deferred backlog: lint, Secret Manager, CWS publish automation. *(Custom SMTP is
+NOT deferred — Resend is a launch requirement, configured in step 6; the built-in
+Supabase sender caps at a few emails an hour and would block real signups.
+Workload Identity Federation left the backlog on 2026-07-28 — it is now how the
+deploy authenticates, §5.2.)*
 
 **Free-tier gap worth knowing before real users arrive:** the Supabase free tier
 has **no automatic backups**. Nothing is wrong today — there is no user data — but
@@ -382,13 +418,15 @@ start taking dumps.
   both URLs must answer identically under `https://api.say-again.app` — that is
   the origin the published extension will actually call, so a green `run.app` and
   a broken custom domain is a passing test of the wrong thing.
-- **Step 9:** Stripe dashboard "send test event" to the prod webhook → 2xx; the
-  portal open/close round-trip returns to `https://www.youtube.com`.
-- **Steps 10–11:** install the store build and run the full journey against prod:
+- **Steps 9–10:** install the store build and run the full journey against prod:
   sign in (email + Google) → capture → translate → **review a card with audio**
-  (the relay path end to end, which no snapshot test can cover) → pay (smallest
-  live charge, then refund) → manage subscription → cancel → the limit returns
-  to 100.
+  (the relay path end to end, which no snapshot test can cover) → sync across two
+  browsers. Billing is deliberately out of this pass — the build ships with no
+  payment link (§8).
+- **Step 11:** Stripe dashboard "send test event" to the prod webhook → 2xx; the
+  portal open/close round-trip returns to `https://www.youtube.com`; then the
+  money path end to end — pay (smallest live charge, then refund) → manage
+  subscription → cancel → the limit returns to 100.
 
 ## 10. AI-agent automation beyond CI/CD
 

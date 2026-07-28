@@ -1,6 +1,6 @@
 # Documentation Map
 
-Updated: 2026-07-27
+Updated: 2026-07-28
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
@@ -31,6 +31,7 @@ artifacts cite them.
 | What is the full product vision? | `target/urs.md`, `target/srs.md` |
 | What was the prototype? (frozen) | `prototype/` |
 | How does a change reach real users? (CI, CD, prod bootstrap) | `DELIVERY.md` + diagrams in `delivery/` |
+| What does the Chrome Web Store listing say? (copy, permission justifications, data disclosures) | `store/listing.md` + assets in `store/` |
 | Loose future ideas / research notes | `temp/` |
 | Epic → story breakdown | `_bmad-output/planning-artifacts/epics.md` |
 | Story records, retros | `_bmad-output/implementation-artifacts/` |

@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-27
+**Updated:** 2026-07-28
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point
@@ -18,6 +18,9 @@ docs/
   DOC_RULES.md        — documentation rules (this file)
   DELIVERY.md         — delivery rules + runbook: CI, CD, dev/prod split, rollout
   delivery/           — diagrams referenced by DELIVERY.md
+  store/              — Chrome Web Store listing: the copy (listing.md) and the assets
+                        it is submitted with (icon source, screenshots). Stage-independent,
+                        like the rulebooks: it describes the shipped product, not a stage.
   target/             — full product vision, all planned functionality (not yet built)
   prototype/          — completed stage (frozen)
   mvp/                — current active stage

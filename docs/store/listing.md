@@ -8,9 +8,27 @@ store's own review compares the listing, the privacy policy and the manifest aga
 each other, and a disagreement between them is the most common reason a first
 submission comes back.
 
-Assets live next door: `icon-128.png` — **this is the file the store icon field
-takes**, it accepts 128×128 and nothing else — plus `icon-source.png` (1024×1024,
-the master the shipped sizes are cut from) and `screenshots/1280x800/`.
+## Assets — which file goes in which field
+
+Every image field validates its size and rejects anything else, so match by the
+table, not by the name.
+
+| Form field | Exact size | File |
+|---|---|---|
+| Store icon | 128×128 | `icon-128.png` |
+| Screenshots (1–5) | 1280×800 | `screenshots/1280x800/*.png` |
+| Small promo tile | 440×280 | `promo-440x280.png` |
+| Marquee promo tile | 1400×560 | not made — optional, only needed to be *featured* |
+
+`icon-source.png` (1024×1024) is the master, **not** an upload: the shipped
+`icon/16 32 48 128` and the store icon are cut from it.
+
+The store icon is not simply the shipped 128 px icon. Google's rule: *"the actual
+icon size should be 96×96; an additional 16 pixels per side should be transparent
+padding, adding up to 128×128 total image size"* — because Chrome's own UI may add
+edges around it. The shipped icons stay full-bleed, where padding would only waste
+pixels at 16 px in the toolbar.
+
 The privacy policy is at
 `https://levafedorov.github.io/say-again-privacy-policy/` (repo
 `say-again-privacy-policy`, GitHub Pages).

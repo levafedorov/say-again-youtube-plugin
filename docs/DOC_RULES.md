@@ -17,7 +17,9 @@ docs/
   DEV_RULES.md        — development process rules
   DOC_RULES.md        — documentation rules (this file)
   DELIVERY.md         — delivery rules + runbook: CI, CD, dev/prod split, rollout
-  delivery/           — diagrams referenced by DELIVERY.md
+  delivery/           — diagrams and runbooks referenced by DELIVERY.md. A runbook is
+                        written in the language of whoever executes it, not the repo's:
+                        prod-manual-check.md is Russian because Lev runs it by hand.
   store/              — Chrome Web Store listing: the copy (listing.md) and the assets
                         it is submitted with (icon source, screenshots). Stage-independent,
                         like the rulebooks: it describes the shipped product, not a stage.

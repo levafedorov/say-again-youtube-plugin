@@ -3,9 +3,14 @@
 # the prod approval gate. Runtime env vars live on the Cloud Run service and are
 # preserved across deploys; this workflow only swaps the image.
 #
+# AUTH: Workload Identity Federation, NOT a service-account key (Lev, 2026-07-28).
+# GitHub presents a short-lived OIDC token which Google exchanges for a one-hour
+# credential, so no long-lived secret exists to leak or rotate. The pool MUST carry
+# an attribute condition pinning assertion.repository to this repo — without it any
+# repository on GitHub can enter the pool. See docs/DELIVERY.md §5.2.
+#
 # One-time setup before the first run (docs/DELIVERY.md §5.2, rollout step 7):
-#   Repository secrets:  GCP_SA_KEY            — deployer service-account key JSON
-#                        SUPABASE_ACCESS_TOKEN — personal access token (CLI auth)
+#   Repository secrets:  SUPABASE_ACCESS_TOKEN — personal access token (CLI auth)
 #                        SUPABASE_DB_PASSWORD  — prod project database password
 #   Repository variables: GCP_PROJECT_ID       — GCP project id
 #                         GCP_REGION           — europe-west3 (Frankfurt: same city
@@ -14,6 +19,11 @@
 #                         GCP_AR_REPO          — Artifact Registry docker repo name
 #                         CLOUD_RUN_SERVICE    — Cloud Run service name
 #                         SUPABASE_PROJECT_REF — PROD Supabase project ref
+#                         GCP_WIF_PROVIDER     — full provider resource name
+#                                                (projects/<number>/locations/global/
+#                                                 workloadIdentityPools/<pool>/providers/<id>)
+#                         GCP_DEPLOYER_SA      — deployer SA email (impersonated via WIF)
+#                         CLOUD_RUN_RUNTIME_SA — runtime SA email attached to the service
 name: Deploy backend
 
 on:
@@ -22,6 +32,11 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # id-token: write is what lets the runner mint the OIDC token WIF exchanges.
+    # Without it google-github-actions/auth fails before touching Google at all.
+    permissions:
+      contents: read
+      id-token: write
     env:
       IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPO }}/backend:${{ github.sha }}
     steps:
@@ -44,7 +59,8 @@ jobs:
 
       - uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
 
       - uses: google-github-actions/setup-gcloud@v2
 
@@ -63,12 +79,23 @@ jobs:
       # inside an iframe. A service that came back private would not error here —
       # review audio would just silently degrade to text-only cards.
       # It is idempotent; on an already-public service it is a no-op.
+      # --service-account is passed for the same reason: the attached runtime
+      # identity is what grants Cloud Translation access via ADC (prereq P3). A
+      # service re-created without it would deploy green and 200 on /health, and
+      # only every translate call would fail — so pin it on every deploy rather
+      # than trusting console state.
+      # NOTE: this workflow deliberately sets NO env vars (§3 — runtime secrets
+      # never pass through GitHub). The service must therefore already exist,
+      # created once by hand with its env vars; the very first press cannot
+      # create it, because an empty-env container fails config/env.ts fail-fast
+      # and the revision never turns healthy.
       - name: Deploy to Cloud Run
         run: >
           gcloud run deploy ${{ vars.CLOUD_RUN_SERVICE }}
           --image "$IMAGE"
           --region ${{ vars.GCP_REGION }}
           --project ${{ vars.GCP_PROJECT_ID }}
+          --service-account ${{ vars.CLOUD_RUN_RUNTIME_SA }}
           --allow-unauthenticated
 
       # Two smoke tests, because they fail differently. /health proves the container

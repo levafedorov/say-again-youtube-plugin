@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-07-27
+**Updated:** 2026-07-28
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -15,9 +15,12 @@ Visual companions in `docs/delivery/` (styled for the dark drawio theme):
 `ai-automation-map.drawio` (§10). Related IDs elsewhere: DD-27 (review relay),
 T-65 (review audio depends on the relay), `dd.md` §5.5 (env-var contract).
 
-**Status:** the pipeline exists and is verified in the repo; **prod does not exist
-yet**. Everything marked "prod" below is a target waiting on the one-time
-bootstrap in §8 — that bootstrap is the only thing between here and a live release.
+**Status (2026-07-28): prod exists and answers.** The Supabase project, the Cloud
+Run service, the keyless deploy button and the custom domain are all live —
+`https://api.say-again.app/health` returns 200 and a real translation round-trips
+through it. Steps 6, 7 and 8 of §8 are done; what remains is the Chrome Web Store
+submission and, after it, Google sign-in and Stripe. Sentences below written in the
+future tense about prod are older than this line — trust §8's state column.
 
 Decisions fixed by Lev: backend prod host = **Google Cloud Run** (2026-07-21);
 **two environments** (2026-07-21); prod deploys fire from a **manual button**
@@ -455,7 +458,16 @@ start taking dumps.
   sign in (email + Google) → capture → translate → **review a card with audio**
   (the relay path end to end, which no snapshot test can cover) → sync across two
   browsers. Billing is deliberately out of this pass — the build ships with no
-  payment link (§8).
+  payment link (§8). **Step by step, with the prod SQL to confirm each result:
+  `delivery/prod-manual-check.md`.** That runbook exists because this pass cannot
+  be automated: half of it needs a live inbox, and the timedtext sniffer — the
+  MAIN-world script every transcript comes from — does not run under Playwright at
+  all (DW-70), so no harness can even reach the capture step.
+  What the agent already verified on 2026-07-28, and the runbook therefore skips:
+  `/health` 200, `/review-player.html` 200, and a real `POST /translate` through
+  `https://api.say-again.app` returning a correct translation, with the second call
+  five times faster — which is what proves ADC, Translate access, the database and
+  the applied migrations in one shot.
 - **Step 11:** Stripe dashboard "send test event" to the prod webhook → 2xx; the
   portal open/close round-trip returns to `https://www.youtube.com`; then the
   money path end to end — pay (smallest live charge, then refund) → manage

@@ -203,7 +203,12 @@ test.describe('CardsPanel — footer states (5.3)', () => {
     const page = await openWatch(FIXTURE)
     await openPanel(page) // no transcript injected
 
-    await expect(page.getByText('No subtitles here')).toBeVisible()
+    // DW-71 holds this sentence back for as long as a transcript may still land, so the
+    // fixture's `ytInitialPlayerResponse` declaring a POSITIVE ZERO tracks is what keeps
+    // this test fast and about the footer: with an unknown count it would shimmer for the
+    // sniffer's ~6 s of attempts first. Two matches once it shows — this footer and the
+    // over-video notice.
+    await expect(page.getByText('No subtitles here').first()).toBeVisible()
   })
 
   test('limit: shows "You\'ve saved 100 cards" even with a transcript (limit beats auto)', async ({ openWatch, context }) => {

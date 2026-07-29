@@ -18,7 +18,20 @@
       useControlBarHost can measure its width for the responsive wide/narrow rule
       (> 520px -> right-controls cluster; <= 520px -> floated top-left corner) and
       so the narrow placement's absolute top:10px/left:10px anchors to the player.
+
+      DW-71: the empty `ytInitialPlayerResponse` below declares a POSITIVE ZERO caption
+      tracks. Every real watch page carries this object, and declaring it here keeps the
+      shimmering placeholder OUT of the ~20 specs that use this workhorse snapshot and are
+      about something else entirely — an unknown count now shimmers until the sniffer's
+      ~6 s of attempts run out, which would put a moving element and a six-second wait into
+      all of them. The unknown case has its own fixture
+      (`youtube-watch-player-unknown-captions`) so it is pinned exactly once, where it is
+      the point. No `videoDetails` on purpose: the answer then holds whatever `?v=` a spec
+      opens with.
     -->
+    <script>
+      window.ytInitialPlayerResponse = {}
+    </script>
     <div
       id="movie_player"
       class="html5-video-player"

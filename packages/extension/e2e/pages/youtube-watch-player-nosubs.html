@@ -11,7 +11,17 @@
       posted, so the transcript store stays empty (captured=false). Used for the
       Story 6.1 "no-subtitles" notice banner: after the settle delay App.vue surfaces
       "No subtitles here — turn on subtitles to save phrases" inside the player.
+
+      The `ytInitialPlayerResponse` below is what makes this a video that GENUINELY has
+      no captions rather than one we simply could not read (DW-71). Every real watch page
+      carries this object; a captionless video's copy just has no `captions` key. The
+      distinction is load-bearing since 2026-07-29: an UNKNOWN track count now counts as
+      "still trying" and shimmers, and only a POSITIVE zero — which is what this declares —
+      lets the honest notice through at the settle delay instead of at exhaustion.
     -->
+    <script>
+      window.ytInitialPlayerResponse = { videoDetails: { videoId: 'SMOKE_TEST' } }
+    </script>
     <div id="movie_player" class="html5-video-player">
       <video></video>
     </div>

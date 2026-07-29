@@ -325,6 +325,11 @@ export async function forcePlay(page, { settleMs = 3000 } = {}) {
  * own "line-clamp" classes and cheerfully reported a strip that was not on screen. Inside
  * the shadow the mount div holds Vue's `<!---->` placeholder while the strip is inactive and
  * the real reel once `store.captured` is true, so the placeholder is the exact dividing line.
+ *
+ * Since DW-71 the SAME mount also carries the shimmering skeleton, so the html at rest is no
+ * longer a single placeholder (two Teleports → `<!----><!---->`, and bar markup while the
+ * skeleton shimmers). `text.length > 0` is what keeps this honest: the skeleton is
+ * deliberately textless, so only a real transcript can ever report `drawn`.
  */
 export const readStrip = (page) =>
   page.evaluate(() => {

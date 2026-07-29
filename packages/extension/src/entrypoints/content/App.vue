@@ -249,8 +249,10 @@ import { useLoop } from '../../lib/player-ui/use-loop'
 import { useFragmentKaraoke } from '../../lib/player-ui/use-fragment-karaoke'
 import {
   createMainWorldBodyTimingSource,
+  listenCaptionAvailability,
   requestBufferedTranscript,
   requestAutoEnableCaptions,
+  requestCaptionTracks,
 } from '../../lib/capture/transcript-source-mainworld-body'
 import { useTranscriptStore } from '../../stores/transcript'
 import { useSubtitleCapture, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
@@ -391,12 +393,49 @@ function forceTranscriptMiss(): boolean {
   }
 }
 
+// DW-71 dev switch (DEV BUILDS ONLY, same discipline as force-miss above). With
+// `localStorage.setItem('sayagain-force-no-caption-tracks','1')` we rewrite the sniffer's
+// answer to a POSITIVE ZERO — not to "unknown", which would change nothing, since an
+// unknown count counts as still trying (see the transcript store's `stillTrying`). It
+// rides on the answer rather than replacing the request so it cannot mask a broken wire:
+// if the sniffer never answers, this flag has nothing to rewrite and the skeleton keeps
+// shimmering, which is the truth about that build.
+// Paired with force-miss it is how the third state is reached by hand: force-miss alone
+// on a captioned video shows the shimmering skeleton, and adding this one turns it into
+// the plain "No subtitles here" notice — no hunting for a genuinely captionless video.
+// Compiled out of a production build (`import.meta.env.DEV`), so the flag does nothing in
+// the shipped extension.
+function forceNoCaptionTracks(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    return localStorage.getItem('sayagain-force-no-caption-tracks') === '1'
+  } catch {
+    return false
+  }
+}
+
 // The sink for parsed transcripts. Gated centrally here so BOTH paths that can
 // populate the store — a live json3 capture and a buffered replay on mount — honor
 // the force-miss switch identically.
 const timingSource = createMainWorldBodyTimingSource((t) => {
   if (forceTranscriptMiss()) return
   transcriptStore.setTranscript(t)
+})
+
+// DW-71: the MAIN-world sniffer's answers to "does this video have caption tracks?"
+// and "have we stopped trying?". Together they decide whether a video with no
+// transcript yet gets the shimmering skeleton (still coming) or the plain "No
+// subtitles here" notice (nothing to come) — the store's `stillTrying`. Note the
+// asymmetry recorded there: only a POSITIVE "zero tracks" or exhausted attempts hand
+// the notice through; an answer we never got leaves us shimmering, because waiting
+// costs a few seconds and accusing costs the truth.
+// Both messages are tagged with their videoId and the store drops any that do not
+// match the video on screen, so an answer arriving after an SPA navigation cannot
+// decide the next video's fate.
+const stopCaptionAvailability = listenCaptionAvailability({
+  onCaptionTracks: ({ videoId, count }) =>
+    transcriptStore.setCaptionTracks({ videoId, count: forceNoCaptionTracks() ? 0 : count }),
+  onAutoCaptionsExhausted: ({ videoId }) => transcriptStore.markAutoCaptionsExhausted(videoId),
 })
 
 // Dev-only instrumentation overlay — DEV BUILDS ONLY. The overlay component is pulled
@@ -500,7 +539,19 @@ const bannerStatus = computed<BannerStatus | null>(() => {
   if (authStore.sessionLostPrompt) return 'session-lost'
   if (activatingPro.value) return 'activating-pro'
   if (phrasesStore.atLimit) return 'limit'
-  if (noSubsSettled.value && !transcriptStore.captured && !noSubsDismissed.value) return 'no-subtitles'
+  // DW-71: hold this notice back while a transcript may still land — that is exactly
+  // when it lies, telling someone whose video carries dozens of caption tracks that it
+  // has none. The shimmering skeleton in the caption layer (RollingSubtitles) covers
+  // that window instead; the two are gated on the SAME `stillTrying`, so they can never
+  // both show and never both hide. Once we stop trying, this notice returns — an
+  // endless shimmer would be its own lie.
+  if (
+    noSubsSettled.value &&
+    !transcriptStore.captured &&
+    !transcriptStore.stillTrying &&
+    !noSubsDismissed.value
+  )
+    return 'no-subtitles'
   // A 503 from the backend (reached but erroring) → "Server problem" (signed-in only); no
   // connectivity (network_error) → a plain "Offline", same wording for both audiences.
   if (serverProblem.value) return 'server-problem'
@@ -689,7 +740,11 @@ const cardsAvatarLabel = computed(() =>
 // translate signals the banner uses — no new tracking.
 const cardsFooterStatus = computed<FooterStatus>(() => {
   if (phrasesStore.atLimit) return 'limit'
-  if (!transcriptStore.captured) return 'subtitles'
+  // DW-71: the panel footer carries the SAME "No subtitles here" wording as the player
+  // notice, so it tells the same lie in the same moment. Held back by the same term —
+  // while a transcript may still land the footer falls through to the plain card count,
+  // which claims nothing about the video.
+  if (!transcriptStore.captured && !transcriptStore.stillTrying) return 'subtitles'
   // 503 (backend reached but erroring) → "Server problem" (signed-in). No connectivity →
   // signed-in "Not synced" (cards sync when back online); anonymous "Offline" (an anon
   // never syncs, so "Not synced" would mislead).
@@ -1055,6 +1110,11 @@ onMounted(() => {
   transcriptStore.reset(mountVideoId)
   if (mountVideoId) {
     requestBufferedTranscript(mountVideoId)
+    // DW-71: ask the sniffer whether this video declares caption tracks at all. Asked
+    // HERE, per mount, rather than once per document — YouTube navigates without
+    // reloading, so a document-scoped read would answer this video with the previous
+    // one's caption list. The answer decides skeleton vs. notice when nothing arrives.
+    requestCaptionTracks(mountVideoId)
     // Variant 1: auto-turn-ON captions and select the ASR (auto-generated,
     // original-language) track so the strip always has a transcript without the
     // user clicking CC. Fired ONCE per video here (App.vue re-mounts on SPA nav to
@@ -1146,6 +1206,7 @@ onUnmounted(() => {
   unwatchRetry?.()
   unwatchRetry = null
   timingSource.disconnect()
+  stopCaptionAvailability()
   if (noSubsTimer !== null) {
     clearTimeout(noSubsTimer)
     noSubsTimer = null

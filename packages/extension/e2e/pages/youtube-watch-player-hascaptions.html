@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Captioned Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      The DW-71 counterpart to youtube-watch-player-nosubs: a player that carries NO
+      transcript either, but whose page-level player response DECLARES caption tracks —
+      exactly the video on which "No subtitles here — turn on subtitles to save phrases"
+      is a lie. Here the extension must shimmer a placeholder instead, and only fall back
+      to the notice once its auto-enable attempts are exhausted.
+
+      `ytInitialPlayerResponse` is written at document_start the way YouTube writes it,
+      because that is when the MAIN-world sniffer reads it. `videoDetails.videoId` MUST
+      match the fixture's ?v= (SMOKE_TEST): the sniffer refuses a response that names a
+      different video, since after an SPA navigation a stale one describes the page the
+      user just left.
+
+      The player element deliberately exposes NO getOption/setOption, so the sniffer's
+      auto-enable never finds a usable player and runs out of tries (~6 s) — which is how
+      this fixture also exercises the "stop shimmering and tell the truth" fallback.
+    -->
+    <script>
+      window.ytInitialPlayerResponse = {
+        videoDetails: { videoId: 'SMOKE_TEST' },
+        captions: {
+          playerCaptionsTracklistRenderer: {
+            captionTracks: [
+              { languageCode: 'en', kind: 'asr' },
+              { languageCode: 'cs' },
+            ],
+          },
+        },
+      }
+    </script>
+    <div id="movie_player" class="html5-video-player" style="position: relative; width: 640px; height: 360px">
+      <video></video>
+    </div>
+  </body>
+</html>

@@ -5,6 +5,16 @@
     <title>Multi-audio Test Video - YouTube</title>
   </head>
   <body>
+    <!-- DW-71: an empty `ytInitialPlayerResponse` declares a POSITIVE ZERO caption tracks,
+         which is what keeps the shimmering placeholder (and the ~6 s wait before its
+         fallback) out of a snapshot that is not about DW-71. An absent player response
+         means "unknown", and unknown deliberately shimmers. Every real watch page carries
+         this object, so declaring it is also the more faithful snapshot. The three DW-71
+         fixtures (-hascaptions / -nosubs / -unknown-captions) are the only ones that leave
+         the question open. -->
+    <script>
+      window.ytInitialPlayerResponse = {}
+    </script>
     <!--
       YouTube /watch snapshot with a SCRIPTABLE mock of the player's undocumented
       caption/audio JS API, for the "pick the ASR subtitle that matches the current

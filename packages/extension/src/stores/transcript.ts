@@ -36,6 +36,35 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // The video these words/cues were captured for; '' until a transcript arrives.
   const videoId = ref<string>('')
 
+  // --- DW-71: is a transcript still COMING, or is this video simply captionless? ---
+  // Two facts pushed in from the MAIN-world sniffer, both tagged with the video they
+  // describe (see listenCaptionAvailability):
+  //   captionTrackCount — how many caption tracks the SERVER declared for this video,
+  //     read from ytInitialPlayerResponse. `null` = we have not been told yet; `0` is a
+  //     real answer meaning genuinely no captions. The player's own tracklist is NOT
+  //     used for this — it was measured reporting none on a video carrying 35 (DW-70).
+  //   autoCaptionsExhausted — the sniffer has run out of attempts with nothing to show.
+  const captionTrackCount = ref<number | null>(null)
+  const autoCaptionsExhausted = ref(false)
+
+  // ONLY a positive answer of zero closes the question. "We have not been told yet"
+  // (null) deliberately does NOT count as "this video has no captions" — see stillTrying.
+  const noCaptionTracks = computed(() => captionTrackCount.value === 0)
+
+  // THE honesty term, defined ONCE here because two surfaces depend on it being the
+  // same term and must never both show: the shimmering skeleton in the caption layer
+  // (RollingSubtitles) draws while this is true, and the plain "No subtitles here"
+  // notice (App.vue's player banner, and the panel footer) is held back while it is.
+  //
+  // AN UNKNOWN TRACK COUNT COUNTS AS "STILL TRYING" (Lev, 2026-07-29), because the cost
+  // of being wrong is asymmetric. Shimmer wrongly on a video that genuinely has no
+  // captions and the person waits a few seconds, then gets the honest notice when the
+  // attempts run out — the fallback below already handles that. Assert "No subtitles
+  // here" wrongly on a video that DOES have captions and you have told the exact lie
+  // this whole change exists to remove. So when we do not know, we wait rather than
+  // accuse. Only a POSITIVE zero, or exhausted attempts, hands the notice through.
+  const stillTrying = computed(() => !noCaptionTracks.value && !autoCaptionsExhausted.value)
+
   const captured = computed(() => words.value.length > 0)
   const wordCount = computed(() => words.value.length)
   const lineCount = computed(() => cues.value.length)
@@ -64,14 +93,52 @@ export const useTranscriptStore = defineStore('transcript', () => {
     cues.value = next.cues.length > MAX_CUES ? next.cues.slice(0, MAX_CUES) : next.cues
   }
 
+  // Record what the sniffer told us about THIS video's caption tracks (DW-71). A reply
+  // for a different video is dropped: YouTube navigates without reloading, so a late
+  // answer for the page we just left would otherwise decide whether the page we are on
+  // shimmers. Same tag-match discipline the strip's Option-A floor uses.
+  function setCaptionTracks(next: { videoId: string; count: number }) {
+    if (next.videoId !== videoId.value) return
+    captionTrackCount.value = next.count
+  }
+
+  // The sniffer stopped trying and nothing arrived — stop shimmering and let the plain
+  // notice through. Same per-video guard as above.
+  function markAutoCaptionsExhausted(forVideoId: string) {
+    if (forVideoId !== videoId.value) return
+    autoCaptionsExhausted.value = true
+  }
+
   // Drop the previous video's data. `nextVideoId` marks which video we are now
   // waiting on (words stay empty → captured false → native captions visible) so a
   // late/stale reply for a DIFFERENT video can't be mistaken for the current one.
+  // The DW-71 caption-availability facts reset WITH it: they describe one video, and
+  // carrying "this one has no tracks" or "we gave up" into the next video would make
+  // the new page refuse to shimmer on the previous page's evidence — and back to the
+  // "unknown" that, per the asymmetry above, means we wait rather than accuse.
   function reset(nextVideoId = '') {
     videoId.value = nextVideoId
     words.value = []
     cues.value = []
+    captionTrackCount.value = null
+    autoCaptionsExhausted.value = false
   }
 
-  return { words, cues, videoId, captured, wordCount, lineCount, perWord, setTranscript, reset }
+  return {
+    words,
+    cues,
+    videoId,
+    captured,
+    wordCount,
+    lineCount,
+    perWord,
+    captionTrackCount,
+    autoCaptionsExhausted,
+    noCaptionTracks,
+    stillTrying,
+    setTranscript,
+    setCaptionTracks,
+    markAutoCaptionsExhausted,
+    reset,
+  }
 })

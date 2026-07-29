@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useTranscriptStore } from './transcript'
 
@@ -120,5 +120,63 @@ describe('transcript store — caption availability (DW-71)', () => {
 
     expect(store.captionTrackCount).toBeNull()
     expect(store.stillTrying).toBe(true)
+  })
+})
+
+// The mark the skeleton's appearance delay measures from. It is a plain timestamp
+// rather than a scheduled callback precisely so that this file can pin its per-video
+// reset the same way it pins every other fact above: there is nothing pending to
+// cancel, so a navigation cannot leave one behind. What the mark is worth in pixels is
+// decided in lib/player-ui/strip-visibility.
+describe('transcript store — when the wait for this video started (DW-71)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const waitedMs = (store: ReturnType<typeof useTranscriptStore>) =>
+    Date.now() - store.waitStartedAtMs
+
+  it('starts the clock the moment we start waiting on a video', () => {
+    const store = useTranscriptStore()
+    store.reset(VIDEO)
+
+    expect(waitedMs(store)).toBe(0)
+
+    vi.advanceTimersByTime(250)
+    expect(waitedMs(store)).toBe(250)
+  })
+
+  it('restarts the clock on an SPA navigation, so the next video is not judged on the last one’s wait', () => {
+    const store = useTranscriptStore()
+    store.reset(VIDEO)
+    vi.advanceTimersByTime(9000)
+    expect(waitedMs(store)).toBe(9000)
+
+    store.reset(OTHER)
+
+    expect(waitedMs(store)).toBe(0)
+  })
+
+  it('is running before anyone calls reset — the store is built at mount, which is when waiting begins', () => {
+    // App.vue resets on mount, but a store read a frame earlier must not look like a
+    // video that has been waiting since the epoch.
+    const store = useTranscriptStore()
+
+    expect(waitedMs(store)).toBe(0)
+  })
+
+  it('is not disturbed by the caption-availability answers, which say nothing about time', () => {
+    const store = useTranscriptStore()
+    store.reset(VIDEO)
+    vi.advanceTimersByTime(300)
+
+    store.setCaptionTracks({ videoId: VIDEO, count: 35 })
+    store.markAutoCaptionsExhausted(VIDEO)
+
+    expect(waitedMs(store)).toBe(300)
   })
 })

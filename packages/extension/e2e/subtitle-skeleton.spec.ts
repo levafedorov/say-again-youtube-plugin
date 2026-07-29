@@ -25,6 +25,14 @@ import type { Page } from '@playwright/test'
 // it has stopped — after which nothing shimmers again for that mount, by design. The two
 // suppression tests therefore act within a second or two of mount; the ad one parks the
 // sniffer on its separate 120 s ad budget first, which removes the race entirely.
+//
+// The shimmer also does not appear for the first SKELETON_DELAY_MS (400 ms) of a wait —
+// real transcripts usually land inside that window, and a placeholder that came and went
+// on every video read as a glitch. So every `expect.poll(...).toBe(1)` below is expected
+// to take a beat rather than to pass on its first sample, and the delay eats into the
+// ~6 s exhaustion budget the suppression tests race against. The delay itself is pinned
+// in lib/player-ui/strip-visibility.test.ts, on a fake clock: asserting a 400 ms gap in a
+// live browser would measure the harness, not the product.
 
 const NOTICE = 'No subtitles here'
 const FIXTURE = 'youtube-watch-player-hascaptions'

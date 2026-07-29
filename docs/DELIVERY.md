@@ -446,7 +446,26 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
 | 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | pending |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
-| 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | pending |
+| 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
+
+**What live Stripe looks like, for whoever comes to it next.** Product `Pro`
+(`prod_UyVMu7hJ89QoSh`) with one price (`price_1TyYLIHXP6NBvjItpSIirp0C`): **EUR 4.99
+monthly, `tax_behavior: inclusive`, `usage_type: licensed`**. The currency and the tax
+behaviour are **immutable on a Price** — changing either means creating a new price and
+repointing the Payment Link, which keeps its URL, so the extension does not need
+rebuilding for a price change. Inclusive was chosen so that registering for VAT later
+lowers our net rather than raising what existing subscribers pay. Payouts settle to two
+accounts, CZK to the Czech bank and EUR to Wise, so euro revenue arrives unconverted.
+
+**Radar plan: `Lite` (free), chosen 2026-07-29.** Lite carries the two protections that
+matter for a cheap instant-delivery digital subscription — AI risk evaluation and **card
+testing prevention**, which is the actual threat model here. The paid tiers add the
+built-in CVC/postal-code rules, fraud analytics and, the one genuinely valuable piece,
+the **early fraud warning signal** — a bank flagging a charge *before* the customer
+disputes it, which is what protects a young account's dispute rate. None of that earns
+its ~1.4 CZK per transaction at zero volume. **Upgrade trigger, deliberately an event
+and not a date: the first dispute.** A new account with low volume can be put under
+review by a short run of them, so do not wait for a second.
 
 **Why Stripe moved from step 9 to last (Lev, 2026-07-28).** Stripe's activation
 review wants a reachable product; a published store listing satisfies it far more

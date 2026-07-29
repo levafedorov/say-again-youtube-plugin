@@ -47,6 +47,21 @@ export const useTranscriptStore = defineStore('transcript', () => {
   const captionTrackCount = ref<number | null>(null)
   const autoCaptionsExhausted = ref(false)
 
+  // When the wait for THIS video's transcript began — the moment we last reset onto a
+  // video, which is the same moment the sniffer was asked for it (App.vue's onMounted).
+  // It exists for the skeleton's appearance delay (SKELETON_DELAY_MS in
+  // lib/player-ui/strip-visibility.ts): the transcript usually lands in a couple of
+  // hundred milliseconds, and a placeholder that appears and vanishes inside that window
+  // reads as a glitch on every video the person opens.
+  //
+  // A TIMESTAMP, NOT A TIMER, deliberately. A timer would have to be cancelled on
+  // unmount and re-armed per video, and the one left running by accident is exactly the
+  // failure this delay was added to prevent — the next video's skeleton appearing
+  // instantly on the previous video's clock. A plain mark restarts in `reset()` with
+  // every other per-video fact and has nothing to leak; the strip's existing per-frame
+  // rAF supplies "now" (RollingSubtitles), so no new scheduling enters the app at all.
+  const waitStartedAtMs = ref(Date.now())
+
   // ONLY a positive answer of zero closes the question. "We have not been told yet"
   // (null) deliberately does NOT count as "this video has no captions" — see stillTrying.
   const noCaptionTracks = computed(() => captionTrackCount.value === 0)
@@ -116,12 +131,17 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // carrying "this one has no tracks" or "we gave up" into the next video would make
   // the new page refuse to shimmer on the previous page's evidence — and back to the
   // "unknown" that, per the asymmetry above, means we wait rather than accuse.
+  // …and the wait clock restarts here with them, for the same reason: it describes ONE
+  // video's wait. Carrying it across a navigation would hand the new video a wait that
+  // already looks long, so its skeleton would appear on the first frame — the flash the
+  // delay exists to remove, moved rather than fixed.
   function reset(nextVideoId = '') {
     videoId.value = nextVideoId
     words.value = []
     cues.value = []
     captionTrackCount.value = null
     autoCaptionsExhausted.value = false
+    waitStartedAtMs.value = Date.now()
   }
 
   return {
@@ -134,6 +154,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     perWord,
     captionTrackCount,
     autoCaptionsExhausted,
+    waitStartedAtMs,
     noCaptionTracks,
     stillTrying,
     setTranscript,

@@ -267,10 +267,17 @@ const live = ref(false)
 // rendering and the subtitles never actually turn off. Auto-enable (Variant 1) turns
 // captions ON per video on mount, so this starts true; pressing the button off flips it.
 const captionsOn = ref(true)
+// Wall clock, read on the same frame as everything above, so the DW-71 skeleton's
+// appearance delay expires by itself. `tMs` cannot serve here — it is the PLAYBACK
+// clock, which stands still through an ad or a pause, exactly the moments a waiting
+// video spends its first seconds in. Reading it per frame rather than arming a timeout
+// is what keeps the delay free of anything to cancel on unmount or on a navigation.
+const nowMs = ref(Date.now())
 
 let raf = 0
 function tick() {
   tMs.value = props.adapter.getCurrentTime() * 1000
+  nowMs.value = Date.now()
   currentVideoId.value = props.adapter.getCurrentVideoId()
   nativeSuppressed.value = props.adapter.nativeCaptionsSuppressed()
   adPlaying.value = props.adapter.isAdPlaying()
@@ -334,8 +341,23 @@ const active = computed(() => showStrip(floor.value, transcriptReady.value))
 // in App.vue is held back by the very same value. Two surfaces, one condition, so they
 // can never both be on screen. Note that "we have not been told yet" shimmers: see the
 // store for why the two ways of being wrong are not worth the same.
+//
+// The fourth term is how long THIS video has been waiting (the store restarts the mark
+// on every reset, i.e. on every SPA navigation). Under SKELETON_DELAY_MS we draw
+// nothing at all: the transcript usually lands in a couple of hundred milliseconds, and
+// a shimmer that appears and vanishes inside that window is a glitch on every video the
+// person opens rather than a sign of progress. It only ever removes a skeleton, so the
+// suppression floor above is untouched by it — and the plain "No subtitles here" notice
+// is untouched too, since it is gated on `stillTrying` alone (App.vue) and already
+// carries its own settle delay; stacking a second one under it would only make the
+// truth arrive later.
 const skeleton = computed(() =>
-  showSkeleton(floor.value, transcriptReady.value, store.stillTrying),
+  showSkeleton(
+    floor.value,
+    transcriptReady.value,
+    store.stillTrying,
+    nowMs.value - store.waitStartedAtMs,
+  ),
 )
 
 // Per-word karaoke only exists for ASR captions; manual captions are line-level.

@@ -4,7 +4,7 @@ import { DEFAULT_SESSION_SIZE, scheduler, toSrsState, type Rating } from '@say-a
 import type { StoredCard } from '../lib/storage/card'
 import { recordReview } from '../lib/review/record-review'
 import { dueCards, nextDueAt, sessionSizeBounds, takeSession } from '../lib/review/review-queue'
-import { warmReviewRelay } from '../lib/review/warm-relay'
+import { warmForReview } from '../lib/warm-backend'
 
 export type ReviewPhase = 'closed' | 'start' | 'caughtUp' | 'card' | 'summary'
 
@@ -74,8 +74,9 @@ export const useReviewStore = defineStore('review', () => {
     // readiness budget and silently losing its audio. Fire-and-forget by contract — it
     // returns nothing, it cannot be awaited, and it cannot fail the session. Deliberately
     // NOT on the caughtUp path above: that branch never renders a card, so warming there
-    // would spend a request on a session that will not happen.
-    warmReviewRelay()
+    // would spend a request on a session that will not happen. A no-op if the subtitle
+    // strip already woke this origin moments ago (DW-68) — see lib/warm-backend.ts.
+    warmForReview()
   }
 
   function setSize(next: number) {

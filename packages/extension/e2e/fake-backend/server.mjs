@@ -207,6 +207,13 @@ const server = createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true })
   }
 
+  // --- warm-up target (DW-68) ----------------------------------------------
+  // The real backend's dependency-free deploy probe. The subtitle strip GETs it once per
+  // video to boot Cloud Run ahead of the first translation, so the extension makes this
+  // request in e2e too — answered here rather than falling through to the unhandled-route
+  // 404 below, which would make every captioned-video test look like it hit a missing route.
+  if (pathname === '/health' && method === 'GET') return sendJson(res, 200, { status: 'ok' })
+
   // --- review player relay (Epic 12, DD-27) --------------------------------
   if (pathname === '/review-player.html' && method === 'GET') {
     if (state.reviewPlayer.mode === 'missing') {

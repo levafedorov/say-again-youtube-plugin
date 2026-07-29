@@ -80,6 +80,7 @@ import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
+import { warmForTranslation } from '../../lib/warm-backend'
 
 const props = withDefaults(
   defineProps<{
@@ -401,6 +402,21 @@ watch(
   },
   { immediate: false },
 )
+
+// DW-68 — boot the backend now, while the learner is still just watching. The strip
+// drawing means capture (and therefore a `POST /translate`) is possible on this video, and
+// it happens seconds before any possible click, which is the only lead time this flow has:
+// nothing at all happens before the first phrase is captured. Kept as its own watcher
+// rather than folded into the one above because it is a different kind of act — that one
+// rearranges YouTube's DOM, this one touches the network — and a reader asking "what makes
+// us call the backend from the strip?" should find one answer, not a clause.
+//
+// A `watch` fires on TRANSITIONS of `active` only, never on every recomputation, and every
+// suppression term (ad, mini-player, live, captions off, no player, transcript/video
+// mismatch) is already inside `active` — so an ad rolling never warms anything. The
+// per-video latch lives in warm-backend.ts; see there for why it is per-video and not
+// per-document.
+watch(active, (on) => warmForTranslation(on, currentVideoId.value), { immediate: false })
 
 // The skip-ahead ("Posunout dopředu" / suggested-action) pill hides on a STICKY rule
 // rather than tracking `active` directly. YouTube pops this pill on its own schedule

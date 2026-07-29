@@ -1,6 +1,6 @@
 # Live checks — the real extension against the real YouTube
 
-**Updated:** 2026-07-26
+**Updated:** 2026-07-29
 
 Everything in `e2e/` next door runs against **local snapshots** of YouTube and a fake
 backend. That is what makes it fast, deterministic and safe to run on every change — and
@@ -26,6 +26,7 @@ pnpm --filter @say-again/extension e2e:live
 
 # just one file
 pnpm --filter @say-again/extension e2e:live deck-jump
+pnpm --filter @say-again/extension e2e:live capture
 
 # no window (you lose the ability to see what happened — rarely what you want)
 HEADLESS=1 pnpm --filter @say-again/extension e2e:live
@@ -45,6 +46,8 @@ by design and they play real videos.
   `navigation-trigger.ts`, `land-on-moment.ts`
 - anything touching the **review player** — it frames a relay page which frames YouTube's
   embed, and the snapshot harness stubs the embed entirely
+- anything touching **`timedtext-sniffer.content.ts`, the transcript store or the strip's
+  draw gate** — `checks/capture.mjs` is the only coverage the capture path has
 - before a release, as a smoke test that YouTube has not moved under us
 
 ## What is checked today
@@ -53,6 +56,24 @@ by design and they play real videos.
 |---|---|---|
 | `checks/deck-jump.mjs` | deck jump lands on the saved moment, waiting out any ad | needs YouTube's real router **and** a real ad break — a measured pre-roll ran 75 s |
 | `checks/deck-jump.mjs` | a jump the user abandons never yanks them later | needs a stale timer to survive inside one real document across two real navigations |
+| `checks/capture.mjs` | the real sniffer captures YouTube's own transcript and the strip draws it | needs YouTube's real player to issue a real `/api/timedtext` request — a snapshot has none, so there is nothing for the sniffer to intercept |
+| `checks/capture.mjs` | a phrase dragged on that strip opens the capture popup | same, one step further: the words must carry real per-word timings, not seeded ones |
+
+### The capture checks, and why they matter more than their runtime suggests
+
+`checks/capture.mjs` is the **only** test anywhere in this repository that exercises
+`timedtext-sniffer.content.ts`. Every spec in `e2e/*.spec.ts` hands the transcript to the
+extension by hand (`postMessage({ source: 'sayagain-sniffer', type: 'timedtext-body', … })`),
+which starts the pipeline one step *downstream* of the MAIN-world script that actually
+obtains it — the sole source of every transcript in the product, and the single point whose
+failure makes the extension do nothing at all rather than degrade. That gap is DW-70; these
+checks close it.
+
+They assert the strip drew by reading the **host's shadow root** — Vue leaves `<!---->` in
+the mount while the strip is inactive, and real content once `store.captured` is true. Never
+assert on class names here: they are content-hashed CSS-module names, and an earlier attempt
+that matched on them picked up YouTube's own `line-clamp` classes and reported a strip that
+was not on screen.
 
 ## Writing a new check
 
@@ -87,6 +108,25 @@ handled once in `harness.mjs` instead of in each check. They cost real time to f
    content script dies with its document, so a `page.goto` return would measure an empty
    room and pass. Use `navigateInPage()`, which dispatches `yt-navigate` on `ytd-app` the
    way the extension itself does (DD-23).
+6. **An admittedly automated browser gets EMPTY subtitles from YouTube.** With Playwright's
+   default launch flags, `/api/timedtext` is requested normally and answers **200 OK with a
+   zero-byte body** (`content-type: text/html`), for every track, on every video. Nothing
+   errors, nothing logs. YouTube's own captions do not appear either, our sniffer captures
+   nothing, and the strip stays empty — a perfect picture of a broken extension produced by
+   a working one. The discriminator is the automation fingerprint, not the profile, not the
+   caption module, and not `--load-extension`: dropping `--enable-automation` and adding
+   `--disable-blink-features=AutomationControlled` (together making `navigator.webdriver`
+   false) turns the same request into a 32 KB `json3` body on the very next run. Both are in
+   `launch()`; do not remove them while tidying the launch args. `checks/capture.mjs`
+   recognises the symptom and reports INCONCLUSIVE naming this trap, rather than blaming the
+   product.
+7. **A selection made on our strip is invisible to `document.getSelection()`, and is cleared
+   before you can read it.** The strip lives in a shadow root, so the document-level
+   selection comes back empty (the product reads it via the host's own
+   `shadowRoot.getSelection()`), and the capture handler clears the selection on mouseup once
+   the phrase is in the popup. A check that gates on selected text therefore reports "the
+   reel is not selectable" about a drag that worked perfectly. Judge the drag by the popup
+   opening — that is the observable outcome. `dragStripLine()` does this.
 
 ## Why this is not a canary
 

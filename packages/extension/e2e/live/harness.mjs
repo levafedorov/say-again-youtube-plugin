@@ -8,7 +8,7 @@
 // This harness pays the opposite price: it is slow, needs the network, and YouTube can
 // change under it. Run it by hand when touching navigation, seeking or the review player.
 //
-// The four traps below each produce a WRONG RESULT rather than an error, which is why
+// The seven traps below each produce a WRONG RESULT rather than an error, which is why
 // they are handled here once instead of in every check.
 import { chromium } from '@playwright/test'
 import path from 'node:path'
@@ -28,6 +28,17 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  *
  * `--mute-audio` is not optional. These runs are headed by design (you want to watch
  * them), they play real YouTube videos, and without it the machine's speakers get it.
+ *
+ * TRAP 6 — an ADMITTEDLY automated browser gets EMPTY subtitles from YouTube. This is the
+ * single most expensive thing in this folder to have learnt, so it is spelled out: with
+ * Playwright's defaults, `/api/timedtext` is requested normally and answers **200 OK with a
+ * zero-byte body** (`content-type: text/html`, no JSON), for every caption track, on every
+ * video. Nothing errors. The player shows no native captions, our sniffer captures nothing,
+ * and the strip stays empty — the exact picture of a broken extension, produced by a
+ * perfectly healthy one. The discriminator is the automation fingerprint: dropping
+ * `--enable-automation` and adding `--disable-blink-features=AutomationControlled` (which
+ * together make `navigator.webdriver` false) turns the same request into a 32 KB json3 body
+ * on the very next run. Do not remove these two lines to "clean up the launch args".
  */
 export async function launch({ headed = true } = {}) {
   if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
@@ -45,12 +56,15 @@ export async function launch({ headed = true } = {}) {
     channel: 'chromium',
     headless: !headed,
     viewport: null,
+    // See TRAP 6 above: without this YouTube serves empty caption bodies.
+    ignoreDefaultArgs: ['--enable-automation'],
     args: [
       `--disable-extensions-except=${EXTENSION_PATH}`,
       `--load-extension=${EXTENSION_PATH}`,
       '--mute-audio',
       '--autoplay-policy=no-user-gesture-required',
       '--window-size=1400,900',
+      '--disable-blink-features=AutomationControlled', // TRAP 6
     ],
   })
 
@@ -262,6 +276,182 @@ export async function waitForLanding(page, { videoId, target, seconds = 240, log
     }
   }
   return { landed: false, stillAdvertising: await adShowing(page), ...(await probe(page)) }
+}
+
+// --- The capture path: sniffer → transcript → strip -----------------------------
+// Everything below exists for `checks/capture.mjs`, the only check that exercises the
+// MAIN-world sniffer (DW-70). It is deliberately paranoid: every step of that path can
+// fail by producing NOTHING rather than an error, so each has its own readable probe.
+
+/**
+ * Is the MAIN-world sniffer actually installed in this document?
+ *
+ * The cheapest possible proof that a `world: 'MAIN'` content script reached the page: the
+ * sniffer replaces `window.fetch` and `XMLHttpRequest.prototype.open`, so a native-code
+ * `toString()` means it never ran. Worth having as its own probe because "the strip is
+ * empty" looks identical whether the script is missing or merely had nothing to capture.
+ */
+export const snifferInstalled = (page) =>
+  page.evaluate(
+    () =>
+      !window.fetch.toString().includes('[native code]') &&
+      !XMLHttpRequest.prototype.open.toString().includes('[native code]'),
+  )
+
+/**
+ * Start playback and prove it. A PAUSED video renders no captions at all — neither
+ * YouTube's nor ours — so a check that judges the strip without this measures nothing and
+ * reports a confident FAIL. Returns `{ playing, from, to }`; `playing` is only true when
+ * `currentTime` actually MOVED, not merely when `play()` resolved.
+ */
+export async function forcePlay(page, { settleMs = 3000 } = {}) {
+  await page.evaluate(() => {
+    const v = document.querySelector('#movie_player video') || document.querySelector('video')
+    v?.play?.().catch(() => {})
+  })
+  const read = () => page.evaluate(() => document.querySelector('#movie_player video')?.currentTime ?? null)
+  const from = await read()
+  await sleep(settleMs)
+  const to = await read()
+  return { playing: from !== null && to !== null && to > from, from, to }
+}
+
+/**
+ * Ground truth for "did our strip actually draw?".
+ *
+ * Read from the HOST'S SHADOW ROOT, never from class names. The host `[data-sayagain-strip]`
+ * is created unconditionally by useCaptionLayerHost, so its mere presence proves nothing;
+ * and matching on class names is worse than useless — an earlier attempt matched YouTube's
+ * own "line-clamp" classes and cheerfully reported a strip that was not on screen. Inside
+ * the shadow the mount div holds Vue's `<!---->` placeholder while the strip is inactive and
+ * the real reel once `store.captured` is true, so the placeholder is the exact dividing line.
+ */
+export const readStrip = (page) =>
+  page.evaluate(() => {
+    const host = document.querySelector('[data-sayagain-strip]')
+    if (!host) return { host: false, shadow: false, drawn: false, text: '', html: '' }
+    const sr = host.shadowRoot
+    // <style> first, then the mount div the strip is Teleported into.
+    const mount = sr?.lastElementChild ?? null
+    if (!mount) return { host: true, shadow: !!sr, drawn: false, text: '', html: '' }
+    const html = mount.innerHTML
+    const text = (mount.textContent ?? '').replace(/\s+/g, ' ').trim()
+    return {
+      host: true,
+      shadow: true,
+      // `<!---->` is Vue's placeholder for the v-if that gates the whole strip.
+      drawn: html !== '' && html !== '<!---->' && text.length > 0,
+      text: text.slice(0, 160),
+      html: html.slice(0, 80),
+    }
+  })
+
+/**
+ * Record every `/api/timedtext` response, with the BODY LENGTH as seen on the wire.
+ *
+ * This is what tells a genuine regression apart from TRAP 6. If the requests never happen,
+ * our auto-enable never ran; if they happen and come back EMPTY, YouTube is withholding the
+ * captions and no amount of extension code would help — the check must say so rather than
+ * blame the product. Call `stop()` when done; `records` fills in as they arrive.
+ */
+export function watchTimedtext(page) {
+  const records = []
+  const onResponse = async (res) => {
+    if (!res.url().includes('/api/timedtext')) return
+    let bytes = null
+    try {
+      bytes = (await res.body()).length
+    } catch {
+      /* the document went away before we could read it — leave bytes null */
+    }
+    const u = new URL(res.url())
+    records.push({ status: res.status(), bytes, lang: u.searchParams.get('lang'), kind: u.searchParams.get('kind') })
+  }
+  page.on('response', onResponse)
+  return { records, stop: () => page.off('response', onResponse) }
+}
+
+/**
+ * Wait for the strip to draw, reporting progress and why it hasn't.
+ *
+ * Budgeted like waitForLanding (TRAP 5): the strip is deliberately suppressed for the whole
+ * of an ad break, and a measured pre-roll ran 75 s, so anything under a few minutes reads a
+ * healthy run as a failure.
+ */
+export async function waitForStrip(page, { seconds = 240, log = () => {} } = {}) {
+  for (let i = 0; i < seconds; i++) {
+    const s = await readStrip(page)
+    if (s.drawn) return { ...s, seconds: i }
+    if (i % 15 === 14) {
+      const t = await page.evaluate(() => document.querySelector('#movie_player video')?.currentTime ?? null)
+      log(`      ${i + 1}s — t=${t?.toFixed?.(1) ?? '?'}s ad=${await adShowing(page)} strip=${JSON.stringify(s.html)}`)
+    }
+    await sleep(1000)
+  }
+  return { ...(await readStrip(page)), seconds, stillAdvertising: await adShowing(page) }
+}
+
+/**
+ * The box of the LIVE line on our strip, for a real mouse drag.
+ *
+ * Found STRUCTURALLY, not by class name: the CSS-module classes are content-hashed, so
+ * `_line_1mm99_3` changes whenever the stylesheet does. The reel renders one `<span>` per
+ * line as a direct child of a single `<div>`, and the live line is the only one whose text
+ * is split into per-word karaoke `<span>`s (ASR). Line-level captions have no such children,
+ * so we fall back to the tallest line — the live one is rendered larger than its neighbours.
+ */
+export const stripLineBox = (page) =>
+  page.evaluate(() => {
+    const mount = document.querySelector('[data-sayagain-strip]')?.shadowRoot?.lastElementChild
+    if (!mount) return null
+    const lines = [...mount.querySelectorAll('span')].filter((s) => s.parentElement?.tagName === 'DIV')
+    if (lines.length === 0) return null
+    const live =
+      lines.find((s) => s.querySelector('span')) ??
+      lines.reduce((a, b) => (b.getBoundingClientRect().height > a.getBoundingClientRect().height ? b : a))
+    const r = live.getBoundingClientRect()
+    if (r.width < 8 || r.height < 4) return null
+    return { x: r.x, y: r.y, width: r.width, height: r.height, text: (live.textContent ?? '').replace(/\s+/g, ' ').trim() }
+  })
+
+/**
+ * Drag across the live line on our strip, the way a learner does with the mouse, and wait
+ * for the capture popup it is supposed to open. Returns `{ opened, line, phrase }`.
+ *
+ * A drag rather than a triple-click for the same reason the snapshot harness uses one: a
+ * native triple-click is sometimes delivered as a double-click and grabs a single word.
+ *
+ * DO NOT judge this by reading the selection back — it will be empty and the drag will look
+ * like it failed. Two independent reasons, either one enough: a selection made inside a
+ * shadow tree is invisible to `document.getSelection()` (the product reads it through the
+ * host's own `shadowRoot.getSelection()`, RollingSubtitles.vue:539-546), and the capture
+ * handler CLEARS the selection on mouseup once the phrase is in the popup. The popup opening
+ * is the real, observable outcome; the selection is an implementation detail that has
+ * already been tidied away by the time a check could look at it.
+ */
+export async function dragStripLine(page, { tries = 5, popupMs = 6000 } = {}) {
+  const popup = page.getByRole('dialog', { name: 'Saved phrase' })
+  let line = ''
+  for (let i = 0; i < tries; i++) {
+    const box = await stripLineBox(page)
+    if (box) {
+      line = box.text
+      const midY = box.y + box.height / 2
+      await page.mouse.move(box.x + 2, midY)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width - 2, midY, { steps: 20 })
+      await page.mouse.up()
+      try {
+        await popup.waitFor({ state: 'visible', timeout: popupMs })
+        const phrase = ((await popup.textContent()) ?? '').replace(/\s+/g, ' ').trim()
+        return { opened: true, line, phrase }
+      } catch {
+        /* the live line moved on mid-drag, or the drag under-selected — try again */
+      }
+    }
+    await sleep(700)
+  }
+  return { opened: false, line, phrase: '' }
 }
 
 export { EXTENSION_PATH, PROFILE_PATH }

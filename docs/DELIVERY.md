@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-07-28
+**Updated:** 2026-07-29
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -171,7 +171,8 @@ the repo carries only names (`.env.example`), never values.
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
-| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | ✔ prod values (`PROD_`-prefixed; used by the extension prod build) | — |
+| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | `PROD_`-prefixed secrets, **used only by CI's canary zip** (§4) | — |
+| ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — the store zip is built by hand (§6) |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 
 Notes:
@@ -180,6 +181,17 @@ Notes:
   public-by-nature extension build values. All backend runtime secrets are set
   **once** on the Cloud Run service; deploys swap the image and preserve env
   vars, so CD never handles runtime secrets.
+- **Why the two extension values sit in a committed file and not in a vault.**
+  The store zip is not built in CI — a human builds it (§6), so "the prod values
+  live in GitHub secrets" described a build that never happens; in practice they
+  lived in one person's shell history, which is unreviewable, unbackupable and
+  silently wrong the first time a variable is forgotten. Both are public by
+  nature: the backend URL is printed in the extension's `host_permissions` for
+  every user and reviewer to read, and the Payment Link is a page Stripe means to
+  be opened in a browser. Neither is a credential — the webhook and
+  `client_reference_id` do the trust work — so writing them down costs nothing and
+  buys a reviewable, verifiable build. Genuine secrets stay where they are: the
+  extension never sees a Stripe or Supabase key at all.
 - **GitHub Environments** (named secret sets with protection rules) are gated by
   repo visibility and plan. If unavailable, use `PROD_`-prefixed repo secrets.
   With a manual `workflow_dispatch` trigger the button is already the approval
@@ -205,8 +217,9 @@ Triggers: push to `main`, pull requests to `main`. Three jobs:
    developer's dev stack (`:3000` / `.output/chrome-mv3`) run at the same time.
 3. **extension-build** — prod-mode `pnpm --filter extension zip` with
    `PROD_WXT_BACKEND_URL` / `PROD_WXT_STRIPE_PAYMENT_LINK` from GitHub secrets;
-   uploads the zip as a workflow artifact. Two purposes: a canary for prod-build
-   breakage, and the exact file Lev uploads to the store. Until the real prod
+   uploads the zip as a workflow artifact. Purpose: a canary for prod-build
+   breakage. It is **not** the file Lev uploads — since 2026-07-29 the store zip
+   is produced locally by `pnpm release:extension` (§6). Until the real prod
    secrets exist the backend URL falls back to a syntactically valid placeholder,
    so the job stays green **and still exercises the host_permissions derivation**
    that a hardcoded origin would have hidden.
@@ -367,7 +380,27 @@ SQL). Follows the official Supabase multi-environment flow.
    bundle would be asking for permission to reach the developer's own machine.
    Verified by building with a real Cloud Run URL — both `host_permissions` and
    the review relay resolve to that origin.
-2. **Build:** the CI `extension-build` artifact (§4) is the uploadable zip.
+2. **Build: `pnpm release:extension`** (`scripts/build-release.mjs`) — one command
+   that produces the uploadable zip in `packages/extension/.output/`. The script
+   **holds the production values** (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`)
+   as named constants and **refuses to build** if one is missing or malformed, so
+   the store can never receive a build that lost a variable. That refusal is the
+   point: a build without the payment link is a valid bundle the store accepts,
+   and the only symptom is every user's Upgrade button answering "temporarily
+   unavailable". After the build it re-reads the produced bundle — the backend
+   origin must be in `host_permissions`, the payment link must be present in the
+   built JS, and no leftover `trycloudflare.com` tunnel address may survive from
+   manual testing — and exits non-zero naming which check failed. `--dry-run`
+   prints the values and the version without building. The CI `extension-build`
+   job (§4) stays a canary for prod-build breakage; it is not the artifact that
+   gets uploaded.
+   > **Open point, to settle before the first submission.** §8 plans the *first*
+   > store build to ship with **no** payment link (Stripe activation is step 11),
+   > while this script refuses to build without one and holds a live
+   > `buy.stripe.com` link. Both cannot be true. Either Stripe is live and §8's
+   > paragraph is stale, or the first release needs the guard consciously relaxed
+   > for exactly one build. Decide it deliberately — the whole point of the script
+   > is that no one discovers the answer from a user's broken Upgrade button.
 3. **One-time CWS registration — manual (Lev):** developer account ($5 one-time),
    then the first listing: name, description, icons, screenshots, category, and a
    **privacy policy URL** — required for extensions requesting `storage` /
@@ -411,7 +444,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
 | 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
-| 9 | **CWS registration** + first submission, using the CI zip | **manual (Lev)** | pending |
+| 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | pending |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | pending |
 

@@ -42,8 +42,15 @@ export default defineConfig({
         (mode === 'e2e' ? 'http://localhost:3100' : 'http://localhost:3000'),
     ).origin
     return {
-      name: 'SayAgain',
-      description: 'Capture and replay phrases from YouTube subtitles',
+      // These two ARE the store listing (DW-65). The Chrome Web Store takes its title
+      // from `name` and its 132-character summary from `description`, and shows both
+      // read-only in the dashboard — so changing them is a release, not an edit, and
+      // the cost is a review cycle. The bare brand name carried neither "YouTube" nor
+      // "languages", the two words a learner actually types into store search, and the
+      // old summary described the mechanism rather than the reason to want it.
+      name: 'SayAgain — Learn Languages on YouTube',
+      description:
+        'Save any phrase from YouTube subtitles, get the translation, replay the exact moment, and review it later as a flashcard.',
       permissions: ['storage', 'alarms', 'identity'],
       // Backend origin added in Story 2.2 (T-31): host_permissions grant lets the
       // background service-worker fetch the backend without a CORS preflight. Scoped to

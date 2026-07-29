@@ -45,8 +45,17 @@ export default defineContentScript({
     // Cheap json3 gate: json3 bodies are JSON objects ('{'), XML `fmt` bodies start
     // with '<'. Only buffer json3 so a stale XML body can't clobber a good json3 one.
     const looksJson3 = (b: string): boolean => b.trimStart().startsWith('{')
+    // …and only a body that actually carries CUES. parseJson3 reads `events[].segs[].utf8`,
+    // so a json3 object with no `segs` anywhere yields an empty transcript — the strip stays
+    // blank exactly as if nothing had arrived. Buffering one of those used to satisfy the
+    // self-verifying toggle ("a body landed!"), which stopped the retries AND, since DW-71,
+    // would leave the skeleton shimmering forever with nothing left to wait for. Treating it
+    // as no body at all lets the retry loop run and, if it never improves, reach the honest
+    // notice. A substring test on purpose: parsing every body twice, on the page's own
+    // thread, to answer a yes/no question is not worth it.
+    const hasCues = (b: string): boolean => b.includes('"segs"')
     const remember = (videoId: string, body: string): void => {
-      if (!videoId || !looksJson3(body)) return
+      if (!videoId || !looksJson3(body) || !hasCues(body)) return
       buffered.delete(videoId) // re-insert to refresh recency (Map keeps insertion order)
       buffered.set(videoId, body)
       while (buffered.size > MAX_BUFFERED) {
@@ -75,6 +84,84 @@ export default defineContentScript({
       const videoId = d.videoId || pageVideoId()
       const body = videoId ? buffered.get(videoId) : undefined
       if (body) post(videoId, body)
+    })
+
+    // --- DW-71: does this video carry caption tracks AT ALL? -------------------
+    // The honest half of the shimmering-skeleton fix. When no transcript arrived the
+    // extension used to say "No subtitles here — turn on subtitles to save phrases",
+    // which is a lie on any video that HAS captions and merely failed to hand us a body
+    // (DW-70: /api/timedtext answering 200 OK with zero bytes). Telling the two apart
+    // needs an answer to "does the SERVER think this video has captions?", and it is
+    // needed EARLY — the skeleton covers exactly the window before the player is ready.
+    //
+    // YouTube writes that answer into the page itself, readable at document_start:
+    //   ytInitialPlayerResponse.captions.playerCaptionsTracklistRenderer.captionTracks
+    // Deliberately NOT the player's own getOption('captions','tracklist'): it was
+    // measured reporting NO tracks on a video whose ytInitialPlayerResponse carried 35
+    // (DW-70), so the player API cannot answer this question truthfully.
+    //
+    // SPA HAZARD: this value belongs to the DOCUMENT, and YouTube navigates without
+    // reloading — a stale response describes the PREVIOUS video, which would make the
+    // new video shimmer (or not) on the old one's evidence. So every read is checked
+    // against `videoDetails.videoId` and answered only for the video that asked, the
+    // same tagging discipline the transcript messages use.
+    interface InitialPlayerResponse {
+      videoDetails?: { videoId?: string }
+      captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: unknown } }
+    }
+
+    /**
+     * How many caption tracks the server declared for `videoId`, or `undefined` when the
+     * page still holds a DIFFERENT video's response (an SPA navigation in flight) and the
+     * question therefore has no answer yet. `0` is a real answer: genuinely no captions.
+     */
+    const captionTrackCountFor = (videoId: string): number | undefined => {
+      let response: InitialPlayerResponse | undefined
+      try {
+        response = (window as unknown as { ytInitialPlayerResponse?: InitialPlayerResponse })
+          .ytInitialPlayerResponse
+      } catch {
+        return undefined
+      }
+      if (!response || typeof response !== 'object') return undefined
+      const responseVideoId = response.videoDetails?.videoId
+      // A response that names a different video is the previous page's — not an answer.
+      // One that names no video at all is accepted: the page is what it is.
+      if (typeof responseVideoId === 'string' && responseVideoId !== '' && responseVideoId !== videoId)
+        return undefined
+      const tracks = response.captions?.playerCaptionsTracklistRenderer?.captionTracks
+      return Array.isArray(tracks) ? tracks.length : 0
+    }
+
+    const postCaptionTracks = (videoId: string, count: number): void =>
+      window.postMessage({ source: 'sayagain-sniffer', type: 'caption-tracks', videoId, count }, '*')
+
+    // After an SPA navigation the new video's player response can land a few hundred ms
+    // behind the URL, so poll briefly instead of answering "no captions" from the page we
+    // just left. Staying SILENT past the budget is deliberate: the isolated side then keeps
+    // its "unknown" and falls back to the pre-DW-71 behaviour (the plain notice after its
+    // settle delay) rather than shimmering on a guess.
+    const CAPTION_TRACKS_MAX_TRIES = 24
+    const CAPTION_TRACKS_RETRY_MS = 250
+
+    const answerCaptionTracks = (videoId: string, tries: number): void => {
+      // Navigated away mid-poll — the new video's mount asks for itself.
+      if (videoId && pageVideoId() !== videoId) return
+      const count = captionTrackCountFor(videoId)
+      if (count === undefined) {
+        if (tries + 1 < CAPTION_TRACKS_MAX_TRIES)
+          setTimeout(() => answerCaptionTracks(videoId, tries + 1), CAPTION_TRACKS_RETRY_MS)
+        return
+      }
+      postCaptionTracks(videoId, count)
+    }
+
+    window.addEventListener('message', (e: MessageEvent) => {
+      const d = e.data as { source?: string; type?: string; videoId?: string }
+      if (d?.source !== 'sayagain-content' || d.type !== 'request-caption-tracks') return
+      const videoId = d.videoId || pageVideoId()
+      if (!videoId) return
+      answerCaptionTracks(videoId, 0)
     })
 
     // --- Auto-enable captions + pick the ASR (auto-generated, original-language)
@@ -274,6 +361,30 @@ export default defineContentScript({
     // once per mount (not per frame), so this guard is all the dedup we need.
     const autoEnableInFlight = new Set<string>()
 
+    // --- DW-71: telling the isolated side we have STOPPED trying ---------------
+    // The skeleton shimmers while a transcript may still land. An endless shimmer is its
+    // own lie, so the moment the auto-enable runs out of attempts with nothing to show
+    // for it, we say so and the client falls back to the plain notice. Every place the
+    // loop stops funnels through exactly one of these two, so a future early-return
+    // cannot quietly leave the skeleton spinning forever:
+    //   • abandonAutoEnable — we stopped for a reason that is NOT failure: the video's
+    //     body is already in hand, or the user navigated away (in which case the next
+    //     video's mount starts its own attempt, and announcing exhaustion here would
+    //     poison the page we are about to open).
+    //   • giveUpAutoEnable  — we stopped because we ran out of attempts. Only reported
+    //     when no usable body ever landed; a give-up WITH one buffered is a success.
+    const abandonAutoEnable = (videoId: string): void => {
+      autoEnableInFlight.delete(videoId)
+    }
+    const giveUpAutoEnable = (videoId: string): void => {
+      autoEnableInFlight.delete(videoId)
+      if (buffered.has(videoId)) return
+      window.postMessage(
+        { source: 'sayagain-sniffer', type: 'auto-captions-exhausted', videoId },
+        '*',
+      )
+    }
+
     // After issuing an off→on toggle, wait this long for the player to actually fetch
     // the timedtext body (sniffer → `buffered`). A SINGLE toggle silently no-ops on a
     // COLD player — loadModule('captions') is async and the caption engine isn't ready
@@ -293,7 +404,7 @@ export default defineContentScript({
     const forceFreshFetch = (videoId: string, track: CaptionTrack, attempt: number): void => {
       // Navigated away — the new video's mount issues its own request.
       if (videoId && pageVideoId() !== videoId) {
-        autoEnableInFlight.delete(videoId)
+        abandonAutoEnable(videoId)
         return
       }
       // Already have this video's json3 body (a live fetch, a prior toggle, or a still
@@ -312,7 +423,7 @@ export default defineContentScript({
         } catch {
           /* ignore — leave native captions to YouTube if the API rejects */
         }
-        autoEnableInFlight.delete(videoId)
+        abandonAutoEnable(videoId)
         return
       }
       const player = getMoviePlayer()
@@ -324,7 +435,7 @@ export default defineContentScript({
       }
       setTimeout(() => {
         if (videoId && pageVideoId() !== videoId) {
-          autoEnableInFlight.delete(videoId)
+          abandonAutoEnable(videoId)
           return
         }
         // On: re-select the ASR track. YouTube treats off→on as a genuine change and
@@ -340,13 +451,20 @@ export default defineContentScript({
         // stays empty, native captions on: the Option-A floor).
         setTimeout(() => {
           if (buffered.has(videoId)) {
-            autoEnableInFlight.delete(videoId)
+            abandonAutoEnable(videoId)
             return
           }
-          if (attempt + 1 < AUTO_CAPTIONS_TOGGLE_RETRIES && pageVideoId() === videoId) {
+          // Navigating away is NOT exhaustion (DW-71) — split out of the retry condition
+          // so the two stops are told apart, otherwise leaving a video would announce
+          // "no captions here" for a page nobody is on any more.
+          if (pageVideoId() !== videoId) {
+            abandonAutoEnable(videoId)
+            return
+          }
+          if (attempt + 1 < AUTO_CAPTIONS_TOGGLE_RETRIES) {
             forceFreshFetch(videoId, track, attempt + 1)
           } else {
-            autoEnableInFlight.delete(videoId)
+            giveUpAutoEnable(videoId)
           }
         }, AUTO_CAPTIONS_VERIFY_MS)
       }, AUTO_CAPTIONS_TOGGLE_MS)
@@ -356,7 +474,7 @@ export default defineContentScript({
       // The user navigated away mid-retry — abandon this loop; the new video's mount
       // will issue its own request.
       if (videoId && pageVideoId() !== videoId) {
-        autoEnableInFlight.delete(videoId)
+        abandonAutoEnable(videoId)
         return
       }
       // Hold off entirely while an ad is playing — act only on the REAL video's caption
@@ -366,7 +484,7 @@ export default defineContentScript({
         if (adWaits + 1 < AUTO_CAPTIONS_MAX_AD_WAITS) {
           setTimeout(() => autoEnableCaptions(videoId, tries, adWaits + 1), AUTO_CAPTIONS_RETRY_MS)
         } else {
-          autoEnableInFlight.delete(videoId)
+          giveUpAutoEnable(videoId)
         }
         return
       }
@@ -374,7 +492,7 @@ export default defineContentScript({
         if (tries + 1 < AUTO_CAPTIONS_MAX_TRIES) {
           setTimeout(() => autoEnableCaptions(videoId, tries + 1), AUTO_CAPTIONS_RETRY_MS)
         } else {
-          autoEnableInFlight.delete(videoId)
+          giveUpAutoEnable(videoId)
         }
       }
       const player = getMoviePlayer()
@@ -412,7 +530,7 @@ export default defineContentScript({
       }
       const picked = pickAsrTrack(tracklist, audioLang)
       if (!picked) {
-        autoEnableInFlight.delete(videoId)
+        giveUpAutoEnable(videoId)
         return
       }
       // Force the ORIGINAL spoken language: clear any translation. YouTube auto-translates

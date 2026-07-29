@@ -36,6 +36,27 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // The video these words/cues were captured for; '' until a transcript arrives.
   const videoId = ref<string>('')
 
+  // --- DW-71: is a transcript still COMING, or is this video simply captionless? ---
+  // Two facts pushed in from the MAIN-world sniffer, both tagged with the video they
+  // describe (see listenCaptionAvailability):
+  //   captionTrackCount — how many caption tracks the SERVER declared for this video,
+  //     read from ytInitialPlayerResponse. `null` = we have not been told yet; `0` is a
+  //     real answer meaning genuinely no captions. The player's own tracklist is NOT
+  //     used for this — it was measured reporting none on a video carrying 35 (DW-70).
+  //   autoCaptionsExhausted — the sniffer has run out of attempts with nothing to show.
+  const captionTrackCount = ref<number | null>(null)
+  const autoCaptionsExhausted = ref(false)
+
+  const hasCaptionTracks = computed(() => (captionTrackCount.value ?? 0) > 0)
+
+  // THE honesty term, defined ONCE here because two surfaces depend on it being the
+  // same term and must never both show: the shimmering skeleton in the caption layer
+  // (RollingSubtitles) draws while this is true, and the plain "No subtitles here"
+  // notice (App.vue's player banner) is held back while it is. Unknown track count →
+  // false, so anything we were not told about degrades to the pre-DW-71 behaviour (the
+  // notice, after its settle delay) rather than to a shimmer on a guess.
+  const stillTrying = computed(() => hasCaptionTracks.value && !autoCaptionsExhausted.value)
+
   const captured = computed(() => words.value.length > 0)
   const wordCount = computed(() => words.value.length)
   const lineCount = computed(() => cues.value.length)
@@ -64,14 +85,51 @@ export const useTranscriptStore = defineStore('transcript', () => {
     cues.value = next.cues.length > MAX_CUES ? next.cues.slice(0, MAX_CUES) : next.cues
   }
 
+  // Record what the sniffer told us about THIS video's caption tracks (DW-71). A reply
+  // for a different video is dropped: YouTube navigates without reloading, so a late
+  // answer for the page we just left would otherwise decide whether the page we are on
+  // shimmers. Same tag-match discipline the strip's Option-A floor uses.
+  function setCaptionTracks(next: { videoId: string; count: number }) {
+    if (next.videoId !== videoId.value) return
+    captionTrackCount.value = next.count
+  }
+
+  // The sniffer stopped trying and nothing arrived — stop shimmering and let the plain
+  // notice through. Same per-video guard as above.
+  function markAutoCaptionsExhausted(forVideoId: string) {
+    if (forVideoId !== videoId.value) return
+    autoCaptionsExhausted.value = true
+  }
+
   // Drop the previous video's data. `nextVideoId` marks which video we are now
   // waiting on (words stay empty → captured false → native captions visible) so a
   // late/stale reply for a DIFFERENT video can't be mistaken for the current one.
+  // The DW-71 caption-availability facts reset WITH it: they describe one video, and
+  // carrying "this one has 35 tracks" or "we gave up" into the next video would make
+  // the new page shimmer, or refuse to, on the previous page's evidence.
   function reset(nextVideoId = '') {
     videoId.value = nextVideoId
     words.value = []
     cues.value = []
+    captionTrackCount.value = null
+    autoCaptionsExhausted.value = false
   }
 
-  return { words, cues, videoId, captured, wordCount, lineCount, perWord, setTranscript, reset }
+  return {
+    words,
+    cues,
+    videoId,
+    captured,
+    wordCount,
+    lineCount,
+    perWord,
+    captionTrackCount,
+    autoCaptionsExhausted,
+    hasCaptionTracks,
+    stillTrying,
+    setTranscript,
+    setCaptionTracks,
+    markAutoCaptionsExhausted,
+    reset,
+  }
 })

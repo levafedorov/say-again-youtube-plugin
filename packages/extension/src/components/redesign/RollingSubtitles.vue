@@ -48,6 +48,21 @@
       />
     </div>
   </Teleport>
+  <!-- DW-71: while the transcript has not arrived on a video that DOES have caption
+       tracks, shimmer a placeholder where the subtitles will be instead of telling the
+       viewer "No subtitles here" — which, on such a video, is a lie that blames them for
+       our failure. Teleported into the SAME strip host as the reel above (not a second
+       host of its own), which is what gives it, for free, every placement rule the strip
+       took a spike to get: painting under YouTube's controls and popup menus, riding the
+       player through scroll and fullscreen, the responsive font metrics and the
+       fullscreen inset, and the synchronous re-attach that survives YouTube wiping the
+       node. `skeleton` and `active` are mutually exclusive by construction — they are
+       derived from the same floor in strip-visibility.ts. -->
+  <Teleport v-if="mountEl" :to="mountEl">
+    <div v-if="skeleton" :class="$style.host">
+      <SubtitleSkeleton />
+    </div>
+  </Teleport>
   <!-- Story 7.5 / UX-DR-03: the white control-bar pill acts on the WHOLE current line
        (distinct from the blue capture popup that acts on a picked fragment). These are
        INTERACTIVE controls, so they can't live in the passive caption layer (which sits
@@ -69,6 +84,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SubtitleReel from './SubtitleReel.vue'
+import SubtitleSkeleton from './SubtitleSkeleton.vue'
 import ControlBarPill from './ControlBarPill.vue'
 import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter'
 import { useTranscriptStore } from '../../stores/transcript'
@@ -78,6 +94,11 @@ import { useSelectionOverlay } from '../../lib/capture/use-selection-overlay'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
 import { useCaptionLayerHost } from '../../lib/player-ui/use-caption-layer-host'
+import {
+  showSkeleton,
+  showStrip,
+  type CaptionLayerFloor,
+} from '../../lib/player-ui/strip-visibility'
 import { useLoop } from '../../lib/player-ui/use-loop'
 import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 
@@ -273,52 +294,46 @@ function tick() {
 }
 
 // --- Option-A floor (feasibility §2, the "never worse than today" gate) -------
-// Draw (and hide the native line) ONLY while ALL hold:
-//   • the store has words/cues (store.captured), AND
-//   • those words belong to the video on screen NOW (store.videoId ===
-//     currentVideoId, both non-empty), AND
-//   • a visible player exists to anchor the strip to.
-// The instant any is false — json3 missed/cache-served (empty store), XML body
-// (parsed empty → empty store), no-CC video (nothing ever captured), right after
-// SPA-nav (videoId mismatch until the new transcript lands), or force-miss (sink
-// drops the body) — we render nothing and native captions stay/return visible.
-// A blank or frozen strip, or the previous video's text, is structurally impossible.
+// The floor's TERMS and the reasoning behind each one now live in
+// lib/player-ui/strip-visibility.ts, because since DW-71 two surfaces share them —
+// the real strip and the shimmering skeleton that stands in for it. A restated copy
+// of a suppression list is a copy that goes stale, and the failure that buys is a
+// skeleton shimmering over an ad while the strip correctly yields. Here we only
+// gather the per-frame inputs; the module decides.
 //
-// Step 4 (fullscreen slice) adds one more term: draw ONLY while YouTube is NOT
-// suppressing its own caption line. When the fullscreen recommendations panel
-// slides up, YouTube hides/moves its native captions to get out of the way; we
-// mirror that — the instant `nativeSuppressed` flips true we stop drawing and
-// the watcher below restores native, so our strip never covers the recs panel.
-//
-// NOTE: there is no longer a "header-overlap" term. The strip lives inside the
-// player now, so it scrolls UNDER YouTube's masthead natively (like the native
-// caption line) instead of floating over it — no JS guard needed.
-//
-// Floor extension (three more suppression terms): draw ONLY while none of these
-// hold. Each drops the strip and hands the caption line back to YouTube:
-//   • !adPlaying   — during a YouTube ad the on-screen video/timedtext are the
-//                    ad's, not our captured content; resume after the ad.
-//   • !miniplayer  — no full-width strip in the corner mini-player.
-//   • !live        — a live stream has no usable static transcript, so we keep
-//                    native captions (graceful) rather than draw stale/wrong text.
-//
-// NOTE: there is no longer a "player-menu" term. The strip now lives in the player's
-// caption layer at a z-index below the chrome controls and popup menus (settings
-// gear / quality / context menu, z-index 2300), so those paint OVER the strip and
-// receive their own clicks automatically — the strip simply sits under them, like the
-// native caption line. Yielding the strip to native while a menu was open only added
-// a "strip → native" flicker, so that stopgap is removed.
-const active = computed(
-  () =>
-    store.captured &&
-    store.videoId !== '' &&
-    store.videoId === currentVideoId.value &&
-    hasPlayer.value &&
-    !nativeSuppressed.value &&
-    !adPlaying.value &&
-    !miniplayer.value &&
-    !live.value &&
-    captionsOn.value,
+// NOTE (unchanged, and worth keeping here where the mount lives): there is no
+// "header-overlap" term and no "player-menu" term. The strip lives INSIDE the player
+// now, so it scrolls under YouTube's masthead natively, and it sits at a z-index below
+// the chrome controls and popup menus (settings / quality / context, z-index 2300), so
+// those paint over it and take their own clicks. Yielding to native while a menu was
+// open only added a "strip → native" flicker, so that stopgap is gone.
+const floor = computed<CaptionLayerFloor>(() => ({
+  hasPlayer: hasPlayer.value,
+  nativeSuppressed: nativeSuppressed.value,
+  adPlaying: adPlaying.value,
+  miniplayer: miniplayer.value,
+  live: live.value,
+  captionsOn: captionsOn.value,
+}))
+
+// The data half of the floor: we hold words AND they belong to the video on screen
+// NOW. False right after an SPA navigation (videoId mismatch until the new transcript
+// lands), on a json3 miss or cache-serve, on an XML body that parsed empty, on a video
+// with no captions, and under the dev force-miss switch.
+const transcriptReady = computed(
+  () => store.captured && store.videoId !== '' && store.videoId === currentVideoId.value,
+)
+
+const active = computed(() => showStrip(floor.value, transcriptReady.value))
+
+// DW-71: the placeholder shown INSTEAD of the strip while a transcript may still
+// land. `store.stillTrying` is the honesty term — the server declared caption tracks
+// for this video and the auto-enable attempts have not run out — and it is defined
+// once, in the transcript store, because the plain "No subtitles here" notice in
+// App.vue is held back by the very same value. Two surfaces, one condition, so they
+// can never both be on screen.
+const skeleton = computed(() =>
+  showSkeleton(floor.value, transcriptReady.value, store.stillTrying),
 )
 
 // Per-word karaoke only exists for ASR captions; manual captions are line-level.

@@ -45,7 +45,8 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `youtube-watch-player-playing.html` | Player + caption + a `<video>` playing a live canvas MediaStream | Hover-to-pause behavior (real, shared paused state). |
 | `youtube-watch-xss.html` | Player + caption with `< > & "` | Verbatim storage / literal rendering. |
 | `youtube-watch-player-cards.html` | Sized (854×480, `position:relative`) player + caption + a bottom control bar (`.ytp-chrome-bottom` → `.ytp-right-controls`) | Redesign Cards button injection + slide-in panel (5.2 / 5.3); the sized player drives the responsive wide/narrow placement. |
-| `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext | The "No subtitles here" player banner and no-subtitles footer state. |
+| `youtube-watch-player-nosubs.html` | Player + `<video>`, **no** caption line / timedtext, and **no** `ytInitialPlayerResponse` | The "No subtitles here" player banner and no-subtitles footer state — the video that genuinely has no captions, where that sentence is true (DW-71). |
+| `youtube-watch-player-hascaptions.html` | Same as `-nosubs` but a document_start `ytInitialPlayerResponse` declaring two caption tracks for `SMOKE_TEST`; the player exposes **no** caption JS API, so auto-enable exhausts in ~6 s | DW-71: the video that HAS subtitles and still gets no transcript → the shimmering skeleton, and its fallback to the notice once we stop trying (`subtitle-skeleton.spec.ts`). |
 | `youtube-watch-player-multiaudio.html` | Player + a **scriptable mock** of the caption/audio JS API (`getOption`/`setOption`/`getAudioTrack`), reading its scenario from `window.__SA_E2E` and recording the selected track into `window.__saSelectedTrack` | Auto-enable ASR track selection by audio-track language (`auto-captions.spec.ts`). |
 | `youtube-home.html` | The home feed: masthead + a video grid, **no** player and no caption line | The no-video (dashboard) surface — the right-edge tab + the deck (`dashboard.spec.ts`, and the "review from the dashboard" / "moving between no-video pages" cases). Opened via the `openHome` fixture, which routes `https://www.youtube.com/` and `/?**`. |
 | `youtube-watch-delayed.html` | **No** `#movie_player` + a subresource (`e2e-hang.png`) the spec leaves pending so `document.readyState` stays `interactive` | Mount-readiness boundary (`settle.spec.ts`): makes "extension appears before YouTube settled" observable — nothing may mount until the spec injects a player or the 5 s hard timeout fires. Navigate with `waitUntil:'domcontentloaded'`. |
@@ -281,7 +282,27 @@ One notice at a time inside the player, chosen by fixed priority: saved → sess
 | player-banner › a signed-in user whose translate 503s sees the "Server problem" notice | `seedSignedIn` + a native-language profile + `translate: unavailable` (503) → a selection translates and gets a 503 (backend reached) → "Server problem" (NOT "Offline"). |
 | player-banner › a signed-in user whose translate hits a network error sees a plain "Offline" notice | Same, but `translate: network` (socket aborted → `network_error`) → a plain "Offline" (same wording as anon), NOT "Server problem". 2026-07-22: network_error and 503 are now split. |
 | player-banner › an anonymous user whose translate fails offline sees a plain "Offline" notice | Anonymous + `translate: network` + a native language → a selection fails with a network error → a plain "Offline" banner; an anon never shows "Server problem". |
-| player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. |
+| player-banner › a video with no transcript shows the "no-subtitles" notice, dismissible | A player with no captions/timedtext (`youtube-watch-player-nosubs`) → after the ~4s settle delay the notice appears; its X dismisses it for the mount. Note (DW-71): that fixture declares NO caption tracks, which is why the notice is still the right answer there. |
+
+### DW-71 — the shimmering subtitle skeleton — `subtitle-skeleton.spec.ts`
+"No subtitles here — turn on subtitles to save phrases" used to appear whenever the transcript
+failed to arrive, including on videos carrying dozens of caption tracks (DW-70: YouTube
+answering `/api/timedtext` with `200 OK` and an empty body). A shimmering placeholder now
+covers the "still trying" case; the sentence is kept only for videos that genuinely have no
+captions. The unit tests own the DECISION (`lib/player-ui/strip-visibility`, the transcript
+store); these own the WIRE, every link of which fails silently: the MAIN-world sniffer reading
+`ytInitialPlayerResponse` at `document_start`, its answer travelling the same postMessage
+channel as the transcript, the isolated side filing it under the right videoId, and the
+placeholder mounting inside the strip's OWN caption-layer host. Found by the marker attribute
+`[data-sayagain-skeleton]` inside `[data-sayagain-strip]`'s shadow root — never by class name
+(content-hashed). New fixture: `youtube-watch-player-hascaptions`.
+| Test | Verifies |
+|---|---|
+| subtitle-skeleton › a captioned video whose transcript has not arrived shimmers instead of blaming the viewer | The page declares two caption tracks and posts no timedtext body → the placeholder mounts in the strip host and "No subtitles here" is absent. |
+| subtitle-skeleton › once the attempts are exhausted the shimmer gives way to the plain notice | The fixture's player exposes no caption API, so the sniffer burns its ~6 s of tries and reports it has stopped → the shimmer goes and the notice appears. An endless shimmer would be its own lie. |
+| subtitle-skeleton › a video that genuinely has no caption tracks never shimmers — it gets the notice | `youtube-watch-player-nosubs` (no `ytInitialPlayerResponse`) → no placeholder at any point, the honest notice as before. |
+| subtitle-skeleton › an ad takes the shimmer off screen, exactly as it takes the strip off screen | Stamping `ad-showing` on the player root hides the placeholder; clearing it brings it back; a second ad hides it again. The placeholder obeys the strip's suppression floor because both derive from the same one. |
+| subtitle-skeleton › turning subtitles off with YouTube's own button takes the shimmer away too | Adding a `.ytp-subtitles-button` with `aria-pressed="false"` removes the placeholder — "turn subtitles off" must actually turn everything off. |
 
 ### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`
 A one-time "Select a phrase to save it" pill in the player's caption layer, shown only before the first save and only with a live transcript to point at; retires permanently on first save or dismiss (persisted).

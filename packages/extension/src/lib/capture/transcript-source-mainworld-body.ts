@@ -33,6 +33,51 @@ export function requestAutoEnableCaptions(videoId: string): void {
 }
 
 /**
+ * Ask the MAIN-world sniffer whether this video carries caption tracks at all (DW-71).
+ *
+ * The answer comes from `ytInitialPlayerResponse`, which only the MAIN world can read —
+ * hence the same postMessage wire the transcript uses rather than a second mechanism.
+ * Called once per video from App.vue's onMounted, beside requestBufferedTranscript, so
+ * it is re-asked on every SPA navigation: the page-level response is per-document and
+ * YouTube navigates without reloading, so a per-document read would answer the NEXT
+ * video with the PREVIOUS one's caption list.
+ */
+export function requestCaptionTracks(videoId: string): void {
+  window.postMessage({ source: 'sayagain-content', type: 'request-caption-tracks', videoId }, '*')
+}
+
+/**
+ * Listen for the two DW-71 answers the sniffer sends back — kept separate from the
+ * timing source above because this is availability, not timing: it says whether a
+ * transcript is still COMING, not when a word was spoken.
+ *
+ *   `caption-tracks`          — how many caption tracks the server declared (0 = the
+ *                               video genuinely has none, the one case where the plain
+ *                               "No subtitles here" notice is true).
+ *   `auto-captions-exhausted` — the sniffer has run out of attempts and nothing landed,
+ *                               so the skeleton must stop shimmering and give way.
+ *
+ * Both carry the videoId they belong to; the caller matches it against the video on
+ * screen before believing them. Returns an unsubscribe for onUnmounted.
+ */
+export function listenCaptionAvailability(handlers: {
+  onCaptionTracks: (msg: { videoId: string; count: number }) => void
+  onAutoCaptionsExhausted: (msg: { videoId: string }) => void
+}): () => void {
+  const onMessage = (e: MessageEvent) => {
+    const d = e.data as { source?: string; type?: string; videoId?: string; count?: number }
+    if (d?.source !== 'sayagain-sniffer') return
+    if (d.type === 'caption-tracks' && typeof d.count === 'number') {
+      handlers.onCaptionTracks({ videoId: d.videoId ?? '', count: d.count })
+    } else if (d.type === 'auto-captions-exhausted') {
+      handlers.onAutoCaptionsExhausted({ videoId: d.videoId ?? '' })
+    }
+  }
+  window.addEventListener('message', onMessage)
+  return () => window.removeEventListener('message', onMessage)
+}
+
+/**
  * @param onTranscript optional sink for the FULL parsed transcript (words + cues +
  *   the videoId it belongs to), called every time a fresh json3 body is parsed
  *   (live OR replayed from the buffer). Rolling-subtitles uses the videoId to prove

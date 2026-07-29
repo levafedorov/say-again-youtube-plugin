@@ -7,6 +7,7 @@
   },
   "scripts": {
     "manual": "node scripts/manual-test.mjs",
+    "release:extension": "node scripts/build-release.mjs",
     "build:extension": "pnpm --filter extension build",
     "dev:extension": "pnpm --filter extension dev",
     "dev:backend": "pnpm --filter backend dev",

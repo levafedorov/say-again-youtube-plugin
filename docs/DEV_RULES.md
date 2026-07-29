@@ -1,6 +1,6 @@
 # Development Rules
 
-Updated: 2026-07-23
+Updated: 2026-07-29
 Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed: phases 0–4 and 6 are merged to `main`; phase 5 (CI quality gates, §10) rides the `docs/cicd-plan` branch and is the one part not yet enforced by CI.
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
@@ -104,6 +104,19 @@ wrong.
    - *Story track* — product code + its tests + the docs its change invalidates (§7).
    - *Spike track* — anything, because none of it merges (§8).
    - *Docs track* — `docs/` and `_bmad-output/` only, never product code.
+7. **Anything Lev loads in Chrome is built in the MAIN worktree, never in a track's.**
+   Tracks are where work happens; the **review branch** is where it is assembled for a
+   human. Cut a branch from `main` **in the main worktree**, merge the finished track
+   branches into it, build there, and hand him that path. `main` itself stays untouched
+   until he accepts.
+   **This is not tidiness.** Chrome derives an unpacked extension's ID from the absolute
+   path of the folder it is loaded from, so a build under `say-again-<track>` gets a
+   different ID than the usual one — and that ID is what the dev environment is keyed to:
+   the Supabase auth redirect allow-list and the Google OAuth client both hold
+   `https://<extension-id>.chromiumapp.org/`. Load from the wrong folder and sign-in fails
+   in a way that looks like an auth bug and costs an hour to disbelieve.
+   Corollary: a review build assembled from several tracks is one load, one look, one
+   verdict — which is also how §4.5's "review capacity" ceiling is actually respected.
 
 ---
 

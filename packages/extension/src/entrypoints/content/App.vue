@@ -394,13 +394,17 @@ function forceTranscriptMiss(): boolean {
 }
 
 // DW-71 dev switch (DEV BUILDS ONLY, same discipline as force-miss above). With
-// `localStorage.setItem('sayagain-force-no-caption-tracks','1')` we behave as if the
-// server had declared ZERO caption tracks for this video. Paired with force-miss it is
-// how the third state is reached by hand: force-miss alone on a captioned video shows
-// the shimmering skeleton, and adding this one turns it into the plain "No subtitles
-// here" notice — no hunting for a genuinely captionless video. Compiled out of a
-// production build (`import.meta.env.DEV`), so the flag does nothing in the shipped
-// extension.
+// `localStorage.setItem('sayagain-force-no-caption-tracks','1')` we rewrite the sniffer's
+// answer to a POSITIVE ZERO — not to "unknown", which would change nothing, since an
+// unknown count counts as still trying (see the transcript store's `stillTrying`). It
+// rides on the answer rather than replacing the request so it cannot mask a broken wire:
+// if the sniffer never answers, this flag has nothing to rewrite and the skeleton keeps
+// shimmering, which is the truth about that build.
+// Paired with force-miss it is how the third state is reached by hand: force-miss alone
+// on a captioned video shows the shimmering skeleton, and adding this one turns it into
+// the plain "No subtitles here" notice — no hunting for a genuinely captionless video.
+// Compiled out of a production build (`import.meta.env.DEV`), so the flag does nothing in
+// the shipped extension.
 function forceNoCaptionTracks(): boolean {
   if (!import.meta.env.DEV) return false
   try {
@@ -421,7 +425,10 @@ const timingSource = createMainWorldBodyTimingSource((t) => {
 // DW-71: the MAIN-world sniffer's answers to "does this video have caption tracks?"
 // and "have we stopped trying?". Together they decide whether a video with no
 // transcript yet gets the shimmering skeleton (still coming) or the plain "No
-// subtitles here" notice (genuinely nothing to come) — the store's `stillTrying`.
+// subtitles here" notice (nothing to come) — the store's `stillTrying`. Note the
+// asymmetry recorded there: only a POSITIVE "zero tracks" or exhausted attempts hand
+// the notice through; an answer we never got leaves us shimmering, because waiting
+// costs a few seconds and accusing costs the truth.
 // Both messages are tagged with their videoId and the store drops any that do not
 // match the video on screen, so an answer arriving after an SPA navigation cannot
 // decide the next video's fate.

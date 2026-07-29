@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Unreadable Captions Video - YouTube</title>
+  </head>
+  <body>
+    <!--
+      DW-71, the third answer: a page whose caption list we CANNOT READ. It carries no
+      `ytInitialPlayerResponse` at all, so the MAIN-world sniffer polls, never gets an
+      answer, and stays silent — leaving the client's track count UNKNOWN.
+
+      Unknown deliberately does not mean "no captions" (Lev, 2026-07-29): being wrong that
+      way costs a few seconds of shimmer before the honest notice arrives on exhaustion,
+      whereas asserting "No subtitles here" on a video that HAS captions is the lie DW-71
+      exists to remove. So this page must shimmer, then fall back to the notice.
+
+      It is a fixture of its own precisely so that the six-second wait it implies lives in
+      the one spec that is about it — the workhorse snapshots declare a positive zero and
+      stay fast.
+    -->
+    <div id="movie_player" class="html5-video-player" style="position: relative; width: 640px; height: 360px">
+      <video></video>
+    </div>
+  </body>
+</html>

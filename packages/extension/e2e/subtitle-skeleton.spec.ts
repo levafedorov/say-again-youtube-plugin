@@ -11,10 +11,14 @@ import type { Page } from '@playwright/test'
 // layer host. Every one of those links fails SILENTLY — the visible result is just the
 // old sentence — so they are asserted end to end here.
 //
-// Two fixtures, identical but for one fact about the video:
-//   youtube-watch-player-hascaptions — the page declares caption tracks → shimmer
-//   youtube-watch-player-nosubs      — it declares none               → the plain notice
-// Neither ever posts a timedtext body, so `captured` stays false in both.
+// Three fixtures, differing only in what the page says about its own captions. None of
+// them ever posts a timedtext body, so `captured` stays false throughout:
+//   youtube-watch-player-hascaptions — declares caption tracks        → shimmer
+//   youtube-watch-player-nosubs      — declares a POSITIVE zero       → the plain notice
+//   youtube-watch-player-unknown-captions — declares nothing at all → shimmer, then the
+//     notice on exhaustion. Unknown deliberately does not count as "no captions"
+//     (Lev, 2026-07-29): a needless shimmer costs seconds, a needless accusation costs
+//     the truth.
 //
 // TIMING, and why the suppression tests move fast: the hascaptions fixture's player
 // exposes no caption API, so the sniffer burns its ~6 s of tries and then reports that
@@ -78,10 +82,32 @@ test.describe('subtitle skeleton (DW-71)', () => {
   test('a video that genuinely has no caption tracks never shimmers — it gets the notice', async ({
     openWatch,
   }) => {
+    // `-nosubs` carries a real `ytInitialPlayerResponse` with no `captions` key: a
+    // POSITIVE zero, the only answer that lets the notice through at its settle delay
+    // rather than at exhaustion.
     const page = await openWatch('youtube-watch-player-nosubs')
     await waitForApp(page)
 
     await expect(page.getByText(NOTICE).first()).toBeVisible({ timeout: 12000 })
+    expect(await skeletonCount(page)).toBe(0)
+  })
+
+  test('a page whose caption list we cannot read shimmers rather than accusing (unknown ≠ none)', async ({
+    openWatch,
+  }) => {
+    // The asymmetry Lev decided on 2026-07-29. This fixture carries NO
+    // `ytInitialPlayerResponse` at all, so the sniffer polls and never answers and the
+    // count stays unknown. Being wrong in this direction costs a few seconds of shimmer
+    // before the honest notice arrives on exhaustion; being wrong the other way tells
+    // someone whose video HAS captions that it has none — the whole point of DW-71.
+    const page = await openWatch('youtube-watch-player-unknown-captions')
+    await waitForApp(page)
+
+    await expect.poll(() => skeletonCount(page)).toBe(1)
+    await expect(page.getByText(NOTICE)).toHaveCount(0)
+
+    // …and it still reaches the truth instead of shimmering forever.
+    await expect(page.getByText(NOTICE).first()).toBeVisible({ timeout: 20000 })
     expect(await skeletonCount(page)).toBe(0)
   })
 

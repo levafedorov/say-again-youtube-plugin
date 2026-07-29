@@ -1,10 +1,12 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { setActivePinia, createPinia } from 'pinia'
 import {
   canDrawInCaptionLayer,
   showSkeleton,
   showStrip,
   type CaptionLayerFloor,
 } from './strip-visibility'
+import { useTranscriptStore } from '../../stores/transcript'
 
 // DW-71. The point of these tests is the DECISION, not the pixels: which of the three
 // things — the real strip, the shimmering skeleton, or nothing — the caption layer is
@@ -60,13 +62,14 @@ describe('showSkeleton — the placeholder that replaces the "No subtitles here"
     expect(showSkeleton(OPEN, false, true)).toBe(true)
   })
 
-  it('stays off on a video that genuinely has no captions — that one gets the plain notice', () => {
+  it('stays off on a video the server POSITIVELY says has no captions — that one gets the notice', () => {
     expect(showSkeleton(OPEN, false, false)).toBe(false)
   })
 
   it('stops the moment the attempts are exhausted, rather than shimmering forever', () => {
-    // `stillTrying` is exactly "tracks exist AND we have not given up" (transcript
-    // store); when the sniffer reports exhaustion it goes false and the notice returns.
+    // `stillTrying` is exactly "not known to be captionless AND we have not given up"
+    // (transcript store); when the sniffer reports exhaustion it goes false and the
+    // notice returns.
     expect(showSkeleton(OPEN, false, true)).toBe(true)
     expect(showSkeleton(OPEN, false, false)).toBe(false)
   })
@@ -89,5 +92,53 @@ describe('showSkeleton — the placeholder that replaces the "No subtitles here"
         }
       }
     }
+  })
+})
+
+// The two halves of the decision meet only in RollingSubtitles.vue, which no test in
+// this package can render (vitest runs in `node`). Composing them here is the closest
+// thing to a whole-client-side assertion we can make without a browser — and it is
+// where the 2026-07-29 asymmetry actually bites: `showSkeleton` takes `stillTrying` as
+// a plain boolean, so nothing above this point can tell "unknown" from "has tracks".
+describe('the decision, composed with the store that feeds it', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  const skeletonFor = (store: ReturnType<typeof useTranscriptStore>) =>
+    showSkeleton(OPEN, false, store.stillTrying)
+
+  it('an UNKNOWN track count shimmers — we wait rather than accuse', () => {
+    const store = useTranscriptStore()
+    store.reset('VIDEO_A') // the sniffer has not answered yet
+
+    expect(store.captionTrackCount).toBeNull()
+    expect(skeletonFor(store)).toBe(true)
+  })
+
+  it('a declared track list shimmers', () => {
+    const store = useTranscriptStore()
+    store.reset('VIDEO_A')
+    store.setCaptionTracks({ videoId: 'VIDEO_A', count: 35 })
+
+    expect(skeletonFor(store)).toBe(true)
+  })
+
+  it('a POSITIVE zero does not shimmer — the notice is honest about that video', () => {
+    const store = useTranscriptStore()
+    store.reset('VIDEO_A')
+    store.setCaptionTracks({ videoId: 'VIDEO_A', count: 0 })
+
+    expect(skeletonFor(store)).toBe(false)
+  })
+
+  it('an unknown video stops shimmering once the attempts are exhausted', () => {
+    const store = useTranscriptStore()
+    store.reset('VIDEO_A')
+    expect(skeletonFor(store)).toBe(true)
+
+    store.markAutoCaptionsExhausted('VIDEO_A')
+
+    expect(skeletonFor(store)).toBe(false)
   })
 })

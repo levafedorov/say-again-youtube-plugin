@@ -138,9 +138,11 @@ export default defineContentScript({
 
     // After an SPA navigation the new video's player response can land a few hundred ms
     // behind the URL, so poll briefly instead of answering "no captions" from the page we
-    // just left. Staying SILENT past the budget is deliberate: the isolated side then keeps
-    // its "unknown" and falls back to the pre-DW-71 behaviour (the plain notice after its
-    // settle delay) rather than shimmering on a guess.
+    // just left. Staying SILENT past the budget is deliberate, and it is the SAFE silence:
+    // the isolated side keeps its "unknown", which counts as STILL TRYING, so a page we
+    // cannot read shimmers and then reaches the honest notice when the auto-enable attempts
+    // run out. It never asserts "No subtitles here" on a guess. Only a POSITIVE answer of
+    // zero — which needs a player response we could actually read — says that.
     const CAPTION_TRACKS_MAX_TRIES = 24
     const CAPTION_TRACKS_RETRY_MS = 250
 

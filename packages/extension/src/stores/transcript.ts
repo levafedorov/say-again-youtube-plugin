@@ -47,15 +47,23 @@ export const useTranscriptStore = defineStore('transcript', () => {
   const captionTrackCount = ref<number | null>(null)
   const autoCaptionsExhausted = ref(false)
 
-  const hasCaptionTracks = computed(() => (captionTrackCount.value ?? 0) > 0)
+  // ONLY a positive answer of zero closes the question. "We have not been told yet"
+  // (null) deliberately does NOT count as "this video has no captions" — see stillTrying.
+  const noCaptionTracks = computed(() => captionTrackCount.value === 0)
 
   // THE honesty term, defined ONCE here because two surfaces depend on it being the
   // same term and must never both show: the shimmering skeleton in the caption layer
   // (RollingSubtitles) draws while this is true, and the plain "No subtitles here"
-  // notice (App.vue's player banner) is held back while it is. Unknown track count →
-  // false, so anything we were not told about degrades to the pre-DW-71 behaviour (the
-  // notice, after its settle delay) rather than to a shimmer on a guess.
-  const stillTrying = computed(() => hasCaptionTracks.value && !autoCaptionsExhausted.value)
+  // notice (App.vue's player banner, and the panel footer) is held back while it is.
+  //
+  // AN UNKNOWN TRACK COUNT COUNTS AS "STILL TRYING" (Lev, 2026-07-29), because the cost
+  // of being wrong is asymmetric. Shimmer wrongly on a video that genuinely has no
+  // captions and the person waits a few seconds, then gets the honest notice when the
+  // attempts run out — the fallback below already handles that. Assert "No subtitles
+  // here" wrongly on a video that DOES have captions and you have told the exact lie
+  // this whole change exists to remove. So when we do not know, we wait rather than
+  // accuse. Only a POSITIVE zero, or exhausted attempts, hands the notice through.
+  const stillTrying = computed(() => !noCaptionTracks.value && !autoCaptionsExhausted.value)
 
   const captured = computed(() => words.value.length > 0)
   const wordCount = computed(() => words.value.length)
@@ -105,8 +113,9 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // waiting on (words stay empty → captured false → native captions visible) so a
   // late/stale reply for a DIFFERENT video can't be mistaken for the current one.
   // The DW-71 caption-availability facts reset WITH it: they describe one video, and
-  // carrying "this one has 35 tracks" or "we gave up" into the next video would make
-  // the new page shimmer, or refuse to, on the previous page's evidence.
+  // carrying "this one has no tracks" or "we gave up" into the next video would make
+  // the new page refuse to shimmer on the previous page's evidence — and back to the
+  // "unknown" that, per the asymmetry above, means we wait rather than accuse.
   function reset(nextVideoId = '') {
     videoId.value = nextVideoId
     words.value = []
@@ -125,7 +134,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     perWord,
     captionTrackCount,
     autoCaptionsExhausted,
-    hasCaptionTracks,
+    noCaptionTracks,
     stillTrying,
     setTranscript,
     setCaptionTracks,

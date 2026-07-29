@@ -327,11 +327,12 @@ const transcriptReady = computed(
 const active = computed(() => showStrip(floor.value, transcriptReady.value))
 
 // DW-71: the placeholder shown INSTEAD of the strip while a transcript may still
-// land. `store.stillTrying` is the honesty term — the server declared caption tracks
-// for this video and the auto-enable attempts have not run out — and it is defined
-// once, in the transcript store, because the plain "No subtitles here" notice in
-// App.vue is held back by the very same value. Two surfaces, one condition, so they
-// can never both be on screen.
+// land. `store.stillTrying` is the honesty term — the server has NOT positively said
+// this video is captionless and the auto-enable attempts have not run out — and it is
+// defined once, in the transcript store, because the plain "No subtitles here" notice
+// in App.vue is held back by the very same value. Two surfaces, one condition, so they
+// can never both be on screen. Note that "we have not been told yet" shimmers: see the
+// store for why the two ways of being wrong are not worth the same.
 const skeleton = computed(() =>
   showSkeleton(floor.value, transcriptReady.value, store.stillTrying),
 )

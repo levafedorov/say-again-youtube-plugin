@@ -86,11 +86,16 @@ export function showStrip(floor: CaptionLayerFloor, transcriptReady: boolean): b
  * without blaming the reader.
  *
  * `stillTrying` is the honesty term and it is deliberately NOT `!transcriptReady`:
- * it is true only while the SERVER SAYS THIS VIDEO HAS CAPTION TRACKS and the
- * auto-enable attempts have not run out (see the transcript store). A video with
- * genuinely no captions never shimmers — it gets the plain notice, which is the one
+ * it goes false only once the server has POSITIVELY said this video carries no caption
+ * tracks, or the auto-enable attempts have run out (see the transcript store). A video
+ * we KNOW to be captionless never shimmers — it gets the plain notice, which is the one
  * case where that sentence is true. And an endless shimmer would be its own lie, so
  * once the attempts are exhausted this goes false and the notice takes over.
+ *
+ * Note what that leaves: while we do not yet KNOW, we shimmer. The two costs are not
+ * symmetric — a needless few seconds of shimmer on a captionless video ends in the
+ * honest notice anyway, whereas a needless "No subtitles here" on a captioned one is
+ * the exact lie this change exists to remove.
  */
 export function showSkeleton(
   floor: CaptionLayerFloor,

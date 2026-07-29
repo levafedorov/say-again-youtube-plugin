@@ -12,7 +12,16 @@
         #movie_player.html5-video-player  -> getPlayerRoot()
         .ytp-caption-window-container     -> isWithinSubtitle()
         .ytp-caption-segment              -> a caption word/segment
+
+      DW-71: the empty `ytInitialPlayerResponse` declares a POSITIVE ZERO caption tracks,
+      which keeps the shimmering placeholder out of the many specs using this snapshot that
+      are about capture / replay / first-run rather than about DW-71. Without it the count
+      would be unknown, which now shimmers until the sniffer's ~6 s of attempts run out.
+      The unknown case is pinned once, in `youtube-watch-player-unknown-captions`.
     -->
+    <script>
+      window.ytInitialPlayerResponse = {}
+    </script>
     <div id="movie_player" class="html5-video-player">
       <video></video>
       <div class="ytp-caption-window-container">

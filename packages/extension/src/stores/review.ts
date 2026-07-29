@@ -4,6 +4,7 @@ import { DEFAULT_SESSION_SIZE, scheduler, toSrsState, type Rating } from '@say-a
 import type { StoredCard } from '../lib/storage/card'
 import { recordReview } from '../lib/review/record-review'
 import { dueCards, nextDueAt, sessionSizeBounds, takeSession } from '../lib/review/review-queue'
+import { warmReviewRelay } from '../lib/review/warm-relay'
 
 export type ReviewPhase = 'closed' | 'start' | 'caughtUp' | 'card' | 'summary'
 
@@ -67,6 +68,14 @@ export const useReviewStore = defineStore('review', () => {
     }
     sessionSize.value = sessionSizeBounds(due.length, DEFAULT_SESSION_SIZE).initial
     phase.value = 'start'
+    // The start screen is the only free time the review flow has (DW-67): the seconds the
+    // learner spends choosing a session size are seconds the backend can spend booting, so
+    // the first card meets a warm relay instead of paying a cold start out of its 6 s
+    // readiness budget and silently losing its audio. Fire-and-forget by contract — it
+    // returns nothing, it cannot be awaited, and it cannot fail the session. Deliberately
+    // NOT on the caughtUp path above: that branch never renders a card, so warming there
+    // would spend a request on a session that will not happen.
+    warmReviewRelay()
   }
 
   function setSize(next: number) {

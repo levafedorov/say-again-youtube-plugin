@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-07-26
+**Updated:** 2026-07-29
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -503,6 +503,17 @@ is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL`
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
+- **The sniffer actually CAPTURING a transcript** — every spec above hands the
+  transcript over by hand (`postMessage({ source: 'sayagain-sniffer', type:
+  'timedtext-body', … })`), which starts the pipeline one step *downstream* of
+  `timedtext-sniffer.content.ts`. It has to: the snapshot pages have no YouTube player,
+  so no `/api/timedtext` request is ever issued and there is nothing to intercept. (The
+  multi-audio spec above does drive the real main-world script, but only its
+  track-SELECTION half.) The response-body half — the sole source of every transcript in
+  the product — is covered **live** by `live/checks/capture.mjs`, the only test anywhere
+  that runs the whole chain from YouTube's own caption request through to our strip
+  drawing and a phrase being captured off it. Run it after touching the sniffer, the
+  transcript store or the strip's draw gate; see `live/README.md`.
 - **Real external services** — Supabase email OTP (3.1), password-reset email
   (3.3), Google OAuth consent (3.2), real Stripe payment / cancel round-trips
   (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their

@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-07-29
+**Updated:** 2026-07-30
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -408,15 +408,33 @@ SQL). Follows the official Supabase multi-environment flow.
    `https://levafedorov.github.io/say-again-privacy-policy/` (repo
    `say-again-privacy-policy`, GitHub Pages); Lev does a final content pass before
    submission. The first review takes days.
-4. **Versioning:** bump the extension `version` (still `0.0.1`) before every zip
-   intended for the store; a patch bump per upload is enough. The store rejects a
-   re-upload of a version it already has.
+4. **Versioning:** bump the extension `version` before every zip intended for the
+   store; a patch bump per upload is enough. The store rejects a re-upload of a
+   version it already has. The same bump is the trigger to prune `prod-reports/`
+   (`node scripts/prod-reports.mjs prune`) — screenshots are kept for the two most
+   recent versions only, see that folder's `README.md`.
 5. **Post-publish loop closure:** the published extension gets its permanent
    **prod extension ID** → add `https://<prod-id>.chromiumapp.org/` to the Google
    OAuth client and the prod Supabase redirect allow-list → verify Google sign-in
    end to end. **Until this step prod Google sign-in cannot work** — and it cannot
    be done earlier, because the ID does not exist until Google issues it.
-6. Later (out of scope): automated store upload via the CWS API from CI.
+6. **Agreed 2026-07-30, not yet built — the extension's own one button.** Today the
+   backend half of a release is a single click and the extension half is entirely
+   Lev's hands: bump the version, build the zip locally, open the store, upload, fill
+   the listing, submit. That asymmetry is the remaining delivery bottleneck, and it
+   grows with release frequency rather than staying constant. The target is the same
+   shape the backend already has:
+
+   | Today (Lev's hands) | Target |
+   |---|---|
+   | version bumped by hand | the agent bumps it and writes the changelog from the commits since the last tag |
+   | zip built on the laptop by `pnpm release:extension` | zip built in CI from the verified commit, with the §6.2 guards unchanged |
+   | uploaded through the store's web UI | uploaded and submitted through the Chrome Web Store API from the same workflow |
+   | "did it land?" answered by looking | the agent runs real scenarios against prod after the deploy and sweeps the logs (§10) |
+
+   What does **not** move: the decision to release, and the listing copy and
+   screenshots — both stay Lev's (§10's authority/hands split). And Google's review
+   still takes days; nothing here shortens that.
 
 ## 7. Prerequisite code changes — all done
 

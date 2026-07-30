@@ -5,7 +5,8 @@
 //   node scripts/wt.mjs list                       worktrees with branch / dirty / merged state
 //   node scripts/wt.mjs done <branch>              merged-branch close-out: remove worktree, delete branch
 //
-// `new`:  branch must use a DEV_RULES namespace (story/ spike/ docs/ chore/).
+// `new`:  branch must use a DEV_RULES namespace (story/ fix/ spike/ docs/ chore/).
+//         review/ is refused on purpose — it lives in the main worktree (§4.7, §13.7).
 //         Worktree lands at ../say-again-<branch-with-slashes-as-dashes>.
 //         Links .claude/skills into the new worktree (junction — the 13 MB vendored
 //         skill library stays out of git; _bmad/ itself is committed and just travels).
@@ -19,7 +20,7 @@ import { dirname, resolve, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const NAMESPACES = ['story/', 'spike/', 'docs/', 'chore/'];
+const NAMESPACES = ['story/', 'fix/', 'spike/', 'docs/', 'chore/'];
 const ENV_FILES = ['packages/backend/.env', 'packages/extension/.env'];
 
 const git = (args, opts = {}) => {
@@ -43,6 +44,8 @@ function worktrees() {
 
 if (cmd === 'new') {
   if (!branch) fail('usage: wt new <branch> [--install]');
+  if (branch.startsWith('review/'))
+    fail('a review/ branch never gets a worktree — it is cut from main IN THE MAIN WORKTREE, because that is where the build Lev loads must come from (DEV_RULES §4.7, §13.7). Use: git checkout -b ' + branch);
   if (!NAMESPACES.some((n) => branch.startsWith(n)))
     fail(`branch must use a DEV_RULES §3 namespace (${NAMESPACES.join(' ')}): got "${branch}"`);
 

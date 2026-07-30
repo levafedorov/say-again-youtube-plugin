@@ -1,6 +1,6 @@
 # Documentation Map
 
-Updated: 2026-07-28
+Updated: 2026-07-30
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
@@ -39,6 +39,7 @@ artifacts cite them.
 | Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` |
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |
+| What is broken in production, as Lev saw it (screenshots per version) | `prod-reports/<version>/` + its `README.md` |
 
 ## Reading order for a newcomer
 

@@ -1,6 +1,6 @@
 # Development Rules
 
-Updated: 2026-07-29
+Updated: 2026-07-30
 Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed: phases 0–4 and 6 are merged to `main`; phase 5 (CI quality gates, §10) rides the `docs/cicd-plan` branch and is the one part not yet enforced by CI.
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
@@ -65,10 +65,16 @@ intent (Lev)
   base for every branch and every diff.
 - Branch namespaces — no others:
   - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
+  - `fix/<slug>` — one defect too small to be a story: a `KI-xx`, a `prod-reports/`
+    finding, a regression. Same contract as a story branch (§5) minus the story file;
+    its acceptance criteria are written at intake instead (§13.2).
   - `spike/<slug>` — throwaway (§8). Messy commits are fine.
   - `docs/<slug>` — documentation-only work.
   - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
     CI, tooling, reconstruction phases).
+  - `review/<slug>` — the assembly branch a batch converges on (§13.7). Cut from `main`
+    **in the main worktree** and never given a worktree of its own — that is what §4.7
+    is for.
 - **One story = one branch = one worktree = one commit** on merge, `--no-ff`.
   Review fixes stay on the branch.
 - Worktrees live at `../say-again-<branch-slug>`. Created only via `wt new`, never by hand.
@@ -223,6 +229,9 @@ A spike buys information, not code.
 
 - **One agent owns one track.** Cross-track coordination happens through Lev, not between
   agents.
+- **Inside a track, one agent per stage** — implementation, tests and review are three
+  different agents, and the test author never reads the implementation (§13.4). This is not
+  the same thing as splitting one implementation across agents, which is still banned below.
 - Project agent roles are committed under `.claude/agents/` so every worktree has them.
 - Fan-out (multiple agents inside one task) is for **breadth**: parallel search, parallel
   review lenses, adversarial verification. It is not for splitting one story's implementation
@@ -249,3 +258,140 @@ stories unreviewable. That finding became `_bmad/custom/bmad-{create-story,dev-s
 and compliance for the next three epics was 16 out of 16. That is what a closed loop looks
 like — and it is also why those overrides must live in git (§1.3), because a rule nobody can
 see is a rule that silently stops applying.
+
+### 12.1 What is mechanically enforced, and where
+
+Added 2026-07-30, after the rules in this file were repeatedly agreed to and then missed.
+The cause was not disagreement — it was that a file waits to be opened. These do not.
+
+| Mechanism | Enforces |
+|---|---|
+| `SessionStart` hook → `scripts/rules-digest.mjs` | Puts the binding rules in front of the agent at the start of every session, so "I didn't look" cannot happen. |
+| `PreToolUse`/Bash hook → `scripts/guard-git.mjs` | Refuses: committing on `main`; `git worktree add` by hand (§3); merging into `main` without Lev's recorded acceptance (§13.7); force-pushing. |
+| `PreToolUse`/Edit,Write hook → `scripts/guard-write.mjs` | Refuses edits to generated files — `sprint-status.yaml` (§6). |
+| `/batch` command | Runs §13 as steps instead of leaving it to be remembered. |
+| `scripts/wt.mjs` | Namespaces and worktree layout (§3); refuses an unmerged or dirty close-out. |
+
+Two honest limits, stated so nobody mistakes the guard for a proof:
+
+- The hooks gate the **agent's** tool calls, not Lev's terminal. He is the authority and is
+  never blocked (his decision, 2026-07-30).
+- `guard-git.mjs` cannot know whether Lev accepted a batch; it can only make the merge
+  impossible without an explicit acknowledgement. Its job is to guarantee the ask happens,
+  not to verify the answer.
+
+---
+
+## 13. Batch delivery
+
+Sections 2–12 govern one change. This section governs the normal working mode agreed
+2026-07-30: Lev hands over a **batch** — bugs, features, or both — and the orchestrating
+agent runs it to a single checkpoint. The purpose is to take Lev out of every place where he
+is only a pair of hands, and keep him in every place where the decision is genuinely his.
+
+### 13.1 Intake
+
+Three sources feed one queue:
+
+- Lev's message in session — a batch of bugs and/or features.
+- `prod-reports/<version>/` — screenshots of production defects (see that folder's README).
+- Once the extension is public: user complaints. They enter as bugs and, in the same batch,
+  outrank features by default.
+
+Nothing is worked on that did not enter through intake. What an agent finds on its own is
+discovery and is routed by §7 — never started on.
+
+### 13.2 Acceptance first, written by the orchestrator
+
+Before anything is distributed, the orchestrating agent writes, per item, what *done* means:
+the observable behaviour that decides it. Same artefact as §5's acceptance criteria, same
+homes.
+
+**It is written before implementation, never after.** It is the input the test author works
+from (§13.4) and the bar the reviewer measures against (§9). Acceptance written after the
+code describes the code — which is how a suite goes green while proving nothing.
+
+### 13.3 Architecture before fan-out
+
+If the batch contains any feature, an **architecture stage** runs first — once, for the whole
+batch, owned by one agent:
+
+- The design is decided on its merits and `dd.md` is written to match: a real `DD-xx`, not a
+  note to correct later. "Rough shape for now, tidy it after" is not a design decision, and
+  §7.2's ban on leaving a doc the code contradicts applies at design time too.
+- It runs **before** fan-out and never inside a track. `dd.md` has one definition site
+  (§1.1); two tracks editing it concurrently produce two contradicting decisions plus a merge
+  conflict that hides them.
+
+### 13.4 Fan-out, and who writes the tests
+
+Slicing the batch into tracks is the orchestrator's call and obeys §4: disjoint surfaces, or
+serialize. Inside a track the stages have **separate agents**:
+
+| Stage | Agent | May read |
+|---|---|---|
+| implementation | `story-dev` | everything |
+| tests | `test-author` | the acceptance criteria and the public interface — **never the implementation diff** |
+| review | `story-reviewer` | everything, adversarially |
+
+The separation is the whole point. A test author who reads the implementation writes tests
+that mirror it: green, and blind to exactly the case the implementation missed.
+
+Coverage stays full per §10 — unit plus the e2e suite. Live-YouTube runs (`e2e/live/`) are
+**queued and executed in the main worktree only**, for §4.7's reason: an unpacked extension's
+ID comes from its folder path and dev auth is keyed to the main worktree's ID, so a live run
+from a track's folder fails looking like an auth bug.
+
+### 13.5 Autonomy boundary
+
+Inside a track, agents **decide and proceed**. They do not stop to ask.
+
+| Kind of decision | Who decides |
+|---|---|
+| technical — structure, naming, algorithm, test shape, refactor | the agent, silently |
+| what the user sees or is told; wording; visual behaviour | Lev — **question, not a block** |
+| money, live-service state, anything irreversible | Lev — **question, not a block** |
+
+"Question, not a block" is literal: the agent records the question, takes the most reasonable
+option, states which one it took, and continues. The questions arrive together at the
+checkpoint (§13.7). A track that halts waiting for Lev has restored the bottleneck this
+section exists to remove.
+
+### 13.6 What may be deferred
+
+Deferral (`DW-xx`, §7) is for work discovered along the way, never for work commissioned.
+
+**Never deferrable:** anything in the item's acceptance criteria; anything that leaves a user
+on a broken or silently wrong path; anything touching security or money.
+
+**Deferrable:** discovery outside the item's fence; improvements no user would notice; work
+that needs a decision from Lev.
+
+Every deferred item carries its reason, and the batch's whole deferred list is handed over at
+the checkpoint. Silent deferral is the failure this rule exists to prevent — a register
+nobody reads is a landfill.
+
+### 13.7 The checkpoint
+
+Tracks converge on a **`review/<slug>`** branch cut from `main` **in the main worktree**
+(§4.7), which is where the build Lev loads is produced. He receives three things together,
+always in this shape:
+
+1. a manual check-list in plain Russian — how to prepare the state, what to do step by step,
+   the expected *visible* result, and how to confirm it (the E2E format required by
+   `CLAUDE.md`);
+2. the questions from §13.5, each with the option that was taken;
+3. the deferred list from §13.6, each with its reason.
+
+Then the dev stack is started for him. He accepts or rejects. **Only after he accepts** does
+the final review run and the branch merge to `main`. `main` is not touched before that.
+
+### 13.8 Fast changes
+
+A **fast change** alters a value, not behaviour: a string, a number, a colour, a threshold.
+No new branch of logic. It skips §§13.2–13.7 — the agent edits the code, the docs that state
+the old value and the tests that assert it, in one commit, and shows Lev the diff.
+
+**The moment logic has to change it stops being a fast change**: the agent stops and says so
+rather than finishing "while it is open". Fast changes land on the current `review/<slug>`
+branch, not on `main` — one acceptance point, not a scatter of small releases.

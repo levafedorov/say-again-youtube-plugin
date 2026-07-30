@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-28
+**Updated:** 2026-07-30
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point
@@ -40,6 +40,13 @@ Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-a
 the generated `sprint-status.yaml`, the `deferred-work.md` debt register), plus
 `decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
 only ID namespace defined outside `docs/` is `DW-xx` (deferred work).
+
+Also alongside `docs/` sits **`prod-reports/`** — screenshots of production defects, one
+folder per shipped version, committed and pruned to the two most recent (its own `README.md`
+has the rules; `DEV_RULES.md` §13.1 has the reason). It is **raw input, not documentation**:
+nothing cites it, no ID is defined in it, and a report worth keeping past two versions stops
+being a screenshot and becomes a `KI-xx` or a `DW-xx`. Root `/temp/` remains gitignored
+local scratch and is a different thing entirely.
 
 ---
 

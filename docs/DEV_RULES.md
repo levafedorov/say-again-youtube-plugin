@@ -462,10 +462,17 @@ close-out only — green CI, no conflicts, documents in place, merge.
 
 **Rejected work goes home.** Whatever fails review or testing returns to **its own track
 branch**, is fixed there by its author, and is merged back in. The orchestrator keeps the
-ledger of what went out to whom, carries on with the tracks that are healthy, and **waits**:
-a batch lands whole or not at all (§13.10). A defect belonging to no single track, because it
+ledger of what went out to whom — that ledger is the batch journal (§13.12) — carries on with
+the tracks that are healthy, and **waits**. A defect belonging to no single track, because it
 only exists where two meet, gets its own `fix/<slug>` off the batch branch and joins as an
 ordinary participant.
+
+**There is no limit on how many times a batch may come back, and no partial acceptance**
+(Lev, 2026-07-30). A rejected batch goes round again until it is right; the healthy items wait
+for the sick one rather than landing without it. Splitting the batch to release the good parts
+was considered and rejected for the reason that it does not actually solve anything: the
+problem item simply gets carried from batch to batch instead, and now it is being carried
+while nobody is looking at it. A batch lands whole or it does not land.
 
 When the batch is green, Lev receives three things together, always in this shape:
 

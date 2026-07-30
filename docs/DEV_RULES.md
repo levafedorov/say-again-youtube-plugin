@@ -280,6 +280,8 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | `PreToolUse`/Edit,Write hook → `scripts/guard-write.mjs` | Refuses edits to generated files — `sprint-status.yaml` (§6). |
 | `/batch` command | Runs §13 as steps instead of leaving it to be remembered. |
 | `scripts/wt.mjs` | Namespaces and worktree layout (§3); cuts tracks from the open batch branch, not from `main` (§13.1); refuses a worktree for `batch/`; refuses an unmerged or dirty close-out. |
+| `scripts/batches.mjs` | The two journals exist, are consistent with the branches, and are cleaned up (§13.12). `check` fails on a stale row, an unregistered branch, or a merged branch still present; `close` refuses out of order. |
+| `scripts/prod-reports.mjs` | Screenshot retention — two versions, `check` fails on a third. |
 
 Two honest limits, stated so nobody mistakes the guard for a proof:
 
@@ -329,6 +331,9 @@ from `main` and assembling them somewhere else — so none is decoration:
    back to **its own track branch**, is fixed by its own author, and comes back. Nothing is
    patched in place on the assembly.
 3. **`main` only ever receives what Lev accepted**, in one merge, after he said so.
+
+Opening a batch is one command — `node scripts/batches.mjs open <slug> "<what is in it>"` —
+which registers it on `main`, cuts the branch, and creates its journal (§13.12).
 
 The batch branch lives **in the main worktree** — that is where the build Lev loads must be
 produced (§4.7) and where live-YouTube runs execute. Tracks get their own worktrees. While a
@@ -475,12 +480,16 @@ rejects. **`main` is not touched before he accepts.**
 **Close-out, in this order and only this order:**
 
 1. Lev accepts.
-2. `batch/<slug>` merges into `main`, `--no-ff`. Per-item history survives: each track went
+2. `node scripts/batches.mjs finish` on the batch branch — the journal is working state and
+   does not belong in the trunk (§13.12).
+3. `batch/<slug>` merges into `main`, `--no-ff`. Per-item history survives: each track went
    in as its own commit (§3), and merging the batch preserves them rather than collapsing
    them into one "changes from the 30th" — the unreviewable bundle the Epic 1 retrospective
    outlawed (§12).
-3. `wt done` for every track branch in the batch.
-4. The batch branch is deleted.
+4. `node scripts/batches.mjs close <slug>` on `main` — the register drops the row.
+5. `wt done` for every track branch in the batch.
+6. The batch branch is deleted.
+7. `node scripts/batches.mjs check` — green, or the close-out is not finished.
 
 Pruning any of it earlier destroys the only place a fix can be sent back to.
 
@@ -526,6 +535,7 @@ mandatory rather than advised.
 **An open batch queues the merge, not the work.** The fix is written, reviewed by Lev on the
 diff, and left ready on its branch; it merges into `main` **after the batch has landed**
 (Lev, 2026-07-30). Nothing is forward-merged into the batch and nothing is patched around it.
+Being ready-and-waiting is a state the register can see, so it does not get forgotten (§13.12).
 
 The reason is the main worktree. While a batch is open it sits on `batch/<slug>`, and that
 folder is what Lev has loaded in Chrome and is walking the check-list against. Merging a fix
@@ -533,3 +543,48 @@ into `main` means putting `main` back in a working tree, which would swap the co
 his hands mid-check — and it would look like the product suddenly misbehaving, not like a
 merge. Waiting costs a day at most (§13.10 bounds a batch to days), and it removes the
 collision entirely rather than managing it.
+
+### 13.12 The two journals
+
+Work in flight has to be visible from outside one agent's head. It is not, by default: a long
+batch outlives a context window, and the main worktree is shared with other sessions that have
+no way to know what is already taken. Two files fix that, at two levels, and neither is
+allowed to accumulate.
+
+| | Where | Answers | Changes |
+|---|---|---|---|
+| **The register** — `_bmad-output/implementation-artifacts/open-batches.md` | on `main` | *which* batches are open | twice per batch |
+| **The journal** — `_bmad-output/implementation-artifacts/batch-journal.md` | on the batch branch | what is happening *inside* this batch: items and their acceptance, who holds what, what came back and why, the questions, the deferred list | several times a day |
+
+**They are split because they live at different rates, not for tidiness.** `main` is not
+touched while a batch is open (§13.11), so frequent updates there are impossible; on the batch
+branch they are ordinary. One combined file would have to break one of those two facts.
+
+**Only open work is recorded, at either level.** Closing removes the row *and* the journal —
+there is no archive, no "recently closed" section, no folder of finished batches. History is
+already in git: the batch's merge commit shows exactly what went in, and anything worth
+telling as a story goes to `decision-log.md`. A register that keeps its dead entries stops
+being read within a month, at which point it is worse than nothing, because it looks
+authoritative.
+
+Both are maintained by `scripts/batches.mjs`, never by hand, and the script does the git work
+itself — the register lives on `main`, which is neither hand-committed to (§3) nor even
+checked out while a batch is open. Making it one command is what stops it being the step
+everyone skips:
+
+```
+node scripts/batches.mjs open <slug> "<what is in it>"   register on main + cut the branch + create the journal
+node scripts/batches.mjs finish                          drop the journal — on the branch, BEFORE the merge
+node scripts/batches.mjs close <slug>                    drop the row — on main, AFTER the merge
+node scripts/batches.mjs check                           drift, in three directions
+```
+
+`check` is the part that makes "cleaned up promptly" real rather than intended. It fails on a
+row whose branch is gone (a close-out nobody finished), on a `batch/*` branch with no row
+(work the trunk cannot see), and on a merged batch branch that still exists (§3). Ordering is
+enforced too: `close` refuses while the branch is unmerged, and refuses if the journal came
+into `main` with the merge — which is what happens when `finish` was skipped.
+
+The same reasoning as the generated sprint index (§6) and the `prod-reports/` retention rule:
+a hand-maintained state file goes stale, always. That is not a discipline problem, and it is
+not solved by resolving to be careful.

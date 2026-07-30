@@ -36,6 +36,8 @@ artifacts cite them.
 | Epic → story breakdown | `_bmad-output/planning-artifacts/epics.md` |
 | Story records, retros | `_bmad-output/implementation-artifacts/` |
 | Story statuses (generated — never hand-edit) | `…/implementation-artifacts/sprint-status.yaml` |
+| Which batches are open right now (managed by `scripts/batches.mjs`) | `…/implementation-artifacts/open-batches.md` |
+| What is happening inside the open batch | `…/implementation-artifacts/batch-journal.md` — **only on that batch's branch**, deleted at close-out |
 | Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` |
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |

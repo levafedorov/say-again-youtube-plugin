@@ -162,13 +162,22 @@ if (cmd === 'list') {
 } else if (cmd === 'check') {
   const listed = rows(read()).map((r) => r.slug);
   const live = liveBranches();
+  const merged = (s) => {
+    try { execFileSync('git', ['merge-base', '--is-ancestor', `batch/${s}`, 'main'], { cwd: ROOT }); return true; }
+    catch { return false; }
+  };
   const stale = listed.filter((s) => !live.includes(s));
-  const unregistered = live.filter((s) => !listed.includes(s));
+  // A merged batch branch is not unregistered work — it is a close-out that stopped one step
+  // short (§13.9 ends with deleting the branch), which is its own message.
+  const unregistered = live.filter((s) => !listed.includes(s) && !merged(s));
+  const leftover = live.filter((s) => merged(s));
   if (stale.length)
     console.error(`batches: STALE — listed but the branch is gone: ${stale.map((s) => `batch/${s}`).join(', ')}. Close it: node scripts/batches.mjs close <slug>`);
   if (unregistered.length)
     console.error(`batches: UNREGISTERED — the branch exists but the trunk cannot see it: ${unregistered.map((s) => `batch/${s}`).join(', ')}. Register it: node scripts/batches.mjs open <slug> "<what is in it>"`);
-  if (stale.length || unregistered.length) process.exit(1);
+  if (leftover.length)
+    console.error(`batches: CLOSE-OUT UNFINISHED — merged into main but still present: ${leftover.map((s) => `batch/${s}`).join(', ')}. Delete the branch — §13.9 ends there, and a merged branch that still exists is an error, not history (§3).`);
+  if (stale.length || unregistered.length || leftover.length) process.exit(1);
   console.log(`batches: ok (${listed.length} open)`);
 
 } else {

@@ -41,8 +41,10 @@ and they define no ID namespace.
 
 Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
 (epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,
-the generated `sprint-status.yaml`, the `deferred-work.md` debt register), plus
-`decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
+the generated `sprint-status.yaml`, the `deferred-work.md` debt register, and the two
+batch journals — `open-batches.md` on the trunk, `batch-journal.md` only ever on a batch
+branch, both managed by `scripts/batches.mjs` and both holding **open work only**,
+`DEV_RULES.md` §13.12), plus `decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
 only ID namespace defined outside `docs/` is `DW-xx` (deferred work).
 
 Also alongside `docs/` sits **`prod-reports/`** — screenshots of production defects, one

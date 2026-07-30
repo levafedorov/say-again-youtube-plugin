@@ -35,6 +35,11 @@ BATCH DELIVERY (§13) — the normal working mode
   main is not touched until he accepts. Then: merge batch -> wt done tracks -> delete batch.
 - Bounds (§13.10): a batch never grows after it is cut; days not weeks; forward-merge main ->
   batch -> tracks daily.
+- Two journals (§13.12), both maintained by scripts/batches.mjs, never by hand: open-batches.md
+  on main says WHICH batches are open; batch-journal.md on the batch branch says what is
+  happening inside it (items+acceptance, who holds what, returns, questions, deferred). Only
+  OPEN work is recorded — closing deletes both, there is no archive. Keep the journal current:
+  it is what survives a lost context.
 - Fast fix (§13.11) = a VALUE, not behaviour, and it bypasses §13 entirely: main -> fix/<slug>
   -> main. The moment logic must change, STOP and tell Lev it belongs in the big process.
 

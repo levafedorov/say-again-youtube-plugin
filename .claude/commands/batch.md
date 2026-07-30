@@ -58,6 +58,11 @@ steps, not a summary of the rules. Diagram: `docs/process/batch-process.drawio`.
    Then bring up the stack (`/manual-test`) built from the batch branch, and wait for his
    verdict.
 
+   **If he rejected the previous pass, the check-list is a delta** (§13.9): only what the fix
+   could have affected. Everything else is re-proved by re-running the suites and the live
+   run, not by sending him round the whole list again. Say plainly at the top which items are
+   in the delta and why.
+
 9. **After his yes — close-out only (§13.9); nothing new is looked for.** In order:
    `node scripts/batches.mjs finish` (on the batch branch — drop the journal) → merge
    `batch/<slug>` into `main` (`--no-ff`) → `node scripts/batches.mjs close <slug>` (on `main`

@@ -485,6 +485,17 @@ When the batch is green, Lev receives three things together, always in this shap
 Then the dev stack is started for him, on the build from the batch branch. He accepts or
 rejects. **`main` is not touched before he accepts.**
 
+**On a second and any later pass, he re-walks only what the fix touched** (Lev, 2026-07-30) —
+not the whole check-list. So the check-list handed over after a rejection is a *delta*: the
+items the fix could plausibly have affected, and nothing else. Everything outside it is
+re-proved by machine, not by him: the full unit and e2e suites, plus the live-YouTube run
+(§13.2), re-run on the batch branch before he is handed anything, exactly as on the first
+pass. If a regression can only be caught by a human re-walking an untouched path, that path
+had no test — which is a gap to close in the suite, not an hour to spend on Lev.
+
+Without this rule three rounds of fixes cost three full manual passes, and the bottleneck this
+whole section exists to remove reappears at the very last step.
+
 **Close-out, in this order and only this order:**
 
 1. Lev accepts.

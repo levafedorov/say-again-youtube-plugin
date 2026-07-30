@@ -33,6 +33,8 @@ BATCH DELIVERY (§13) — the normal working mode
 - Checkpoint (§13.9): review happens BEFORE Lev sees it, never after. He gets the manual
   check-list (Russian, CLAUDE.md format) + the questions + the deferred list, together.
   main is not touched until he accepts. Then: merge batch -> wt done tracks -> delete batch.
+  A rejected batch comes back as many times as it takes — no partial acceptance, ever. On a
+  re-check he re-walks ONLY what the fix touched; everything else is re-proved by the suites.
 - Bounds (§13.10): a batch never grows after it is cut; days not weeks; forward-merge main ->
   batch -> tracks daily.
 - Two journals (§13.12), both maintained by scripts/batches.mjs, never by hand: open-batches.md

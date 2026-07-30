@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 // Worktree manager — the one way tracks are created and retired (docs/DEV_RULES.md §3, §4).
 //
-//   node scripts/wt.mjs new <branch> [--install]   create worktree + branch off main
+//   node scripts/wt.mjs new <branch> [--install] [--from-main]
+//                                                  create worktree + branch off the open
+//                                                  batch branch (or off main if none)
 //   node scripts/wt.mjs list                       worktrees with branch / dirty / merged state
 //   node scripts/wt.mjs done <branch>              merged-branch close-out: remove worktree, delete branch
 //
 // `new`:  branch must use a DEV_RULES namespace (story/ fix/ spike/ docs/ chore/).
-//         review/ is refused on purpose — it lives in the main worktree (§4.7, §13.7).
+//         batch/ is refused on purpose — it lives in the main worktree (§4.7, §13.1).
+//         Base: if the main worktree is sitting on a batch/ branch, that is the base —
+//         tracks descend from the batch, not from main (§13.1), which is what makes the
+//         build Lev tests and the commits that land identical. --from-main overrides it,
+//         which is what a fast fix needs while a batch is open (§13.11).
 //         Worktree lands at ../say-again-<branch-with-slashes-as-dashes>.
 //         Links .claude/skills into the new worktree (junction — the 13 MB vendored
 //         skill library stays out of git; _bmad/ itself is committed and just travels).
@@ -43,19 +49,25 @@ function worktrees() {
 }
 
 if (cmd === 'new') {
-  if (!branch) fail('usage: wt new <branch> [--install]');
-  if (branch.startsWith('review/'))
-    fail('a review/ branch never gets a worktree — it is cut from main IN THE MAIN WORKTREE, because that is where the build Lev loads must come from (DEV_RULES §4.7, §13.7). Use: git checkout -b ' + branch);
+  if (!branch) fail('usage: wt new <branch> [--install] [--from-main]');
+  if (branch.startsWith('batch/'))
+    fail('a batch/ branch never gets a worktree — it is cut from main IN THE MAIN WORKTREE, because that is where the build Lev loads must come from (DEV_RULES §4.7, §13.1). Use: git checkout -b ' + branch);
   if (!NAMESPACES.some((n) => branch.startsWith(n)))
     fail(`branch must use a DEV_RULES §3 namespace (${NAMESPACES.join(' ')}): got "${branch}"`);
 
   const dir = wtDirFor(branch);
   if (existsSync(dir)) fail(`${dir} already exists`);
 
+  // Tracks descend from the open batch, not from main (§13.1). The main worktree is the
+  // first entry `git worktree list` reports, and the batch branch is what it is sitting on.
+  const openBatch = worktrees()[0]?.branch ?? '';
+  const base = (!flags.includes('--from-main') && openBatch.startsWith('batch/')) ? openBatch : 'main';
+  if (base !== 'main') console.log(`wt: basing ${branch} on the open batch ${base} (pass --from-main for a fast fix)`);
+
   const branchExists = git(['branch', '--list', branch]) !== '';
   git(branchExists
     ? ['worktree', 'add', dir, branch]
-    : ['worktree', 'add', dir, '-b', branch, 'main'], { stdio: 'inherit', encoding: undefined });
+    : ['worktree', 'add', dir, '-b', branch, base], { stdio: 'inherit', encoding: undefined });
 
   // Vendored skill library: junction per skill, not copy, not commit (DEV_RULES §1.3).
   // Per-skill (not whole-dir) because the Claude Code harness materializes its own

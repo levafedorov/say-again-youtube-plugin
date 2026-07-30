@@ -394,13 +394,12 @@ SQL). Follows the official Supabase multi-environment flow.
    prints the values and the version without building. The CI `extension-build`
    job (§4) stays a canary for prod-build breakage; it is not the artifact that
    gets uploaded.
-   > **Open point, to settle before the first submission.** §8 plans the *first*
-   > store build to ship with **no** payment link (Stripe activation is step 11),
-   > while this script refuses to build without one and holds a live
-   > `buy.stripe.com` link. Both cannot be true. Either Stripe is live and §8's
-   > paragraph is stale, or the first release needs the guard consciously relaxed
-   > for exactly one build. Decide it deliberately — the whole point of the script
-   > is that no one discovers the answer from a user's broken Upgrade button.
+   > **Settled 2026-07-30 (Lev): the payment link shipped.** This was an open point
+   > while §8 still planned a first release carrying no payment link. Stripe went
+   > live on 2026-07-29, *before* the first store build, so that plan was overtaken
+   > by events: `1.0.1` went to the store **with** the live `buy.stripe.com` link and
+   > this script's guard was never relaxed. Nothing here needs deciding any more; the
+   > §8 paragraph describing a build without it is history and is marked as such.
 3. **One-time CWS registration — manual (Lev):** developer account ($5 one-time),
    then the first listing: name, description, icons, screenshots, category, and a
    **privacy policy URL** — required for extensions requesting `storage` /
@@ -462,7 +461,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
 | 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
-| 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | pending |
+| 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
 
@@ -485,16 +484,18 @@ its ~1.4 CZK per transaction at zero volume. **Upgrade trigger, deliberately an 
 and not a date: the first dispute.** A new account with low volume can be put under
 review by a short run of them, so do not wait for a second.
 
-**Why Stripe moved from step 9 to last (Lev, 2026-07-28).** Stripe's activation
-review wants a reachable product; a published store listing satisfies it far more
-directly than any written description, and an account activated weeks before its
-first transaction reads as suspicious. The backend nevertheless refuses to boot
-without the three Stripe vars (`config/env.ts` fail-fast), so **launch runs on the
-test-mode keys** — real keys, no real money — swapped in the Cloud Run console on
-activation day with no rebuild. `WXT_STRIPE_PAYMENT_LINK` is left **unset** in the
-store build, so Upgrade shows the AC12 "temporarily unavailable" notice rather than
-opening a page banded "TEST MODE". Consequence to accept knowingly: the first
-published build cannot take money, and turning that on costs one store review cycle.
+**Why Stripe moved from step 9 to last (Lev, 2026-07-28) — and how it actually went.**
+Stripe's activation review wants a reachable product; a published store listing satisfies it
+far more directly than any written description, and an account activated weeks before its
+first transaction reads as suspicious. The plan therefore accepted a first published build
+that could not take money: launch on test-mode keys, `WXT_STRIPE_PAYMENT_LINK` left unset,
+Upgrade showing the AC12 "temporarily unavailable" notice, and one store review cycle spent
+later to turn it on.
+
+**That cost was never paid.** Activation came through on 2026-07-29, *before* the first store
+build, so `1.0.1` shipped with the live keys and the live payment link, and
+`scripts/build-release.mjs` kept its guard (§6.2). The paragraph above is retained as the
+reasoning that was actually used to order the rollout, not as a description of what shipped.
 
 Deferred backlog: lint, Secret Manager, CWS publish automation. *(Custom SMTP is
 NOT deferred — Resend is a launch requirement, configured in step 6; the built-in

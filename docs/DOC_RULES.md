@@ -20,6 +20,10 @@ docs/
   delivery/           — diagrams and runbooks referenced by DELIVERY.md. A runbook is
                         written in the language of whoever executes it, not the repo's:
                         prod-manual-check.md is Russian because Lev runs it by hand.
+  process/            — diagrams referenced by DEV_RULES.md: batch-process.drawio (§13)
+                        and fast-fix-process.drawio (§13.11). Same relationship as
+                        delivery/ has to DELIVERY.md — pictures of a rulebook, never a
+                        second copy of the rules.
   store/              — Chrome Web Store listing: the copy (listing.md) and the assets
                         it is submitted with (icon source, screenshots). Stage-independent,
                         like the rulebooks: it describes the shipped product, not a stage.

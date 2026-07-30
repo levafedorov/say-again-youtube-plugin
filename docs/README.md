@@ -9,7 +9,7 @@ documents, then where every ID namespace is defined.
 
 | File | Governs |
 |---|---|
-| `DEV_RULES.md` | How work is planned, branched, built, reviewed and merged |
+| `DEV_RULES.md` | How work is planned, branched, built, reviewed and merged (diagrams: `process/`) |
 | `DOC_RULES.md` | Which documents exist, their stage structure, how they are written |
 | `DELIVERY.md` | How merged work reaches users: CI, CD, dev/prod split, rollout, verification |
 
@@ -40,6 +40,7 @@ artifacts cite them.
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |
 | What is broken in production, as Lev saw it (screenshots per version) | `prod-reports/<version>/` + its `README.md` |
+| How a batch of work flows from Lev to `main` (the picture) | `process/batch-process.drawio`; the small path: `process/fast-fix-process.drawio` |
 
 ## Reading order for a newcomer
 

@@ -61,8 +61,10 @@ intent (Lev)
 
 ## 3. Trunk, branches, worktrees
 
-- **`main` is the only trunk.** It is always releasable-in-intent, always green, and is the
-  base for every branch and every diff.
+- **`main` is the only trunk.** It is always releasable-in-intent, always green, and every
+  branch descends from it. In batch mode the descent is two steps, not one: `main` →
+  `batch/<slug>` → the track branches, which are cut from the batch branch and not from
+  `main` (§13.1). A `fix/<slug>` outside a batch is cut from `main` directly (§13.11).
 - Branch namespaces — no others:
   - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
   - `fix/<slug>` — one defect too small to be a story: a `KI-xx`, a `prod-reports/`
@@ -72,15 +74,22 @@ intent (Lev)
   - `docs/<slug>` — documentation-only work.
   - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
     CI, tooling, reconstruction phases).
-  - `review/<slug>` — the assembly branch a batch converges on (§13.7). Cut from `main`
-    **in the main worktree** and never given a worktree of its own — that is what §4.7
-    is for.
+  - `batch/<slug>` — the home of one batch for its whole life (§13): cut from `main` **in
+    the main worktree**, never given a worktree of its own (§4.7). Tracks are cut from it,
+    return to it, and it holds the shared documents and the architecture — it is a tech
+    lead's branch, not a merge point, which is why it is not called `review/`.
 - **One story = one branch = one worktree = one commit** on merge, `--no-ff`.
   Review fixes stay on the branch.
 - Worktrees live at `../say-again-<branch-slug>`. Created only via `wt new`, never by hand.
 - **The merge into `main` is what marks a story `done`.** Nothing else does.
-- **Pruning is part of merging.** `wt done` removes the worktree and deletes the branch local
-  and remote. A merged branch that still exists is an error, not history.
+- **Pruning is part of merging into `main`** — and only into `main`. `wt done` removes the
+  worktree and deletes the branch local and remote. A branch merged into `main` that still
+  exists is an error, not history.
+  **A track merged into its `batch/<slug>` is not done and is not pruned.** The batch branch
+  sits between the tracks and the trunk: work is assembled, tested and reviewed there, and
+  anything rejected goes back **to its own track branch**, which therefore has to still
+  exist. The order is: assemble → Lev accepts → the batch merges into `main` → *then*
+  `wt done` for each track (§13.9).
 
 ---
 
@@ -111,10 +120,10 @@ wrong.
    - *Spike track* — anything, because none of it merges (§8).
    - *Docs track* — `docs/` and `_bmad-output/` only, never product code.
 7. **Anything Lev loads in Chrome is built in the MAIN worktree, never in a track's.**
-   Tracks are where work happens; the **review branch** is where it is assembled for a
-   human. Cut a branch from `main` **in the main worktree**, merge the finished track
-   branches into it, build there, and hand him that path. `main` itself stays untouched
-   until he accepts.
+   Tracks are where work happens; the **batch branch** is where it is assembled for a
+   human. Cut `batch/<slug>` from `main` **in the main worktree**, cut the tracks from it,
+   merge them back into it, build there, and hand him that path. `main` itself stays
+   untouched until he accepts (§13.1).
    **This is not tidiness.** Chrome derives an unpacked extension's ID from the absolute
    path of the folder it is loaded from, so a build under `say-again-<track>` gets a
    different ID than the usual one — and that ID is what the dev environment is keyed to:
@@ -267,10 +276,10 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | Mechanism | Enforces |
 |---|---|
 | `SessionStart` hook → `scripts/rules-digest.mjs` | Puts the binding rules in front of the agent at the start of every session, so "I didn't look" cannot happen. |
-| `PreToolUse`/Bash hook → `scripts/guard-git.mjs` | Refuses: committing on `main`; `git worktree add` by hand (§3); merging into `main` without Lev's recorded acceptance (§13.7); force-pushing. |
+| `PreToolUse`/Bash hook → `scripts/guard-git.mjs` | Refuses: committing on `main`; `git worktree add` by hand (§3); merging into `main` without Lev's recorded acceptance (§13.9); force-pushing. |
 | `PreToolUse`/Edit,Write hook → `scripts/guard-write.mjs` | Refuses edits to generated files — `sprint-status.yaml` (§6). |
 | `/batch` command | Runs §13 as steps instead of leaving it to be remembered. |
-| `scripts/wt.mjs` | Namespaces and worktree layout (§3); refuses an unmerged or dirty close-out. |
+| `scripts/wt.mjs` | Namespaces and worktree layout (§3); cuts tracks from the open batch branch, not from `main` (§13.1); refuses a worktree for `batch/`; refuses an unmerged or dirty close-out. |
 
 Two honest limits, stated so nobody mistakes the guard for a proof:
 
@@ -289,7 +298,63 @@ Sections 2–12 govern one change. This section governs the normal working mode 
 agent runs it to a single checkpoint. The purpose is to take Lev out of every place where he
 is only a pair of hands, and keep him in every place where the decision is genuinely his.
 
-### 13.1 Intake
+Diagrams: `docs/process/batch-process.drawio` (this section) and
+`docs/process/fast-fix-process.drawio` (§13.11).
+
+### 13.1 The shape
+
+```
+main ──cut──▶ batch/<slug>                        ← main worktree; the batch's home
+                 │   acceptance, architecture, shared docs, scaffolding
+                 │
+                 ├──cut──▶ story/…  fix/…  ...    ← own worktrees, in parallel
+                 │              ▲        │
+                 │              └────────┘          rejected work goes home, comes back
+                 │
+                 ◀──merge─── tracks                 orchestrate · integrate · test · review
+                 │                                  own the documents
+                 ▼
+              Lev loads the build from batch/<slug> and works the check-list
+                 ▼
+              batch/<slug> ──merge──▶ main
+```
+
+Three properties this buys. Each of them is lost by the obvious alternative — cutting tracks
+from `main` and assembling them somewhere else — so none is decoration:
+
+1. **Every track shares one base.** What Lev tests and what lands in `main` are literally the
+   same commits. There is no step where "the assembly" and "the branches" have to be argued
+   to be equivalent, and therefore no way for them to quietly stop being equivalent.
+2. **The batch branch is a floor, not a one-way door.** Work that fails review or testing goes
+   back to **its own track branch**, is fixed by its own author, and comes back. Nothing is
+   patched in place on the assembly.
+3. **`main` only ever receives what Lev accepted**, in one merge, after he said so.
+
+The batch branch lives **in the main worktree** — that is where the build Lev loads must be
+produced (§4.7) and where live-YouTube runs execute. Tracks get their own worktrees. While a
+batch is open the main worktree sits on `batch/<slug>`, not on `main`; anything that needs
+`main` itself waits for the close-out.
+
+### 13.2 The batch branch is a tech lead, not a merge point
+
+Four duties live on it, and only the first is what "integration branch" normally means:
+
+1. **Assembly** — tracks merge in, conflicts are resolved here, the combination is built.
+2. **Testing the combination** — the e2e suite, and the live-YouTube suite (`e2e/live/`),
+   which runs **once here** rather than per track: it is slow, it needs the main worktree, and
+   what it is actually good at is catching what only breaks when the pieces are together.
+3. **Documents.** A track fixes the docs that only it invalidates (§7.2). Everything *shared*
+   — `dd.md`, `srs.md`/`urs.md`, `ux.md`, the maps in `docs/README.md` — is corrected **here**,
+   because those files have one definition site (§1.1) and two tracks editing them concurrently
+   produce contradictions plus a merge conflict that hides them.
+4. **Architecture.** New features and design changes get their `DD-xx` written here, before
+   fan-out (§13.5).
+
+So the agent holding this branch is not a merge robot; it is the tech lead and architect for
+the batch. That is what the name says: the branch is the batch's home for its whole life, not
+a staging area at the end of it.
+
+### 13.3 Intake
 
 Three sources feed one queue:
 
@@ -301,32 +366,39 @@ Three sources feed one queue:
 Nothing is worked on that did not enter through intake. What an agent finds on its own is
 discovery and is routed by §7 — never started on.
 
-### 13.2 Acceptance first, written by the orchestrator
+### 13.4 Acceptance first, written by the orchestrator
 
 Before anything is distributed, the orchestrating agent writes, per item, what *done* means:
 the observable behaviour that decides it. Same artefact as §5's acceptance criteria, same
 homes.
 
 **It is written before implementation, never after.** It is the input the test author works
-from (§13.4) and the bar the reviewer measures against (§9). Acceptance written after the
+from (§13.6) and the bar the reviewer measures against (§9). Acceptance written after the
 code describes the code — which is how a suite goes green while proving nothing.
 
-### 13.3 Architecture before fan-out
+It also fixes the **public interface** each item exposes — signatures, types, component
+props, endpoint contracts. Not the implementation; the shape of it. Without that the test
+author has nothing to write against and either blocks or invents an interface the code will
+not match (§13.6).
+
+### 13.5 Architecture before fan-out
 
 If the batch contains any feature, an **architecture stage** runs first — once, for the whole
-batch, owned by one agent:
+batch, on the batch branch, owned by the `architect` agent:
 
 - The design is decided on its merits and `dd.md` is written to match: a real `DD-xx`, not a
   note to correct later. "Rough shape for now, tidy it after" is not a design decision, and
   §7.2's ban on leaving a doc the code contradicts applies at design time too.
-- It runs **before** fan-out and never inside a track. `dd.md` has one definition site
-  (§1.1); two tracks editing it concurrently produce two contradicting decisions plus a merge
-  conflict that hides them.
+- It runs **before** fan-out and never inside a track — see §13.2 duty 3 for why shared
+  documents cannot be edited from two tracks at once.
+- Its other output is the **surface map**: which files each item owns, which is what makes
+  §13.6's disjointness check possible at all.
 
-### 13.4 Fan-out, and who writes the tests
+### 13.6 Fan-out, and who writes the tests
 
 Slicing the batch into tracks is the orchestrator's call and obeys §4: disjoint surfaces, or
-serialize. Inside a track the stages have **separate agents**:
+serialize. Tracks are cut **from the batch branch**, not from `main` (§13.1). Inside a track
+the stages have **separate agents**:
 
 | Stage | Agent | May read |
 |---|---|---|
@@ -337,12 +409,13 @@ serialize. Inside a track the stages have **separate agents**:
 The separation is the whole point. A test author who reads the implementation writes tests
 that mirror it: green, and blind to exactly the case the implementation missed.
 
-Coverage stays full per §10 — unit plus the e2e suite. Live-YouTube runs (`e2e/live/`) are
-**queued and executed in the main worktree only**, for §4.7's reason: an unpacked extension's
-ID comes from its folder path and dev auth is keyed to the main worktree's ID, so a live run
-from a track's folder fails looking like an auth bug.
+Coverage stays full per §10 — unit plus the e2e suite, inside the track. Live-YouTube runs
+(`e2e/live/`) do **not** happen per track: they run once on the batch branch (§13.2), in the
+main worktree, for §4.7's reason — an unpacked extension's ID comes from its folder path and
+dev auth is keyed to the main worktree's ID, so a live run from a track's folder fails looking
+like an auth bug.
 
-### 13.5 Autonomy boundary
+### 13.7 Autonomy boundary
 
 Inside a track, agents **decide and proceed**. They do not stop to ask.
 
@@ -354,10 +427,10 @@ Inside a track, agents **decide and proceed**. They do not stop to ask.
 
 "Question, not a block" is literal: the agent records the question, takes the most reasonable
 option, states which one it took, and continues. The questions arrive together at the
-checkpoint (§13.7). A track that halts waiting for Lev has restored the bottleneck this
+checkpoint (§13.9). A track that halts waiting for Lev has restored the bottleneck this
 section exists to remove.
 
-### 13.6 What may be deferred
+### 13.8 What may be deferred
 
 Deferral (`DW-xx`, §7) is for work discovered along the way, never for work commissioned.
 
@@ -371,27 +444,83 @@ Every deferred item carries its reason, and the batch's whole deferred list is h
 the checkpoint. Silent deferral is the failure this rule exists to prevent — a register
 nobody reads is a landfill.
 
-### 13.7 The checkpoint
+### 13.9 The checkpoint, and the close-out
 
-Tracks converge on a **`review/<slug>`** branch cut from `main` **in the main worktree**
-(§4.7), which is where the build Lev loads is produced. He receives three things together,
-always in this shape:
+**Nothing reaches Lev unreviewed, and nothing is reviewed after he has accepted.** Both
+halves run first: each track's own review (§9), and an integration review on the batch branch
+— the only place a defect that lives *between* two tracks can be seen at all.
+
+A step that can produce a finding after he has said yes leaves two bad exits: merge a known
+defect, or go back to him and make his acceptance meaningless. What remains after his yes is
+close-out only — green CI, no conflicts, documents in place, merge.
+
+**Rejected work goes home.** Whatever fails review or testing returns to **its own track
+branch**, is fixed there by its author, and is merged back in. The orchestrator keeps the
+ledger of what went out to whom, carries on with the tracks that are healthy, and **waits**:
+a batch lands whole or not at all (§13.10). A defect belonging to no single track, because it
+only exists where two meet, gets its own `fix/<slug>` off the batch branch and joins as an
+ordinary participant.
+
+When the batch is green, Lev receives three things together, always in this shape:
 
 1. a manual check-list in plain Russian — how to prepare the state, what to do step by step,
    the expected *visible* result, and how to confirm it (the E2E format required by
    `CLAUDE.md`);
-2. the questions from §13.5, each with the option that was taken;
-3. the deferred list from §13.6, each with its reason.
+2. the questions from §13.7, each with the option that was taken;
+3. the deferred list from §13.8, each with its reason.
 
-Then the dev stack is started for him. He accepts or rejects. **Only after he accepts** does
-the final review run and the branch merge to `main`. `main` is not touched before that.
+Then the dev stack is started for him, on the build from the batch branch. He accepts or
+rejects. **`main` is not touched before he accepts.**
 
-### 13.8 Fast changes
+**Close-out, in this order and only this order:**
 
-A **fast change** alters a value, not behaviour: a string, a number, a colour, a threshold.
-No new branch of logic. It skips §§13.2–13.7 — the agent edits the code, the docs that state
-the old value and the tests that assert it, in one commit, and shows Lev the diff.
+1. Lev accepts.
+2. `batch/<slug>` merges into `main`, `--no-ff`. Per-item history survives: each track went
+   in as its own commit (§3), and merging the batch preserves them rather than collapsing
+   them into one "changes from the 30th" — the unreviewable bundle the Epic 1 retrospective
+   outlawed (§12).
+3. `wt done` for every track branch in the batch.
+4. The batch branch is deleted.
 
-**The moment logic has to change it stops being a fast change**: the agent stops and says so
-rather than finishing "while it is open". Fast changes land on the current `review/<slug>`
-branch, not on `main` — one acceptance point, not a scatter of small releases.
+Pruning any of it earlier destroys the only place a fix can be sent back to.
+
+### 13.10 A batch does not grow, and does not age
+
+The failure mode of an assembly branch is not difficulty — it is **duration**. A branch that
+lives for weeks diverges from the trunk until the final merge becomes its own project. Four
+rules, and the first does most of the work:
+
+1. **A batch does not grow.** Once it is cut, nothing is added — not by Lev, not from
+   discovery. New work waits for the next batch. This is §7's "stories do not grow", one
+   level up, and it is the actual cause: branches live long because things keep being dropped
+   into them, not because the work is slow.
+2. **Its size is measured in Lev's time, not in items** — as much as he can genuinely verify
+   by hand in one sitting. More than that is two batches and two checkpoints.
+3. **Days, not weeks.** A batch that has not reached its checkpoint in three working days
+   goes to Lev with what is ready; the unfinished item is pulled out and becomes the first
+   item of the next batch. Not "we'll show it once it's all done".
+4. **Forward-merge downward, daily:** `main` → the batch branch → every track (§4.3). A fast
+   fix landing in `main` mid-batch (§13.11) is picked up this way — an ordinary merge with an
+   ordinary conflict resolution, not an event.
+
+### 13.11 Fast fixes — the small process
+
+```
+main ──cut──▶ fix/<slug> ──merge──▶ main
+              code + the docs that state the value + the tests that assert it
+```
+
+A fast fix **changes a value, not behaviour**: a string, a number, a colour, a threshold. No
+new branch of logic. It does not enter §13 at all — no batch branch, no fan-out, no
+checkpoint. One branch off `main`, one commit carrying the change together with the documents
+that stated the old value and the tests that asserted it, the diff shown to Lev, merged.
+
+**The size test is the agent's job, and it is a stop, not a judgement call.** If the fix turns
+out to need a logic change — a new condition, a new state, a new call — the agent **stops and
+tells Lev it is a big problem and belongs in the big process**. It does not finish it "while
+the branch is open". A fast fix that quietly grew into a behaviour change is the one thing
+this small process can produce that the big one cannot, which is exactly why the stop is
+mandatory rather than advised.
+
+An open batch is not a reason to hold a fast fix. It lands in `main`; the batch picks it up on
+its next forward-merge (§13.10.4).

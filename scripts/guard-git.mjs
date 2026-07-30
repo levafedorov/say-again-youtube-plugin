@@ -62,10 +62,10 @@ for (const segment of segments) {
     deny('force-push rewrites shared history. If a branch is wrong, fix it forward.');
 
   if (/\bcommit\b/.test(segment) && onMain())
-    deny('committing on `main` is forbidden (DEV_RULES §3). Cut a branch — `node scripts/wt.mjs new <namespace>/<slug>` — or, for a batch assembly branch, `git checkout -b review/<slug>` in the main worktree (§13.7).');
+    deny('committing on `main` is forbidden (DEV_RULES §3). Cut a branch — `node scripts/wt.mjs new <namespace>/<slug>` — or, to open a batch, `git checkout -b batch/<slug>` in the main worktree (§13.1).');
 
   if (/\b(merge(?![-\w])|rebase\b|cherry-pick\b)/.test(segment) && onMain() && process.env.SAYAGAIN_MERGE_OK !== '1')
-    deny('merging into `main` needs Lev\'s acceptance of the batch first (DEV_RULES §13.7): he loads the review build, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 prefixed.');
+    deny('merging into `main` needs Lev\'s acceptance first (DEV_RULES §13.9): he loads the build from the batch branch, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 prefixed.');
 }
 
 process.exit(0);

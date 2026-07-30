@@ -11,24 +11,32 @@ const DIGEST = `
 SayAgain — binding process rules (docs/DEV_RULES.md is the full text; this is the pointer list).
 
 TRUNK & BRANCHES (§3)
-- main is the only trunk. Never commit on main. Branch namespaces: story/ fix/ spike/ docs/ chore/ review/.
+- main is the only trunk. Never commit on main. Namespaces: story/ fix/ spike/ docs/ chore/ batch/.
 - Worktrees only via \`node scripts/wt.mjs new <branch>\`, never \`git worktree add\`.
 - Anything Lev loads in Chrome is built in the MAIN worktree (§4.7) — the extension ID comes
   from the folder path and dev auth is keyed to it. Same for live-YouTube runs (e2e/live/).
 
 BATCH DELIVERY (§13) — the normal working mode
+- Shape (§13.1): main -> batch/<slug> (main worktree) -> tracks in their own worktrees ->
+  back into the batch -> Lev checks the build -> batch merges into main. Tracks are cut FROM
+  THE BATCH, not from main. Rejected work goes home to its own track, never patched in place.
+- The batch branch is a tech lead, not a merge point (§13.2): it also owns the shared docs
+  (dd/srs/urs/ux/maps), the architecture, and the single live-YouTube run.
 - Intake: Lev's message, prod-reports/<version>/, later user complaints. Nothing else starts work.
-- Acceptance criteria are written BEFORE distribution, by the orchestrator (§13.2).
-- Architecture stage runs once for the whole batch, BEFORE fan-out — never inside a track (§13.3).
-- Separate agents per stage; the test author never reads the implementation diff (§13.4).
-- Autonomy (§13.5): technical decisions are the agent's, silently. What the user sees, money,
+- Acceptance criteria AND the public interface are written BEFORE distribution (§13.4).
+- Architecture runs once for the whole batch, on the batch branch, BEFORE fan-out (§13.5).
+- Separate agents per stage; the test author never reads the implementation diff (§13.6).
+- Autonomy (§13.7): technical decisions are the agent's, silently. What the user sees, money,
   and irreversible actions are Lev's — recorded as a QUESTION, not a block. Never halt a track.
-- Deferral (§13.6): never defer anything in the acceptance criteria, anything that leaves a
+- Deferral (§13.8): never defer anything in the acceptance criteria, anything that leaves a
   user on a broken/silently-wrong path, or anything about security or money. Reasons always.
-- Checkpoint (§13.7): tracks converge on review/<slug> in the main worktree. Lev gets the
-  manual check-list (Russian, CLAUDE.md format) + the questions + the deferred list, together.
-  main is not touched until he accepts.
-- Fast change (§13.8) = a value, not behaviour. The moment logic must change, stop and say so.
+- Checkpoint (§13.9): review happens BEFORE Lev sees it, never after. He gets the manual
+  check-list (Russian, CLAUDE.md format) + the questions + the deferred list, together.
+  main is not touched until he accepts. Then: merge batch -> wt done tracks -> delete batch.
+- Bounds (§13.10): a batch never grows after it is cut; days not weeks; forward-merge main ->
+  batch -> tracks daily.
+- Fast fix (§13.11) = a VALUE, not behaviour, and it bypasses §13 entirely: main -> fix/<slug>
+  -> main. The moment logic must change, STOP and tell Lev it belongs in the big process.
 
 CHANGE PROTOCOL (§7)
 - Stories do not grow; discovery is routed (new story / DW-xx), never absorbed.

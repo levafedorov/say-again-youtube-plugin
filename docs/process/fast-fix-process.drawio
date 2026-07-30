@@ -41,7 +41,7 @@
           <mxGeometry x="80" y="270" width="380" height="90" as="geometry" />
         </mxCell>
 
-        <mxCell id="n_openbatch" value="An open batch is NOT a reason to hold a fast fix.&#10;It lands in main; the batch picks it up on its next daily forward-merge (main → batch → every track).&#10;That is an ordinary merge with an ordinary conflict resolution — not an event, and not a reason to push a hotfix through §13." style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#bbdefb;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="n_openbatch" value="IF A BATCH IS OPEN, the merge queues — the work does not.&#10;The fix is written and shown to Lev on the diff, then WAITS on its branch and merges into main after the batch has landed.&#10;Why: the main worktree is sitting on batch/&lt;slug&gt;, and that folder is what Lev has loaded in Chrome. Putting main back in a working tree&#10;would swap the contents under his hands mid-check — and it would read as the product misbehaving, not as a merge.&#10;A batch is bounded to days (§13.10), so the wait is bounded too." style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#bbdefb;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="40" y="500" width="1220" height="110" as="geometry" />
         </mxCell>
 

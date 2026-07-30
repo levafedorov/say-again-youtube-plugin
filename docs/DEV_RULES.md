@@ -499,9 +499,10 @@ rules, and the first does most of the work:
 3. **Days, not weeks.** A batch that has not reached its checkpoint in three working days
    goes to Lev with what is ready; the unfinished item is pulled out and becomes the first
    item of the next batch. Not "we'll show it once it's all done".
-4. **Forward-merge downward, daily:** `main` → the batch branch → every track (§4.3). A fast
-   fix landing in `main` mid-batch (§13.11) is picked up this way — an ordinary merge with an
-   ordinary conflict resolution, not an event.
+4. **Forward-merge downward, daily:** `main` → the batch branch → every track (§4.3). Nothing
+   lands in `main` while a batch is open, so in practice this keeps the tracks level with the
+   batch; a fast fix written in the meantime waits on its branch and merges after the batch
+   (§13.11).
 
 ### 13.11 Fast fixes — the small process
 
@@ -522,5 +523,13 @@ the branch is open". A fast fix that quietly grew into a behaviour change is the
 this small process can produce that the big one cannot, which is exactly why the stop is
 mandatory rather than advised.
 
-An open batch is not a reason to hold a fast fix. It lands in `main`; the batch picks it up on
-its next forward-merge (§13.10.4).
+**An open batch queues the merge, not the work.** The fix is written, reviewed by Lev on the
+diff, and left ready on its branch; it merges into `main` **after the batch has landed**
+(Lev, 2026-07-30). Nothing is forward-merged into the batch and nothing is patched around it.
+
+The reason is the main worktree. While a batch is open it sits on `batch/<slug>`, and that
+folder is what Lev has loaded in Chrome and is walking the check-list against. Merging a fix
+into `main` means putting `main` back in a working tree, which would swap the contents under
+his hands mid-check — and it would look like the product suddenly misbehaving, not like a
+merge. Waiting costs a day at most (§13.10 bounds a batch to days), and it removes the
+collision entirely rather than managing it.

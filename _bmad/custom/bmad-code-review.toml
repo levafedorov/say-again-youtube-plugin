@@ -8,32 +8,50 @@
 
 persistent_facts = [
   """
-  Branch-per-story (DEV_RULES sections 3 and 9): each story is reviewed on its
-  own branch `story/<story_key>` — the branch name is exactly the sprint key,
-  no abbreviations. The diff base is the trunk `main` (NOT any other branch).
-  All review-fix commits stay on the story branch.
+  Branch-per-story (DEV_RULES sections 3, 9 and 13.1): each story is reviewed on
+  its own branch `story/<story_key>` — the branch name is exactly the sprint key,
+  no abbreviations. All review-fix commits stay on the story branch.
+  The diff base is the branch this one was CUT FROM, which during a batch is
+  `batch/<slug>` and only otherwise `main`. Get it, do not assume it:
+  `git merge-base story/<story_key> <base>`, then review
+  `git diff <base>...story/<story_key>`. Diffing against `main` while a batch is
+  open drags in every other track already merged into the batch, and you end up
+  reviewing other people's work as though it were this story's.
   """,
   """
   Finding disposition (DEV_RULES section 9): every finding ends in exactly one
   of — fixed on this branch, a DW-xx entry in
   _bmad-output/implementation-artifacts/deferred-work.md, a KI-xx known issue,
   or dismissed with a written reason. Nothing is left implicit.
+  Deferral has limits (13.8): nothing in the acceptance criteria may become a
+  DW-xx, nor anything that leaves a user on a broken or silently wrong path, nor
+  anything touching security or money.
+  """,
+  """
+  Review runs BEFORE Lev sees anything (DEV_RULES section 13.9), so it is not a
+  formality and cannot lean on "he will spot it" — nothing after his acceptance is
+  allowed to find something new. Verify each acceptance criterion against the code
+  rather than against the story's claims, and verify green yourself: typecheck,
+  unit tests, e2e where relevant.
   """,
 ]
 
 on_complete = """
-Branch-per-story close-out (DEV_RULES sections 3, 6 and 9):
+Branch-per-story close-out (DEV_RULES sections 3, 6, 9 and 13.9):
 If the review outcome is Approved / closed AND every fix action item is resolved:
 1. Set the story file's `Status:` line to `done` (on the story branch, part of
    the final commit).
-2. Merge the story branch into the trunk: from a worktree with `main` checked
-   out and clean, `git merge --no-ff story/<story_key>`. This merge IS what
-   marks the story done.
-3. On `main`, refresh the status index: `node scripts/sprint-index.mjs` (or a
-   hand edit of sprint-status.yaml until that script exists).
-4. Prune: `node scripts/wt.mjs done story/<story_key>` removes the story
-   worktree (if any) and deletes the branch locally and on origin. Pruning is
-   part of merging, not "later".
+2. Merge the story branch into ITS BASE — the open `batch/<slug>` during a batch,
+   `main` only when there is none: `git merge --no-ff story/<story_key>` from a
+   worktree that has the base checked out.
+3. Do NOT prune. A branch merged into a batch is not done: rejected work is sent
+   back to its own track, so the branch and its worktree have to still exist
+   (DEV_RULES 3). `node scripts/wt.mjs done story/<story_key>` runs only after the
+   batch itself has merged into `main`, as part of the batch close-out — and it
+   refuses to run earlier anyway, since it checks the branch is an ancestor of
+   `main`.
+4. The status index (`node scripts/sprint-index.mjs`) is refreshed on the trunk at
+   batch close-out, not here.
 Do NOT push unless the user explicitly asks.
 If the outcome is Changes Requested / Blocked, do NOT merge — leave the story
 branch in place for fixes (re-run dev-story on it, then review again).

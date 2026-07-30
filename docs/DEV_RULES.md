@@ -282,6 +282,7 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | `scripts/wt.mjs` | Namespaces and worktree layout (§3); cuts tracks from the open batch branch, not from `main` (§13.1); refuses a worktree for `batch/`; refuses an unmerged or dirty close-out. |
 | `scripts/batches.mjs` | The two journals exist, are consistent with the branches, and are cleaned up (§13.12). `check` fails on a stale row, an unregistered branch, or a merged branch still present; `close` refuses out of order. |
 | `scripts/prod-reports.mjs` | Screenshot retention — two versions, `check` fails on a third. |
+| `_bmad/custom/bmad-{create-story,dev-story,code-review}.toml` | Bends the three BMAD workflows we use to these rules from the inside: the track's base branch, the status contract, the diff base, the finding dispositions, and a close-out that merges into the batch and does **not** prune. |
 
 Two honest limits, stated so nobody mistakes the guard for a proof:
 

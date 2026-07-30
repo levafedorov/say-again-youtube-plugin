@@ -412,11 +412,14 @@ SQL). Follows the official Supabase multi-environment flow.
    version it already has. The same bump is the trigger to prune `prod-reports/`
    (`node scripts/prod-reports.mjs prune`) — screenshots are kept for the two most
    recent versions only, see that folder's `README.md`.
-5. **Post-publish loop closure:** the published extension gets its permanent
-   **prod extension ID** → add `https://<prod-id>.chromiumapp.org/` to the Google
-   OAuth client and the prod Supabase redirect allow-list → verify Google sign-in
-   end to end. **Until this step prod Google sign-in cannot work** — and it cannot
-   be done earlier, because the ID does not exist until Google issues it.
+5. **Post-publish loop closure — done 2026-07-29.** The published extension gets its
+   permanent **prod extension ID** → `https://<prod-id>.chromiumapp.org/` is added to
+   the Google OAuth client and to the prod Supabase redirect allow-list → Google
+   sign-in verified end to end. Until that is done prod Google sign-in cannot work,
+   and it could not be done earlier, because the ID does not exist until Google
+   issues it. Both allow-lists keep the dev ID alongside the prod one — dev sign-in
+   runs on the first, and removing it breaks local work in a way that reads as an
+   auth bug.
 6. **Agreed 2026-07-30, not yet built — the extension's own one button.** Today the
    backend half of a release is a single click and the extension half is entirely
    Lev's hands: bump the version, build the zip locally, open the store, upload, fill
@@ -462,7 +465,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
 | 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
-| 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | pending |
+| 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | **half done 2026-07-29** — the prod extension ID is registered and both sign-in paths are verified against prod, Google **and** email (Lev). The rest of the journey — capture → translate → review a card with audio → sync across two browsers — is not confirmed yet; `delivery/prod-manual-check.md` is that pass. |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
 
 **What live Stripe looks like, for whoever comes to it next.** Product `Pro`

@@ -66,12 +66,13 @@ Read `docs/DOC_RULES.md`. Then check:
 
 ## Check 5 — One definition site per ID namespace
 
-DOC_RULES rule 11 applies to exactly these eleven namespaces — the same list the rule
-itself gives at `DOC_RULES.md:123`:
+**DOC_RULES rule 11** applies to exactly these twelve namespaces — the same list the rule
+itself gives. Read it from `docs/DOC_RULES.md` by **rule number, not line number**; other
+tracks edit that file and a line reference goes stale silently:
 
-> UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW
+> UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW, P
 
-That list is the **scope** of this check. **Where** each of the eleven is defined comes from
+That list is the **scope** of this check. **Where** each of the twelve is defined comes from
 the "ID ownership" table in `docs/README.md`, not from this skill — read the table and use
 what it says, so this file never has to be re-edited when a home moves.
 
@@ -86,16 +87,18 @@ are out of scope here:
 
 Then:
 
-- For each of the eleven, check that the file(s) the table names are the only places those
+- For each of the twelve, check that the file(s) the table names are the only places those
   ids are *defined* (a numbered row or heading that introduces the id, not a citation of
   one). Flag a definition outside them — **but read the next section first**: three rows
   name more than one lawful site.
-- Flag any namespace that appears defined somewhere in `docs/` or `_bmad-output/` but has
-  no row in the table — the rule says adding a namespace means adding it to that table.
-  This is what catches a twelfth namespace; it does not require this list to be updated.
+- Flag any namespace that appears defined somewhere but has no row in the table — the rule
+  says adding a namespace means adding it to that table. This is what catches a *thirteenth*
+  namespace without this list having to be updated first. The two bullets cannot both fire
+  on one namespace: this one applies only when there is no row, the one above only when
+  there is.
 - Flag any row whose "Defined in" cell is a **path** and the file does not exist. Skip the
-  rows whose cell is prose, and read a cell like `mvp/srs.md §§5–8` as the path with the
-  section tail dropped.
+  rows whose cell is prose, and read a cell like `mvp/srs.md §§5–8` or `DELIVERY.md §7` as
+  the path with the section tail dropped.
 
 ### The three rows with more than one lawful site
 
@@ -112,18 +115,42 @@ A CON that exists **only** in the vision is fine and is not a gap — `CON-09` (
 archival) is defined at `docs/target/urs.md:162` and nowhere on the MVP side, because that
 behaviour is not in the MVP.
 
-**Do not compare id numbers between a stage and the vision.** `DOC_RULES.md:67`'s
-`mvp/ ⊂ target/` is about *functionality*, not numbering, and the two documents do not share
-a numbering scheme: the vision covers the card limit and the subscription lifecycle as
-AC-15 and AC-22–24 while the MVP expresses the same ground as AC-51 and AC-53, and many MVP
-criteria are implementation mechanics that belong in no vision at all (AC-71 where a hover
-label sits, AC-82 how a count renders as `1.2k`, AC-90 YouTube's router). `target/srs.md`
-currently stops at AC-48. An id-for-id sweep therefore reports most of the MVP as missing,
-which is noise, not a finding.
+**Do not compare id numbers between a stage and the vision.** The `prototype/ ⊂ mvp/ ⊂
+release/ ⊂ target/` relation in DOC_RULES' "Stage Roles" section is about *functionality*,
+not numbering, and the two documents share no numbering scheme: the vision covers the card
+limit and the subscription lifecycle as AC-15 and AC-22–24 while the MVP expresses the same
+ground as AC-51 and AC-53, and many MVP criteria are implementation mechanics that belong in
+no vision at all (AC-71 where a hover label sits, AC-82 how a count renders as `1.2k`, AC-90
+YouTube's router). `target/srs.md` currently stops at AC-48. An id-for-id sweep therefore
+reports most of the MVP as missing, which is noise, not a finding.
 
 A citation is not a violation either: `_bmad-output/` cites and never defines, and the same
 id appearing in a story file, a design doc or a test comment is exactly how it is meant to
 work.
+
+### `P` — the one namespace defined by a rulebook and cited from code
+
+`P1`–`P6` (production-rollout prerequisites) are defined in one table in `DELIVERY.md` §7
+and are unlike every other namespace here in three ways. All three produce false positives
+if you sweep for them the way you sweep for the rest.
+
+- **`DELIVERY.md` cites its own ids elsewhere in the same file.** A `P` appearing outside
+  the §7 table but inside `DELIVERY.md` is a citation, not a second definition site. Only
+  the §7 table defines.
+- **It is the only namespace cited from outside `docs/` at all** — from code comments:
+  `packages/extension/wxt.config.ts` (`prereq P1`), `packages/backend/src/app.ts`
+  (`prereq P4`), `.github/workflows/deploy-backend.yml` (`prereq P3`). A code comment is a
+  citation. Reading one as a definition is the same mistake as reading the 54 story-file
+  headings as definitions of `Story N.M`.
+- **`P1` has homonyms in the codebase that are not this namespace.**
+  `packages/backend/src/providers/cards-repository.ts` says `(P1 — ownership safety)` and
+  `packages/extension/src/lib/translation/retry-pending.test.ts` says
+  `per-card error isolation (P1)`. Neither has anything to do with a rollout prerequisite.
+  A bare grep for `P1` cannot tell them apart; the rollout ids are the ones written as
+  `prereq P<n>` or `CI/CD prereq P<n>`. Do not report either as a stray definition.
+
+Note also the shape: these are `P1`, not `P-1`. A pattern built for `XX-nn` finds nothing
+and reports the namespace as undefined.
 
 ---
 

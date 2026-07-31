@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-07-25 | **Status:** Approved
+**Updated:** 2026-07-31 | **Status:** Approved
 
 ---
 
@@ -48,7 +48,7 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 | ID | Constraint |
 |---|---|
 | CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3) and Firefox on desktop. Safari and mobile browsers are out of scope for MVP. |
-| CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
+| CON-03 | Phrase capture requires the video to **carry** a subtitle or closed-caption track. The track does not have to be switched on: when one exists but captions are off, the system enables it itself (§4.13, "Caption activation"). A video with no caption track at all cannot be captured from. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant. |
 | CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, sync, translation, and authentication (the `identity` permission is required for the Google OAuth web-auth flow). |
 | CON-11 | All data transmitted between the extension and cloud services must be encrypted in transit. |
@@ -59,7 +59,7 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 
 **Assumptions**
 - The user has a supported browser (Chrome or Firefox) with the extension installed and enabled.
-- YouTube is accessible and the target video has subtitles or closed captions enabled.
+- YouTube is accessible and the target video carries a subtitle or closed-caption track (the system switches it on itself — CON-03, §4.13).
 - A Supabase project (auth + database) is provisioned.
 - A translation API is available, accessed through a backend proxy.
 
@@ -193,7 +193,7 @@ The system shall expose a user-configurable settings surface accessible while wa
 
 The system shall show a **banner notice over the player** (top center, styled like YouTube's own notices) for these states, using the shared state color language (UX-DR-11, `ux.md`):
 
-- **No subtitles** — amber; blocks capture; stays until subtitles are available. Text only, no "turn on CC" button.
+- **No subtitles** — amber; blocks capture; stays until subtitles are available. Text only, no "turn on CC" button. Shown **only once the answer is known** (a positive "this video has no caption tracks", or the caption-activation attempts exhausted); while it is still unknown the caption layer shows the neutral placeholder instead and this banner is held back (§4.13, NFR10).
 - **Limit reached** — amber, with Go Pro.
 - **Offline** — gray; may auto-clear on reconnect.
 - **Saved** — green; auto-hides after ~2 s.
@@ -204,11 +204,13 @@ The system shall show a **banner notice over the player** (top center, styled li
 
 The system shall render its **own rolling subtitle strip** in place of the native caption line, with a per-word karaoke highlight following the spoken audio, and shall allow capture directly from the strip. The strip anchoring/scroll mechanism is **finalized and shipped — defined in DD-16** (own shadow host inside `#movie_player`, finalized from the spike outcome); the requirements below are surface-neutral.
 
+- **Caption activation (UN-65).** The system shall **switch YouTube's captions on by itself** when the video carries a caption track and the viewer has not turned them on, and shall select the **auto-generated (ASR) track in the video's original language**, so a per-word transcript is available without the viewer touching the CC button (CON-03, DD-16). On a video with several audio tracks it shall prefer the ASR track matching the audio actually playing; on a video with no ASR track it shall enable the first/default track instead, which yields a line-level strip. It shall **not** touch caption state while an ad is showing (during an ad the player's caption state belongs to the ad, and changing it there would strand the real video on the ad's language), and it shall stop after a bounded number of attempts rather than retry indefinitely. The viewer stays in charge: turning captions **off** in YouTube's own control removes the strip as well, and does not get undone.
 - **Rolling strip.** The current line shall be shown sharp; neighbor lines shall be dimmed. Every strip line shall sit on a **fully opaque black plate** (no element-level transparency), so the text stays legible over bright video; the dimming of neighbor lines applies to the **text only** (its alpha falls with distance from the viewed line), never to the plate (AC-75). The user shall be able to scroll or click through earlier lines (history) and a **"back to now"** control shall return to the live line. Discovering scroll is a low-harm power feature — the dimmed neighbors and click-a-line-to-seek are the only affordances; the "back to now" control turns to the blue accent color the moment the user scrolls off the live line.
 - **Karaoke word-highlight.** On auto-generated (ASR) captions the current word shall be highlighted (warm-sand `#ecc79c` pill) as it is spoken. On manual captions, per-word timing may be unavailable; the system shall degrade to a **line-level** highlight.
 - **Capture from the strip.** Selecting a phrase from the rolling strip shall open the capture popup exactly as selecting from the native caption line does (§4.1). The capture popup floats over the strip.
 - **Whole-line shadowing.** A **white control-bar pill** shall act on the whole current line (as distinct from the blue capture-popup pill that acts on a picked fragment).
 - **In-card karaoke during fragment playback.** While the capture popup's fragment is being replayed or looped (Play again / Loop, §4.1), the phrase **inside the popup** shall carry the same per-word warm-sand karaoke highlight as the strip, advancing with the audio as a speak-along cue (AC-78, UX-DR-16). Per-word (ASR) tracks only; whenever the phrase cannot be matched one-to-one to timed words, the popup shall show the plain phrase — a misaligned highlight shall never be shown.
+- **Waiting state, not an accusation.** While the transcript for the current video has not arrived **and may still arrive**, the strip's place shall be held by a **neutral shimmering placeholder** rather than by any statement about the video. The placeholder shall not appear for waits shorter than ~400 ms, so a transcript that lands quickly is never announced. It shall give way to the "No subtitles here" wording only once the answer is actually known — the video has positively reported no caption tracks, or the caption-activation attempts of the bullet above have run out (NFR10, §4.12, DD-16). The placeholder is bound by every suppression rule the strip itself obeys: it shall never draw over an ad, in the miniplayer, on a live stream, while YouTube is hiding its own caption line, or when the viewer has captions switched off.
 - **Fallback floor (never worse than native).** The native caption line shall be hidden **only while the strip has live data** for the current video. On any miss — the caption track was not observed, is not json3, or the video has no captions — the system shall keep or restore the native caption line and shall never show a blank or frozen strip. This layered floor (per-word karaoke → native captions) is the make-or-break condition validated by the subtitle feasibility study (`docs/temp/rolling-subtitles-feasibility.md`); the study's middle layer — a line-level strip from caption appearance time — is a **deferred enhancement, not a safety layer** (T-55, DD-16): without json3 the user simply sees YouTube's normal captions. A no-captions video is covered by the "no subtitles" player notice (§4.12).
 
 ### 4.14 Dashboard (cards entry with no video open)
@@ -307,7 +309,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 - **NFR7:** The save confirmation must not be shown until the local storage write (for anonymous users) or the local cache write completes successfully. Cloud sync is fire-and-forget and must not block the confirmation.
 - **NFR8:** If cloud sync is unavailable, the extension must continue to function fully using local storage; sync resumes automatically when connectivity is restored, with no local changes lost.
 - **NFR9:** When a network-dependent action fails, the extension must surface a non-blocking message and preserve the user's data locally; an error must never block phrase capture or replay. In particular, if the translation service is unavailable, the extension must still allow phrase capture and save; the translation is filled in automatically when the service recovers (§4.6, FR15).
-- **NFR10:** If the content script cannot detect subtitle elements, the system must surface the state in **both** the cards-panel footer ("No subtitles here") **and** a player banner ("No subtitles here — turn on subtitles to save phrases", §4.12). *(Pre-redesign wording — "the sidebar must display a 'Subtitles not detected' message" — is superseded by these two surfaces.)*
+- **NFR10:** The system must never assert that a video has no subtitles until it knows so. While a transcript has not arrived but may still arrive, the caption layer must show the **neutral waiting placeholder** (§4.13) and both the cards-panel footer and the player banner must withhold the "No subtitles here" wording. Once the answer is known — the video positively reports no caption tracks, or the caption-activation attempts run out — the system must surface it in **both** the cards-panel footer ("No subtitles here") **and** a player banner ("No subtitles here — turn on subtitles to save phrases", §4.12); it must not shimmer indefinitely either. The two surfaces are driven by the same condition, so they can never disagree. *(Pre-redesign wording — "the sidebar must display a 'Subtitles not detected' message" — is superseded by these two surfaces; the "only when known" qualification was added after the message was found accusing videos that carried dozens of caption tracks.)*
 - **NFR11:** The extension must handle YouTube DOM changes and SPA navigation without crashing; graceful degradation applies per the VideoPlayerAdapter failure contract (dd.md).
 - **NFR12:** All existing phrase cards must remain accessible after an extension update; schema changes must be handled via ordered idempotent migrations without data loss.
 

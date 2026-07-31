@@ -1,5 +1,5 @@
 # UX — SayAgain MVP
-**Updated:** 2026-07-26 | **Status:** Approved
+**Updated:** 2026-07-31 | **Status:** Approved
 
 UX requirements and the mockup map for the MVP. This document is the **definition site for all UX-DR ids** (DEV_RULES §2 pipeline: `docs/mvp/ux.md` — UX requirement — gets a UX-DR-xx). Other documents (`epics.md`, story files, `dd.md`) cite these ids; they do not redefine them.
 
@@ -68,7 +68,7 @@ These describe the UI as delivered by Epics 1–4, before the minimalist redesig
 
 A set of clickable HTML mockups (`dd/minimal-design-*.html`). After consolidation, the different states of one component live in a single file with switchers (buttons/toggles at the top) instead of separate files. **14 mockups** total (an earlier version of this map miscounted them as 11):
 
-`minimal-design-mockup.html`, `minimal-design-mockup-responsive.html`, `minimal-design-fullpage-mockup.html`, `minimal-design-dashboard.html`, `minimal-design-deck.html`, `minimal-design-capture.html`, `minimal-design-settings.html`, `minimal-design-player-banner.html`, `minimal-design-capture-no-language.html`, `minimal-design-first-capture-hint.html`, `minimal-design-first-run-language.html`, `minimal-design-upgrade.html`, `minimal-design-auth.html`.
+`minimal-design-mockup.html`, `minimal-design-mockup-responsive.html`, `minimal-design-fullpage-mockup.html`, `minimal-design-dashboard.html`, `minimal-design-deck.html`, `minimal-design-capture.html`, `minimal-design-settings.html`, `minimal-design-player-banner.html`, `minimal-design-review.html`, `minimal-design-capture-no-language.html`, `minimal-design-first-capture-hint.html`, `minimal-design-first-run-language.html`, `minimal-design-upgrade.html`, `minimal-design-auth.html`.
 
 All mockups are static demo prototypes: data is hardcoded, and the backend and YouTube are not connected. Their job is to lock in the visual decisions and the behavior of the states, not the logic.
 

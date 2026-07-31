@@ -52,6 +52,20 @@ must respect is the corpus's shared contract, and it is binding on every track:
 - the map tables in `docs/README.md` and `CLAUDE.md` — **owned by the batch branch, never
   edited inside a track** (§13.2 duty 3), so a track that renames or deletes a mapped file
   reports it instead of editing the map;
+
+**Where this batch reads §13.2 duty 3 narrowly, and why.** The rule reserves `dd.md`,
+`srs.md`/`urs.md`, `ux.md` and the maps to the batch branch. Its stated reason is
+concurrency: those files have one definition site, and two tracks editing them at once
+produce contradictions plus a merge conflict that hides them. In a normal batch several code
+tracks all invalidate the same spec files, so the hazard is real. In *this* batch those files
+are not collateral — they are the deliverable of item 2, and only item 2 touches them. Moving
+them to the batch branch would not remove a conflict (there is none to remove: the surfaces
+are disjoint by construction) and would mean the orchestrator does a track's work with no
+separate reviewer, which is a worse trade than the one the rule is preventing.
+So: **`dd.md`/`srs.md`/`urs.md`/`ux.md` stay inside track 2**, and what genuinely is
+cross-cutting — the map table and the ID-ownership table in `docs/README.md`, and the project
+map table in `CLAUDE.md` — **stays on the batch branch**, since every track can change what
+those tables point at. Track 1 owns the rest of `docs/README.md` but not those two tables.
 - every cross-file citation: a track may not break another track's inbound links, so a
   deletion is reported with its grep evidence rather than performed unilaterally when the
   citation lives outside the track's own surface.

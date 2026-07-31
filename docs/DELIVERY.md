@@ -329,28 +329,32 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
   on by default for new services.
 - Attach the runtime service account — this is what makes ADC work.
 
-> **Delivery risk — cold start versus the review player's 6-second budget (DW-62).**
-> The review card waits `PLAYER_READY_TIMEOUT_MS = 6000`
+> **Cold start versus the review player's 6-second budget — measured, then closed
+> (DW-62).** The review card waits `PLAYER_READY_TIMEOUT_MS = 6000`
 > (`packages/extension/src/lib/review/embedded-player.ts`) for the relay page
-> **and** the YouTube embed inside it to report ready; past that it degrades to a
-> text-only card (DD-27's fallback floor, recorded as T-65). With min instances 0,
-> the first review after an idle period pays a container cold start inside that
-> same 6 s. The failure is quiet — the learner just gets a card with no audio — so
-> it will not surface as an error anywhere.
-> **Do:** measure it during step-8 verification (§9) by requesting
-> `/review-player.html` cold and timing it. If the cold path eats the budget, the
-> options in increasing order of cost are: (a) accept it — one silent text-only
-> card after idleness; (b) have the review session pre-warm the relay when the
-> session opens rather than when the first card renders; (c) `--min-instances=1`,
-> which leaves the free tier (an always-on instance is billed); (d) serve the
-> relay as a static file from GitHub Pages via `WXT_REVIEW_RELAY_URL` — no cold
-> start and no backend dependency for review at all, at the cost of a second
-> deploy target, which is exactly what the one-button rule exists to avoid.
-> **Deliberately not pre-solved** (Lev, 2026-07-27): 6 s should be ample, since the
-> backend already owes a fresh translation in 2 s (NFR4) — a cold start large
-> enough to eat this budget would breach that stricter requirement first, and
-> review would not be where it surfaced. Tracked as **DW-62**; decide from the
-> measurement, not in advance.
+> **and** the framed YouTube embed to report ready; past that it degrades to a
+> text-only card (DD-27's fallback floor, recorded as T-65). With min instances 0
+> the first request after an idle period also pays a container cold start inside
+> that same budget, and the failure is quiet — the learner just gets a card with
+> no audio, and nothing errors anywhere.
+> **Measured 2026-07-28** against the deployed service after roughly an hour idle:
+> `GET /review-player.html` cold = **3409 ms**, the same request warm = **85 ms**.
+> More than half the budget spent before YouTube's embed (1–3 s on its own) has
+> said anything — and the same 3.3 s lands ahead of the first `/translate` after
+> idleness, where NFR4 allows 2 s in total.
+> **Closed 2026-07-29 by option (b), applied twice, with min instances still 0:**
+> the relay is warmed when the review session *opens* rather than when the first
+> card renders, and the backend is warmed when the subtitle strip first goes
+> active for a video — `warmForReview()` and `warmForTranslation()` in
+> `packages/extension/src/lib/warm-backend.ts`, called from `stores/review.ts` and
+> `components/redesign/RollingSubtitles.vue`, sharing one origin-keyed latch so
+> the two cannot wake the same origin twice.
+> The paid options were not needed and stay on the shelf: (c) `--min-instances=1`,
+> which leaves the free tier, and (d) serving the relay as a static file via
+> `WXT_REVIEW_RELAY_URL`, at the cost of a second deploy target. They remain the
+> only two that remove the cold path rather than hide it.
+> The numbers, the rejected alternatives and the two shipped halves (DW-67, DW-68)
+> are in the deferred-work register under **DW-62**, resolved.
 
 ### 5.5 Prod DB migrations — automated in the deploy button
 
@@ -534,7 +538,8 @@ start taking dumps.
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;
   `curl https://<cloud-run>/review-player.html` returns the relay page, and
-  **time that one from cold** (§5.4 risk note). Then, with the domain pointed,
+  **that one was timed from cold** — 3409 ms against 85 ms warm, which is the
+  measurement the two warm-ups came out of (§5.4). Then, with the domain pointed,
   both URLs must answer identically under `https://api.say-again.app` — that is
   the origin the published extension will actually call, so a green `run.app` and
   a broken custom domain is a passing test of the wrong thing.

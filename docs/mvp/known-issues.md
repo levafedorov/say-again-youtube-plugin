@@ -1,7 +1,7 @@
 # Known Issues — SayAgain MVP
 **Updated:** 2026-07-31
 
-Defects found during QA whose fix was **deliberately deferred** — recorded so the fix and its regression test are not forgotten. These are **not** intentional trade-offs (those are `T-xx` in `considerations.md`) and not review-debt items (those are `DW-xx` in `_bmad-output/implementation-artifacts/deferred-work.md`). Cite issues as `KI-xx`; add new ones with the next free id. Per `DEV_RULES.md` §7, a known bug that ships gets a `KI-xx` entry here.
+Defects found during QA whose fix was **deliberately deferred** — recorded so the fix and its regression test are not forgotten. These are **not** intentional trade-offs (those are `T-xx` in `considerations.md`) and not review-debt items (those are `DW-xx` in `_bmad-output/implementation-artifacts/deferred-work.md`). Cite issues as `KI-xx`; add new ones with the next free id. Per `DEV_RULES.md` §7, a known bug that ships gets a `KI-xx` entry here — **unless a review already carries it**: a shipped bug already recorded as a `DW-xx` stays that `DW-xx`, and this file names it rather than opening a second entry for the same defect (one definition site, DOC_RULES rule 11). That is why the section below names ids it does not define.
 
 ## Open issues
 

@@ -17,12 +17,20 @@ Maintained by `scripts/batches.mjs`, not by hand:
 node scripts/batches.mjs open <slug> "<what is in it>"   register a batch you just cut
 node scripts/batches.mjs close <slug>                    remove it at close-out
 node scripts/batches.mjs list                            what is open
-node scripts/batches.mjs check                           both directions — see below
+node scripts/batches.mjs check                           drift, in three directions — see below
 ```
 
-`check` fails on either kind of drift: a row whose `batch/<slug>` branch no longer exists (a
-stale entry someone forgot to clear), and a `batch/*` branch with no row (work in flight that
-the trunk cannot see). Run it before opening a batch and as part of closing one.
+`check` fails on **three** kinds of drift, and the third is the one most likely to matter:
+
+1. **STALE** — a row whose `batch/<slug>` branch no longer exists: an entry someone forgot to
+   clear, so the trunk claims work is in flight that is not.
+2. **UNREGISTERED** — a `batch/*` branch with no row: work in flight the trunk cannot see,
+   which is how two sessions end up on the same thing.
+3. **CLOSE-OUT UNFINISHED** — a batch branch already merged into `main` but still present.
+   This is not unregistered work; it is a close-out that stopped one step short, and a merged
+   branch that still exists is an error rather than history (`DEV_RULES.md` §3, §13.9).
+
+Run it before opening a batch and as part of closing one.
 
 <!-- rows below; managed by scripts/batches.mjs -->
 

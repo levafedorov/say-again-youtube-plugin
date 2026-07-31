@@ -38,7 +38,11 @@ const cases = [
   ['no cd at all (hook cwd = main worktree)', `git ${C} -m x`, 'block'],
   ['cd into MAIN, then commit', `cd ${MAIN} && git ${C} -m x`, 'block'],
   ['merge into main', `cd ${MAIN} && git merge --no-ff foo`, 'block'],
-  ['merge into main with the acknowledgement', `cd ${MAIN} && git merge --no-ff foo`, 'pass', { SAYAGAIN_MERGE_OK: '1' }],
+  // The acknowledgement has to work THE WAY IT IS TYPED. An earlier version of this test set
+  // the variable in the child's environment and passed, while the real thing was unreachable:
+  // a hook is spawned by the harness, so a variable written in front of a shell command never
+  // reaches it. Test the string, because the string is what a human actually writes.
+  ['merge into main, acknowledged in the command text', `cd ${MAIN} && SAYAGAIN_MERGE_OK=1 git merge --no-ff foo`, 'pass'],
   ['merge-base is not a merge', `cd ${MAIN} && git merge-base --is-ancestor a b`, 'pass'],
   ['worktree add', `cd ${MAIN} && git worktree add ../x`, 'block'],
   ['worktree add hidden behind &&', `echo hi && git worktree add ../x`, 'block'],

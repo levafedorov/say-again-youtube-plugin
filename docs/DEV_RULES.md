@@ -297,7 +297,9 @@ Two honest limits, stated so nobody mistakes the guard for a proof:
 - The hooks gate the **agent's** tool calls, not Lev's terminal. He is the authority and is
   never blocked (his decision, 2026-07-30).
 - `guard-git.mjs` cannot know whether Lev accepted a batch; it can only make the merge
-  impossible without an explicit acknowledgement. Its job is to guarantee the ask happens,
+  impossible without an explicit acknowledgement — `SAYAGAIN_MERGE_OK=1` written **into the
+  command itself**, not exported into a shell, because a hook is a separate process spawned by
+  the harness and never sees the caller's environment. Its job is to guarantee the ask happens,
   not to verify the answer.
 
 ---

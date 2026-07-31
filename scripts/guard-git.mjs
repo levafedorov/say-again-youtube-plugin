@@ -79,8 +79,14 @@ for (const segment of segments) {
   if (/\bcommit\b/.test(segment) && onMain())
     deny('committing on `main` is forbidden (DEV_RULES §3). Cut a branch — `node scripts/wt.mjs new <namespace>/<slug>` — or, to open a batch, `git checkout -b batch/<slug>` in the main worktree (§13.1).');
 
-  if (/\b(merge(?![-\w])|rebase\b|cherry-pick\b)/.test(segment) && onMain() && process.env.SAYAGAIN_MERGE_OK !== '1')
-    deny('merging into `main` needs Lev\'s acceptance first (DEV_RULES §13.9): he loads the build from the batch branch, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 prefixed.');
+  // The acknowledgement is looked for in the COMMAND TEXT, not in this process's environment.
+  // A hook is spawned by the harness, so `SAYAGAIN_MERGE_OK=1 git merge …` never reaches it —
+  // the variable belongs to a shell the hook does not run in. Read from the environment, the
+  // escape hatch was unreachable and the rule was "merging into main is impossible", which is
+  // not the rule anyone agreed to.
+  const acknowledged = /SAYAGAIN_MERGE_OK=1/.test(command) || process.env.SAYAGAIN_MERGE_OK === '1';
+  if (/\b(merge(?![-\w])|rebase\b|cherry-pick\b)/.test(segment) && onMain() && !acknowledged)
+    deny('merging into `main` needs Lev\'s acceptance first (DEV_RULES §13.9): he loads the build from the batch branch, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 written into the command itself.');
 }
 
 process.exit(0);

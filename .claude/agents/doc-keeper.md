@@ -20,10 +20,14 @@ Checks you run (report each with file:line evidence):
 6. Language: project artifacts are English (CLAUDE.md is the sanctioned exception).
 7. Structure matches DOC_RULES; `docs/temp/` notes are live ideas or carry the
    Historical banner.
-8. `node scripts/batches.mjs check` passes — the register on the trunk and the journal
-   on the batch branch still agree with the branches that actually exist (§13.12). The
-   journal is a batch-branch file only: `batch-journal.md` present on `main` means a
-   close-out was done out of order and the trunk now carries a batch's private notes.
+8. `node scripts/batches.mjs check` passes. It compares the **register** on the trunk
+   against the `batch/*` branches that actually exist, in three directions: a listed row
+   whose branch is gone, a branch with no row, a merged branch still present (§13.12).
+9. The **journal**, separately and by hand — `check` does not look at it. `batch-journal.md`
+   lives only on a batch branch; on `main` it means a batch was merged without
+   `batches finish`, so the trunk now carries a batch's private notes. Only
+   `batches.mjs close` catches that, and only at close time, which is too late to be the
+   whole of the guard.
 
 Fix what is mechanical (fields, pointers, banners, regeneration) directly; report what
 needs a human decision instead of guessing. Never rewrite frozen stages or story files.

@@ -44,9 +44,9 @@ Build vars: `.env` / `.env.example`.
   `translation` (translate + retry),
   `upgrade` (pending upgrade intent),
   `youtube` (mount-readiness boundary);
-  plus three loose modules — `config.ts` (build-time config, the only reader of
-  `import.meta.env`), `format-count.ts` (compact card counts), `warm-backend.ts`
-  (cold-start pre-warm)
+  plus three loose modules — `config.ts` (the single accessor for build-time config: the
+  only reader of the `WXT_*` build vars, and it also exports `IS_DEV`),
+  `format-count.ts` (compact card counts), `warm-backend.ts` (cold-start pre-warm)
 - `src/stores/` — Pinia stores
 - `src/components/` — two folders, and only one of them ships:
   - `redesign/` — the product's Vue surfaces (capture popup, cards panel, control-bar

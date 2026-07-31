@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/docs-review` | 2026-07-31 | Ревью всей документации: убрать то, что перестало быть нужным, добавить недостающее, вернуть согласованность |

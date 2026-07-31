@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-07-30
+**Updated:** 2026-07-31
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -15,12 +15,15 @@ Visual companions in `docs/delivery/` (styled for the dark drawio theme):
 `ai-automation-map.drawio` (§10). Related IDs elsewhere: DD-27 (review relay),
 T-65 (review audio depends on the relay), `dd.md` §5.5 (env-var contract).
 
-**Status (2026-07-28): prod exists and answers.** The Supabase project, the Cloud
-Run service, the keyless deploy button and the custom domain are all live —
-`https://api.say-again.app/health` returns 200 and a real translation round-trips
-through it. Steps 6, 7 and 8 of §8 are done; what remains is the Chrome Web Store
-submission and, after it, Google sign-in and Stripe. Sentences below written in the
-future tense about prod are older than this line — trust §8's state column.
+**Status (2026-07-30): the §8 rollout is finished — all eleven steps.** Prod exists
+and answers: `https://api.say-again.app/health` returns 200 and a real translation
+round-trips through it; `1.0.1` is published to the Chrome Web Store (unlisted);
+both sign-in paths are verified against prod; Stripe is live and has taken a real
+charge. Nothing in §8 is outstanding. **Defects found in production from here on go
+through the batch process (`DEV_RULES.md` §13) — they are not added back into that
+table**, which is a record of a finished bootstrap, not a live to-do list.
+Sentences below written in the future tense about prod are older than this line —
+trust §8's state column.
 
 Decisions fixed by Lev: backend prod host = **Google Cloud Run** (2026-07-21);
 **two environments** (2026-07-21); prod deploys fire from a **manual button**
@@ -165,7 +168,7 @@ the repo carries only names (`.env.example`), never values.
 | Variable | local dev (`.env`) | GitHub Actions secrets | Cloud Run env vars |
 |---|---|---|---|
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
-| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **test-mode values at launch** (see §8), live-mode after Stripe activation |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **live-mode values since 2026-07-29** (§8 step 11). The webhook secret is the one minted for the live endpoint `https://api.say-again.app/webhooks/stripe` — a test-mode secret against a live endpoint fails signature verification, silently, on every event. |
 | `GCP_PROJECT_ID` | value | — | value |
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
@@ -302,7 +305,11 @@ gate. Steps, in order:
    every deploy is traceable to an exact commit, and a rollback is a re-deploy of
    an older tag.
 4. `gcloud run deploy --allow-unauthenticated`.
-5. Smoke test: `curl --fail <service-url>/health`.
+5. Smoke test — **two** curls, because they fail differently: `<service-url>/health`
+   proves the container booted and passed env validation, and
+   `<service-url>/review-player.html` proves the one route a YouTube page frames is
+   actually being served. A 404 on the relay is invisible to `/health` and surfaces
+   only as review cards that quietly lose their audio (DD-27, §5.4).
 
 **Why the button only appears once this is on `main`:** GitHub reads
 `workflow_dispatch` robots from the default branch. A deploy workflow sitting on
@@ -465,7 +472,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 4 | `deploy-backend.yml` | agent | done |
 | 5 | Migration directory unified, whole set committed (DW-61) | agent | done 2026-07-27 |
 | 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
-| 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | pending |
+| 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | **done 2026-07-28** — WIF pool + OIDC provider carrying the `assertion.repository` condition, the deployer and runtime service accounts, the Artifact Registry repo, the hand-created Cloud Run service, and the GitHub variables/secrets the workflow reads (`deploy-backend.yml` resolves `vars.GCP_WIF_PROVIDER` on every run). Step 8 could not have happened without it. |
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
 | 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | **done 2026-07-29/30** — the prod extension ID is registered, both sign-in paths verified against prod (Google **and** email), and the full journey walked through: capture → translate → **review a card with audio**, the one leg no harness can reach (DD-27's relay, end to end, confirmed by ear). Defects found during the pass go through the §13 batch process, not into this table. |
@@ -534,8 +541,10 @@ start taking dumps.
 - **Steps 9–10:** install the store build and run the full journey against prod:
   sign in (email + Google) → capture → translate → **review a card with audio**
   (the relay path end to end, which no snapshot test can cover) → sync across two
-  browsers. Billing is deliberately out of this pass — the build ships with no
-  payment link (§8). **Step by step, with the prod SQL to confirm each result:
+  browsers. Billing is deliberately out of this pass, but not for the reason once
+  written here: it was verified separately, on the live account, in step 11 — and
+  repeating it costs a real charge, so it is not folded into a pass that gets
+  re-walked. **Step by step, with the prod SQL to confirm each result:
   `delivery/prod-manual-check.md`.** That runbook exists because half of this pass
   needs a live inbox, a real Google account and a human ear on the review audio.
   **Capture is no longer part of that argument:** the timedtext sniffer — the

@@ -41,7 +41,7 @@ Source mockups live in `dd/` (`minimal-design-*.html`, see §3). Architectural d
 
 ### Open UX questions
 
-- **"Saved" banner vs card-fly-in animation** — the green "Saved" banner repeats the visual of the card flying into the panel shown in `mockup.html`. The banner is specified (UX-DR-08, AC-68); whether a card-fly-in animation ships alongside it is an unresolved product/visual call for Lev. (Carried over from the redesign draft, decision 1.)
+- **"Saved" banner vs card-fly-in animation** — the green "Saved" banner repeats the visual of the card flying into the panel shown in `mockup.html`. The banner is specified (UX-DR-08, AC-68); whether a card-fly-in animation ships alongside it is an unresolved product/visual call for Lev. *(Open since the redesign planning pass — the draft note that first raised it was absorbed into this document and deleted, so this line is now the only record of the question.)*
 
 ---
 

@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-07-25 | **Status:** Approved
+**Updated:** 2026-07-31 | **Status:** Approved
 
 ---
 
@@ -63,6 +63,7 @@ Tiers:
 | UN-62 | When a YouTube page opens or I move between pages, I need the extension's own on-screen parts to appear only after the page has loaded and settled — never flashing in early and then jumping or disappearing — so the plugin feels like part of the page instead of a glitch. Switching to another video must bring the extension with me promptly and only once, and even if YouTube changes how it works internally the extension must keep following me between pages rather than going dead. |
 | UN-63 | While an ad is playing, I need the extension to leave the subtitles alone — I must not be able to select or save a "phrase" from ad text, and hovering must not pause the ad — so I never capture ad wording or fight the ad. |
 | UN-64 | When I review, I need each card to play its own moment right where I am — without jumping me from video to video or reloading the page — so one session can mix cards from different videos. |
+| UN-65 | I need subtitles to be there when I open a video that has them, without me hunting for the CC button and picking a track every time — and in the language actually being spoken, not a translation. If I do turn subtitles off myself, I need them to stay off. And while the extension is still fetching them, I need it to show me that it is working on it rather than telling me this video has no subtitles when it plainly does. |
 
 ---
 
@@ -130,6 +131,8 @@ Tiers:
 
 **Rolling subtitles flow**
 
+- As a learner, when I open a video that has subtitles, they come on by themselves in the language being spoken — I do not open YouTube's CC menu or choose a track. If I switch subtitles off myself, the strip goes away with them and stays away until I switch them back on.
+- As a learner, while the extension is still fetching the subtitles for a video, I see a quiet shimmer where the strip will be — not a message telling me this video has no subtitles. That message only appears once it is actually true.
 - As a learner, I see the subtitles as a strip where the current line is sharp and earlier lines are dimmed; the current word is highlighted as it is spoken, so I can follow along.
 - As a learner, I can scroll or click back through earlier lines to re-read them, and a "back to now" control returns me to the live line.
 - As a learner, I can select a phrase directly from this subtitle strip to open the capture popup, exactly as I would from the native caption line.

@@ -48,11 +48,26 @@ if (!command.trim()) process.exit(0);
 // Compound commands are checked segment by segment; a forbidden call hidden behind && counts.
 const segments = command.split(/&&|\|\||;|\n|\|/);
 
+// Which branch a segment acts on depends on where it runs, and that is NOT this process's cwd:
+// a command almost always starts with `cd <worktree>`, and the hook is spawned in the session's
+// directory — the main worktree. Read literally, every commit made from a track worktree looked
+// like a commit on `main` and was refused. So track `cd` across the segments, and let an
+// explicit `-C` on the git call itself win over it.
+let shellCwd = '';
+const quoted = (s) => s?.replace(/^["']|["']$/g, '') ?? '';
+
 for (const segment of segments) {
+  const cd = segment.match(/^\s*cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/);
+  if (cd) { shellCwd = quoted(cd[1] ?? cd[2] ?? cd[3]); continue; }
+
+  // A segment that only PRINTS text is not running it. Without this, quoting a git command —
+  // in a test payload, a commit message, a heredoc — trips the guard on words nobody executed.
+  if (/^\s*(echo|printf|cat)\b/.test(segment)) continue;
+
   if (!/(^|\s)git(\.exe)?\s/.test(` ${segment} `)) continue;
 
   const dir = segment.match(/-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
-  const cwd = dir ? (dir[1] ?? dir[2] ?? dir[3]) : '';
+  const cwd = dir ? quoted(dir[1] ?? dir[2] ?? dir[3]) : shellCwd;
   const onMain = () => branchAt(cwd) === 'main';
 
   if (/\bworktree\s+add\b/.test(segment))
@@ -64,8 +79,14 @@ for (const segment of segments) {
   if (/\bcommit\b/.test(segment) && onMain())
     deny('committing on `main` is forbidden (DEV_RULES §3). Cut a branch — `node scripts/wt.mjs new <namespace>/<slug>` — or, to open a batch, `git checkout -b batch/<slug>` in the main worktree (§13.1).');
 
-  if (/\b(merge(?![-\w])|rebase\b|cherry-pick\b)/.test(segment) && onMain() && process.env.SAYAGAIN_MERGE_OK !== '1')
-    deny('merging into `main` needs Lev\'s acceptance first (DEV_RULES §13.9): he loads the build from the batch branch, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 prefixed.');
+  // The acknowledgement is looked for in the COMMAND TEXT, not in this process's environment.
+  // A hook is spawned by the harness, so `SAYAGAIN_MERGE_OK=1 git merge …` never reaches it —
+  // the variable belongs to a shell the hook does not run in. Read from the environment, the
+  // escape hatch was unreachable and the rule was "merging into main is impossible", which is
+  // not the rule anyone agreed to.
+  const acknowledged = /SAYAGAIN_MERGE_OK=1/.test(command) || process.env.SAYAGAIN_MERGE_OK === '1';
+  if (/\b(merge(?![-\w])|rebase\b|cherry-pick\b)/.test(segment) && onMain() && !acknowledged)
+    deny('merging into `main` needs Lev\'s acceptance first (DEV_RULES §13.9): he loads the build from the batch branch, works the manual check-list, and says go. Ask him in this session; once he has said yes, re-run with SAYAGAIN_MERGE_OK=1 written into the command itself.');
 }
 
 process.exit(0);

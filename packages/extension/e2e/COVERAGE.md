@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-07-29
+**Updated:** 2026-07-31
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -66,7 +66,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 ### Story 1.2 — capture & dismiss — `capture.spec.ts`, `dismiss.spec.ts`
 | Test | Verifies |
 |---|---|
-| capture › selecting a caption line shows a phrase card with that text | Native drag-select (triple-click) → card shows the selected phrase + Play/Save. |
+| capture › selecting a caption line shows the capture popup with that text | A native **drag**-select over the caption — deliberately not a triple-click, which flakily selects a single word headless → the capture popup shows the selected phrase + Play/Save. |
 | dismiss › Escape clears the card | `Escape` → card gone. |
 | dismiss › clicking outside the card clears it | Click on the page outside our shadow UI → card gone. |
 

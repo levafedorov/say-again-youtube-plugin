@@ -23,7 +23,13 @@ Flag if: the `Updated:` date in the file is earlier than the last git commit dat
 
 ## Check 2 — URS / SRS alignment
 
-Read `docs/target/urs.md` and `docs/target/srs.md`.
+Read the **active stage's** `urs.md` and `srs.md` — today `docs/mvp/urs.md` and
+`docs/mvp/srs.md`. The active stage is whichever stage folder does **not** contain a
+`STAGE_COMPLETE.md`; frozen folders are not audited (DOC_RULES rule 6).
+
+`docs/target/` is never audited for AC↔UN completeness. It is the living product vision,
+deliberately ahead of what is built, so an AC there with no user story is normal — the
+drift this check exists to catch happens in the stage that is actually being built.
 
 Check A — Every acceptance criterion (AC-XX) in srs.md that describes user-facing behavior should have a corresponding user story in urs.md. Flag ACs that have no visible counterpart in the user stories.
 
@@ -52,9 +58,28 @@ Also flag any temp file that references a stage (e.g. "address in MVP DD") where
 
 Read `docs/DOC_RULES.md`. Then check:
 
-- Do all stage folders contain the expected files? (`target/` needs urs.md, srs.md. `mvp/` and `release/` if they exist need urs.md, srs.md, considerations.md, dd.md.)
+- Do all stage folders contain the expected files? (`target/` needs urs.md, srs.md; `dd.md` there is optional. `mvp/` and `release/` if they exist need urs.md, srs.md, dd.md; `ux.md` only when the stage has designed UX, and `considerations.md` and `known-issues.md` are optional — DOC_RULES "Documents Per Stage".) Do not report an absent optional document as a violation.
 - Does any completed stage folder (with `STAGE_COMPLETE.md`) have files modified after the completion date?
-- Are there any `.md` files outside the defined structure (e.g. loose files in `docs/` root other than `brs.md` and `DOC_RULES.md`)?
+- Are there any `.md` files outside the defined structure? In `docs/` root exactly five are expected — `README.md`, `brs.md`, `DEV_RULES.md`, `DOC_RULES.md`, `DELIVERY.md`; anything else there is loose.
+
+---
+
+## Check 5 — One definition site per ID namespace
+
+DOC_RULES rule 11: every id namespace (UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW) is
+defined in exactly one file, and the table listing them is "ID ownership" in
+`docs/README.md`. Read that table first — it is the authority for where each namespace
+lives.
+
+- For each namespace in the table, check that the file named there is the only place its
+  ids are *defined* (a numbered row or heading that introduces the id, not a citation of
+  one). Flag a second definition site.
+- Flag any namespace that appears defined somewhere in `docs/` or `_bmad-output/` but has
+  no row in the table — the rule says adding a namespace means adding it to that table.
+- Flag any row whose named file does not exist.
+
+A citation is not a violation: `_bmad-output/` cites and never defines, and the same id
+appearing in a story file, a design doc or a test comment is exactly how it is meant to work.
 
 ---
 
@@ -74,6 +99,10 @@ Report findings grouped by check. Use this structure:
 
 **Check 4 — DOC_RULES compliance**
 - `<issue>`
+
+**Check 5 — ID definition sites**
+- `<namespace>` — defined in both `<file A>` and `<file B>`
+- `<namespace>` — defined in `<file>` but missing from the ID ownership table
 
 **Summary**
 X issues found across Y checks. List the most important ones to address first.

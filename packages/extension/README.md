@@ -1,5 +1,7 @@
 # @say-again/extension
 
+**Updated:** 2026-07-31
+
 The WXT (Manifest V3) browser extension — Vue 3 + Pinia + reka-ui, shadow-root mounted
 UI on YouTube watch pages. The background service worker owns auth tokens and all
 network calls; content scripts talk to it via messaging.
@@ -25,10 +27,34 @@ Build vars: `.env` / `.env.example`.
 
 - `src/entrypoints/` — `background`, `content/` (main UI incl. the rolling subtitle
   strip), `timedtext-sniffer.content` (MAIN-world json3 capture), `auth/`, `upgrade/`
-- `src/lib/` — `adapters`, `capture`, `keyboard`, `languages`, `messaging`, `player-ui`,
-  `profile`, `storage`, `sync`, `translation`, `upgrade`
+- `src/lib/` —
+  `adapters` (player + navigation seams),
+  `capture` (selection → phrase),
+  `cards` (account actions),
+  `keyboard` (input-focus guards),
+  `languages` (picker filtering),
+  `messaging` (content ↔ worker clients),
+  `navigation` (SPA routing, landing on a moment),
+  `player-ui` (mounting inside the player),
+  `profile` (profile refresh + polling),
+  `review` (spaced-repetition session + due queue),
+  `storage` (`chrome.storage` repositories),
+  `sync` (backend calls, outbox, merge),
+  `theme` (follows YouTube light/dark),
+  `translation` (translate + retry),
+  `upgrade` (pending upgrade intent),
+  `youtube` (mount-readiness boundary);
+  plus three loose modules — `config.ts` (build-time config, the only reader of
+  `import.meta.env`), `format-count.ts` (compact card counts), `warm-backend.ts`
+  (cold-start pre-warm)
 - `src/stores/` — Pinia stores
-- `src/components/` — Vue components (redesign surfaces)
+- `src/components/` — two folders, and only one of them ships:
+  - `redesign/` — the product's Vue surfaces (capture popup, cards panel, control-bar
+    pill, rolling subtitles, review sheet and player, settings and auth pages, …)
+  - `dev/` — `TranscriptDevOverlay.vue`, a diagnostics overlay that reports the captured
+    transcript's timing against playback. It is loaded behind `import.meta.env.DEV` only,
+    so it is dropped from a production build entirely — editing it changes nothing a user
+    ever sees.
 
 ## Tests
 

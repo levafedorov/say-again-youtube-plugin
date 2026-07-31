@@ -1,5 +1,7 @@
 # E2E harness (Playwright + loaded extension)
 
+**Updated:** 2026-07-31
+
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
 YouTube watch page — no live YouTube, so no flakiness from ads / A-B tests /
@@ -99,6 +101,12 @@ pnpm --filter @say-again/extension exec playwright install chromium
   `.mjs`, not `*.spec.ts`), so it never joins the run above. See
   [`live/README.md`](./live/README.md) — especially its list of traps, each of
   which produces a wrong result rather than an error.
+- **This suite runs in CI**, in its own `e2e` job (`.github/workflows/ci.yml`): build the
+  shared package → `playwright install chromium --with-deps` → `e2e:build`. It needs no
+  display server (the new headless mode loads the extension itself, no `xvfb`) and no
+  secrets, because everything it talks to is local. `live/` is deliberately **excluded**
+  from CI — it drives real youtube.com, spends minutes waiting out real ads, and can end
+  INCONCLUSIVE, which is not an outcome a robot can act on.
 
 **→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
 mapped to the MVP story, plus the helper/fixture reference.
@@ -110,10 +118,9 @@ mapped to the MVP story, plus the helper/fixture reference.
   **steady-state SyncEngine** offline-outbox upload / cloud hydrate (also
   alarm-driven, so not observable in an e2e window) — both unit-tested instead.
   (Token refresh on 401, cloud settings sync, and upgrade/portal tabs are already
-  covered — `refresh.spec.ts`, `signed-in.spec.ts`, `billing.spec.ts`.)
+  covered — `refresh.spec.ts`, `settings-window.spec.ts`, `billing.spec.ts`.)
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —
   their failure means YouTube changed its markup, not that the build broke.
-- Wire `e2e:build` into CI (Linux: wrap in `xvfb-run`).
 
 Coverage now spans Epics 1–12 client flows. Epics 1–7: capture/replay/hover,
 translation, the auth page, signed-in account + cloud settings, token refresh, cloud
@@ -126,11 +133,3 @@ ad quiescence; **Epic 11** — genuine in-page SPA navigation (driven through Yo
 own `yt-navigate-finish` event, plus the URL watchdog fallback); **Epic 12** — the
 spaced-repetition review session, rating sync with last-write-wins, and the review
 card's own player over the relay. See `COVERAGE.md` for the full per-spec map.
-
-## Known issue found here — RESOLVED (Story 6.1)
-
-`save.spec.ts` used to carry one `test.fixme` — the "Saved." confirmation banner
-never painted (KI-1 in `docs/mvp/known-issues.md`). Story 6.1 replaced it with
-the PlayerBanner 'saved' notice ("Saved!"), driven by a `bannerSaved` flag that
-lives outside the clearSelection reset that used to swallow it; the test is now a
-passing regression check.

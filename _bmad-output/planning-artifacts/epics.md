@@ -32,9 +32,18 @@ This document provides the complete epic and story breakdown for Say Again Youtu
 
 Per DEV_RULES §2, this document **defines no requirements — it cites them**. Definition sites:
 
+> The ranges below are a convenience, not an authority: the definition site is. They move
+> every time an epic adds ids, and this block has gone stale three separate ways already —
+> `FR1–FR30`, `NFR1–NFR19` and `A-01…A-18` all outlived their registers while the per-epic
+> bullets below cited the newer ids quite happily, so the document contradicted itself.
+> **Re-read the ceilings out of the definition sites when adding ids, and check the whole
+> block rather than the one line you came for** — three of these are parallel claims, and
+> the failure mode is repairing one and leaving its neighbours. Last checked against the
+> registers 2026-07-31.
+
 - **FR1–FR40** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
-- **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
-- **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
+- **NFR1–NFR20** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
+- **A-01…A-21** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
 - **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-22** (redesign) — `docs/mvp/ux.md`.
 - **UN-xx** (user needs) — `docs/mvp/urs.md`.

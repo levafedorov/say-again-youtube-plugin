@@ -361,7 +361,13 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
 > target to run. They remain the only two that remove the cold path rather than
 > hide it.
 > The numbers, the rejected alternatives and the two shipped halves (DW-67, DW-68)
-> are in the deferred-work register under **DW-62**, resolved.
+> are in the deferred-work register under **DW-62**, resolved. **Closed for the
+> common case, not for every case:** because that shared latch never expires, a tab
+> left sitting after the strip has already claimed the origin gets no review
+> warm-up at all, and that card pays the whole 3409 ms in silence. The trade is
+> right where it applies — what was missing is that the residual was written down
+> nowhere, which is why it is now **DW-74**, open, in the same register. Option (c)
+> above is what closes it and the rest of the family in one move.
 
 ### 5.5 Prod DB migrations — automated in the deploy button
 

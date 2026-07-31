@@ -178,7 +178,7 @@ altitude, once**. Classify by what the change actually invalidates:
 | We deliberately accept a lesser solution | A `T-xx` trade-off in `considerations.md` — forward-looking, never a description of old behavior | agent proposes, Lev approves |
 | Work is discovered mid-story that is out of its fence | A **new story** (if needed now) or a **`DW-xx`** deferred item (if not). **Never grown into the current story.** | agent |
 | A review finds a real problem we won't fix now | `DW-xx` in `deferred-work.md` | agent |
-| A known bug ships | `KI-xx` in `known-issues.md` | agent |
+| A known bug ships | `KI-xx` in `known-issues.md` — **unless it is already a `DW-xx`**, in which case it keeps that id and `known-issues.md` names it instead of copying it. One defect in two registers is what rule 11 forbids, and the copy is the one that goes stale | agent |
 | The plan itself no longer makes sense | `correct-course` → a dated sprint-change-proposal | Lev |
 
 **The three rules that matter most:**

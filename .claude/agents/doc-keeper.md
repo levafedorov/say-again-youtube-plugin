@@ -10,9 +10,13 @@ rules), `docs/DEV_RULES.md` §7 (where changes land) and §13 (batch delivery �
 the two journals in §13.12, which are documentation too).
 
 Checks you run (report each with file:line evidence):
-1. Every cited id (UN/CON/FR/NFR/A/AC/DD/UX-DR/T/KI/DW) resolves at its single
-   definition site; no namespace is defined twice.
-2. `Updated:` fields are not older than the file's last substantive git change.
+1. Every cited id (UN/CON/FR/NFR/A/AC/DD/UX-DR/T/KI/DW/P) resolves at its single
+   definition site; no namespace is defined twice. `P1`–`P6` are the rollout
+   prerequisites in `DELIVERY.md` §7 — the one namespace a rulebook owns, and the one
+   cited from code comments as well as docs.
+2. `Updated:` fields are not older than the file's last substantive git change — across
+   the whole scope DOC_RULES rule 1 names, which reaches outside `docs/`, not just the
+   stage documents.
 3. URS↔SRS sync (rule 10): user-facing changes present in both.
 4. `node scripts/sprint-index.mjs --check` passes.
 5. Design docs vs reality: statements in `dd.md` that code or T-rows contradict —

@@ -10,14 +10,36 @@ Run the following checks in order. For each issue found, record it with a file r
 
 ## Check 1 — Updated dates
 
-Read every `.md` file in `docs/` recursively. For each file that has an `**Updated:**` field in its header, check whether the date is older than 14 days from today. Flag any file where the date looks stale relative to recent git activity on that file.
+**Take the file list from DOC_RULES rule 1** — by rule number, not line number. Rule 1 states
+its own scope explicitly, in two lists: where the `Updated:` header is required, and where it
+is deliberately absent (generated files, story files, `decision-log.md`, `batch-journal.md`,
+the vendored `_bmad/`). Read both and audit the first.
 
-To check when a file was last changed in git, run:
-```
-git log -1 --format="%ai" -- <file>
-```
+Do not assume the scope is `docs/`. It reaches well outside it — the repo-root entry points,
+the registers under `_bmad-output/implementation-artifacts/`, `prod-reports/README.md`, and
+the maintained documents that sit beside the code (which include one that is not a README).
+Rule 1 says in as many words that reading it as "every file in `docs/`" is the mistake that
+let those headers go missing for months, and a check scoped to `docs/` reproduces exactly
+that blind spot. Enumerate from the rule, not from this paragraph.
 
-Flag if: the `Updated:` date in the file is earlier than the last git commit date for that file. This means the field was not updated when the file was changed.
+Match the header **with or without bold markers** — both `**Updated:** <date>` and
+`Updated: <date>` are in use, and a bold-only pattern silently skips real documents,
+`docs/DEV_RULES.md` and `docs/README.md` among them.
+
+For each file in scope:
+
+- **No header at all**, where rule 1 requires one → flag. This is the one check that catches
+  a document that was never brought under the rule.
+- **A header that lags the file's last substantive commit** → flag. Compare against:
+  ```
+  git log -1 --format="%ai" -- <file>
+  ```
+  The `Updated:` date being earlier than that commit means the field was not moved in the
+  same commit as the content, which is precisely what rule 1 forbids.
+
+Ignore commits that touched nothing but whitespace or the header itself. And do not flag a
+file merely for being old: a document nobody has needed to change is not stale, and rule 1
+is about the date lagging the *content*, not about the calendar.
 
 ---
 
@@ -66,63 +88,68 @@ Read `docs/DOC_RULES.md`. Then check:
 
 ## Check 5 — One definition site per ID namespace
 
-**DOC_RULES rule 11** applies to exactly these twelve namespaces — the same list the rule
-itself gives. Read it from `docs/DOC_RULES.md` by **rule number, not line number**; other
-tracks edit that file and a line reference goes stale silently:
+**DOC_RULES rule 11** names the namespaces it applies to. Read the list from
+`docs/DOC_RULES.md` by **rule number, not line number** — other tracks edit that file and a
+line reference goes stale silently. At the time of writing it reads:
 
 > UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW, P
 
-That list is the **scope** of this check. **Where** each of the twelve is defined comes from
-the "ID ownership" table in `docs/README.md`, not from this skill — read the table and use
-what it says, so this file never has to be re-edited when a home moves.
+Use the rule's list, not this copy, and do not count it — the copy is here to show the shape,
+and it has already been short by one once. That list is the **scope** of this check. **Where**
+each namespace is defined comes from the "ID ownership" table in `docs/README.md`, not from
+this skill — read the table and use what it says, so this file never has to be re-edited when
+a home moves.
 
-The table also carries two rows that are **not** single-site namespaces by construction and
-are out of scope here:
-
-- `Story N.M` — "defined in `epics.md`", but every story file is headed `# Story 1.1: …`,
-  which is a definition by any reading. There are 54 of them. This is by design; do not
-  report it.
-- `AC <story>.<n>` — deliberately defined once per story file. Its "Defined in" cell is a
-  description ("that story's file"), not a path.
+**Read the three notes printed underneath that table as well** — "two of these rows are not
+single-site namespaces", "writing a story-local acceptance criterion", and "a superset is not
+a copy". They are normative for this check, they sit next to the data they qualify, and they
+are maintained by whoever changes the table. Do not re-derive them from anywhere else; in
+particular the third one is what stops an auditor comparing `mvp/` and `target/` id numbers,
+which is not a thing the documents promise (see below).
 
 Then:
 
-- For each of the twelve, check that the file(s) the table names are the only places those
+- For each namespace in scope, check that the file(s) the table names are the only places those
   ids are *defined* (a numbered row or heading that introduces the id, not a citation of
   one). Flag a definition outside them — **but read the next section first**: three rows
   name more than one lawful site.
 - Flag any namespace that appears defined somewhere but has no row in the table — the rule
-  says adding a namespace means adding it to that table. This is what catches a *thirteenth*
-  namespace without this list having to be updated first. The two bullets cannot both fire
+  says adding a namespace means adding it to that table. This is what catches a *new*
+  namespace without the list above having to be updated first. The two bullets cannot both fire
   on one namespace: this one applies only when there is no row, the one above only when
   there is.
 - Flag any row whose "Defined in" cell is a **path** and the file does not exist. Skip the
   rows whose cell is prose, and read a cell like `mvp/srs.md §§5–8` or `DELIVERY.md §7` as
   the path with the section tail dropped.
 
-### The three rows with more than one lawful site
+### Rows with more than one lawful site
 
-These are the rule, not violations. Reporting them is a false alarm every run, and a check
-that cries wolf is one people learn to skip.
+Three rows name more than one. Reporting them is a false alarm every run, and a check that
+cries wolf is one people learn to skip. **Take the sites from the table's own cells** — the
+`UN` and `AC` rows each name their `target/` superset, and the `CON` row names both halves of
+its by-kind split *and* their supersets, which is four. What to flag is a site the row does
+not name: a third for `UN` or `AC`, a fifth for `CON`. Also flag the *same* `CON` defined in
+both halves of one stage, which the split forbids.
 
-| Row | Lawful sites | What a violation would actually be |
-|---|---|---|
-| UN-xx | `docs/mvp/urs.md`, plus `docs/target/urs.md` — the **vision superset** | a UN defined in a *third* file |
-| AC-xx | `docs/mvp/srs.md`, plus `docs/target/srs.md` — the vision superset | an AC defined in a *third* file |
-| CON-xx | **four**: split by kind — user-facing in `urs.md`, system in `srs.md` — across both the active stage and the vision, i.e. `docs/mvp/urs.md`, `docs/mvp/srs.md`, `docs/target/urs.md`, `docs/target/srs.md`. The table writes the filenames bare because the split is by kind, not by stage | a **fifth** site, or the *same* CON defined in both halves of one stage (e.g. in `mvp/urs.md` and `mvp/srs.md` at once) |
+An id that exists **only** in the vision is not a gap.
 
-A CON that exists **only** in the vision is fine and is not a gap — `CON-09` (post-cancellation
-archival) is defined at `docs/target/urs.md:162` and nowhere on the MVP side, because that
-behaviour is not in the MVP.
+**Never compare id numbers between a stage and the vision, in either direction, and do not
+infer anything from an id being absent on one side.** The table's "a superset is not a copy"
+note is the authority. Two things make this easy to get wrong:
 
-**Do not compare id numbers between a stage and the vision.** The `prototype/ ⊂ mvp/ ⊂
-release/ ⊂ target/` relation in DOC_RULES' "Stage Roles" section is about *functionality*,
-not numbering, and the two documents share no numbering scheme: the vision covers the card
-limit and the subscription lifecycle as AC-15 and AC-22–24 while the MVP expresses the same
-ground as AC-51 and AC-53, and many MVP criteria are implementation mechanics that belong in
-no vision at all (AC-71 where a hover label sits, AC-82 how a count renders as `1.2k`, AC-90
-YouTube's router). `target/srs.md` currently stops at AC-48. An id-for-id sweep therefore
-reports most of the MVP as missing, which is noise, not a finding.
+- The two documents' relationship **changes partway down the range**. The vision numbers
+  independently at first, then deliberately reuses the stage's ids further down, and carries
+  a few of its own beyond the stage's last. Any rule inferred from one part of the range is
+  false in the other.
+- **Absence proves nothing on its own.** A vision id with no stage counterpart is usually a
+  feature the stage deferred *whole* — not ambition, just not built yet. The genuinely
+  "target-only" ones are the opposite shape: they sharpen a feature the stage really did
+  ship. A check that reads "absent from the stage ⇒ must be tagged target-only" is wrong for
+  every deferred feature, which is most of them. `docs/target/srs.md` states this
+  distinction in its own words, immediately under its second table — read it there.
+
+**Read the documents; never carry a remembered ceiling, cut-off or count.** All three move.
+This check has already shipped a wrong ceiling once, and the rule above is the reason.
 
 A citation is not a violation either: `_bmad-output/` cites and never defines, and the same
 id appearing in a story file, a design doc or a test comment is exactly how it is meant to
@@ -140,7 +167,7 @@ if you sweep for them the way you sweep for the rest.
 - **It is the only namespace cited from outside `docs/` at all** — from code comments:
   `packages/extension/wxt.config.ts` (`prereq P1`), `packages/backend/src/app.ts`
   (`prereq P4`), `.github/workflows/deploy-backend.yml` (`prereq P3`). A code comment is a
-  citation. Reading one as a definition is the same mistake as reading the 54 story-file
+  citation. Reading one as a definition is the same mistake as reading the story-file
   headings as definitions of `Story N.M`.
 - **`P1` has homonyms in the codebase that are not this namespace.**
   `packages/backend/src/providers/cards-repository.ts` says `(P1 — ownership safety)` and
@@ -160,6 +187,7 @@ Report findings grouped by check. Use this structure:
 
 **Check 1 — Updated dates**
 - `<file>` — Updated field says X, last git commit was Y
+- `<file>` — no `Updated:` header, and rule 1 requires one here
 
 **Check 2 — URS / SRS alignment**
 - AC-XX in srs.md — no corresponding user story found

@@ -90,6 +90,34 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `docs/rulebooks` | 2026-07-31 — 21 audited findings | — | — |
+| `docs/mvp-spec` | 2026-07-31 — 15 audited findings | — | — |
+| `docs/temp-target` | 2026-07-31 — 16 audited findings | — | — |
+| `docs/bmad-record` | 2026-07-31 — 24 audited findings | — | — |
+| `docs/code-adjacent` | 2026-07-31 — 16 audited findings | — | — |
+
+**Audit before fan-out.** Every track's work list came from a read-only audit of its own surface,
+run before the track branch existed and verified against the code, the workflows, the scripts and
+git — not from reading the documents alone. 92 findings total. The audits also cleared large
+parts of the corpus explicitly, which is worth as much as the findings: ID reference integrity
+across the whole MVP spec set is clean (no dangling citations, no namespace defined twice),
+`sprint-index --check` is green, all 36 e2e spec files are correctly mapped in `COVERAGE.md`,
+the store listing's permission table matches the real manifest exactly, and `docs/prototype/`
+is correctly frozen and correctly cited.
+
+**Batch-branch work, held until the tracks land.** Three edits belong to the shared surface and
+are mine (§13.2 duty 3). They wait until the tracks have merged in, so the same file is never
+edited on two branches at once:
+1. `docs/README.md` ID-ownership table — add the `P-xx` row (`DELIVERY.md` §7's rollout
+   prerequisites are a real namespace, cited from two code comments, and the table does not
+   list it).
+2. `docs/README.md` map table — the `delivery/` row calls it "diagrams" when it also holds the
+   256-line prod runbook, so the one document that says where things live cannot lead a reader
+   to the prod check-list.
+3. `docs/README.md` ID-ownership table — the `AC-xx` vs `AC <story>.<n>` rows need a notation
+   rule. Story files write `(AC 4)`, the debt register writes `AC-4`, and `srs.md` defines a
+   real unrelated `AC-04`: two different requirements distinguished by a hyphen. DW-18 records
+   the collision and its own title is written in the ambiguous form.
 
 ## Questions for Lev (§13.7)
 
@@ -97,6 +125,12 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **The Chrome Web Store listing is being corrected, and the final copy is Lev's.** Three claims in the public description are wrong, one of them reproducible by a reviewer: step 2 of "How it works" says "Click any line" to get a translation, but clicking a strip line seeks the video — capture is a drag-selection. The strip and per-word karaoke are also promised on "any" video when both have documented holes (no strip on non-json3 tracks; per-word timing only on auto-generated captions). And the data-disclosure section justifies its answers with "this build ships with billing disabled", which `1.0.1` did not. | Corrected all three to what is true, keeping the sell. The wording is quoted in full at the checkpoint so Lev can rewrite it without opening the file — the answers to the store's data questions did not change, only the reasons a reviewer checks them against. |
+| **`known-issues.md` is empty while four user-visible defects are live in the published `1.0.1`** (DW-49 sign-out race leaking one account's cards into another; DW-50 non-atomic card limit; DW-51 a card saved during hydration vanishing for up to a minute; DW-52 no in-flight latch on translation retry, double-calling the paid vendor). `DEV_RULES.md` §7 says a bug that *ships* becomes a `KI-xx`. Two registers or one? | Took: leave `known-issues.md` without duplicating the rows, and add one line naming those four DW ids as what is currently broken in `1.0.1`. Reason: two registers describing one bug is exactly what the project's one-definition-site principle forbids, and a KI that only points at a DW adds a hop without adding a fact. |
+| **Rule 1 (`Updated:` on every document) is violated four times or its scope was never stated.** Root `README.md`, `project-context.md`, `CLAUDE.md`, `deferred-work.md`, `decision-log.md`, `epics.md` and four package READMEs have no date; everything in `docs/` does. The two stalest documents found in this whole review are exactly the two with no date to make staleness visible. | Took: state the scope explicitly in the rule (all of `docs/`, the registers in `_bmad-output/`, `prod-reports/README.md`, the repo-root entry points and the package READMEs) **and** add the missing headers in the same pass, rather than narrowing the rule to `docs/` only. The other way leaves the files that most need a freshness signal without one. |
+| **`docs/target/` has stopped being a superset of the MVP.** It defines user needs up to UN-25 while the MVP defines UN-50…UN-64; fifteen shipped features — including the rolling subtitle strip the store listing leads with — exist in no vision document. Filling that in means writing product ambition, which is Lev's territory, not a technical decision. | Took: add the fifteen needs and matching requirements, **keeping the MVP's own UN numbers** (the namespace is shared; renumbering would break every citation), and where the vision should want more than the MVP shipped, write the ambition in the vision's own words. Flagged for Lev to read as product direction rather than as a correction. |
+| **DW-47 (Stripe webhook hardening) can only be answered by Lev.** The rollout's step 11 is verified with a real charge, which implies the endpoint is configured — but whether it subscribes to *only* the four needed event types, and whether the optional IP filter was applied, is dashboard state no agent can read. | Left open with the reason recorded, rather than guessed either way. Lev opens the Stripe endpoint page and says which event types are subscribed; if it is the four, the entry moves to Resolved with the rest of the Stripe work. |
+| **DW-48 says a settings-panel toggle re-issues a paid translate call; the code no longer supports that.** The only automatic translate call is inside a watcher with an explicit single source, which a panel toggle cannot re-run. Confirming it costs Lev 30 seconds and needs a running browser. | Took: turned the entry into a confirmation step rather than leaving it asserting a cost leak the code contradicts — capture a phrase, open and close the settings window five times with the network panel filtered to `/translate`, expect one request rather than six. It is in the manual check-list. |
 | The project's own specialist agents in `.claude/agents/` (`doc-keeper`, `story-dev`, `test-author`, `story-reviewer`, `architect`, `e2e-author`) are **not registered as usable subagent types** in this session — spawning `doc-keeper` failed with "agent type not found". So §13.6's stage separation currently rests on the orchestrator pasting each role's brief by hand, not on the harness. Does Lev want this fixed (it is a frontmatter/registration problem, not a docs problem)? | Ran the audit on the generic agent with the `doc-keeper` brief inlined verbatim, so the roles were honoured in content even though the harness did not enforce them. Track 5 was told to diagnose *why* registration fails and report it. |
 
 ## Deferred (§13.8)
@@ -105,3 +139,7 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| **21 branches already merged into `main` still exist**, including `docs/cicd-plan` and several `story/*` and pre-reconstruction `review/*` and `worktree-*` names. `DEV_RULES.md` §3 says a merged branch that still exists is an error, not history — so the rule is currently on paper only. | Not documentation. Deleting branches is repo state, and §13.10 forbids growing the batch with discovery. It is a `chore/` sweep of its own; recorded here so it is not lost. Nothing in this batch depends on it — the doc fix that mentions `docs/cicd-plan` stands on its own. |
+| **`.claude/agents/*.md` missing `name:` is being fixed, but nothing will stop it recurring.** The failure is completely silent: the file exists, looks right, and simply never registers. It survived since 2026-07-23 for exactly that reason. | The guard itself — a check in `scripts/` or a §12.1 row that fails when a file in `.claude/agents/` has no `name:` — is code, not documentation, and belongs to whatever batch does the branch sweep. The fix that makes the six agents work again **is** in this batch; only the mechanical guard against a repeat is deferred. |
+| **`deferred-work.md`'s ~67 open entries have drifting line-number citations.** Five verifiably wrong ones are being fixed because they are being touched anyway; the rest are not being swept. | A full sweep of 67 entries is a batch of its own and would swamp this one (§13.10: a batch does not grow). The convention that ends the problem — cite a symbol name rather than a line number where the file is volatile — is being adopted for every entry this batch touches, so the register improves as it is worked rather than in one pass nobody reviews. |
+| **The heaviest open debt is untouched: DW-49, DW-50, DW-52.** A sign-out during an in-flight sync can resurrect one account's cards and later upload them into a different account; the server-side 100-card limit is not atomic; the translation retry pass has no in-flight latch and double-calls the paid vendor. | All three are code, and Lev commissioned a documentation review. They are **not** silently deferred: this batch makes them *visible* for the first time by naming them in `known-issues.md` as what is broken in the published `1.0.1`, which is the honest documentation answer. Fixing them is the obvious next batch, and DW-49 should lead it. |

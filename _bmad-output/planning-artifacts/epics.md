@@ -22,6 +22,8 @@ redesignInputDocuments:
 
 # Say Again Youtube Plugin - Epic Breakdown
 
+**Updated:** 2026-07-31
+
 ## Overview
 
 This document provides the complete epic and story breakdown for Say Again Youtube Plugin, decomposing the requirements from the URS, SRS, and Design Document into implementable stories.
@@ -30,7 +32,7 @@ This document provides the complete epic and story breakdown for Say Again Youtu
 
 Per DEV_RULES §2, this document **defines no requirements — it cites them**. Definition sites:
 
-- **FR1–FR30** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
+- **FR1–FR40** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
 - **NFR1–NFR19** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
 - **A-01…A-18** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
@@ -71,12 +73,24 @@ FR27: Epic 1 (hover-to-pause, local) + Epic 2 (native language picker + settings
 FR28: Epic 2 — first-run prompt: pick the translation language before the first translation
 FR29: Epic 8 — deck replay reopens the capture popup as a prefilled card replica (same and cross video, no translate call)
 FR30: Epic 8 — in-card per-word karaoke during capture-popup fragment replay/loop
+FR31: Epic 10 — gate the UI mount on a per-surface YouTube-settled signal (readyState fallback + 5 s backstop); a settled surface survives same-surface SPA remounts; the no-player notice waits for a settle grace
+FR32: Epic 10 — suppress all subtitle interaction while an ad plays (no selection, no hover-hold, same-video card replay defers) without closing an already-open capture popup
+FR33: Epic 11 — route in-page navigation from the platform's own "navigation finished" announcement, behind a navigation-source seam, with a permanently-armed URL watchdog (~3 s) as the fallback
+FR34: Epic 11 — cross-video deck replay from a watch page is an in-page navigation via the platform's own router; falls back to a full page load when the router refuses or there is no player (the dashboard deck)
+FR35: Epic 12 — every card carries SRS state (due, interval, easiness, repetitions, last-rating time) in the shared card contract; existing cards migrate with defaults and become due immediately; SM-2 behind a swappable scheduler
+FR36: Epic 12 — the due queue is every card due at or before now, oldest-due first (ties: oldest save first), computed locally; a new save is due immediately; a delete destroys its SRS state
+FR37: Epic 12 — the review session launches from the cards-panel header: start screen (due count + session-size stepper) or "all caught up", progress, abort, and a closing summary of total + rating distribution
+FR38: Epic 12 — the review card plays the moment on open; before reveal only media + progress + "Show answer", after reveal phrase + translation + "video · timestamp" + four interval-labelled ratings; degrades to phrase text only
+FR39: Epic 12 — the review card owns an embedded YouTube player via the backend-served relay page inside our shadow host: loads, seeks, plays once then pauses, offers Play again and Loop, pauses the host page's player, and needs no navigation between cards
+FR40: Epic 12 — a rating writes locally first and queues a `review` outbox op to `POST /cards/:id/review`; the backend applies it only if its timestamp is newer, and hydration merges SRS state by the same rule instead of overwriting
 
 ---
 
 ## Redesign Requirements Inventory (Epics 5–7)
 
-Epics 1–4 (all done) delivered the functional MVP behind the **pre-redesign** UI: a docked right-column sidebar, a dark phrase-card overlay, and a toolbar popup (later removed in Story 3.6). The 2026-07 **minimalist redesign** re-skins those surfaces onto real YouTube and adds the rolling-subtitle feature. The redesign components and the subtitle mechanics were prototyped and validated on two exploratory branches (`redesign-ui-visual`, `spike/rolling-subtitles`) but are **not yet wired into the real content-script app**; Epics 5–7 implement that integration.
+> **Historical — the redesign shipped.** Epics 5–7 are all `done`, both exploratory branches were merged and deleted in the 2026-07-23 reconstruction, and the redesigned surfaces are what users install: they are in `1.0.1` on the Chrome Web Store. This section is kept, in the past tense, because it is the only place that records **what the redesign was scoped to change and what it deliberately did not** — and the "no backend, no data-model, no storage/sync/auth/subscription change" fence below is still the reason those areas can be reasoned about without re-reading three epics.
+
+Epics 1–4 (all done) delivered the functional MVP behind the **pre-redesign** UI: a docked right-column sidebar, a dark phrase-card overlay, and a toolbar popup (removed in Story 3.6; the sidebar itself was deleted 2026-07-22 under T-56). The 2026-07 **minimalist redesign** re-skinned those surfaces onto real YouTube and added the rolling-subtitle feature. The redesign components and the subtitle mechanics were first prototyped and validated on two exploratory branches (`redesign-ui-visual`, `spike/rolling-subtitles`); Epics 5–7 wired that work into the real content-script app, which is where it lives today.
 
 The redesign introduces **no new backend or data-model requirements** — DD-14 (slide-in cards panel) and DD-16 (rolling strip) are rendering / entry-point / capture-surface changes only; the cards/profile/translation APIs, the storage schema, sync/merge, auth, and subscription logic are all unchanged from Epics 1–4.
 
@@ -934,10 +948,12 @@ As a language learner,
 I want to manage or cancel my subscription directly from the extension without contacting support,
 So that I am fully in control of my billing.
 
+> **Account-surface note (corrected twice — read this before editing the ACs below).** This story was originally written against the toolbar **popup**, which Story 3.6 removed; the ACs were rewritten for the **sidebar**. The sidebar was then itself deleted on 2026-07-22 under T-56. The account surface that actually ships is the **cards-panel account menu** — the avatar menu in the slide-in panel's **header** (`packages/extension/src/components/redesign/CardsPanel.vue:105-115`; the avatar is at `:87` and its dropdown at `:89`, inside the header block — not the footer, which starts at `:204` and holds the card count and the Go-Pro button). The ACs below name that surface. If it moves again, correct them here rather than adding a third layer of "formerly known as". **The correction was made for Story 4.3 only, and the rest of this file is deliberately left alone:** every other `sidebar` here — Story 4.2's "upgrade to a paid subscription from the sidebar" a few lines above, and some forty more across Epics 1–4 — names that same deleted surface. Those stories are **records of what was built and reviewed at the time**, not descriptions of what ships today, and rewriting them would falsify the record rather than repair it. Story 4.3 is corrected because it was written against the wrong surface *twice* and its ACs would otherwise point an implementer at a component that no longer exists; the others are simply old — and now say so, instead of looking like an oversight in a maintained file.
+
 **Acceptance Criteria:**
 
-**Given** the sidebar account dropdown is open and the user has `subscription_status = "active"`,
-**Then** a "Manage subscription" item is shown in the dropdown (replacing the disabled "Go Pro" stub from Story 3.6); no popup exists — the sidebar is the sole account surface.
+**Given** the cards-panel account menu is open and the user has `subscription_status = "active"`,
+**Then** a "Manage subscription" item is shown in the menu (replacing the disabled "Go Pro" stub from Story 3.6).
 
 **Given** I click "Manage subscription",
 **When** `POST /billing/portal` is called,
@@ -952,7 +968,7 @@ So that I am fully in control of my billing.
 
 **Given** `subscription_status` reverts to `"canceled"` and the extension next calls `GET /profile`,
 **When** the Auth store is refreshed,
-**Then** the free tier is reflected, the 100-card limit is re-applied, and the "Manage subscription" item is replaced by Upgrade in the sidebar account dropdown.
+**Then** the free tier is reflected, the 100-card limit is re-applied, and the "Manage subscription" item is replaced by Upgrade in the cards-panel account menu.
 
 **Given** an account that had more than 100 cards while subscribed is downgraded to the free tier,
 **Then** all existing cards remain fully viewable and replayable; new save attempts are blocked with the limit-reached notice once the card count exceeds 100.

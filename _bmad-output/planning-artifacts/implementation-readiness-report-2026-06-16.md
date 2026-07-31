@@ -9,6 +9,8 @@ inputDocuments:
 
 # Implementation Readiness Assessment Report
 
+> **Historical — a snapshot of 2026-06-16, kept as a record.** It assessed the plan as it stood that day: **4 epics, 21 stories, 28 FRs**. The project today runs to 12 epics, 54 stories and 40 FRs, so every count, list and coverage table below describes a plan that has since grown — read it as history, never as the current state (`epics.md` and `docs/mvp/srs.md` §7 are that). The gate it existed to guard was **passed**, every epic it assessed has since shipped, and **nothing in it is outstanding**. It is kept rather than deleted because it is still cited: Story 1.1 references its MC-02 finding (`_bmad-output/implementation-artifacts/1-1-project-foundation-and-extension-skeleton.md:321`), and deleting a document a story file points at turns that citation into a dead end.
+
 **Date:** 2026-06-16
 **Project:** Say Again Youtube Plugin
 **Scope:** 4 Epics, 21 Stories, 28 FRs, 18 NFRs

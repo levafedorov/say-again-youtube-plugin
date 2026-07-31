@@ -96,6 +96,17 @@ Who holds what, and what came back. A returned item names the track it went home
 | `docs/bmad-record` | 2026-07-31 — 24 audited findings | — | — |
 | `docs/code-adjacent` | 2026-07-31 — 16 audited findings | — | — |
 
+**One track refused an instruction from this journal, and was right to.** The brief for
+`docs/temp-target` said to add acceptance criteria to `docs/target/srs.md` "continuing from
+AC-48". The track checked `docs/README.md` first, found that the `AC-xx` namespace is **shared**
+between `mvp/srs.md` and `target/srs.md` exactly as `UN-xx` is, and that the MVP already defines
+AC-49 through AC-96 — so continuing from 48 would have minted a target AC-50 colliding with an
+MVP AC-50 about something else. That is rule 11 broken and every citation with it: the precise
+failure the same brief warned it about for UN and that I failed to carry over to AC. It reused
+the MVP's ids for shared criteria, written in the vision's words, and minted only AC-97 and
+AC-98 for the two genuinely target-only ones. Recorded because an orchestrator instruction that
+turns out wrong is worth more visible than a track that quietly worked around it.
+
 **Audit before fan-out.** Every track's work list came from a read-only audit of its own surface,
 run before the track branch existed and verified against the code, the workflows, the scripts and
 git — not from reading the documents alone. 92 findings total. The audits also cleared large

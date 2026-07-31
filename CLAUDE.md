@@ -1,5 +1,7 @@
 # Say Again YouTube Plugin — Claude Instructions
 
+**Updated:** 2026-07-31
+
 ## Карта проекта — где что лежит (читать первым)
 
 Ствол — `main`. Правила процесса — `docs/DEV_RULES.md` (как планируется, ветвится,

@@ -17,8 +17,10 @@ persistent_facts = [
   wt.mjs picks that base up by itself. Cutting from `main` instead would hand Lev
   a review build assembled from commits that are not the ones that later land.
   The story file is committed on THIS branch, never directly on `main`.
-  (Actual `git commit`/`git push` still happen only when the user explicitly
-  asks — branching itself is automatic.)
+  Committing on the branch is part of the process and is not something to ask
+  about; what needs Lev's explicit word is the MERGE into `main`
+  (DEV_RULES section 13.9), which the git guard refuses without
+  SAYAGAIN_MERGE_OK=1 written into the command itself.
   """,
   """
   Status contract (DEV_RULES section 6): the story file's own `Status:` line is

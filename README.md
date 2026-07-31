@@ -1,5 +1,7 @@
 # SayAgain
 
+**Updated:** 2026-07-31
+
 Browser extension for language learners. On a YouTube video, select a phrase from
 the subtitles → replay or loop it → save it as a card. Cards are stored locally and,
 once you sign in, synced to the cloud so they follow you across devices. Each card
@@ -100,9 +102,26 @@ hydrate); signing out clears the local card cache for privacy on shared browsers
 pnpm --filter @say-again/backend test               # backend unit tests (Vitest)
 pnpm --filter @say-again/extension test             # extension unit tests (Vitest)
 pnpm --filter @say-again/extension e2e:build        # build + run the Playwright e2e suite
+pnpm --filter @say-again/extension e2e:live         # the same extension against real youtube.com
 ```
 
 The e2e suite drives the **built** extension in a real Chromium against local YouTube
 snapshots and a fake backend — fully isolated from a running dev backend (fake backend on
 `:3100`, its build in `.output/chrome-mv3-e2e`). See `packages/extension/e2e/README.md`
 and `packages/extension/e2e/COVERAGE.md`.
+
+`e2e:live` is the opposite half — the **production** build (`pnpm --filter
+@say-again/extension build` first, not the `--mode e2e` one) against the real youtube.com, by
+hand and never in CI. Read `packages/extension/e2e/live/README.md` before running it.
+
+## Release build
+
+```bash
+pnpm release:extension                              # the zip uploaded to the Chrome Web Store
+```
+
+The only sanctioned way to build for the store. It holds the production backend URL and Stripe
+payment link as constants, refuses to build if either is missing, and re-reads the finished
+bundle to prove the origin reached `host_permissions` and the payment link reached the JS — a
+hand-built bundle silently loses them and every Upgrade button answers "temporarily
+unavailable". See `docs/DELIVERY.md` §6.2.

@@ -69,7 +69,7 @@ intent (Lev)
   - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
   - `fix/<slug>` — one defect too small to be a story: a `KI-xx`, a `prod-reports/`
     finding, a regression. Same contract as a story branch (§5) minus the story file;
-    its acceptance criteria are written at intake instead (§13.2).
+    its acceptance criteria are written at intake instead (§13.4).
   - `spike/<slug>` — throwaway (§8). Messy commits are fine.
   - `docs/<slug>` — documentation-only work.
   - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
@@ -235,8 +235,9 @@ A spike buys information, not code.
   backend; **`extension-build`** — the prod-mode store zip, as a canary for prod-build breakage.
   `DELIVERY.md` §4 describes all three in full.
 - **Deliberately outside the gate**, so nobody reads green as complete:
-  - **linting** — there is no linter configured anywhere in this repo, by decision
-    (`DELIVERY.md` §4); "lint is part of the gate" was a wish, and this line replaces it.
+  - **linting** — there is no linter configured anywhere in this repo. It is deferred on
+    purpose, not forgotten (`DELIVERY.md` §4, and its deferred backlog in §8); "lint is part
+    of the gate" was a wish, and this line replaces it.
   - the **live-YouTube suite** (`e2e/live/`) — minutes long, needs a visible browser, and has a
     third outcome (`INCONCLUSIVE`) a robot cannot act on. It is a manual gate, run once per
     batch on the batch branch (§13.2).
@@ -268,9 +269,6 @@ A spike buys information, not code.
   - **`e2e-author`** — writes Playwright specs for the loaded-extension harness
     (`packages/extension/e2e/`). Used when a change needs e2e coverage that the harness does
     not yet have, since that is harness work, not unit-test work.
-
-  A role that is used but written down nowhere gets re-invented, differently, every session —
-  which is the same failure §12 describes for rules.
 - Fan-out (multiple agents inside one task) is for **breadth**: parallel search, parallel
   review lenses, adversarial verification. It is not for splitting one story's implementation
   across agents — that reintroduces the coordination we removed in §4.

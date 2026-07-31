@@ -110,12 +110,9 @@ snapshots and a fake backend — fully isolated from a running dev backend (fake
 `:3100`, its build in `.output/chrome-mv3-e2e`). See `packages/extension/e2e/README.md`
 and `packages/extension/e2e/COVERAGE.md`.
 
-`e2e:live` is the opposite half and is **manual, never CI**: it runs the production build
-(`pnpm --filter @say-again/extension build` first, not the `--mode e2e` one) against the real
-youtube.com, in a visible browser, and takes minutes — mostly waiting out real ads. It has a
-third outcome besides pass and fail, `INCONCLUSIVE`, which means the run could not decide and
-should be repeated. Run it after touching navigation, seeking or the review player, and before
-a release. Details and the traps of driving the live page: `packages/extension/e2e/live/README.md`.
+`e2e:live` is the opposite half — the **production** build (`pnpm --filter
+@say-again/extension build` first, not the `--mode e2e` one) against the real youtube.com, by
+hand and never in CI. Read `packages/extension/e2e/live/README.md` before running it.
 
 ## Release build
 

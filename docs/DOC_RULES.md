@@ -38,13 +38,12 @@ The three all-caps files in `docs/` root are the **rulebooks** and are
 stage-independent: `DEV_RULES` governs how work is made, `DOC_RULES` how it is
 written down, `DELIVERY` how it reaches users. They are never frozen with a stage.
 
-**One namespace is defined by a rulebook, and only one:** `DELIVERY.md` §7 owns **`P-xx`** —
-the prerequisite code changes the production rollout depended on (P1–P6). It is cited from
-`DELIVERY.md` itself, from `.github/workflows/deploy-backend.yml` and from
-`packages/extension/wxt.config.ts`, so it is a real namespace and not a table's internal
-numbering. It belongs to a rulebook rather than to a stage for the same reason the rulebooks
-are stage-independent: those prerequisites are about how code reaches users, not about what
-the MVP does. No other rulebook defines one.
+**One namespace is defined by a rulebook, and only one:** `DELIVERY.md` §7 owns **`P1`–`P6`**,
+the prerequisite code changes the production rollout depended on — written without a hyphen,
+which is the form every citation uses (`DELIVERY.md` itself,
+`.github/workflows/deploy-backend.yml`, `packages/extension/wxt.config.ts`). It lives in a
+rulebook rather than in a stage because those prerequisites are about how code reaches users,
+not about what the MVP does. No other rulebook defines one.
 
 Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
 (epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,
@@ -109,18 +108,19 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 1. **`Updated:` field** — a document carries an `Updated:` date in its header, moved to the current date **in the same commit as the content change**. Never in a follow-up commit, never "I'll do the dates at the end": a date that lags is worse than no date, because it is believed.
 
-   **Where the rule applies** — stated explicitly, because "every document, no exceptions" was read for months as "every file in `docs/`" and four files outside it quietly had no header at all:
+   **Where the rule applies** — stated explicitly, because "every document, no exceptions" was read for months as "every file in `docs/`", while the entry points and the READMEs outside it quietly had no header at all:
    - everything under `docs/`;
    - `prod-reports/README.md`;
    - the registers under `_bmad-output/implementation-artifacts/` — `deferred-work.md` and `open-batches.md`;
-   - the repo-root entry points — `README.md`, `project-context.md`, `CLAUDE.md`.
+   - the repo-root entry points — `README.md`, `project-context.md`, `CLAUDE.md`;
+   - the READMEs that sit next to the code and are read like documents — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `supabase/templates/README.md`.
 
    **Where it does not, and why** — each of these already answers "how current is this?" some other way, so a header would be a second answer to maintain:
    - generated files (`sprint-status.yaml`) — regenerated, never edited (`DEV_RULES.md` §6);
    - story files, retros and dated proposals — append-only or dated in their own name;
    - `decision-log.md` — newest-first, every entry carrying its own date;
    - `batch-journal.md` — it carries `Opened:` instead; it lives for days and is then deleted (`DEV_RULES.md` §13.12);
-   - anything under `_bmad/` — vendored, not ours to date (`DEV_RULES.md` §1.3).
+   - the vendored BMAD install under `_bmad/` — installed, not authored (`DEV_RULES.md` §1.3). Our own overrides beside it, `_bmad/custom/*.toml`, **are** ours and are committed for exactly that reason (`DEV_RULES.md` §12.1) — but they are TOML configuration read by a workflow, not documents, so they carry no header either.
 
 2. **`considerations.md` scope** — deliberate trade-offs relevant to the current stage, forward-looking (what we gave up, the target approach, when to revisit). It never carries descriptions of removed old behavior, bug reports (→ `known-issues.md`), or future-stage plans (→ `temp/`). And it is never a correction layer: a design doc the code contradicts is fixed in `dd.md` itself (DEV_RULES §7.2).
 

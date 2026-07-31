@@ -205,7 +205,7 @@ The system shall enforce tier-based card limits and manage subscription state.
 
 The system shall display a collapsible overlay panel with a live transcript of subtitle content as the video plays.
 
-**Relationship to the rolling strip (4.12).** These are two different surfaces and both are wanted. The strip lives in the player's own caption area, is always on, and shows a short window around the line being spoken — it is how the user reads and captures while watching. The transcript panel is a separate draggable overlay holding the *whole* of what has been said so far, with word-level clicking and search across it — it is how the user goes hunting for something specific. They overlap on one action only, scrolling back through earlier lines; the strip covers the last few lines cheaply, the panel covers the whole video and adds search. The panel is deferred in the MVP (`mvp/considerations.md` T-8) and the strip shipped; the strip does not make the panel redundant.
+**Relationship to the rolling strip (4.12).** These are two different surfaces and both are wanted. The strip lives in the player's own caption area, is always on, and at rest shows the line being spoken with its neighbours — it is how the user reads and captures while watching, and scrolling it back already reaches the whole of what has been said in the video. The panel is a separate overlay: draggable anywhere over the video, collapsible, and presenting that same history as a body of text to work through rather than a live line to follow. **The difference is what can be done with the history, not how much of it there is** — only the panel searches across the video and lists the timestamped hits, only the panel makes every individual word clickable, and only the panel can be moved off the caption area and left open while watching. They overlap on scrolling back through earlier lines, and on nothing else. The panel is deferred in the MVP (`mvp/considerations.md` T-8) and the strip shipped; the strip does not make the panel redundant.
 
 - The transcript shall include only subtitle content that has already been spoken; it updates live as new subtitles appear.
 - The transcript shall not auto-scroll; the user controls the scroll position independently.
@@ -441,7 +441,7 @@ The criteria below carry the **same ids as in `mvp/srs.md`** — the AC namespac
 
 | ID | Criterion |
 |---|---|
-| AC-50 | A user can create an account and sign in; after sign-in, the collection loads from the cloud account and everything saved before signing in comes with it. |
+| AC-50 | A user can create an account and sign in; after sign-in, the collection loads from the cloud account. |
 | AC-52 | A signed-in user stays signed in across browser restarts without re-entering the password, and is signed out only by asking to be. |
 | AC-54 | A subscribed user can open the payment provider's own hosted billing surface from inside the extension and cancel there; the cancellation reaches the account without any support contact, and what happens to cards above the free limit is stated before the user confirms. |
 | AC-55 | A user who has forgotten their password can reset it themselves and sign in again with the new one. |

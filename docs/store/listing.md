@@ -8,16 +8,6 @@ store's own review compares the listing, the privacy policy and the manifest aga
 each other, and a disagreement between them is the most common reason a first
 submission comes back.
 
-> **Open question for Lev (2026-07-31).** Four passages were rewritten because they had
-> stopped being true of the published `1.0.1`: §1 (name and summary are shipped, not
-> proposed), §3's "How it works" step 2 (it told the reader to *click* a line, which
-> seeks the video — capture is a drag-selection), §3's strip and karaoke claims (both had
-> documented holes and were promised unconditionally), and §4's payment answer (justified
-> by "billing disabled" when live Stripe had already shipped). The **facts** in the new
-> text are checked against the code and `docs/DELIVERY.md`; the **marketing wording** is
-> yours to settle — change any sentence you like, as long as the claim underneath still
-> holds.
-
 ## Assets — which file goes in which field
 
 Every image field validates its size and rejects anything else, so match by the

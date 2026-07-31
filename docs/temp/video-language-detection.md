@@ -1,6 +1,14 @@
-# Video Language Detection — Research Required
+> **Historical — the research below was never needed: the premise was resolved the other
+> way, and the decision is final.** `docs/mvp/dd.md` §9: the translation language is
+> **always chosen by the user** — no browser and no video language detection — which
+> sidesteps the same-language problem this note set out to solve rather than detecting
+> around it. The user-facing rule is `docs/target/srs.md` §4.10 and AC-48. Kept because
+> `target/srs.md` §4.10 cites this file as the record of the rejected approach; the DOM
+> candidate list below is retained so nobody re-opens the investigation from scratch.
 
-**Updated:** 2026-07-23
+# Video Language Detection — Research Required (rejected)
+
+**Updated:** 2026-07-31
 
 ## Problem
 

@@ -1,0 +1,82 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="fast-fix-process" name="Fast fix">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="z" value="FAST FIX — the small process, entirely outside §13" style="rounded=1;fillColor=#14231b;strokeColor=#5bb86a;fontColor=#a5d6a7;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="1220" height="420" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_lev" value="Lev asks:&#10;&quot;change this text / number&quot;" style="rounded=1;fillColor=#3a2f14;strokeColor=#d9a24a;fontColor=#fff8e1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="120" width="200" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_main1" value="main" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="330" y="130" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_branch" value="fix/&lt;slug&gt;  —  cut straight from main&#10;&#10;one commit carrying all three:&#10;· the value itself&#10;· the documents that stated the old value&#10;· the tests that asserted it" style="rounded=1;fillColor=#25402f;strokeColor=#7fd18f;fontColor=#ffffff;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="520" y="100" width="360" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_diff" value="diff shown to Lev" style="rounded=1;fillColor=#3a2f14;strokeColor=#d9a24a;fontColor=#fff8e1;whiteSpace=wrap;html=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="950" y="100" width="200" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_main2" value="main" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="990" y="190" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_gate" value="Does the fix need a LOGIC change?&#10;a new condition · a new state · a new call" style="rhombus;fillColor=#2a1220;strokeColor=#d95ca0;fontColor=#f8bbd0;whiteSpace=wrap;html=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="500" y="270" width="400" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_stop" value="STOP.&#10;Tell Lev this is a big problem&#10;and belongs in the big process (§13).&#10;&#10;Do NOT finish it &quot;while the branch is open&quot; —&#10;a fast fix that quietly grew into a behaviour&#10;change is the one failure this small process&#10;can produce and the big one cannot." style="rounded=1;fillColor=#3d1a2b;strokeColor=#d95ca0;fontColor=#ffffff;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="950" y="260" width="290" height="160" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_scope" value="What counts as a fast fix&#10;a VALUE, not behaviour: a string · a number · a colour · a threshold.&#10;No new branch of logic." style="rounded=1;fillColor=#1a2c22;strokeColor=#5bb86a;fontColor=#dcedc8;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="270" width="380" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="n_openbatch" value="IF A BATCH IS OPEN, the merge queues — the work does not.&#10;The fix is written and shown to Lev on the diff, then WAITS on its branch and merges into main after the batch has landed.&#10;Why: the main worktree is sitting on batch/&lt;slug&gt;, and that folder is what Lev has loaded in Chrome. Putting main back in a working tree&#10;would swap the contents under his hands mid-check — and it would read as the product misbehaving, not as a merge.&#10;A batch is bounded to days (§13.10), so the wait is bounded too." style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#bbdefb;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="500" width="1220" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fe1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d9a24a;endArrow=block;" edge="1" parent="1" source="f_lev" target="f_main1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7fd18f;fontColor=#a5d6a7;fontSize=11;endArrow=block;" edge="1" parent="1" source="f_main1" target="f_branch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe2l" value="cut" style="edgeLabel;html=1;fontColor=#a5d6a7;fontSize=11;" vertex="1" connectable="0" parent="fe2">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="fe3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d9a24a;endArrow=block;" edge="1" parent="1" source="f_branch" target="f_diff">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#5bb86a;fontColor=#a5d6a7;fontSize=11;endArrow=block;" edge="1" parent="1" source="f_diff" target="f_main2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe4l" value="merge" style="edgeLabel;html=1;fontColor=#a5d6a7;fontSize=11;" vertex="1" connectable="0" parent="fe4">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="fe5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d95ca0;endArrow=block;dashed=1;" edge="1" parent="1" source="f_branch" target="f_gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe5l" value="checked while doing it" style="edgeLabel;html=1;fontColor=#f8bbd0;fontSize=11;" vertex="1" connectable="0" parent="fe5">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="fe6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d95ca0;fontColor=#f8bbd0;fontSize=11;endArrow=block;" edge="1" parent="1" source="f_gate" target="f_stop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fe6l" value="yes" style="edgeLabel;html=1;fontColor=#f8bbd0;fontSize=11;" vertex="1" connectable="0" parent="fe6">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

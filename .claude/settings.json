@@ -28,5 +28,33 @@
       "Read(**/*credentials*.json)",
       "Read(**/google-services-key-*.json)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node scripts/rules-digest.mjs", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/guard-git.mjs",
+            "timeout": 15,
+            "statusMessage": "Checking git rules"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "node scripts/guard-write.mjs", "timeout": 10 }
+        ]
+      }
+    ]
   }
 }

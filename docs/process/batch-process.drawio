@@ -1,0 +1,123 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="batch-process" name="Batch process">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1010" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ================= ZONES ================= -->
+        <mxCell id="z_main" value="MAIN WORKTREE — the batch lives here for its whole life" style="rounded=1;fillColor=#14231b;strokeColor=#5bb86a;fontColor=#a5d6a7;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="660" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="z_tracks" value="PARALLEL WORKTREES — one per track, cut FROM the batch" style="rounded=1;fillColor=#1d1730;strokeColor=#9a7fd1;fontColor=#d1c4e9;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="760" y="230" width="520" height="470" as="geometry" />
+        </mxCell>
+        <mxCell id="z_lev" value="LEV — the one gate" style="rounded=1;fillColor=#26200f;strokeColor=#d9a24a;fontColor=#ffe0a3;verticalAlign=top;fontSize=15;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1330" y="230" width="290" height="330" as="geometry" />
+        </mxCell>
+
+        <!-- ================= MAIN WORKTREE ================= -->
+        <mxCell id="n_main" value="main — the only trunk&#10;always green, always releasable-in-intent" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="90" width="420" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="n_batch" value="batch/&lt;slug&gt;&#10;a tech lead's branch, not a merge point" style="rounded=1;fillColor=#25402f;strokeColor=#7fd18f;fontColor=#ffffff;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="230" width="600" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="n_duties" value="What lives on it&#10;&#10;1 · acceptance criteria + the public interface — written BEFORE fan-out (§13.4)&#10;2 · architecture: DD-xx written here, once, for the whole batch (§13.5)&#10;3 · the SHARED documents: dd.md · srs.md/urs.md · ux.md · the maps (§13.2)&#10;4 · assembly: tracks merge back in, conflicts resolved here&#10;5 · the e2e suite and the live-YouTube run — ONCE per batch, not per track&#10;6 · the integration review — the only place a defect between two tracks is visible" style="rounded=1;fillColor=#1a2c22;strokeColor=#5bb86a;fontColor=#dcedc8;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="320" width="600" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="n_ready" value="Batch green: every track reviewed, integration reviewed, tests pass" style="rounded=1;fillColor=#1e3327;strokeColor=#5bb86a;fontColor=#eceff1;whiteSpace=wrap;html=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="80" y="540" width="600" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="n_closeout" value="CLOSE-OUT — in this order, only this order&#10;&#10;1 · batch/&lt;slug&gt; merges into main, --no-ff&#10;      per-item history survives: each track went in as its own commit&#10;2 · wt done for every track branch&#10;3 · the batch branch is deleted&#10;&#10;Nothing after Lev's yes is allowed to find something new." style="rounded=1;fillColor=#1a2c22;strokeColor=#5bb86a;fontColor=#dcedc8;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="700" width="600" height="170" as="geometry" />
+        </mxCell>
+
+        <!-- ================= TRACKS ================= -->
+        <mxCell id="t1" value="story/&lt;key&gt;&#10;&#10;story-dev — writes the code&#10;test-author — writes tests from the acceptance&#10;criteria, NEVER reads the implementation&#10;story-reviewer — tries to break it" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#ede7f6;whiteSpace=wrap;html=1;align=left;spacing=8;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="790" y="280" width="460" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="fix/&lt;slug&gt;&#10;same three stages, one defect" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#ede7f6;whiteSpace=wrap;html=1;align=left;spacing=8;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="790" y="410" width="460" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="…  disjoint surfaces, or they serialize (§4.1)" style="rounded=1;fillColor=#241d3d;strokeColor=#b39ddb;fontColor=#ede7f6;whiteSpace=wrap;html=1;align=left;spacing=8;verticalAlign=top;fontSize=12;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="790" y="490" width="460" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t_note" value="Track branches and their worktrees SURVIVE until the batch lands.&#10;They are the only place rejected work can be sent back to." style="rounded=1;fillColor=#2b2340;strokeColor=#9a7fd1;fontColor=#d1c4e9;whiteSpace=wrap;html=1;align=left;spacing=8;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="790" y="570" width="460" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ================= LEV ================= -->
+        <mxCell id="n_check" value="Loads the build from batch/&lt;slug&gt;&#10;and works the manual check-list" style="rounded=1;fillColor=#3a2f14;strokeColor=#d9a24a;fontColor=#fff8e1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="280" width="250" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n_packet" value="He receives, together:&#10;&#10;· the check-list, plain Russian&#10;· the questions, each with the&#10;  option already taken&#10;· the deferred list, with reasons" style="rounded=1;fillColor=#2e260f;strokeColor=#d9a24a;fontColor=#ffe0a3;whiteSpace=wrap;html=1;align=left;spacing=8;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="360" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="n_verdict" value="accepts  /  rejects" style="rounded=1;fillColor=#3a2f14;strokeColor=#d9a24a;fontColor=#fff8e1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="500" width="250" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ================= BOUNDS NOTE ================= -->
+        <mxCell id="n_bounds" value="WHY IT CANNOT DRAG ON (§13.10)&#10;&#10;· a batch NEVER grows once it is cut — new work waits for the next one&#10;· its size is measured in Lev's time: what he can verify by hand in one sitting&#10;· days, not weeks — three working days without a checkpoint and it goes with what is ready&#10;· forward-merge downward every day: main → batch → every track" style="rounded=1;fillColor=#0f1f2d;strokeColor=#4a90d9;fontColor=#bbdefb;whiteSpace=wrap;html=1;align=left;spacing=10;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="760" y="730" width="860" height="140" as="geometry" />
+        </mxCell>
+
+        <!-- ================= EDGES ================= -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7fd18f;fontColor=#a5d6a7;fontSize=12;endArrow=block;" edge="1" parent="1" source="n_main" target="n_batch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1l" value="cut, in the main worktree" style="edgeLabel;html=1;fontColor=#a5d6a7;fontSize=11;" vertex="1" connectable="0" parent="e1">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b39ddb;fontColor=#d1c4e9;fontSize=12;endArrow=block;exitX=1;exitY=0.3;exitDx=0;exitDy=0;" edge="1" parent="1" source="n_batch" target="t1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2l" value="tracks are cut FROM the batch, not from main" style="edgeLabel;html=1;fontColor=#d1c4e9;fontSize=11;" vertex="1" connectable="0" parent="e2">
+          <mxGeometry x="-0.1" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#7fd18f;fontColor=#a5d6a7;fontSize=12;endArrow=block;" edge="1" parent="1" source="t2" target="n_duties">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3l" value="merge back in" style="edgeLabel;html=1;fontColor=#a5d6a7;fontSize=11;" vertex="1" connectable="0" parent="e3">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#ef9a9a;fontColor=#ef9a9a;fontSize=12;endArrow=block;dashed=1;exitX=1;exitY=0.85;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="n_duties" target="t3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4l" value="rejected work goes HOME to its own track — never patched in place" style="edgeLabel;html=1;fontColor=#ef9a9a;fontSize=11;" vertex="1" connectable="0" parent="e4">
+          <mxGeometry x="-0.2" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d9a24a;fontColor=#ffe0a3;fontSize=12;endArrow=block;" edge="1" parent="1" source="n_ready" target="n_check">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5l" value="checkpoint — review already done" style="edgeLabel;html=1;fontColor=#ffe0a3;fontSize=11;" vertex="1" connectable="0" parent="e5">
+          <mxGeometry x="0.1" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d9a24a;fontColor=#ffe0a3;fontSize=12;endArrow=block;" edge="1" parent="1" source="n_verdict" target="n_closeout">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6l" value="accepts" style="edgeLabel;html=1;fontColor=#ffe0a3;fontSize=11;" vertex="1" connectable="0" parent="e6">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#5bb86a;fontColor=#a5d6a7;fontSize=12;endArrow=block;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="n_closeout" target="n_main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7l" value="batch → main" style="edgeLabel;html=1;fontColor=#a5d6a7;fontSize=11;" vertex="1" connectable="0" parent="e7">
+          <mxGeometry x="0" relative="1" as="geometry"><mxPoint as="offset" /></mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-28
+**Updated:** 2026-07-30
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point
@@ -20,6 +20,10 @@ docs/
   delivery/           — diagrams and runbooks referenced by DELIVERY.md. A runbook is
                         written in the language of whoever executes it, not the repo's:
                         prod-manual-check.md is Russian because Lev runs it by hand.
+  process/            — diagrams referenced by DEV_RULES.md: batch-process.drawio (§13)
+                        and fast-fix-process.drawio (§13.11). Same relationship as
+                        delivery/ has to DELIVERY.md — pictures of a rulebook, never a
+                        second copy of the rules.
   store/              — Chrome Web Store listing: the copy (listing.md) and the assets
                         it is submitted with (icon source, screenshots). Stage-independent,
                         like the rulebooks: it describes the shipped product, not a stage.
@@ -37,9 +41,18 @@ and they define no ID namespace.
 
 Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
 (epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,
-the generated `sprint-status.yaml`, the `deferred-work.md` debt register), plus
-`decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
+the generated `sprint-status.yaml`, the `deferred-work.md` debt register, and the two
+batch journals — `open-batches.md` on the trunk, `batch-journal.md` only ever on a batch
+branch, both managed by `scripts/batches.mjs` and both holding **open work only**,
+`DEV_RULES.md` §13.12), plus `decision-log.md` (narrative history). **`docs/` defines; `_bmad-output/` cites.** The
 only ID namespace defined outside `docs/` is `DW-xx` (deferred work).
+
+Also alongside `docs/` sits **`prod-reports/`** — screenshots of production defects, one
+folder per shipped version, committed and pruned to the two most recent (its own `README.md`
+has the rules; `DEV_RULES.md` §13.1 has the reason). It is **raw input, not documentation**:
+nothing cites it, no ID is defined in it, and a report worth keeping past two versions stops
+being a screenshot and becomes a `KI-xx` or a `DW-xx`. Root `/temp/` remains gitignored
+local scratch and is a different thing entirely.
 
 ---
 

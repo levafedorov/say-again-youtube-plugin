@@ -446,7 +446,9 @@ The system's own surfaces shall behave as part of the page they sit in rather th
 | AC-46 | The statistics view displays the overall retention rate as a percentage of Good or Easy ratings out of all ratings. |
 | AC-47 | The card detail view displays the total number of times that card has been reviewed. |
 
-The criteria below carry the **same ids as in `mvp/srs.md`** — the AC namespace is shared across stages (`docs/README.md`), so each is one criterion stated at vision level here and at implementation level there. Only AC-97 and AC-98 are target-only, describing ambition the MVP deliberately did not reach.
+Every criterion below **except AC-97, AC-98 and AC-99** carries the same id as in `mvp/srs.md` — the AC namespace is shared across stages (`docs/README.md`), so each of those is one criterion stated at vision level here and at implementation level there. Those three have no MVP counterpart at all (`mvp/srs.md` stops at AC-96); they describe ambition beyond what the MVP built, and each of the three rows says so in its own text.
+
+An id absent from `mvp/srs.md` is **not** by itself a mark of target-only ambition. Much of the first table above is vision work the MVP deferred whole — export, review statistics, the library page, the transcript panel, the cancellation grace period — and those ids are missing from `mvp/srs.md` for that reason instead. What distinguishes AC-97, AC-98 and AC-99 is that they sharpen features the MVP *did* ship.
 
 | ID | Criterion |
 |---|---|

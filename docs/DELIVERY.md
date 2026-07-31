@@ -533,10 +533,14 @@ start taking dumps.
   (the relay path end to end, which no snapshot test can cover) → sync across two
   browsers. Billing is deliberately out of this pass — the build ships with no
   payment link (§8). **Step by step, with the prod SQL to confirm each result:
-  `delivery/prod-manual-check.md`.** That runbook exists because this pass cannot
-  be automated: half of it needs a live inbox, and the timedtext sniffer — the
-  MAIN-world script every transcript comes from — does not run under Playwright at
-  all (DW-70), so no harness can even reach the capture step.
+  `delivery/prod-manual-check.md`.** That runbook exists because half of this pass
+  needs a live inbox, a real Google account and a human ear on the review audio.
+  **Capture is no longer part of that argument:** the timedtext sniffer — the
+  MAIN-world script every transcript comes from — is exercised end to end by
+  `e2e/live/checks/capture.mjs` against real youtube.com (DW-70, resolved
+  2026-07-29). It needed two Chromium flags rather than a different design:
+  YouTube answers `/api/timedtext` with an empty body to a client it treats as
+  automated.
   What the agent already verified on 2026-07-28, and the runbook therefore skips:
   `/health` 200, `/review-player.html` 200, and a real `POST /translate` through
   `https://api.say-again.app` returning a correct translation, with the second call

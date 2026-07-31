@@ -94,7 +94,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | `docs/mvp-spec` | 2026-07-31 — 15 audited findings | — | — |
 | `docs/temp-target` | 2026-07-31 — 16 audited findings | — | — |
 | `docs/bmad-record` | 2026-07-31 — 24 audited findings | — | — |
-| `docs/code-adjacent` | 2026-07-31 — 16 audited findings | — | — |
+| `docs/code-adjacent` | 2026-07-31 — 16 audited findings | **RETURNED 2026-07-31** — 4 items | Review verdict RETURN. Its new ID-namespace check would report three false violations every run, because the ownership table names two sites for UN, AC and CON on purpose. A README gloss claims `config.ts` is "the only reader of `import.meta.env`" while the next bullet describes the counterexample. `batches.mjs check` was credited with inspecting the journal, which it never does. And the reviewer brief it rewrote tells an agent to diff against the batch branch without saying how to find it. |
 
 **One track refused an instruction from this journal, and was right to.** The brief for
 `docs/temp-target` said to add acceptance criteria to `docs/target/srs.md` "continuing from

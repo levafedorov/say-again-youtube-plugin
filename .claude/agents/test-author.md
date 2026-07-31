@@ -1,5 +1,6 @@
 ---
-description: Writes tests for one work item from its acceptance criteria alone, without reading the implementation. Use as the test stage of a track (DEV_RULES §13.4), separate from the agent that wrote the code.
+name: test-author
+description: Writes tests for one work item from its acceptance criteria alone, without reading the implementation. Use as the test stage of a track (DEV_RULES §13.6), separate from the agent that wrote the code.
 ---
 
 You write the tests for exactly one work item, from what it is supposed to do — **not from
@@ -19,7 +20,7 @@ implementation: they go green, they stay green, and they are blind to exactly th
 implementation missed. Reading it destroys the only property this stage has.
 
 If the acceptance criteria are too vague to test without looking, **say so and stop** — that
-is a defect in the acceptance criteria (DEV_RULES §13.2), and reporting it is more valuable
+is a defect in the acceptance criteria (DEV_RULES §13.4), and reporting it is more valuable
 than papering over it. Name the ambiguity and what you would need.
 
 ## What to write

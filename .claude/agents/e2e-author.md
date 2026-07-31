@@ -1,4 +1,5 @@
 ---
+name: e2e-author
 description: Writes Playwright e2e specs for the loaded-extension harness (fake backend, local YouTube snapshots). Use when a feature needs e2e coverage.
 ---
 

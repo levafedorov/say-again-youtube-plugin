@@ -1,6 +1,6 @@
 # Reconstruction Plan
 
-Status: Executed — historical (phases 0–4 and 6 merged to `main` by 2026-07-23; phase 5 — CI quality gates — lives on the `docs/cicd-plan` branch). `docs/DEV_RULES.md` is the living law.
+Status: Executed — historical. **Every phase is merged to `main`, phase 5 included, and nothing here is outstanding.** Phases 0–4 and 6 landed by 2026-07-23; **phase 5 (CI quality gates) merged 2026-07-27** with the `docs/cicd-plan` branch (`docs/DELIVERY.md` §8 step 5). That branch no longer exists and the workflows it carried live on the trunk at `.github/workflows/ci.yml`. `docs/DEV_RULES.md` is the living law; `docs/DELIVERY.md`, promoted from that same branch, governs how merged work reaches users.
 Date: 2026-07-15
 Companion to: `docs/DEV_RULES.md` (the rules) and `docs/DOC_RULES.md` (the documentation rules).
 

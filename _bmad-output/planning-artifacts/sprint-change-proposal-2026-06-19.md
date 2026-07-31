@@ -3,7 +3,9 @@
 **Date:** 2026-06-19
 **Author:** Dev (correct-course, resumed)
 **Change scope classification:** Moderate (direct adjustment — Option 1)
-**Status:** Approved 2026-06-19 — decision (1) = add `timedtext.test.ts`; decision (2) = keep Stories 1.2/1.3 at `review`, re-verify against AC-02.
+**Status:** Approved 2026-06-19 — decision (1) = add `timedtext.test.ts`; decision (2) = keep Stories 1.2/1.3 at `review`, re-verify against AC-02. — **EXECUTED.** Approval is not delivery, and this file listed an edit set across seven documents with no record that it was ever applied; it was. The `world:MAIN` json3 sniffer (`packages/extension/src/entrypoints/timedtext-sniffer.content.ts`) is the capture path that ships today, Stories 1.2 and 1.3 are `done`, and `epic-1-retro-2026-06-21.md:48` records the correct-course as complete.
+
+> **One consequence of this change is still open — DW-9.** A `world:MAIN` content script needs **Firefox 128**, and `packages/extension/wxt.config.ts:60` still declares `strict_min_version: '109.0'`. On Chrome this is a non-issue; before any Firefox release the minimum must be raised to 128 or a Firefox-compatible capture path provided. Tracked in `_bmad-output/implementation-artifacts/deferred-work.md` as **DW-9**, which is where it stays — this file is a record, not a task list.
 
 ---
 

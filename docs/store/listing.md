@@ -71,11 +71,13 @@ described the mechanism rather than the reason to want it.
 >
 > **How it works**
 >
-> 1. Turn on subtitles. On most videos SayAgain shows them as a readable strip inside
->    the player and lights up the line being spoken — word by word where YouTube's
->    captions are auto-generated, line by line where they were written by hand. Where it
->    cannot read a video's subtitle track, YouTube's own captions stay exactly as they
->    are and everything below still works.
+> 1. Open a video that has subtitles. SayAgain switches them on for you — you never
+>    touch the CC button, and it picks the track in the language actually being spoken.
+>    On most videos it then shows them as a readable strip inside the player and lights
+>    up the line being spoken: word by word where YouTube's captions are auto-generated,
+>    line by line where they were written by hand. Where it cannot read a video's
+>    subtitle track, YouTube's own captions stay exactly as they are and everything
+>    below still works.
 > 2. Drag across the words you want — the way you select text anywhere else. A small
 >    card opens with the translation into your language, right there, without leaving
 >    the video.

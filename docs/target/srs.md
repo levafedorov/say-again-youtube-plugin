@@ -32,7 +32,7 @@ This document defines the system requirements for SayAgain. For business objecti
 | ID | Constraint |
 |---|---|
 | CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3) and Firefox on desktop. Safari on macOS is a lower-priority target; all features must work but Safari support may ship later than Chrome and Firefox. Mobile browsers are out of scope. |
-| CON-03 | Phrase capture requires YouTube subtitles or closed captions to be available and enabled. |
+| CON-03 | Phrase capture requires the video to **carry** a subtitle or closed-caption track. It does not require the viewer to have switched captions on: where a track exists but captions are off, the system turns them on itself (4.12, "Caption activation"). A video that carries no caption track at all cannot be captured from. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant with this constraint. |
 | CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, and sync. |
 | CON-11 | All data transmitted between the extension and cloud services must be encrypted in transit. |
@@ -43,7 +43,7 @@ This document defines the system requirements for SayAgain. For business objecti
 
 **Assumptions**
 - The user has a supported browser with the extension installed and enabled.
-- YouTube is accessible and the target video has subtitles or closed captions enabled.
+- YouTube is accessible and the target video carries a subtitle or closed-caption track. It is **not** assumed that the viewer has switched captions on — the system does that itself (CON-03, 4.12).
 - For registered users: a cloud service and authentication provider are available.
 - For translation and lookup: a third-party translation API is available.
 - Videos remain available on YouTube for replay; deleted or private videos are an edge case, not the norm.
@@ -272,6 +272,14 @@ The system shall render its own **rolling subtitle strip** in the player's capti
 - A video with no captions at all is a different case and is covered by the player notice in 4.13, not by this floor.
 - The floor degrades in layers, each a complete product on its own: **word-level karaoke → line-level strip → native captions.** No layer may depend on the one above it being available.
 
+**Caption activation (UN-65)**
+- Where a video carries a caption track and the viewer has not switched captions on, the system shall **switch them on itself**. The learner shall not have to find the platform's caption control, or choose a track, to get the strip — opening the video is enough.
+- The system shall select the track that carries the words actually being spoken: the **auto-generated track in the video's original language**, so that per-word timing is available; where the video offers several audio tracks, the one matching the audio actually playing. Where no auto-generated track exists, the system shall enable the video's first or default track instead, which yields the line-level layer of the floor above rather than nothing.
+- The system shall never select a *translated* caption track for the strip. Translation is something the learner asks for on a captured phrase (4.6); the strip's job is to show what was said.
+- **The viewer remains in charge.** Captions the viewer switches off shall stay off — the system shall not undo that choice, and the strip disappears with them. Activation is a convenience for a viewer who has expressed no preference, never an override of one who has.
+- The system shall not change caption state while an advertisement is showing: during an ad the player's caption state belongs to the ad, and setting a track there would leave the real video on the ad's language (4.15, ad quiescence).
+- Activation shall be bounded rather than endless, and shall not be retried once the system has concluded it cannot succeed. Until that point the strip's place shall be held by a neutral waiting state; only once activation has actually run out shall the "no subtitles" notice be shown (4.13). The system shall never tell a viewer that a video has no subtitles while it is still trying to turn them on.
+
 **Rolling strip**
 - The line currently being spoken shall be shown sharp; the lines around it shall be present but dimmed, so the eye lands on the live line without the others disappearing.
 - Strip text shall stay legible over any video content, including bright and white frames.
@@ -295,7 +303,7 @@ The system shall show notices over the player when the user's attention is neede
 - The system shall notify over the player, in the same visual language across surfaces, for at least: **no subtitles on this video** (capture is not possible here), **card limit reached**, **offline**, and **saved** (confirmation).
 - A confirmation notice shall clear itself after a short moment; a blocking-state notice shall stay until the state ends and shall clear itself when it does.
 - A notice shall never obstruct video controls and shall never require a response to continue watching.
-- A "no subtitles" notice shall be shown only where the system positively knows there are none — never as a stand-in for "not loaded yet".
+- A "no subtitles" notice shall be shown only where the system positively knows there are none — never as a stand-in for "not loaded yet", and never while caption activation (4.12) is still being attempted. A neutral waiting state covers that interval; the notice is the answer, not the wait.
 - Notices complement, and never replace, the quiet always-on status shown in the cards panel; the two shall use the same wording for the same state.
 
 ### 4.14 Dashboard — Cards Entry With No Video Open

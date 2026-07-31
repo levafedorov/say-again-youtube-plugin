@@ -200,8 +200,10 @@ Notes:
   `packages/backend/` is gitignored and has never been in git history. Standing
   rule: keys never enter the repo or the Docker image — `.dockerignore` enforces
   the second half.
-- Upgrade path (not MVP): GCP Secret Manager for runtime secrets; Workload
-  Identity Federation instead of the deployer key.
+- Upgrade path (not MVP): GCP Secret Manager for runtime secrets. *(Workload
+  Identity Federation was on this list and is not any more — it shipped
+  2026-07-28 and is how the deploy authenticates today, §5.2. There is no
+  deployer key to keep out of the repo.)*
 
 ## 4. CI
 
@@ -294,7 +296,8 @@ gate. Steps, in order:
 
 1. `supabase link --project-ref <prod>` + `supabase db push` — pending migrations
    first, so new code never meets an old schema (§5.5).
-2. Authenticate to GCP (`google-github-actions/auth@v2`, `credentials_json`).
+2. Authenticate to GCP (`google-github-actions/auth@v2`, `workload_identity_provider`
+   + `service_account` — Workload Identity Federation, no downloadable key; §5.2).
 3. `docker build` → push to Artifact Registry, tagged with the commit SHA — so
    every deploy is traceable to an exact commit, and a rollback is a re-deploy of
    an older tag.

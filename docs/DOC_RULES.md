@@ -108,7 +108,7 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 1. **`Updated:` field** — a document carries an `Updated:` date in its header, moved to the current date **in the same commit as the content change**. Never in a follow-up commit, never "I'll do the dates at the end": a date that lags is worse than no date, because it is believed.
 
-   **Where the rule applies** — stated explicitly, because "every document, no exceptions" was read for months as "every file in `docs/`", while the entry points and the READMEs outside it quietly had no header at all:
+   **Where the rule applies** — stated explicitly, because "every document, no exceptions" was read for months as "every file in `docs/`", while the entry points outside it — and all but one of the READMEs — quietly had no header at all:
    - everything under `docs/`;
    - `prod-reports/README.md`;
    - the registers under `_bmad-output/implementation-artifacts/` — `deferred-work.md` and `open-batches.md`;

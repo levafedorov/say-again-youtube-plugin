@@ -347,12 +347,19 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
 > card renders, and the backend is warmed when the subtitle strip first goes
 > active for a video — `warmForReview()` and `warmForTranslation()` in
 > `packages/extension/src/lib/warm-backend.ts`, called from `stores/review.ts` and
-> `components/redesign/RollingSubtitles.vue`, sharing one origin-keyed latch so
-> the two cannot wake the same origin twice.
-> The paid options were not needed and stay on the shelf: (c) `--min-instances=1`,
-> which leaves the free tier, and (d) serving the relay as a static file via
-> `WXT_REVIEW_RELAY_URL`, at the cost of a second deploy target. They remain the
-> only two that remove the cold path rather than hide it.
+> `components/redesign/RollingSubtitles.vue`. The two latches are one-directional
+> rather than symmetrical: a review opened moments after the strip appeared fires
+> no second request, because in production the relay and the backend are one
+> origin and the strip already woke it — while the strip goes on re-warming **once
+> per video**, deliberately, since a tab left open for hours would otherwise be
+> cold again by video five. The price of that trigger, stated rather than hidden:
+> somebody who only watches, and never captures anything, still wakes the backend
+> once per captioned video. Free on the free tier, but spend for nothing.
+> The two costlier options were not needed and stay on the shelf: (c)
+> `--min-instances=1`, which leaves the free tier, and (d) serving the relay as a
+> static file via `WXT_REVIEW_RELAY_URL` — free to host, but a second deploy
+> target to run. They remain the only two that remove the cold path rather than
+> hide it.
 > The numbers, the rejected alternatives and the two shipped halves (DW-67, DW-68)
 > are in the deferred-work register under **DW-62**, resolved.
 

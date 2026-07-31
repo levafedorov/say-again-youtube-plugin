@@ -1,4 +1,4 @@
-Updated: 2026-07-23
+Updated: 2026-07-31
 
 # Architecture — Library Page
 
@@ -12,7 +12,8 @@ PLANNED (not built — UN-05b is out of MVP scope): the library page would be a 
 
 ## Future: standalone website
 
-Once a backend exists, the library page migrates to a standalone website (e.g., app.sayagain.com).
+Once a backend exists, the library page migrates to a standalone website under our own
+domain, `say-again.app` (the backend already lives at `api.say-again.app` — `docs/DELIVERY.md` §2.1).
 
 - Same interface and feature set — only the hosting changes.
 - Enables access without the extension (e.g., reviewing phrases on mobile).

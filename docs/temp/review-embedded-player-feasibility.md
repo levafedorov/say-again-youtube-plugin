@@ -1,4 +1,14 @@
-Updated: 2026-07-25
+> **Historical as a spike — the verdict below was acted on and shipped.** The design it
+> cleared is `docs/mvp/dd.md` DD-27 (relay page, A-21 in `docs/mvp/srs.md` §8), the
+> trade-off is `docs/mvp/considerations.md` T-65, and the code is Story 12.4
+> (`packages/extension/src/lib/review/embedded-player.ts`,
+> `packages/backend/src/http/routes/review-player.ts`). **Still load-bearing, not merely
+> archival:** `dd.md` §9 does not repeat this note's re-check triggers, it delegates to
+> them — so this file is where you look before deciding the relay can be removed or that
+> YouTube's embed behavior has changed. Cite DD-27 / A-21 / T-65 for the decision; cite
+> this file for the measurements and the triggers.
+
+Updated: 2026-07-31
 
 # Review card's embedded player — Feasibility Spike
 

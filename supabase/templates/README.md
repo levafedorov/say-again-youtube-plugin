@@ -1,5 +1,7 @@
 # Supabase auth email templates
 
+**Updated:** 2026-07-31
+
 These two files are the **source of truth** for the auth emails. Supabase stores
 them in a dashboard field, per project, with no history and no review — so a
 template edited only in the dashboard is a change nobody can see, diff or restore.

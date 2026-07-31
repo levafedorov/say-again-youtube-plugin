@@ -1,7 +1,7 @@
 # Development Rules
 
-Updated: 2026-07-30
-Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed: phases 0–4 and 6 are merged to `main`; phase 5 (CI quality gates, §10) rides the `docs/cicd-plan` branch and is the one part not yet enforced by CI.
+Updated: 2026-07-31
+Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed in full: phases 0–6 are all merged to `main`. Phase 5's product is on the trunk too — `.github/workflows/ci.yml`, `.github/workflows/deploy-backend.yml` and `docs/DELIVERY.md`. What CI actually runs, and what is deliberately left outside it, is §10; do not read "phase 5 is merged" as "everything in §10 is machine-checked".
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
 This file governs **how work is planned, built, reviewed and merged** — for every epic and
@@ -69,7 +69,7 @@ intent (Lev)
   - `story/<story_key>` — exactly the sprint key, no abbreviations, no drift.
   - `fix/<slug>` — one defect too small to be a story: a `KI-xx`, a `prod-reports/`
     finding, a regression. Same contract as a story branch (§5) minus the story file;
-    its acceptance criteria are written at intake instead (§13.2).
+    its acceptance criteria are written at intake instead (§13.4).
   - `spike/<slug>` — throwaway (§8). Messy commits are fine.
   - `docs/<slug>` — documentation-only work.
   - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
@@ -178,7 +178,7 @@ altitude, once**. Classify by what the change actually invalidates:
 | We deliberately accept a lesser solution | A `T-xx` trade-off in `considerations.md` — forward-looking, never a description of old behavior | agent proposes, Lev approves |
 | Work is discovered mid-story that is out of its fence | A **new story** (if needed now) or a **`DW-xx`** deferred item (if not). **Never grown into the current story.** | agent |
 | A review finds a real problem we won't fix now | `DW-xx` in `deferred-work.md` | agent |
-| A known bug ships | `KI-xx` in `known-issues.md` | agent |
+| A known bug ships | `KI-xx` in `known-issues.md` — **unless it is already a `DW-xx`**, in which case it keeps that id and `known-issues.md` names it instead of copying it. One defect in two registers is what rule 11 forbids, and the copy is the one that goes stale | agent |
 | The plan itself no longer makes sense | `correct-course` → a dated sprint-change-proposal | Lev |
 
 **The three rules that matter most:**
@@ -225,8 +225,24 @@ A spike buys information, not code.
 
 ## 10. Quality gates
 
-- **CI runs on every branch and every PR.** A track without CI signal is unsupervised work.
-- The gate is: typecheck, unit tests, e2e, lint, `sprint-index --check`, `doc-checker`.
+- **CI runs on `main` and on pull requests into `main`** — nothing else
+  (`.github/workflows/ci.yml`). Say the consequence out loud rather than discovering it: a
+  track branch with no pull request gets **no CI signal at all**. That is one more reason the
+  suites are run on the batch branch, where every track has landed (§13.2), instead of being
+  assumed to have run per track.
+- The gate is three jobs: **`ci`** — build `shared`, typecheck all three packages, `pnpm -r test`;
+  **`e2e`** — the built extension in real Chromium against local YouTube snapshots and the fake
+  backend; **`extension-build`** — the prod-mode store zip, as a canary for prod-build breakage.
+  `DELIVERY.md` §4 describes all three in full.
+- **Deliberately outside the gate**, so nobody reads green as complete:
+  - **linting** — there is no linter configured anywhere in this repo. It is deferred on
+    purpose, not forgotten (`DELIVERY.md` §4, and its deferred backlog in §8); "lint is part
+    of the gate" was a wish, and this line replaces it.
+  - the **live-YouTube suite** (`e2e/live/`) — minutes long, needs a visible browser, and has a
+    third outcome (`INCONCLUSIVE`) a robot cannot act on. It is a manual gate, run once per
+    batch on the batch branch (§13.2).
+  - `node scripts/sprint-index.mjs --check` and the `doc-checker` skill — both exist, both are
+    run by hand. Neither is wired into CI.
 - **Manual checks are declared, not assumed.** Anything DOM-coupled to YouTube, or dependent
   on a real external service, is manual or canary by design and must say so in the coverage
   map — with where it *is* covered instead.
@@ -239,9 +255,20 @@ A spike buys information, not code.
 - **One agent owns one track.** Cross-track coordination happens through Lev, not between
   agents.
 - **Inside a track, one agent per stage** — implementation, tests and review are three
-  different agents, and the test author never reads the implementation (§13.4). This is not
+  different agents, and the test author never reads the implementation (§13.6). This is not
   the same thing as splitting one implementation across agents, which is still banned below.
 - Project agent roles are committed under `.claude/agents/` so every worktree has them.
+  **There are six, and all six are in use.** Four are the stages named elsewhere in these
+  rules: `architect` (the batch's design, written once before fan-out, §13.5), `story-dev`
+  (implementation), `test-author` (tests written from the acceptance criteria alone, §13.6),
+  `story-reviewer` (adversarial review of the branch, §9). The other two are asked for by
+  name rather than reached in stage order:
+  - **`doc-keeper`** — audits and repairs the documentation itself: unresolvable IDs, stale
+    `Updated:` fields, URS/SRS drift, DOC_RULES structure. Used for a docs-only track (§4.6)
+    and after any doc-heavy merge.
+  - **`e2e-author`** — writes Playwright specs for the loaded-extension harness
+    (`packages/extension/e2e/`). Used when a change needs e2e coverage that the harness does
+    not yet have, since that is harness work, not unit-test work.
 - Fan-out (multiple agents inside one task) is for **breadth**: parallel search, parallel
   review lenses, adversarial verification. It is not for splitting one story's implementation
   across agents — that reintroduces the coordination we removed in §4.
@@ -437,7 +464,9 @@ the stages have **separate agents**:
 The separation is the whole point. A test author who reads the implementation writes tests
 that mirror it: green, and blind to exactly the case the implementation missed.
 
-Coverage stays full per §10 — unit plus the e2e suite, inside the track. Live-YouTube runs
+Coverage stays full per §10 — unit plus the e2e suite, inside the track; when the harness
+itself has to be extended for the item, that part is `e2e-author`'s (§11), not a fourth thing
+`test-author` does on the side. Live-YouTube runs
 (`e2e/live/`) do **not** happen per track: they run once on the batch branch (§13.2), in the
 main worktree, for §4.7's reason — an unpacked extension's ID comes from its folder path and
 dev auth is keyed to the main worktree's ID, so a live run from a track's folder fails looking
@@ -617,15 +646,21 @@ telling as a story goes to `decision-log.md`. A register that keeps its dead ent
 being read within a month, at which point it is worse than nothing, because it looks
 authoritative.
 
-Both are maintained by `scripts/batches.mjs`, never by hand, and the script does the git work
-itself — the register lives on `main`, which is neither hand-committed to (§3) nor even
-checked out while a batch is open. Making it one command is what stops it being the step
-everyone skips:
+**The register is `scripts/batches.mjs`'s, never a hand edit**, and the script does the git
+work itself — the register lives on `main`, which is neither hand-committed to (§3) nor even
+checked out while a batch is open. **The journal's *lifecycle* is the script's too, its
+*contents* are not:** `journal` writes the skeleton and refuses to touch a file that already
+exists, `finish` deletes it — and in between, what goes inside it is written by hand on the
+batch branch, several times a day. That is exactly what the table's "Changes" column says.
+The script guarantees the file exists and later disappears; the orchestrator writes the
+record. Making the lifecycle one command is what stops it being the step everyone skips:
 
 ```
 node scripts/batches.mjs open <slug> "<what is in it>"   register on main + cut the branch + create the journal
+node scripts/batches.mjs journal                         (re)create the journal skeleton — on the branch, if it is missing
 node scripts/batches.mjs finish                          drop the journal — on the branch, BEFORE the merge
 node scripts/batches.mjs close <slug>                    drop the row — on main, AFTER the merge
+node scripts/batches.mjs list                            which batches are open right now
 node scripts/batches.mjs check                           drift, in three directions
 ```
 

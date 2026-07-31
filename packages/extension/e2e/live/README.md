@@ -1,6 +1,6 @@
 # Live checks — the real extension against the real YouTube
 
-**Updated:** 2026-07-29
+**Updated:** 2026-07-31
 
 Everything in `e2e/` next door runs against **local snapshots** of YouTube and a fake
 backend. That is what makes it fast, deterministic and safe to run on every change — and
@@ -144,5 +144,16 @@ once). It is inside `.output/`, so it is already ignored by git. Delete it if a 
 behaving strangely.
 
 The video ids are ordinary public videos picked only for being long-lived. If one is taken
-down a check fails for the wrong reason — override with `LIVE_VIDEO_A` / `LIVE_VIDEO_B` /
-`LIVE_VIDEO_C`.
+down a check fails for the wrong reason — override with an environment variable. There are
+**four**, and they are not interchangeable:
+
+| Variable | Used by | What the replacement must be |
+|---|---|---|
+| `LIVE_VIDEO_A` / `LIVE_VIDEO_B` / `LIVE_VIDEO_C` | `checks/deck-jump.mjs` | any three distinct long-lived public videos |
+| `LIVE_VIDEO_CAPTIONS` | `checks/capture.mjs` | a video that genuinely carries captions — an English auto-generated (ASR) track. Without one there is no `/api/timedtext` response for the sniffer to capture, and the checks have nothing to work with |
+
+The capture one is easy to miss precisely because it matters most. `checks/capture.mjs`
+does **not** read `LIVE_VIDEO_A`, so overriding that changes nothing there; and when its
+own video has no caption track the check reports a **failure** worded as a product bug —
+"the sniffer's auto-enable never picked an ASR track" — which sends the next reader hunting
+a sniffer that is working fine. Set `LIVE_VIDEO_CAPTIONS`.

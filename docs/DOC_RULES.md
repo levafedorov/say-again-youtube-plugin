@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-30
+**Updated:** 2026-07-31
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point
@@ -36,8 +36,14 @@ docs/
 
 The three all-caps files in `docs/` root are the **rulebooks** and are
 stage-independent: `DEV_RULES` governs how work is made, `DOC_RULES` how it is
-written down, `DELIVERY` how it reaches users. They are never frozen with a stage,
-and they define no ID namespace.
+written down, `DELIVERY` how it reaches users. They are never frozen with a stage.
+
+**One namespace is defined by a rulebook, and only one:** `DELIVERY.md` §7 owns **`P1`–`P6`**,
+the prerequisite code changes the production rollout depended on — written without a hyphen,
+which is the form every citation uses (`DELIVERY.md` itself,
+`.github/workflows/deploy-backend.yml`, `packages/extension/wxt.config.ts`). It lives in a
+rulebook rather than in a stage because those prerequisites are about how code reaches users,
+not about what the MVP does. No other rulebook defines one.
 
 Alongside `docs/` sits **`_bmad-output/`** — the execution record: `planning-artifacts/`
 (epics.md, dated proposals/reports) and `implementation-artifacts/` (story files, retros,
@@ -100,7 +106,22 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 ## Rules
 
-1. **`Updated:` field** — every document has an `Updated:` date in its header. Update it in the same commit as the content change, always, no exceptions.
+1. **`Updated:` field** — a document carries an `Updated:` date in its header, moved to the current date **in the same commit as the content change**. Never in a follow-up commit, never "I'll do the dates at the end": a date that lags is worse than no date, because it is believed.
+
+   **Where the rule applies** — stated explicitly, because "every document, no exceptions" was read for months as "every file in `docs/`", while the entry points outside it — and all but one of the READMEs — quietly had no header at all:
+   - everything under `docs/`;
+   - `prod-reports/README.md`;
+   - the registers under `_bmad-output/implementation-artifacts/` — `deferred-work.md` and `open-batches.md`;
+   - the repo-root entry points — `README.md`, `project-context.md`, `CLAUDE.md`;
+   - the maintained documents that sit next to the code — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `packages/extension/e2e/COVERAGE.md`, `supabase/templates/README.md`.
+
+   **Where it does not, and why** — each of these already answers "how current is this?" some other way, so a header would be a second answer to maintain:
+   - generated files (`sprint-status.yaml`) — regenerated, never edited (`DEV_RULES.md` §6);
+   - story files, retros and dated proposals — append-only or dated in their own name;
+   - `decision-log.md` — newest-first, every entry carrying its own date;
+   - `batch-journal.md` — it carries `Opened:` instead; it lives for days and is then deleted (`DEV_RULES.md` §13.12);
+   - a frozen stage's `STAGE_COMPLETE.md` — it carries `Completed:` and is dated exactly once, by rule 5; rules 5 and 6 then close the folder, so re-dating it would itself be the error. It is the only file inside the scope above with no `Updated:` header, and that is correct rather than an oversight;
+   - the vendored BMAD install under `_bmad/` — installed, not authored (`DEV_RULES.md` §1.3). Our own overrides beside it, `_bmad/custom/*.toml`, **are** ours and are committed for exactly that reason (`DEV_RULES.md` §12.1) — but they are TOML configuration read by a workflow, not documents, so they carry no header either.
 
 2. **`considerations.md` scope** — deliberate trade-offs relevant to the current stage, forward-looking (what we gave up, the target approach, when to revisit). It never carries descriptions of removed old behavior, bug reports (→ `known-issues.md`), or future-stage plans (→ `temp/`). And it is never a correction layer: a design doc the code contradicts is fixed in `dd.md` itself (DEV_RULES §7.2).
 
@@ -120,4 +141,4 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 
 10. **URS and SRS must stay in sync** — `urs.md` and `srs.md` are updated together. Any user-facing change in `srs.md` must be reflected in `urs.md` (user needs and user stories), and vice versa. A change to one without checking the other is incomplete.
 
-11. **One definition site per ID namespace** — every requirement/decision id (UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW) is defined in exactly one file (see the table in `docs/README.md`); everything else cites it. Adding a namespace means adding it to that table.
+11. **One definition site per ID namespace** — every requirement/decision id (UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW, P) is defined in exactly one file (see the table in `docs/README.md`); everything else cites it. Adding a namespace means adding it to that table.

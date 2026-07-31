@@ -1,7 +1,13 @@
-> **Historical — conclusion recorded in docs/mvp/dd.md §9.** Kept because it is cited from frozen stage docs / story files.
+> **Historical — both questions below are answered.** The first (ads on cross-video
+> replay) is recorded as a known risk in `docs/mvp/dd.md` §9, and the deck-jump path that
+> replaced full page loads is **DD-23**. The second (what to do while an ad runs) grew
+> into a design decision of its own: **DD-21, ad quiescence** (UN-63, `mvp/srs.md` §4.16,
+> AC-87/AC-88, shipped in Epic 10.2) — during an ad the extension leaves the subtitle
+> area alone entirely and a saved card's seek for the current video is deferred until the
+> ad ends. Kept because it is cited from frozen stage docs / story files.
 # Replay and Ad Interruption Risk
 
-**Updated:** 2026-07-23
+**Updated:** 2026-07-31
 
 ## Risk
 

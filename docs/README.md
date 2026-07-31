@@ -1,6 +1,6 @@
 # Documentation Map
 
-Updated: 2026-07-30
+Updated: 2026-07-31
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
@@ -30,7 +30,7 @@ artifacts cite them.
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |
 | What is the full product vision? | `target/urs.md`, `target/srs.md` |
 | What was the prototype? (frozen) | `prototype/` |
-| How does a change reach real users? (CI, CD, prod bootstrap) | `DELIVERY.md` + diagrams in `delivery/` |
+| How does a change reach real users? (CI, CD, prod bootstrap) | `DELIVERY.md` + diagrams in `delivery/`; the hand-run production pass is `delivery/prod-manual-check.md` (Russian — Lev executes it) |
 | What does the Chrome Web Store listing say? (copy, permission justifications, data disclosures) | `store/listing.md` + assets in `store/` |
 | Loose future ideas / research notes | `temp/` |
 | Epic → story breakdown | `_bmad-output/planning-artifacts/epics.md` |
@@ -57,7 +57,7 @@ artifacts cite them.
 | Namespace | Defined in | Meaning |
 |---|---|---|
 | UN-xx | `mvp/urs.md` (vision superset: `target/urs.md`) | user need |
-| CON-xx | `urs.md` (user-facing) / `srs.md` (system) | constraint |
+| CON-xx | `mvp/urs.md` (user-facing) / `mvp/srs.md` (system), each with its vision superset in `target/` | constraint |
 | FR-xx, NFR-xx, A-xx | `mvp/srs.md` §§5–8 | system requirements |
 | AC-xx | `mvp/srs.md` (vision superset: `target/srs.md`) | spec-level acceptance criterion |
 | AC `<story>.<n>` | that story's file | story-local acceptance criterion |
@@ -67,3 +67,20 @@ artifacts cite them.
 | KI-xx | `mvp/known-issues.md` | known issue |
 | DW-xx | `_bmad-output/implementation-artifacts/deferred-work.md` | deferred debt item |
 | Story N.M | `_bmad-output/planning-artifacts/epics.md` | story spec |
+| P1–P6 | `DELIVERY.md` §7 | production-rollout prerequisite — a code change that had to land before prod |
+
+**Two of these rows are not single-site namespaces, and that is deliberate.** `AC <story>.<n>`
+and `Story N.M` say *where to look* for a locally-scoped id, not that one file owns them all —
+every story file defines its own. A check that treats them like the other eleven reports all
+54 story files as duplicate definitions.
+
+**Writing a story-local acceptance criterion.** Always qualify it with its story — `AC 5.4.2`,
+never a bare `AC 4` and never a hyphenated `AC-4`. The hyphenated form collides with `srs.md`'s
+spec-level `AC-04`, which is a different requirement: two things told apart by a hyphen, in a
+corpus where both forms appear. Story files currently write `(AC 4)` and the debt register
+wrote `AC-4` for the same thing; `DW-18` tracks the cleanup.
+
+**A superset is not a copy.** Where a row names a `target/` superset, the vision covers the same
+*functionality* at a broader altitude — it does not carry every stage id, and matching numbers
+are not required. Some MVP criteria appear in the vision under entirely different ids, and some
+never appear at all because they are implementation mechanics a vision has no business fixing.

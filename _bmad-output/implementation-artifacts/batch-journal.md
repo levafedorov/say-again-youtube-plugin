@@ -91,11 +91,11 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `docs/rulebooks` | 2026-07-31 — 21 audited findings | **RETURNED 2026-07-31** — 6 items | Review verdict RETURN. One blocker: rule 1's exemption list called `_bmad/` "vendored, not ours" while the same commit edited a file we authored there. Two majors: rule 1's new scope dropped the package READMEs the batch had already decided to include (and which track 5 had already stamped on that assumption), and the `P` namespace was written `P-xx`, a form that exists in zero places. Plus two stale section refs found by track 5, and ~10 lines failing A3. |
+| `docs/rulebooks` | 2026-07-31 — 21 audited findings | returned ×2 — **2nd return 2026-07-31**, 4 items | Review verdict RETURN. One blocker: rule 1's exemption list called `_bmad/` "vendored, not ours" while the same commit edited a file we authored there. Two majors: rule 1's new scope dropped the package READMEs the batch had already decided to include (and which track 5 had already stamped on that assumption), and the `P` namespace was written `P-xx`, a form that exists in zero places. Plus two stale section refs found by track 5, and ~10 lines failing A3. |
 | `docs/mvp-spec` | 2026-07-31 — 15 audited findings | returned, fixed, **READY** (`df09191`) | Review verdict RETURN on one sentence. NFR10 gained the claim that the banner and the footer "can never disagree"; they share one gate but the banner has two more, a 4-second settle timer and a dismiss, so on a captionless video the footer accuses it ~3.5s before the banner does, and a dismissed banner leaves the footer talking alone. Plus a provenance line pointing at the note track 3 deleted. |
 | `docs/temp-target` | 2026-07-31 — 16 audited findings | passed, minors fixed (`96a8594`); **1 more sent 2026-07-31** | Review verdict PASS; three minors fixed and verified at source. Then a **second return from another track's review**: the MVP track disproved CON-03 against the code and fixed its own copy, but `target/srs.md` still says captions must be "available and enabled". The inheritance runs vision → MVP, so a reader following the corrected constraint upward lands on the superseded one. Neither track could see this alone. |
-| `docs/bmad-record` | 2026-07-31 — 24 audited findings | — | — |
-| `docs/code-adjacent` | 2026-07-31 — 16 audited findings | **RETURNED 2026-07-31** — 4 items | Review verdict RETURN. Its new ID-namespace check would report three false violations every run, because the ownership table names two sites for UN, AC and CON on purpose. A README gloss claims `config.ts` is "the only reader of `import.meta.env`" while the next bullet describes the counterexample. `batches.mjs check` was credited with inspecting the journal, which it never does. And the reviewer brief it rewrote tells an agent to diff against the batch branch without saying how to find it. |
+| `docs/bmad-record` | 2026-07-31 — 24 audited findings | **RETURNED 2026-07-31** — 3 majors + 2 minors | Review verdict RETURN. The new store-submission entry in the project's history says `1.0.0` was published unlisted and credits the release script to a day before it existed; three places including the track's own DW-66 edit say the published build is `1.0.1`, and the script landed 07-29. Plus the Story 4.3 note names the wrong half of the panel, and two additions from the rulebooks re-review: a genuine hole in DW-62's closure that nobody had recorded, and a stale description of what `batches.mjs check` does. |
+| `docs/code-adjacent` | 2026-07-31 — 16 audited findings | returned ×2 — **2nd return 2026-07-31**, 5 items | Review verdict RETURN. Its new ID-namespace check would report three false violations every run, because the ownership table names two sites for UN, AC and CON on purpose. A README gloss claims `config.ts` is "the only reader of `import.meta.env`" while the next bullet describes the counterexample. `batches.mjs check` was credited with inspecting the journal, which it never does. And the reviewer brief it rewrote tells an agent to diff against the batch branch without saying how to find it. |
 
 **One track refused an instruction from this journal, and was right to.** The brief for
 `docs/temp-target` said to add acceptance criteria to `docs/target/srs.md` "continuing from
@@ -107,6 +107,16 @@ failure the same brief warned it about for UN and that I failed to carry over to
 the MVP's ids for shared criteria, written in the vision's words, and minted only AC-97 and
 AC-98 for the two genuinely target-only ones. Recorded because an orchestrator instruction that
 turns out wrong is worth more visible than a track that quietly worked around it.
+
+**Both delta re-reviews found something the first pass could not**, which is the argument for
+re-reviewing a fix rather than trusting it. The rulebooks track's new runbook step would have
+had Lev report a false regression: it promises audio on the first review card after a 15-minute
+idle, but the warm-up refuses to fire twice per page and the subtitle strip already claimed that
+origin, so the card is legitimately silent. The code-adjacent track's *improvement* — replacing
+a hardcoded namespace list with "iterate the ownership table" — turned three false alarms per
+run into roughly ninety, because that list was a scope filter, not a duplication: it excluded
+the two rows (`Story N.M`, `AC <story>.<n>`) that have no single definition site by
+construction, and the sweep now reports all 54 story files as duplicate definitions.
 
 **Audit before fan-out.** Every track's work list came from a read-only audit of its own surface,
 run before the track branch existed and verified against the code, the workflows, the scripts and

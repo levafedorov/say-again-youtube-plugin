@@ -44,6 +44,8 @@ BATCH DELIVERY (§13) — the normal working mode
   it is what survives a lost context.
 - Fast fix (§13.11) = a VALUE, not behaviour, and it bypasses §13 entirely: main -> fix/<slug>
   -> main. The moment logic must change, STOP and tell Lev it belongs in the big process.
+- The road is named at the start: /fast-fix = small, /batch = big. /fast-fix is Lev ASKING for
+  the small road, not ruling that it fits — check BEFORE cutting the branch, and say so if not.
 
 CHANGE PROTOCOL (§7)
 - Stories do not grow; discovery is routed (new story / DW-xx), never absorbed.

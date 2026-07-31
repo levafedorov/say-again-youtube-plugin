@@ -48,11 +48,26 @@ if (!command.trim()) process.exit(0);
 // Compound commands are checked segment by segment; a forbidden call hidden behind && counts.
 const segments = command.split(/&&|\|\||;|\n|\|/);
 
+// Which branch a segment acts on depends on where it runs, and that is NOT this process's cwd:
+// a command almost always starts with `cd <worktree>`, and the hook is spawned in the session's
+// directory — the main worktree. Read literally, every commit made from a track worktree looked
+// like a commit on `main` and was refused. So track `cd` across the segments, and let an
+// explicit `-C` on the git call itself win over it.
+let shellCwd = '';
+const quoted = (s) => s?.replace(/^["']|["']$/g, '') ?? '';
+
 for (const segment of segments) {
+  const cd = segment.match(/^\s*cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/);
+  if (cd) { shellCwd = quoted(cd[1] ?? cd[2] ?? cd[3]); continue; }
+
+  // A segment that only PRINTS text is not running it. Without this, quoting a git command —
+  // in a test payload, a commit message, a heredoc — trips the guard on words nobody executed.
+  if (/^\s*(echo|printf|cat)\b/.test(segment)) continue;
+
   if (!/(^|\s)git(\.exe)?\s/.test(` ${segment} `)) continue;
 
   const dir = segment.match(/-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
-  const cwd = dir ? (dir[1] ?? dir[2] ?? dir[3]) : '';
+  const cwd = dir ? quoted(dir[1] ?? dir[2] ?? dir[3]) : shellCwd;
   const onMain = () => branchAt(cwd) === 'main';
 
   if (/\bworktree\s+add\b/.test(segment))

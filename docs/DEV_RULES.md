@@ -278,11 +278,19 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | `SessionStart` hook → `scripts/rules-digest.mjs` | Puts the binding rules in front of the agent at the start of every session, so "I didn't look" cannot happen. |
 | `PreToolUse`/Bash hook → `scripts/guard-git.mjs` | Refuses: committing on `main`; `git worktree add` by hand (§3); merging into `main` without Lev's recorded acceptance (§13.9); force-pushing. |
 | `PreToolUse`/Edit,Write hook → `scripts/guard-write.mjs` | Refuses edits to generated files — `sprint-status.yaml` (§6). |
-| `/batch` command | Runs §13 as steps instead of leaving it to be remembered. |
+| `/batch` and `/fast-fix` commands | Run §13 and §13.11 as steps instead of leaving them to be remembered — and make the choice between the two roads an explicit act at the start of a task, rather than something that settles itself once a branch is already open. |
 | `scripts/wt.mjs` | Namespaces and worktree layout (§3); cuts tracks from the open batch branch, not from `main` (§13.1); refuses a worktree for `batch/`; refuses an unmerged or dirty close-out. |
 | `scripts/batches.mjs` | The two journals exist, are consistent with the branches, and are cleaned up (§13.12). `check` fails on a stale row, an unregistered branch, or a merged branch still present; `close` refuses out of order. |
 | `scripts/prod-reports.mjs` | Screenshot retention — two versions, `check` fails on a third. |
 | `_bmad/custom/bmad-{create-story,dev-story,code-review}.toml` | Bends the three BMAD workflows we use to these rules from the inside: the track's base branch, the status contract, the diff base, the finding dispositions, and a close-out that merges into the batch and does **not** prune. |
+
+**A guard that is wrong is worse than no guard**, because it blocks the normal path and
+teaches everyone to route around it. On its first real use `guard-git.mjs` refused every commit
+made from a track worktree: it read the branch from its own working directory — the session's
+main worktree, sitting on `main` — instead of from the `cd` the command begins with. It also
+fired on git commands that were merely quoted as text rather than run. Both are fixed, and both
+are now cases in `scripts/guard-git.test.mjs`, which is the actual lesson: a guard needs a test
+for the same reason the code it guards does.
 
 Two honest limits, stated so nobody mistakes the guard for a proof:
 
@@ -550,6 +558,15 @@ tells Lev it is a big problem and belongs in the big process**. It does not fini
 the branch is open". A fast fix that quietly grew into a behaviour change is the one thing
 this small process can produce that the big one cannot, which is exactly why the stop is
 mandatory rather than advised.
+
+The test runs **twice**: before the branch is cut, and again if the work turns out bigger than
+it looked. Lev invoking `/fast-fix` is a request, not a ruling — he is asking for the small
+road and expects to be told when the task does not fit on it. Being told at step 0 costs him a
+sentence; being told after the merge costs a behaviour change that nothing reviewed.
+
+**The two roads are chosen out loud, at the start.** `/fast-fix` runs this section; `/batch`
+runs the rest of §13. Naming the road before the work begins is what stops it being decided
+by whichever one is more convenient once the branch is already open.
 
 **An open batch queues the merge, not the work.** The fix is written, reviewed by Lev on the
 diff, and left ready on its branch; it merges into `main` **after the batch has landed**

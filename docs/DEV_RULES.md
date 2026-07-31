@@ -285,12 +285,24 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | `_bmad/custom/bmad-{create-story,dev-story,code-review}.toml` | Bends the three BMAD workflows we use to these rules from the inside: the track's base branch, the status contract, the diff base, the finding dispositions, and a close-out that merges into the batch and does **not** prune. |
 
 **A guard that is wrong is worse than no guard**, because it blocks the normal path and
-teaches everyone to route around it. On its first real use `guard-git.mjs` refused every commit
-made from a track worktree: it read the branch from its own working directory — the session's
-main worktree, sitting on `main` — instead of from the `cd` the command begins with. It also
-fired on git commands that were merely quoted as text rather than run. Both are fixed, and both
-are now cases in `scripts/guard-git.test.mjs`, which is the actual lesson: a guard needs a test
-for the same reason the code it guards does.
+teaches everyone to route around it. On its first real use `guard-git.mjs` failed three times:
+it read the branch from its own working directory — the session's main worktree, sitting on
+`main` — instead of from the `cd` the command begins with, so every commit from a track
+worktree looked like a commit on the trunk; it fired on git commands that were merely quoted as
+text rather than run; and it read the merge acknowledgement from its own environment, which a
+hook never receives from the caller, leaving the escape hatch unreachable. All three are fixed
+and all three are cases in `scripts/guard-git.test.mjs` — which is the actual lesson: a guard
+needs a test for the same reason the code it guards does, and it needs one that exercises the
+arrangement that really occurs. The version of that test which "passed" the acknowledgement
+case did so by setting a variable no shell ever sets.
+
+**Bootstrap exception — a fix to a guard is merged by Lev, by hand.** The guard that runs is
+always the copy on `main`, so when the change being merged IS the guard's repair, the broken
+version is the one deciding whether the repair may land. That deadlocked once, on 2026-07-30,
+and the way out is Lev running the merge in his own terminal — hooks gate the agent, not him
+(§12.1 above). This is the **only** sanctioned way past a guard. Weakening the rule, adding a
+back door, or phrasing a command so the guard fails to recognise it is never one, and the
+reason is the sentence this section opens with.
 
 Two honest limits, stated so nobody mistakes the guard for a proof:
 

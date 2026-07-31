@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-07-30
+**Updated:** 2026-07-31
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -28,3 +28,4 @@ the trunk cannot see). Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/docs-review` | 2026-07-31 | Ревью всей документации: убрать то, что перестало быть нужным, добавить недостающее, вернуть согласованность |

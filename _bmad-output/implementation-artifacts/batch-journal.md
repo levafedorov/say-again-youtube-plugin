@@ -141,6 +141,34 @@ edited on two branches at once:
    real unrelated `AC-04`: two different requirements distinguished by a hyphen. DW-18 records
    the collision and its own title is written in the ambiguous form.
 
+## Integration review (§13.9) — RETURN, 2026-07-31
+
+Ran on the assembled branch after all five tracks merged. It found what no per-track
+review could: **two statements that were true when written and were made false by a track
+landing afterwards.** The doc-checker skill justified its "do not compare ids across stages"
+instruction with "`target/srs.md` stops at AC-48" — true on `main`, false the moment
+`docs/temp-target` merged and took it to AC-99. And `target/srs.md`'s own intro says only
+AC-97 and AC-98 are target-only, which that track's *own later commit* falsified by adding
+AC-99. Neither author could have seen it; both files were correct on their own branch.
+
+A third is the same shape one level down: `epics.md`'s requirements inventory had three
+parallel range claims, one was repaired this batch and its two neighbours were left stale,
+in a file that already cites the ids its own inventory says do not exist.
+
+The rest are pointers that went stale in the same way — `DELIVERY.md` §5.4 and T-65 both
+send a reader to "DW-62, resolved", and DW-74 recording the uncovered half landed after
+both — plus two holes in rule 1's own scope, and one rule collision in `DEV_RULES.md` §7
+that a track had to resolve by itself without the rule saying which row wins.
+
+All eight routed to their home tracks (§13.9), none patched here.
+
+**What it cleared, having actually checked rather than assumed:** all 45 files in rule 1's
+scope carry `Updated:` (one exception, now being exempted), every file this batch touched
+carries today's date, the four deletions are uncited across the *merged* tree, no id in the
+whole corpus is defined twice, the ID-ownership table matches reality row by row, and the
+rewritten namespace check reports **zero** violations against the assembled corpus — it
+walked all twelve namespaces, the three multi-site rows and the `P1` homonyms.
+
 ## Questions for Lev (§13.7)
 
 Never a block. The option already taken is part of the entry.
@@ -166,5 +194,6 @@ Nothing from the acceptance criteria may appear here.
 | **`.claude/agents/*.md` missing `name:` is being fixed, but nothing will stop it recurring.** The failure is completely silent: the file exists, looks right, and simply never registers. It survived since 2026-07-23 for exactly that reason. | The guard itself — a check in `scripts/` or a §12.1 row that fails when a file in `.claude/agents/` has no `name:` — is code, not documentation, and belongs to whatever batch does the branch sweep. The fix that makes the six agents work again **is** in this batch; only the mechanical guard against a repeat is deferred. |
 | **`deferred-work.md`'s ~67 open entries have drifting line-number citations.** Five verifiably wrong ones are being fixed because they are being touched anyway; the rest are not being swept. | A full sweep of 67 entries is a batch of its own and would swamp this one (§13.10: a batch does not grow). The convention that ends the problem — cite a symbol name rather than a line number where the file is volatile — is being adopted for every entry this batch touches, so the register improves as it is worked rather than in one pass nobody reviews. |
 | **`.github/workflows/ci.yml:76` carries a comment that would cause a wrong release.** It calls the store zip that CI produces "the exact artifact Lev uploads to the Chrome Web Store". `DELIVERY.md` §4 corrected that on 2026-07-29: the real store zip is built locally by `pnpm release:extension`, and the CI job is only a canary built from **placeholder secrets**. A future reader who follows the comment uploads a bundle with no live payment link. | The comment is inside a workflow file — code, not documentation, and outside every track's surface. Recorded rather than fixed, because the one-line change is not worth breaking §13.10's rule that a batch does not grow. It is a one-line `/fast-fix` the moment Lev wants it, and the *document* that matters (`DELIVERY.md` §4) is already right. |
+| **The doc-checker's structure check will report `docs/prototype/` as broken on every run, forever.** The folder is marked `Completed: 2026-06-07` and was modified on 06-09 and 06-11, so the "do not edit a completed stage" check fires and always will. | Historical, predates this batch by seven weeks, and fixing it means either correcting the completion date to the truth or exempting the folder — both are calls about a frozen stage, which is Lev's. Recorded as a question rather than decided: it is the one standing false alarm left in the suite, and a check that always cries wolf is one people stop reading. |
 | **`packages/extension/src/entrypoints/content/App.vue:1120-1122` describes a mechanism that does not exist.** The comment says the main-world sniffer "dedupes per videoId so it never re-enables frame-by-frame and respects a user who later turns CC off". The sniffer says the opposite of itself at `timedtext-sniffer.content.ts:355-361`: the persistent once-per-video set was **deliberately removed**, because it made a cached re-visit skip the toggle so no timedtext fetch fired and the strip stayed empty. What survives is a per-mount in-flight guard plus a buffer self-gate. The described behaviour does happen, for a different reason. | A code comment, in a file outside every track's surface, describing behaviour that is currently correct by accident of a different mechanism. Nothing is broken today — but the next person reasoning about caption state from that comment will reason from a guarantee that is not there. Recorded rather than fixed: §13.10 says a batch does not grow, and this is a `/fast-fix` the moment Lev wants it. |
 | **The heaviest open debt is untouched: DW-49, DW-50, DW-52.** A sign-out during an in-flight sync can resurrect one account's cards and later upload them into a different account; the server-side 100-card limit is not atomic; the translation retry pass has no in-flight latch and double-calls the paid vendor. | All three are code, and Lev commissioned a documentation review. They are **not** silently deferred: this batch makes them *visible* for the first time by naming them in `known-issues.md` as what is broken in the published `1.0.1`, which is the honest documentation answer. Fixing them is the obvious next batch, and DW-49 should lead it. |

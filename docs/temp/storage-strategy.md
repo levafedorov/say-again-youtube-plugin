@@ -1,6 +1,14 @@
+> **Historical in part — read the two halves differently.** The **MVP half is a shipped
+> decision**: `chrome.storage.local` for every user, no IndexedDB — `docs/mvp/dd.md` §4.5
+> and `docs/mvp/considerations.md` T-7. The **target half is still only a plan**: the
+> IndexedDB migration for registered users, its schema, and the local↔cloud sync strategy
+> are unbuilt and undesigned; nothing in `mvp/` implements or contradicts them. Kept
+> because `docs/target/srs.md` §3 and story 1-4 cite it. Cite DD §4.5 / T-7 for what
+> storage does today; cite this file only for the target plan.
+
 # Storage Strategy
 
-**Updated:** 2026-07-23
+**Updated:** 2026-07-31
 
 ## Decision
 

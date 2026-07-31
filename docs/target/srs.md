@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-07-25 | **Status:** Draft
+**Updated:** 2026-07-31 | **Status:** Draft
 
 ---
 
@@ -9,7 +9,9 @@ This document defines the system requirements for SayAgain. For business objecti
 
 **In scope**
 - Phrase capture from YouTube subtitles with instant translation at the moment of selection
-- Replay of captured phrases using YouTube's existing player
+- The extension's own rolling subtitle strip with a word-level karaoke highlight, and capture from it
+- Replay of captured phrases using YouTube's existing player, including on-demand repeat with adjustable bounds
+- An entry into the saved-card collection on YouTube pages with no video open
 - Phrase library with search, filter, and spaced repetition review
 - Export to CSV and Anki-compatible formats
 - Optional account creation and cloud sync across devices
@@ -49,7 +51,7 @@ This document defines the system requirements for SayAgain. For business objecti
 **Dependencies**
 - YouTube DOM and player API — subtitle element detection, timestamp seeking, playback control.
 - YouTube SPA navigation — the extension must handle URL changes without a full page reload.
-- Browser extension storage API — anonymous users use `chrome.storage.local`; registered users use IndexedDB for local card cache and SRS state. See `docs/temp/storage-strategy.md`.
+- Browser extension storage API — anonymous users use `chrome.storage.local`; registered users use IndexedDB for local card cache and SRS state. See `docs/temp/storage-strategy.md`. **MVP note:** the MVP stage uses `chrome.storage.local` for **every** tier, registered users included — the 100-card free cap sits well inside its quota and the simpler API was worth more than the headroom. IndexedDB, its schema and the migration on first sign-in are target-stage work, unbuilt (`mvp/dd.md` §4.5, `mvp/considerations.md` T-7).
 - Cloud database and authentication service — for registered and subscribed users.
 - Third-party translation API — for translation displayed on phrase cards.
 - Payment gateway — for subscription purchase, cancellation, and renewal (required for tier management in 4.8).
@@ -69,6 +71,9 @@ The system shall detect text selection within YouTube subtitle elements and disp
 - When hover-to-pause is enabled, the system shall pause video playback when the cursor enters the subtitle area.
 - The system shall resume playback when the cursor leaves the subtitle area.
 - The system shall capture surrounding subtitle sentences based on the user's context window setting (1–5 sentences before and after).
+- The system shall accept a phrase selection made in the rolling subtitle strip (4.12) exactly as it accepts one made in the native caption line; the two produce the same phrase card and the same saved data.
+- **First-capture invitation (UN-55).** On the user's first video the system shall show a one-time, visible invitation naming the capture gesture, and shall not show it again once the user has captured a phrase or dismissed it. It shall never obstruct video controls and shall never require a response.
+- **Capture without a configured language (UN-56).** If no translation language is configured, the phrase card shall still open and the phrase shall still be saveable. The card shall offer the supported-language list inline; on choosing, the system shall fill in the translation for that card and for any card already saved awaiting one (4.6). A missing language setting shall never block capture.
 
 ### 4.2 Replay
 
@@ -79,6 +84,12 @@ The system shall seek and replay phrase moments using YouTube's existing player.
 - When "pause after replay" is enabled, the system shall stop playback at the end of the replayed segment.
 - When "pause after replay" is disabled, playback shall continue normally from the end of the segment.
 - The system shall never re-download or buffer video content independently of YouTube's player.
+
+**On-demand repeat (UN-58)**
+- The system shall offer a repeat (loop) action alongside replay, on the phrase card and on the whole current subtitle line. Repeat plays the segment over and over, with a short gap between passes, until the user stops it; the control shall show plainly while it is on.
+- The system shall let the user adjust the two ends of the repeated stretch — moving its start earlier and its end later in small steps — so a segment whose automatic boundaries clip the first or last word can be widened to hold the whole phrase. The adjusted bounds shall take effect on the next pass without restarting the session, and shall apply to the saved card's replay if the phrase is then saved.
+- Repeat shall obey CON-05: it seeks and plays through YouTube's own player; nothing is downloaded or buffered independently.
+- **MVP note:** the MVP stage ships the on-demand repeat over the captured fragment and the current line (`mvp/srs.md` §4.1, §4.13). Adjustable start/end bounds are target-stage work and are not implemented.
 
 ### 4.3 Phrase Library
 
@@ -104,7 +115,7 @@ The system shall persist and display saved phrase cards across two UI surfaces: 
 - The library page is the primary surface for export, bulk management, and review session entry.
 
 **Future**
-- The library page is planned to migrate to a standalone website (e.g., app.sayagain.com) once a backend exists. The extension new tab implementation is the initial approach; the interface and feature set remain the same.
+- The library page is planned to migrate to a standalone website under our own domain, `say-again.app` (the backend already runs at `api.say-again.app` — `docs/DELIVERY.md` §2.1), once a backend exists. The extension new tab implementation is the initial approach; the interface and feature set remain the same.
 
 ### 4.4 Spaced Repetition Review
 
@@ -115,6 +126,7 @@ The system shall schedule and present saved cards for spaced repetition review.
 - **MVP note:** The MVP stage uses a simpler algorithm (SM-2 or equivalent); the architecture must allow migration to FSRS without data loss. See `docs/temp/srs-algorithm.md`. *(Implemented 2026-07-24 — the interface and the SM-2 rules are `mvp/dd.md` DD-25, the card fields DD-24, the feature `mvp/srs.md` §4.17.)*
 - When a review card opens, the system shall automatically play the source video moment using an embedded YouTube IFrame player within the library page.
 - The embedded player shall load the source video and seek to the phrase timestamp automatically on card open.
+- **Review plays in place (UN-64).** A session shall play every card's moment inside the review surface itself. Moving from one card to the next shall never navigate the surrounding page, reload it, or take the user to youtube.com — so a single session may mix cards drawn from any number of different videos. This shall hold on every surface a session can be started from: the library page and the panel on a YouTube page alike.
 - **MVP note:** In the MVP stage, review sessions are launched from the **cards panel** on youtube.com, and the review card carries its **own embedded IFrame player** exactly as described above — framed through a backend-served relay page, because YouTube refuses to play its embed when the parent document is youtube.com itself (`mvp/dd.md` DD-27, `docs/temp/review-embedded-player-feasibility.md`). A session can therefore mix cards from different videos without navigating the host page. The **library page** that hosts the same card in the target stage is the part that is deferred, not the embedded player. *(Corrected 2026-07-24: the earlier note said the existing YouTube player is used directly; the MVP implementation embeds its own.)*
 - Before the user reveals the answer, the review card shall display: the embedded video player, a Reveal button, and the current session progress (e.g. "Card 3 of 20"). No other card metadata shall be visible.
 - Upon reveal, the card shall display the phrase text, translation, video title, and the four rating buttons.
@@ -163,7 +175,12 @@ The system shall automatically display a translation of the selected phrase when
 
 The system shall support optional account creation and cloud sync.
 
-- Account creation and sign-in shall be optional; the extension must be fully functional without an account.
+- Account creation and sign-in shall be optional; the extension must be fully functional without an account (UN-50).
+- The system shall offer at least two ways in: an email address with a password, and sign-in with a Google account, so the user need not create another password (UN-53). Both shall lead to the same account if the email matches.
+- The system shall keep the user signed in across browser restarts, renewing the session without asking for the password again, until the user signs out (UN-51).
+- The system shall let a user who has forgotten their password reset it themselves and regain access, without contacting support (UN-52).
+- The system shall let the user sign out; after signing out, the cards cached on that machine remain readable.
+- The system shall show, on a surface the user already visits, whether they are signed in and on which tier.
 - The system shall sync phrase data and spaced-repetition scheduling state to the cloud for registered users.
 - Upon first sign-in, the system shall automatically migrate all local storage cards to the cloud database.
 - Upon subsequent sign-ins after an offline session, the system shall merge local cards and their SRS state into the cloud database.
@@ -177,6 +194,8 @@ The system shall enforce tier-based card limits and manage subscription state.
 
 - The system shall enforce a 100-card limit for anonymous and registered free users.
 - The system shall grant unlimited card storage to subscribed users.
+- The system shall let a subscribed user manage or cancel the subscription themselves, from inside the extension, by opening the payment provider's own hosted billing surface; no in-extension billing form is provided and no support contact is required (UN-54). A cancellation made there shall flow back to the system through the provider's webhook.
+- Before the user confirms a cancellation, the system shall state plainly what happens to cards above the free limit and how long the resubscription window lasts (CON-09).
 - Upon subscription cancellation, the system shall immediately archive cards above 100 and hide them from the user.
 - The system shall display a resubscription prompt for 30 days after cancellation.
 - If the user resubscribes within 30 days, the system shall restore all archived cards automatically, including their SRS state.
@@ -185,6 +204,8 @@ The system shall enforce tier-based card limits and manage subscription state.
 ### 4.9 Live Transcript Panel
 
 The system shall display a collapsible overlay panel with a live transcript of subtitle content as the video plays.
+
+**Relationship to the rolling strip (4.12).** These are two different surfaces and both are wanted. The strip lives in the player's own caption area, is always on, and shows a short window around the line being spoken — it is how the user reads and captures while watching. The transcript panel is a separate draggable overlay holding the *whole* of what has been said so far, with word-level clicking and search across it — it is how the user goes hunting for something specific. They overlap on one action only, scrolling back through earlier lines; the strip covers the last few lines cheaply, the panel covers the whole video and adds search. The panel is deferred in the MVP (`mvp/considerations.md` T-8) and the strip shipped; the strip does not make the panel redundant.
 
 - The transcript shall include only subtitle content that has already been spoken; it updates live as new subtitles appear.
 - The transcript shall not auto-scroll; the user controls the scroll position independently.
@@ -239,6 +260,78 @@ The system shall expose a user-configurable settings panel accessible from both 
 
 ---
 
+### 4.12 Rolling Subtitle Strip & Karaoke
+
+The system shall render its own **rolling subtitle strip** in the player's caption area in place of the native caption line, with a word-level highlight following the spoken audio, and shall allow capture directly from it (UN-59).
+
+**The fallback floor — never worse than native.** This is the first requirement of the feature, not a caveat on it:
+
+- The system shall hide the native caption line **only while its own strip has live caption data for the video being watched**.
+- On any miss — the caption track was not observed, arrived in a format the system cannot read, or the video has no captions at all — the system shall keep or restore YouTube's native caption line, and shall never leave a blank or frozen strip in its place.
+- Every other part of the extension shall continue to work on such a video: the phrase card still opens from the native caption line, saving, replay and review are unaffected.
+- A video with no captions at all is a different case and is covered by the player notice in 4.13, not by this floor.
+- The floor degrades in layers, each a complete product on its own: **word-level karaoke → line-level strip → native captions.** No layer may depend on the one above it being available.
+
+**Rolling strip**
+- The line currently being spoken shall be shown sharp; the lines around it shall be present but dimmed, so the eye lands on the live line without the others disappearing.
+- Strip text shall stay legible over any video content, including bright and white frames.
+- The user shall be able to move back through earlier lines and read them at rest, and a single visible control shall return the strip to the live line.
+- Clicking a line shall seek the video to the moment that line was spoken and resume following the live line from there. Clicking is distinct from selecting: a drag-selection captures, a plain click seeks.
+- The strip shall not obstruct YouTube's own player controls or its menus.
+
+**Karaoke highlight**
+- Where the caption track carries per-word timing, the system shall highlight the word currently being spoken, advancing with the audio.
+- Where per-word timing is unavailable, the system shall degrade to highlighting the whole current line rather than showing nothing.
+- The system shall never show a highlight it cannot align to the audio: where the phrase cannot be matched one-to-one against timed words, plain text shall be shown instead. A misaligned highlight is worse than none.
+- The same highlight shall run inside the phrase card while its fragment is being replayed or repeated, as a speak-along cue.
+
+**Coverage ambition**
+- The strip shall be available on **every** video that carries captions at all, whatever format its caption track arrives in. **MVP note:** the MVP stage draws the strip only from machine-readable (json3) tracks and falls through to native captions on the rest — a documented hole, `mvp/dd.md` DD-16 and `mvp/considerations.md` T-55. Closing it is target-stage work.
+
+### 4.13 Player Notices
+
+The system shall show notices over the player when the user's attention is needed, so a blocked or unusual state is never left to be inferred (UN-57).
+
+- The system shall notify over the player, in the same visual language across surfaces, for at least: **no subtitles on this video** (capture is not possible here), **card limit reached**, **offline**, and **saved** (confirmation).
+- A confirmation notice shall clear itself after a short moment; a blocking-state notice shall stay until the state ends and shall clear itself when it does.
+- A notice shall never obstruct video controls and shall never require a response to continue watching.
+- A "no subtitles" notice shall be shown only where the system positively knows there are none — never as a stand-in for "not loaded yet".
+- Notices complement, and never replace, the quiet always-on status shown in the cards panel; the two shall use the same wording for the same state.
+
+### 4.14 Dashboard — Cards Entry With No Video Open
+
+The system shall provide an entry into the saved-card collection on the platform's pages where no video is open, so review does not require opening some video first (UN-60).
+
+- The entry shall be present on the pages a user actually lands on without a video — the home feed, search results, channel pages, subscription feeds — and absent where a player-bound surface already serves (the watch page) or where the extension does not operate.
+- It shall be visible at rest and discoverable at zero saved cards, and shall indicate the size of the collection without demanding the exact number be readable at a glance.
+- Opening it shall present the **same** card collection surface as the watch page, minus only what has no meaning without a video (the current-video filter, the subtitle status).
+- Playing a card from this surface shall take the user to that card's video at its exact moment.
+- Settings shall be reachable from this surface without a video being open.
+- Whether this surface is open shall be remembered per device and shall be **independent** of the watch-page panel's state, so neither opens itself as a side effect of the other.
+
+### 4.15 Page Integration
+
+The system's own surfaces shall behave as part of the page they sit in rather than as something bolted on.
+
+**Theme parity (UN-61)**
+- The system shall render its page-level surfaces in the light or dark theme the platform itself is currently using, and shall follow a change of that theme live, without a reload or remount.
+- The system shall expose **no theme setting of its own** — a second control to keep in step is a second thing to get out of step.
+- Surfaces that sit over the video are exempt and stay dark, matching the player's own menus, whatever the page theme is.
+
+**Quiet arrival and navigation (UN-62)**
+- The system shall paint its own surfaces only after the page's own interface for that page has appeared, so nothing of the extension flashes in early and then moves or vanishes.
+- The system shall nonetheless always appear: if the page's readiness cannot be established, the system shall mount anyway within a bounded time rather than staying invisible.
+- The system shall follow in-page navigation **promptly and exactly once per real navigation**, ignoring cosmetic URL rewriting, and shall not tear down and rebuild a surface that is still on the same page or the same video.
+- The system shall not depend on a single platform-internal signal to know it has navigated: an independent fallback shall route the navigation within a few seconds if that signal does not arrive, so an internal change at the platform degrades the experience rather than killing it.
+
+**Ad quiescence (UN-63)**
+- While the player is showing an advertisement, the system shall suppress **every** path that interacts with the subtitle area: subtitle text shall not be selectable, a selection shall not open a phrase card, and hover-to-pause shall not hold the ad paused.
+- Playing a saved card for the video currently open shall defer its seek until the ad ends, rather than fighting the ad or failing.
+- A phrase card already open when the ad begins shall be left open; no work in progress is destroyed.
+- Surfaces that merely display saved cards shall remain fully usable throughout an ad — only interaction with the player and its subtitles is suppressed.
+
+---
+
 ## 5. Non-functional Requirements
 
 ### Performance
@@ -248,7 +341,7 @@ The system shall expose a user-configurable settings panel accessible from both 
 
 **Replay**
 - Same-video replay: seek must complete and playback must begin within 1 second.
-- Cross-video replay (iframe on library page): playback must begin within 3 seconds on a stable broadband connection. A loading state must be shown immediately while the player buffers.
+- Cross-video replay (embedded iframe in a review card): playback must begin within 3 seconds on a stable broadband connection. A loading state must be shown immediately while the player buffers. The budget covers the whole chain, and in the MVP shape most of it is spent before YouTube is reached at all: the card frames a **relay page served from our own https origin** (DD-27), so the relay must be fetched and ready before the embed inside it can even start loading. On the target-stage library page — itself an ordinary https page — that hop disappears and the card embeds the player directly.
 
 **Translation**
 - Translation must appear on the phrase card within 500 ms for a cached result.
@@ -343,3 +436,32 @@ The system shall expose a user-configurable settings panel accessible from both 
 | AC-45 | The statistics view displays the current review streak in consecutive days. |
 | AC-46 | The statistics view displays the overall retention rate as a percentage of Good or Easy ratings out of all ratings. |
 | AC-47 | The card detail view displays the total number of times that card has been reviewed. |
+
+The criteria below carry the **same ids as in `mvp/srs.md`** — the AC namespace is shared across stages (`docs/README.md`), so each is one criterion stated at vision level here and at implementation level there. Only AC-97 and AC-98 are target-only, describing ambition the MVP deliberately did not reach.
+
+| ID | Criterion |
+|---|---|
+| AC-50 | A user can create an account and sign in; after sign-in, the collection loads from the cloud account and everything saved before signing in comes with it. |
+| AC-52 | A signed-in user stays signed in across browser restarts without re-entering the password, and is signed out only by asking to be. |
+| AC-54 | A subscribed user can open the payment provider's own hosted billing surface from inside the extension and cancel there; the cancellation reaches the account without any support contact, and what happens to cards above the free limit is stated before the user confirms. |
+| AC-55 | A user who has forgotten their password can reset it themselves and sign in again with the new one. |
+| AC-56 | A user can sign up and sign in with a Google account, arriving at the same collection as an email account with the same address. |
+| AC-64 | On the user's first video a one-time invitation names the capture gesture; it does not reappear once a phrase has been captured or the invitation dismissed, and it leaves nothing behind at rest. |
+| AC-65 | The phrase card offers repeat alongside replay: repeat plays the segment over and over with a gap between passes until the user stops it, and shows plainly while it is on. |
+| AC-66 | With no translation language configured, selecting a phrase still opens the card and still allows a save; the card offers the language list inline rather than sending the user to settings. |
+| AC-67 | A card saved before a language was chosen says so, and is filled with a translation once the language is chosen. |
+| AC-68 | A no-subtitles, limit-reached, offline or saved state raises a notice over the player in the shared visual language; the saved notice clears itself shortly, a blocking-state notice clears when the state ends, and none of them obstruct the video controls or demand a response. |
+| AC-73 | On a video whose captions the system can read, the rolling strip stands in for the native caption line: the spoken line sharp, its neighbours dimmed but present, the spoken word highlighted as it is heard, earlier lines reachable by scrolling back, and one visible control returning to the live line. Clicking a strip line seeks the video to that line's moment; a drag-selection over the same line opens a phrase card instead. |
+| AC-74 | On a video whose captions the system cannot read — no track observed, an unreadable format, or no captions at all — YouTube's native caption line is left or restored exactly as it was, no blank or frozen strip is drawn in its place, and capture, saving, replay and review all still work. |
+| AC-78 | Where per-word timing exists, the same word highlight runs inside the phrase card while its fragment is replayed or repeated; where the phrase cannot be matched one-to-one to timed words, plain text is shown and no highlight appears at all. |
+| AC-79 | Switching the platform between light and dark re-colours the extension's page-level surfaces immediately, with no reload, no remount, and no theme setting of the extension's own. |
+| AC-80 | Surfaces that sit over the video stay dark in both platform themes, matching the player's own menus. |
+| AC-81 | On a page with no video open, an entry into the saved cards is visible — present even at zero saved cards — and indicates the size of the collection. |
+| AC-83 | Opening that entry presents the same card collection surface as the watch page minus only what has no meaning without a video; playing a card from it opens that card's video at its exact moment; settings open from it without a player; and its open state persists per device and does not change the watch-page panel's state in either direction. |
+| AC-84 | The extension's surfaces are attached only once the page's own interface for that page has appeared — never before it — and appear regardless within a bounded time if that cannot be established, so the extension never simply fails to show up. |
+| AC-87 | While an ad plays, subtitle text is not selectable, a selection over it opens no phrase card, and hovering does not pause the ad; when the ad ends all three behave normally again, and a phrase card already open when the ad started is still open. |
+| AC-88 | While an ad plays, playing a saved card for the currently-open video defers its seek until the ad ends and then plays the fragment; surfaces that merely display saved cards stay usable throughout. |
+| AC-89 | A real in-page navigation is acted on exactly once and cosmetic URL rewriting is not acted on at all; if the platform's own navigation announcement stops arriving, an independent fallback still routes the navigation within a few seconds. |
+| AC-95 | A review session plays each card's moment inside the review surface itself: consecutive cards from different videos play one after another with no page navigation and no reload, on every surface a session can be started from, and no other audio overlaps them. |
+| AC-97 | Moving the start of the repeated stretch earlier, or its end later, changes what the next pass plays without restarting the repeat, and the adjusted bounds are what the card replays if the phrase is then saved. *(Target-only — the MVP repeats the automatic segment and offers no bound adjustment.)* |
+| AC-98 | The rolling strip and its word highlight are available on every video that carries captions at all, whatever format the caption track arrives in. *(Target-only — the MVP draws the strip from machine-readable tracks alone and falls through to native captions on the rest; `mvp/dd.md` DD-16, `mvp/considerations.md` T-55.)* |

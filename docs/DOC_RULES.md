@@ -113,13 +113,14 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
    - `prod-reports/README.md`;
    - the registers under `_bmad-output/implementation-artifacts/` — `deferred-work.md` and `open-batches.md`;
    - the repo-root entry points — `README.md`, `project-context.md`, `CLAUDE.md`;
-   - the READMEs that sit next to the code and are read like documents — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `supabase/templates/README.md`.
+   - the maintained documents that sit next to the code — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `packages/extension/e2e/COVERAGE.md`, `supabase/templates/README.md`.
 
    **Where it does not, and why** — each of these already answers "how current is this?" some other way, so a header would be a second answer to maintain:
    - generated files (`sprint-status.yaml`) — regenerated, never edited (`DEV_RULES.md` §6);
    - story files, retros and dated proposals — append-only or dated in their own name;
    - `decision-log.md` — newest-first, every entry carrying its own date;
    - `batch-journal.md` — it carries `Opened:` instead; it lives for days and is then deleted (`DEV_RULES.md` §13.12);
+   - a frozen stage's `STAGE_COMPLETE.md` — it carries `Completed:` and is dated exactly once, by rule 5; rules 5 and 6 then close the folder, so re-dating it would itself be the error. It is the only file inside the scope above with no `Updated:` header, and that is correct rather than an oversight;
    - the vendored BMAD install under `_bmad/` — installed, not authored (`DEV_RULES.md` §1.3). Our own overrides beside it, `_bmad/custom/*.toml`, **are** ours and are committed for exactly that reason (`DEV_RULES.md` §12.1) — but they are TOML configuration read by a workflow, not documents, so they carry no header either.
 
 2. **`considerations.md` scope** — deliberate trade-offs relevant to the current stage, forward-looking (what we gave up, the target approach, when to revisit). It never carries descriptions of removed old behavior, bug reports (→ `known-issues.md`), or future-stage plans (→ `temp/`). And it is never a correction layer: a design doc the code contradicts is fixed in `dd.md` itself (DEV_RULES §7.2).

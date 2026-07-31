@@ -45,8 +45,11 @@ Build vars: `.env` / `.env.example`.
   `upgrade` (pending upgrade intent),
   `youtube` (mount-readiness boundary);
   plus three loose modules — `config.ts` (the single accessor for build-time config: the
-  only reader of the `WXT_*` build vars, and it also exports `IS_DEV`),
-  `format-count.ts` (compact card counts), `warm-backend.ts` (cold-start pre-warm)
+  only reader of the `WXT_*` build vars **among the sources in `src/`**, and it also
+  exports `IS_DEV`. `wxt.config.ts:41` reads `WXT_BACKEND_URL` separately, at build time,
+  to derive the `host_permissions` origin — rename the var and both have to move, or the
+  manifest silently asks for the wrong origin, T-32), `format-count.ts` (compact card
+  counts), `warm-backend.ts` (cold-start pre-warm)
 - `src/stores/` — Pinia stores
 - `src/components/` — two folders, and only one of them ships:
   - `redesign/` — the product's Vue surfaces (capture popup, cards panel, control-bar

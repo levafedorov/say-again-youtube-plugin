@@ -241,6 +241,14 @@ A spike buys information, not code.
   - the **live-YouTube suite** (`e2e/live/`) — minutes long, needs a visible browser, and has a
     third outcome (`INCONCLUSIVE`) a robot cannot act on. It is a manual gate, run once per
     batch on the batch branch (§13.2).
+  - the **card-limit atomicity probe** (`packages/backend/scripts/verify-card-limit-atomicity.mts`)
+    — the only evidence that the free-tier cap actually holds when saves arrive at once, because
+    it drives genuinely parallel clients against a real database and no mock can do that. Manual
+    for the same reason as the live suite: it needs a real Postgres, so CI cannot host it today
+    (`DW-78` is the job that would). Mandatory before any deploy whose diff touches the
+    enforcement path, and once per batch on the batch branch (§13.2); the exact trigger list is
+    in `packages/backend/README.md`. Its **compilation** is not manual — `tsconfig.check.json`
+    covers `scripts/`, so a rename that breaks it fails CI.
   - `node scripts/sprint-index.mjs --check` and the `doc-checker` skill — both exist, both are
     run by hand. Neither is wired into CI.
 - **Manual checks are declared, not assumed.** Anything DOM-coupled to YouTube, or dependent
@@ -395,9 +403,12 @@ batch is open the main worktree sits on `batch/<slug>`, not on `main`; anything 
 Four duties live on it, and only the first is what "integration branch" normally means:
 
 1. **Assembly** — tracks merge in, conflicts are resolved here, the combination is built.
-2. **Testing the combination** — the e2e suite, and the live-YouTube suite (`e2e/live/`),
-   which runs **once here** rather than per track: it is slow, it needs the main worktree, and
-   what it is actually good at is catching what only breaks when the pieces are together.
+2. **Testing the combination** — the e2e suite, the live-YouTube suite (`e2e/live/`), and the
+   **card-limit atomicity probe** (`packages/backend/scripts/verify-card-limit-atomicity.mts`),
+   each run **once here** rather than per track. The live suite is slow, needs the main
+   worktree, and is good at catching what only breaks when the pieces are together; the probe
+   needs a real database, which is why CI cannot host it (§10). Run the probe when the batch
+   touched the limit-enforcement path — the trigger list is in `packages/backend/README.md`.
 3. **Documents.** A track fixes the docs that only it invalidates (§7.2). Everything *shared*
    — `dd.md`, `srs.md`/`urs.md`, `ux.md`, the maps in `docs/README.md` — is corrected **here**,
    because those files have one definition site (§1.1) and two tracks editing them concurrently

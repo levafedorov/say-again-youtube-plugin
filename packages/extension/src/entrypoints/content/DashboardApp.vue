@@ -141,9 +141,11 @@ import { useAuthStore } from '../../stores/auth'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 
-// The adapter is used ONLY for navigateTo here (cross-video full reload with the
-// `t` param — DD §7 Replay); with no `v` in the current URL it always takes the
-// full-navigation branch. No player root is required on these pages.
+// The adapter is used only for navigateTo and getCurrentVideoId here (cross-video
+// full reload with the `t` param — DD §7 Replay); on a page with no `v` in the URL
+// it always takes the full-navigation branch. No player root is required, and no
+// player loops run on these pages. See onCardsPlay for the one page that mounts
+// this surface WITH a `v`.
 const adapter = new YouTubePlayerAdapter()
 const { theme: youTubeTheme } = useYouTubeTheme()
 const phrasesStore = usePhrasesStore()
@@ -225,7 +227,10 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
-  const currentVideoId = new URL(location.href).searchParams.get('v') ?? ''
+  // Asked of the adapter, never parsed here: how a YouTube URL names its video is
+  // the adapter's knowledge, and a second copy of it in this component is exactly
+  // how the two surfaces drift apart again (App.vue asks the adapter too).
+  const currentVideoId = adapter.getCurrentVideoId()
   if (currentVideoId && currentVideoId === card.video_id) {
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
     return

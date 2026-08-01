@@ -68,13 +68,14 @@ const apiDeps = { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL
 let inFlightRefresh: Promise<RefreshResult> | null = null
 
 // Sign-out epoch: bumped at the start of every sign-out so work that was already in
-// flight cannot write the departed account's data back afterwards. Three readers, all
-// the same shape — snapshot before the network call, re-read before the write, drop the
-// write silently if it moved: the refreshed session in runAuthorized (the tokens must be
-// gone after a Sign out, NFR13), the hydrated card list in runSyncPass, and the profile
-// cache in fetchAndCacheProfile (the last two: DW-49).
+// flight cannot write the departed account's data back afterwards. Four readers, all the
+// same shape — snapshot before the network call, re-read before the write, drop the write
+// silently if it moved: the refreshed session in runAuthorized (the tokens must be gone
+// after a Sign out, NFR13), the hydrated card list in runSyncPass, the profile cache in
+// fetchAndCacheProfile, and the profile-cache merge in the `profile/patch` handler below
+// (the last three: DW-49 / DD-29).
 //
-// ONE accessor, shared by all three, so there is a single source of truth for the count.
+// ONE accessor, shared by all four, so there is a single source of truth for the count.
 let signOutEpoch = 0
 const getSignOutEpoch = () => signOutEpoch
 
@@ -490,11 +491,27 @@ export default defineBackground(() => {
       // webhook-owned subscription/card_limit). On failure, report the code so the
       // store reverts + goes read-only (AC4). subscription_status is never sent.
       const settings = { native_language: msg.native_language, hover_to_pause: msg.hover_to_pause }
+      // DD-29 / DW-49, fourth site of the same class: this handler read-modify-WRITES the
+      // profile cache after a network round-trip, and the spread below carries
+      // subscription_status and card_limit — the subscription itself. Snapshot the epoch
+      // BEFORE the request goes out, not after it returns: the whole exposed window is
+      // the PATCH round-trip, and a snapshot taken later would only cover the storage read
+      // and make the guard cosmetic.
+      const epochAtStart = getSignOutEpoch()
       runAuthorized(authedRequestDeps, (token) => updateProfile(apiDeps, token, settings))
         .then(async (result) => {
           if (result.ok) {
             const cached = await profileCacheRepo.getCachedProfile()
-            if (cached) {
+            // Re-read immediately before the write. A sign-out landing anywhere in that
+            // window means this merge would write the DEPARTED account's subscription
+            // back into a cache the sign-out just cleared — the next account on this
+            // machine would then be shown a paid subscription that is not theirs, and
+            // would keep seeing it for the length of any backend outage. Skip silently:
+            // no notice, no retry, same as the other two readers. Do NOT rely on the
+            // sign-out's own cache clear landing first — it happens AFTER a network
+            // POST /auth/signout, and this repository has no serialising write queue,
+            // so its read-modify-write is genuinely divisible.
+            if (cached && getSignOutEpoch() === epochAtStart) {
               await profileCacheRepo.setCachedProfile({
                 ...cached,
                 native_language:
@@ -503,6 +520,9 @@ export default defineBackground(() => {
                   msg.hover_to_pause !== undefined ? msg.hover_to_pause : cached.hover_to_pause,
               })
             }
+            // The reply stays ok: the server really did save the settings, and saying
+            // otherwise would be a lie about the account's stored state. Only the local
+            // cache write is dropped — that account's panel is gone anyway.
             sendResponse({ ok: true } satisfies ProfilePatchResponse)
           } else {
             sendResponse({ ok: false, code: result.code } satisfies ProfilePatchResponse)

@@ -276,7 +276,12 @@ made an explicit review instruction rather than left to notice.
 typecheck clean and **279 tests green**, extension typecheck clean and **632 tests green**, and
 the **card-limit atomicity probe 22/22** against dev — including its negative control, which
 reproduces the old count-then-insert shape and loses the race, so the passing numbers mean
-something. Still to run here: the full e2e suite and the `e2e/live/` suite (once per batch).
+something. **Full e2e suite: 208/208 green** (8.9 min) — and no sign of DW-73's one-random-failure pattern
+in any of the four full runs this batch produced. **Live-YouTube suite: 4 passed, 0 failed,
+0 inconclusive**, including the deck jump landing on the saved moment after waiting out a real
+**75-second** pre-roll ad, and the abandoned-jump check confirming a user who changes their mind
+is not yanked later. That is the run that matters most for B1, because it is the only place with
+a real router, a real player and real ads.
 
 **Assembly caught a defect neither track could see, which is the whole argument for this step.**
 Two of B3's SQL guard tests were green in the track worktree and **red on the batch branch, on

@@ -36,3 +36,4 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/replay-parity-and-races` | 2026-08-01 | Dashboard deck replay parity with the watch-page deck (card must reopen and the phrase must play once, then pause); DW-49 sign-out race resurrecting cards into another account; DW-50 non-atomic server-side card limit |

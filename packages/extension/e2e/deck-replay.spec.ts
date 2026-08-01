@@ -284,3 +284,127 @@ test.describe('deck replay opens the card replica (8.2)', () => {
     expect((await backendState(request)).counts.translate).toBeGreaterThanOrEqual(1)
   })
 })
+
+// B1 (batch/replay-parity-and-races, AC-B1.1…AC-B1.5) — the DASHBOARD deck, the one
+// on no-video pages (home / search / channel), must end in exactly the same place as
+// the watch-page deck above: the card's video, the card reopened prefilled, the phrase
+// played once and then paused. The dashboard path is always a real page load (AC-90,
+// FR34 — only a genuine load makes YouTube honour `?t=`), so the intent has to travel
+// through the same one-shot `local:pendingCardReplay` handoff the cross-video watch
+// case uses. These cases are the home-feed twins of the two cross-video cases above;
+// where they diverge from them, the dashboard deck is the one that is wrong.
+const dashboardTab = (page: Page) => page.getByRole('button', { name: 'Open cards' })
+
+test.describe('dashboard deck replay — same arrival as the watch-page deck (B1)', () => {
+  test('from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-B1.1, AC-B1.3)', async ({
+    openHome,
+    context,
+    request,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await seedCards(context, [
+      makeCard(1, {
+        phrase_text: 'dashboard deck phrase',
+        video_id: 'OTHER_VID',
+        // The &fixture= param rides through navigateTo untouched, so the destination
+        // page load is served from the local player snapshot too.
+        video_url: `https://www.youtube.com/watch?v=OTHER_VID&fixture=${FIXTURE}`,
+        timestamp_seconds: 30,
+        translation: 'перевод из панели',
+        translation_status: 'done',
+        translation_lang: 'ru',
+      }),
+    ])
+
+    // A no-video page: the home feed, where only the dashboard surface mounts.
+    const page = await openHome()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+    await dashboardTab(page).click()
+    await page.getByText('dashboard deck phrase').click()
+
+    // Lands on the card's video at the card's moment.
+    await page.waitForURL(/v=OTHER_VID/)
+    expect(new URL(page.url()).searchParams.get('t')).toBe('30')
+
+    // …and the card comes back by itself: phrase, STORED translation, green Saved —
+    // the same replica the watch-page deck produces (AC-77 / FR29).
+    await expect(popup(page)).toBeVisible()
+    await expect(popup(page)).toContainText('dashboard deck phrase')
+    await expect(popup(page)).toContainText('перевод из панели')
+    await expect(popup(page).getByRole('button', { name: 'Saved' })).toBeVisible()
+
+    // The stored translation is shown without asking the backend for it again (T-59).
+    expect((await backendState(request)).counts.translate).toBe(0)
+  })
+
+  test('from the home feed: the card that reopened does not come back on the next plain reload (AC-B1.4)', async ({
+    openHome,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await seedCards(context, [
+      makeCard(1, {
+        phrase_text: 'dashboard deck phrase',
+        video_id: 'OTHER_VID',
+        video_url: `https://www.youtube.com/watch?v=OTHER_VID&fixture=${FIXTURE}`,
+        timestamp_seconds: 30,
+        translation: 'перевод из панели',
+        translation_status: 'done',
+        translation_lang: 'ru',
+      }),
+    ])
+
+    const page = await openHome()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+    await dashboardTab(page).click()
+    await page.getByText('dashboard deck phrase').click()
+    await page.waitForURL(/v=OTHER_VID/)
+    await expect(popup(page)).toBeVisible()
+
+    // One-shot: the handoff record is consumed by the arrival it was written for…
+    expect((await storageGetAll(context)).pendingCardReplay ?? null).toBeNull()
+    // …so watching this video again later does not spontaneously pop the card open.
+    await page.reload()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+    await expect(popup(page)).toHaveCount(0)
+  })
+
+  test('from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-B1.2)', async ({
+    openHome,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    await seedCards(context, [
+      makeCard(1, {
+        phrase_text: 'alpha bravo', // a SUB-phrase of the line "alpha bravo charlie delta"
+        video_id: 'OTHER_VID',
+        video_url: `https://www.youtube.com/watch?v=OTHER_VID&fixture=${FIXTURE}`,
+        timestamp_seconds: 0,
+        translation: 'перевод',
+        translation_status: 'done',
+        translation_lang: 'ru',
+      }),
+    ])
+
+    const page = await openHome()
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+    await dashboardTab(page).click()
+    await page.getByText('alpha bravo', { exact: true }).click()
+    await page.waitForURL(/v=OTHER_VID/)
+    await expect(popup(page)).toBeVisible()
+
+    const paused = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).paused)
+
+    // The destination transcript arrives AFTER the video is ready. The replay must WAIT
+    // for it, then seek to 0 and play the PHRASE — so playback starts only now.
+    await postStripTranscript(page, ASR_BODY, 'OTHER_VID')
+    await expect.poll(paused, { timeout: 12_000 }).toBe(false)
+
+    // Advance past the PHRASE end (0.6s) but well before the LINE end (2.0s). A replay
+    // that stopped at the phrase is paused here; one that ran on is still playing.
+    await setClock(page, 0.7)
+    await expect.poll(paused).toBe(true)
+    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
+    expect(t).toBeLessThan(2.0)
+  })
+})

@@ -216,8 +216,8 @@ Who holds what, and what came back. A returned item names the track it went home
 | `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests in progress | — | — |
 | `fix/signout-epoch-guard` (B2) — **MERGED into the batch, reviewed clean, no findings** | implementation → `09e9b5b`; tests → `4d8b6fe` (14 new, AC-B2.1/3/4/5 green) | **returned 2026-08-01** | **AC-B2.2 unprovable where the code lives.** `fetchAndCacheProfile` sits inside `entrypoints/background.ts`, whose only export is `defineBackground(...)`, so no test can reach it. The guard may well be right; nothing would tell us the day it is removed. AC-B2.2 is an acceptance criterion **and** this item is a cross-account data leak, so §13.8 forbids letting it through unproven on both counts. Sent home to extract the function into `lib/profile/fetch-and-cache-profile.ts` with injected deps — the fourth use of the pattern `runSyncPass` / `runAuthorized` / `performSignOut` already follow. Behaviour must not change; the test stage returns after it for AC-B2.2 alone. |
 | `fix/signout-epoch-guard` (B2), 2nd return | review → wiring VERIFIED by eye (one counter, one bumper, one reader, read at call time; all five ACs met) | **returned again 2026-08-01**, fixed → `2e3d177` | **A FOURTH write of the class DD-29 forbids, unguarded:** the `profile/patch` handler awaits `PATCH /profile`, then reads the profile cache and writes it back merged — and that merge carries `subscription_status` and `card_limit`. Not in B2's acceptance criteria, but DD-29 makes the RULE the deliverable, and §13.8 forbids deferring anything touching security. What saved us until now was an accident of ordering, not a check, and this cache has no serialising write-queue (unlike `cards-repository`), so its read-modify-write is genuinely divisible. Fixed on the same branch — four lines, same file the track already holds. |
-| `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests → `ab1fe51` (3 e2e; two full suite runs 208/208 green) | — | review running |
-| `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28); implementation → `1f11aea`; tests in progress | — | — |
+| `fix/dashboard-deck-replay` (B1) | impl `2c82465` → tests `ab1fe51` → review → fixes `dce0e5a` + `162fcfd` | **returned once** | **The same-video branch IS reachable from the dashboard surface.** The dashboard was built assuming no no-video page carries a `v` param — true of home/search/channel, false of the popped-out live-chat window, which slips through the surface filter (now DW-76). There, Play wrote a one-shot replay record that nothing consumed, and it later fired in the stream's own tab. Guarded. Two test assertions that could not fail were also fixed. |
+| `fix/card-limit-atomic` (B3) | arch `77058cc` (DD-28) → impl `1f11aea` → tests `35e7d50`/`41e4b0e`/`8ee2851` → review → fixes `3df3d6b` | **returned once** | Six findings, **none in the SQL or the enforcement path** — the reviewer proved that mechanically, stripping comments from both versions and diffing 231 lines of executable SQL byte-for-byte. What came back was everything around it: the concurrency probe was compiled by nothing (a rename would have broken the only proof of the money boundary in silence); the migration header claimed a state that was no longer true; the deploy checklist could not catch a backend shipped ahead of its migration; a comment promised a lock optimisation Postgres does not perform; and a routine pro-account re-upload was logged as an error. |
 
 **B2 final state (merged `2026-08-01`).** All four writes of DD-29's class are guarded and
 proven: the refreshed token (pre-existing), the hydrated card list, the profile cache on read,
@@ -254,9 +254,27 @@ made an explicit review instruction rather than left to notice.
   closed the one thing the implementer could not check:** plpgsql compiles a function body only
   at CREATE time, so until this moment nothing had validated the bodies at all. Both compiled.
   **PROD is untouched — Lev's call (see the questions table).**
-- Still to do here: close DW-49 and DW-50 in `deferred-work.md` at assembly (both tracks would
-  collide on that one file), add the new DW entries from the deferred table below, and run the
-  `e2e/live/` suite once (§13.2 duty 2).
+- `docs/mvp/dd.md` — **DD-17 and DD-19 corrected.** DD-17 still stated that the dashboard
+  deliberately writes no replay intent "because it has no replay opener to hand it to". That
+  sentence was not merely stale — **it is the reasoning that produced the defect**, and it was
+  wrong on its own terms: the intent is not handed to an opener on the departing surface at
+  all, it is written to storage and consumed by the destination, which is a watch page either
+  way. The correction keeps the error visible rather than quietly overwriting it, because a
+  silently-rewritten document tells the same lie a second time.
+- `docs/DEV_RULES.md` — **§10 and §13.2 now declare the card-limit atomicity probe as a manual
+  gate.** Found by the B3 review: the probe's mandatory-run rule lived only in
+  `packages/backend/README.md`, while the two rulebooks a batch orchestrator and a deployer
+  actually read said nothing — a one-way reference, and §10's own rule is that manual checks
+  are declared, not assumed.
+- `_bmad-output/implementation-artifacts/deferred-work.md` — **DW-49 and DW-50 closed**;
+  **DW-75…DW-81 registered** (the deferred table below); **DW-73 corrected twice** with
+  measurements from this batch. The part of the DW-50 closure that matters most is not the
+  closure: its text recommended a per-user promise chain in the service, and that recommendation
+  is now explicitly killed in the Resolved line, because a bad recommendation outliving a closed
+  entry is more dangerous than an open debt — it reads as a solution.
+- Still to do here: run the `e2e/live/` suite once (§13.2 duty 2), and — because this batch
+  touched the enforcement path — the card-limit atomicity probe once (§13.2 duty 2, as amended
+  above).
 
 ## Questions for Lev (§13.7)
 

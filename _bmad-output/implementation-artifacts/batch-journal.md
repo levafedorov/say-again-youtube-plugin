@@ -272,9 +272,30 @@ made an explicit review instruction rather than left to notice.
   closure: its text recommended a per-user promise chain in the service, and that recommendation
   is now explicitly killed in the Resolved line, because a bad recommendation outliving a closed
   entry is more dangerous than an open debt — it reads as a solution.
-- Still to do here: run the `e2e/live/` suite once (§13.2 duty 2), and — because this batch
-  touched the enforcement path — the card-limit atomicity probe once (§13.2 duty 2, as amended
-  above).
+**Assembly (§13.2 duty 1 and 2).** All three tracks merged. On the batch branch: backend
+typecheck clean and **279 tests green**, extension typecheck clean and **632 tests green**, and
+the **card-limit atomicity probe 22/22** against dev — including its negative control, which
+reproduces the old count-then-insert shape and loses the race, so the passing numbers mean
+something. Still to run here: the full e2e suite and the `e2e/live/` suite (once per batch).
+
+**Assembly caught a defect neither track could see, which is the whole argument for this step.**
+Two of B3's SQL guard tests were green in the track worktree and **red on the batch branch, on
+identical content**. The guard strips `--` comments before checking that no literal `100` and no
+subscription vocabulary appear in the executable SQL. Its stripper used `/--.*$/`, and in
+JavaScript `.` does not match `\r`. This repo checks out CRLF on Windows, so once the file had
+been committed and checked out into the main worktree every line ended `…\r`, the match failed,
+**the stripper silently stopped stripping**, and the guard read the file's own header prose —
+which explains why `100` and `subscription_status` must not be in the SQL — as executable SQL.
+The track never saw it because the agent had written the file there with LF endings.
+
+It failed loudly, which is the safe direction, but the defect has a quiet direction too: a guard
+whose verdict depends on the reader's git configuration rather than on the file is not a guard.
+Fixed at both ends (normalise on read **and** in the stripper), with six new tests including one
+that reads the real migration, converts it to CRLF in memory, and asserts both forms strip
+identically — the invariant, re-proved on every run instead of depending on someone remembering
+why. The author also audited the other three per-line regexes in those files and found a fourth
+that was **right by accident**: `[^;]+` swallowed the `\r` and a `.trim()` happened to remove it.
+Hardened.
 
 ## Questions for Lev (§13.7)
 

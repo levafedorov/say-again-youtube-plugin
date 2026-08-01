@@ -37,7 +37,12 @@ export interface CardsServiceDeps {
   // the backstop never re-hardcodes 100. Mirrors index.ts where subscriptionService
   // reuses the same profilesRepository (one write path / one limit source).
   profilesService: ProfilesService
-  logger?: Pick<Console, 'error'>
+  // `info` as well as `error`, because one thing worth tracing on this path is NOT a
+  // failure: a bulk upload storing fewer rows than it offered. A pro account signing in on
+  // a second browser re-uploads a list that is already entirely in the cloud, the database
+  // correctly stores 0, and logging that at error level would put a routine event into the
+  // stream people read for problems — which teaches them not to read it.
+  logger?: Pick<Console, 'error' | 'info'>
 }
 
 // Natural key that uniquely identifies a card independent of its random client id
@@ -97,33 +102,29 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
       // client pre-check. getProfile derives card_limit (`active` → null/unlimited),
       // and already throws typed DomainErrors (not_found/service_unavailable) that
       // must propagate as-is — so it stays OUTSIDE the store-error try/catch below.
+      // This service still owns WHAT the limit is; since DD-28 the database owns
+      // THAT it holds.
       const { card_limit } = await deps.profilesService.getProfile(userId)
-      if (card_limit !== null) {
-        let atOrOverLimit: boolean
-        try {
-          const count = await deps.repository.countByUser(userId)
-          // Only pay for the membership probe when at/over the cap. A re-save of an
-          // already-stored card is a PK-conflict no-op UPDATE (Story 3.4), not a new
-          // row — allow it so idempotency holds even at exactly the limit (AC13).
-          atOrOverLimit =
-            count >= card_limit && !(await deps.repository.existsForUser(userId, card.id))
-        } catch (err) {
-          // A transient failure of the limit precheck itself is a store outage → 503,
-          // NOT a limit rejection.
-          logger.error('[cards] create: limit precheck failed', err)
-          throw serviceUnavailable('Card storage is temporarily unavailable.', err)
-        }
-        // Thrown OUTSIDE the try/catch so this deliberate domain error surfaces as
-        // 403, never swallowed into the 503 store-error wrapper.
-        if (atOrOverLimit) throw limitReached()
-      }
 
+      // One call: the count, the decision and the write happen together, inside one
+      // transaction holding a per-user lock (DD-28, DW-50). There is deliberately no
+      // count-then-insert here any more — the backend runs on more than one Cloud Run
+      // instance, so a check performed in Node and trusted a moment later was not a limit
+      // at all: N parallel saves from an account at 99 all read 99 and all succeeded.
+      let outcome: 'stored' | 'limit_reached'
       try {
-        await deps.repository.create(userId, card)
+        outcome = await deps.repository.createWithinLimit(userId, card, card_limit)
       } catch (err) {
+        // Only a genuine store failure lands here. A refusal is a RETURN VALUE, not an
+        // error, precisely so it can never be mistaken for an outage and answered 503 —
+        // which the client's outbox would retry forever.
         logger.error('[cards] create failed', err)
         throw serviceUnavailable('Card storage is temporarily unavailable.', err)
       }
+
+      // Thrown OUTSIDE the try/catch so this deliberate domain error surfaces as
+      // 403, never swallowed into the 503 store-error wrapper.
+      if (outcome === 'limit_reached') throw limitReached()
     },
 
     async bulkCreate(userId, cards) {
@@ -151,7 +152,29 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
       }
 
       try {
-        await deps.repository.bulkCreate(userId, toInsert)
+        // The POLICY — which incoming cards deserve the free slots — stays above, in
+        // TypeScript, as its single definition site. The database enforces only the COUNT,
+        // and does it in the same transaction as the write, under a per-user lock (DD-28,
+        // DW-50): two bulk uploads racing could previously roughly double the cap, because
+        // both read the same "existing" list before either had inserted.
+        //
+        // The returned number is how many rows were actually written, which may be fewer
+        // than `toInsert` if another device took the remaining slots in between. There is no
+        // partial-success channel on POST /cards/bulk and none is added — the client learns
+        // the real state at the next hydration, which is how the trimmed-in-TypeScript case
+        // has always behaved (T-48). So the count is logged, not returned.
+        const stored = await deps.repository.bulkCreateWithinLimit(userId, toInsert, card_limit)
+        if (stored < toInsert.length) {
+          // INFO, not error — this is a normal outcome, and the commonest cause is the most
+          // innocent one: a pro account (card_limit null, so nothing is trimmed above)
+          // re-uploading on a second browser a list the cloud already holds in full, which
+          // stores 0 of N and is exactly right. The other causes are a re-run and the cap
+          // filling under the lock. Kept as a trace because "how many actually landed" is
+          // otherwise invisible — the caller still gets a plain success either way.
+          logger.info(
+            `[cards] bulkCreate: stored ${stored} of ${toInsert.length} offered cards (already present, or the card limit filled under the lock)`,
+          )
+        }
       } catch (err) {
         logger.error('[cards] bulkCreate failed', err)
         throw serviceUnavailable('Card storage is temporarily unavailable.', err)

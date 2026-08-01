@@ -366,6 +366,30 @@ replayed and not the whole line. Story 8.1's plates and this file share the
 | deck-replay › cross video: the auto-replay covers the saved PHRASE and pauses, not the whole line | The auto-replay WAITS for the destination transcript, then plays from 0 and pauses past the phrase end (0.6s) — a whole-line replay would still be playing at 0.7s. |
 | deck-replay › a card with a pending translation falls back to the normal translate flow | With no stored translation the popup shows a LIVE pipeline result (`[ru] …`) and the API genuinely is called — the no-call rule applies only to stored translations. |
 
+#### B1 — the dashboard deck must land the same arrival (AC-B1.1…AC-B1.5)
+Same file, second describe block. The deck on **no-video** pages (opened via `openHome`,
+the `youtube-home.html` snapshot) has to finish where the watch-page deck finishes: the
+card's video, the card reopened prefilled, the phrase played once and paused. That path is
+always a real page load (AC-90 / FR34 — only a genuine load makes YouTube honour `?t=`), so
+it must travel through the same one-shot `local:pendingCardReplay` handoff. These are the
+home-feed twins of the two cross-video cases above; AC-B1.5 ("the watch-page deck is
+unchanged") is carried by those cases continuing to pass, not by a near-duplicate of them.
+| Test | Verifies |
+|---|---|
+| deck-replay › from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-B1.1, AC-B1.3) | From `youtube.com/`, opening the deck and clicking an other-video card loads `?v=OTHER_VID&t=30`, and the replica opens by itself with phrase + stored translation + the green "Saved" state; `counts.translate` is still 0. |
+| deck-replay › from the home feed: the card that reopened does not come back on the next plain reload (AC-B1.4) | After the dashboard arrival, `pendingCardReplay` is consumed (null in storage) and a plain reload of that same video does NOT reopen the popup — asserted only after `load` **plus** the full watchdog window has elapsed, because a bare count-of-zero straight after mount is satisfied by "not built yet" and would pass with one-shot-ness completely broken. |
+| deck-replay › from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-B1.2) | The arrival WAITS for the destination transcript, then plays from 0 and is paused at 0.7s — past the phrase end (0.6s), well before the line end (2.0s), which a whole-line replay would still be playing through. The same phrase-not-line rule is then checked as the user sees it: the reopened card reads `alpha bravo` and does **not** contain `charlie`. |
+
+**Not automatable here (DEV_RULES §10).** The second clause of AC-B1.4 — *a dashboard Play
+whose handoff WRITE FAILS still navigates, only without the auto-opened card* — is not
+expressible in this harness: nothing here can make `chrome.storage.local.set` reject on
+demand (the storage seeding helpers write through the service worker, they cannot arm a
+failure), and forcing a real quota error would be a fragile proxy for a different fault.
+Making it testable needs new harness machinery — a fault-injection hook around the storage
+item — which is `e2e-author`'s call, not this stage's. Until then it is covered by reading
+the degradation path in review, exactly as the watch page's identical clause
+(`App.vue:960-965`) already is.
+
 ### Story 8.3 — in-card sand karaoke — `card-karaoke.spec.ts`
 While the capture card's fragment is looped/replayed, the phrase INSIDE the card wears the
 same warm-sand pill (`rgb(236,199,156)`) as the strip, resting on the phrase's last word

@@ -40,13 +40,12 @@ function makeCard(i: number, createdAt = '2026-01-01T00:00:00.000Z'): Card {
 function makeRepo(overrides: Partial<CardsRepository> = {}): CardsRepository {
   return {
     listByUser: vi.fn(async () => [MOCK_CARD]),
-    create: vi.fn(async () => {}),
-    bulkCreate: vi.fn(async () => {}),
+    // DD-28: the limit decision moved INTO these two members (into the database, under a
+    // per-user lock). The default is the under-limit answer — 'stored', and "every offered
+    // card was written" — so the tests that are not about the cap read as they did before.
+    createWithinLimit: vi.fn(async () => 'stored' as const),
+    bulkCreateWithinLimit: vi.fn(async (_userId: string, candidates: Card[]) => candidates.length),
     deleteByUser: vi.fn(async () => {}),
-    // Story 4.2 backstop deps: default to a well-under-limit repo (0 stored, card
-    // not present) so the pre-4.2 tests below exercise the create path unchanged.
-    countByUser: vi.fn(async () => 0),
-    existsForUser: vi.fn(async () => false),
     applyReview: vi.fn(async () => {}),
     ...overrides,
   }
@@ -82,7 +81,7 @@ describe('CardsService.list', () => {
     const repo = makeRepo({
       listByUser: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.list('user-123')).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -90,98 +89,114 @@ describe('CardsService.list', () => {
 })
 
 describe('CardsService.create', () => {
-  it('delegates to repository.create with userId and card (AC2/AC8)', async () => {
+  it('delegates to repository.createWithinLimit with userId, card and the derived limit (AC2/AC8)', async () => {
     const repo = makeRepo()
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
     await service.create('user-123', MOCK_CARD)
-    expect(repo.create).toHaveBeenCalledWith('user-123', MOCK_CARD)
+    expect(repo.createWithinLimit).toHaveBeenCalledWith('user-123', MOCK_CARD, 100)
   })
 
   it('idempotent-success path (no throw from repo) does not become 503 (AC2)', async () => {
-    // When repo.create resolves normally (idempotent re-insert), service does NOT throw.
-    const repo = makeRepo({ create: vi.fn(async () => {}) })
+    // When the store answers 'stored' (including an idempotent re-insert), service does NOT throw.
+    const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'stored' as const) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
     await expect(service.create('user-123', MOCK_CARD)).resolves.toBeUndefined()
   })
 
   it('maps repo error to serviceUnavailable (AC10)', async () => {
     const repo = makeRepo({
-      create: vi.fn(async () => { throw new Error('db down') }),
+      createWithinLimit: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
   })
 })
 
+// Since DD-28 the cap is decided INSIDE the database call, so at this seam the cases below
+// are driven by what createWithinLimit ANSWERS rather than by a count the service read
+// itself. "No insert on a refusal" is now a property of the SQL function (a refusal returns
+// before writing anything), not of this service — the migration and the e2e/integration
+// coverage own that half; what this service still owns is the 403-vs-503 mapping and passing
+// the derived limit down untouched.
 describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
-  it('free user at the 100-card limit → limit_reached (403), no insert (AC5)', async () => {
-    const repo = makeRepo({ countByUser: vi.fn(async () => 100) })
+  it('free user at the 100-card limit → limit_reached (403) (AC5)', async () => {
+    const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'limit_reached' as const) })
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'limit_reached',
     })
-    expect(repo.create).not.toHaveBeenCalled()
+    // The limit the profile derived is what reached the store — nothing re-hardcoded here.
+    expect(repo.createWithinLimit).toHaveBeenCalledWith('user-123', MOCK_CARD, 100)
   })
 
   it('pro user (card_limit null) past 100 → inserted, no limit check (AC5/AC9)', async () => {
-    const repo = makeRepo({ countByUser: vi.fn(async () => 150) })
+    const repo = makeRepo()
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(null) })
     await expect(service.create('user-123', MOCK_CARD)).resolves.toBeUndefined()
-    expect(repo.create).toHaveBeenCalledWith('user-123', MOCK_CARD)
-    // Pro short-circuits before counting — the count query is never issued.
-    expect(repo.countByUser).not.toHaveBeenCalled()
+    expect(repo.createWithinLimit).toHaveBeenCalledWith('user-123', MOCK_CARD, null)
+    // A null limit is what tells the store not to count at all — pro is never counted.
+    const call = (repo.createWithinLimit as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(call[2]).toBeNull()
   })
 
-  it('free user at exactly 100 RE-SAVING an already-stored card → NOT 403 (idempotent, AC13)', async () => {
-    const repo = makeRepo({
-      countByUser: vi.fn(async () => 100),
-      existsForUser: vi.fn(async () => true), // this id is already the user's
-    })
+  it('a "stored" answer at exactly the cap is passed through — the service adds no refusal of its own', async () => {
+    // ⚠️ READ THE NAME, NOT THE OLD ONE. This test used to be called "free user at exactly
+    // 100 RE-SAVING an already-stored card → NOT 403 (idempotent, AC13)", and since DD-28
+    // it can no longer deliver that. What it actually proves is narrower: that when the
+    // store answers 'stored' the service does NOT invent a rejection on top of it just
+    // because the profile's limit is 100. That is worth keeping — a service that second-
+    // guessed the store's answer would break the carve-out from above — but on its own it
+    // is the same shape as the "under-limit free user" test four lines below.
+    //
+    // The REAL carve-out (AC-B3.3: an account at exactly the cap re-saving a card it
+    // already owns is stored, not refused) is a property of the SQL function, invisible at
+    // this seam because the mock is the one choosing the answer. It is proved against the
+    // real database by the scenario "At exactly the cap, re-saving a card the account
+    // already owns must still be stored" in
+    // packages/backend/scripts/verify-card-limit-atomicity.mts.
+    // Break the carve-out in SQL and THIS test stays green; that one goes red.
+    const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'stored' as const) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
     await expect(service.create('user-123', MOCK_CARD)).resolves.toBeUndefined()
-    expect(repo.existsForUser).toHaveBeenCalledWith('user-123', MOCK_CARD.id)
-    expect(repo.create).toHaveBeenCalledWith('user-123', MOCK_CARD)
+    expect(repo.createWithinLimit).toHaveBeenCalledWith('user-123', MOCK_CARD, 100)
   })
 
-  it('under-limit free user → inserted, membership probe skipped (AC1)', async () => {
-    const repo = makeRepo({ countByUser: vi.fn(async () => 42) })
+  it('under-limit free user → inserted (AC1)', async () => {
+    const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'stored' as const) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
     await expect(service.create('user-123', MOCK_CARD)).resolves.toBeUndefined()
-    expect(repo.create).toHaveBeenCalled()
-    // Below the cap → no need to probe membership.
-    expect(repo.existsForUser).not.toHaveBeenCalled()
+    expect(repo.createWithinLimit).toHaveBeenCalled()
   })
 
-  it('a failing limit precheck (count) maps to serviceUnavailable (503), not a limit rejection', async () => {
+  it('a failing enforcement call maps to serviceUnavailable (503), not a limit rejection', async () => {
     const repo = makeRepo({
-      countByUser: vi.fn(async () => { throw new Error('db down') }),
+      createWithinLimit: vi.fn(async () => { throw new Error('db down') }),
     })
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
-    expect(repo.create).not.toHaveBeenCalled()
   })
 
   it('a profile-read DomainError propagates unchanged (not re-wrapped to 503)', async () => {
     const repo = makeRepo()
     const profilesService = makeProfilesService(100)
     profilesService.getProfile = vi.fn(async () => { throw serviceUnavailable() })
-    const service = createCardsService({ repository: repo, profilesService, logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService, logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
-    expect(repo.create).not.toHaveBeenCalled()
+    expect(repo.createWithinLimit).not.toHaveBeenCalled()
   })
 })
 
@@ -190,13 +205,13 @@ describe('CardsService.bulkCreate', () => {
     const repo = makeRepo()
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(null) })
     await service.bulkCreate('user-123', [MOCK_CARD])
-    expect(repo.bulkCreate).toHaveBeenCalledWith('user-123', [MOCK_CARD])
+    expect(repo.bulkCreateWithinLimit).toHaveBeenCalledWith('user-123', [MOCK_CARD], null)
     // Unlimited → the existing-cards probe is never issued.
     expect(repo.listByUser).not.toHaveBeenCalled()
   })
 
   it('empty array does not throw (no-op success)', async () => {
-    const repo = makeRepo({ listByUser: vi.fn(async () => []), bulkCreate: vi.fn(async () => {}) })
+    const repo = makeRepo({ listByUser: vi.fn(async () => []) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService() })
     await expect(service.bulkCreate('user-123', [])).resolves.toBeUndefined()
   })
@@ -204,9 +219,9 @@ describe('CardsService.bulkCreate', () => {
   it('maps repo error to serviceUnavailable (AC8)', async () => {
     const repo = makeRepo({
       listByUser: vi.fn(async () => []),
-      bulkCreate: vi.fn(async () => { throw new Error('db down') }),
+      bulkCreateWithinLimit: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.bulkCreate('user-123', [MOCK_CARD])).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -230,7 +245,7 @@ describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', ()
 
     await service.bulkCreate('user-123', incoming)
 
-    const stored = (repo.bulkCreate as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    const stored = (repo.bulkCreateWithinLimit as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
     expect(stored).toHaveLength(50)
     // The 50 free slots go to the newest incoming = i=50..99; i=0..49 are dropped.
     const storedIds = new Set(stored.map((c) => c.id))
@@ -247,7 +262,7 @@ describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', ()
 
     await service.bulkCreate('user-123', [makeCard(1), makeCard(2)])
 
-    expect(repo.bulkCreate).toHaveBeenCalledWith('user-123', [])
+    expect(repo.bulkCreateWithinLimit).toHaveBeenCalledWith('user-123', [], 100)
   })
 
   it('incoming cards already stored (same natural key) do not consume free slots', async () => {
@@ -261,7 +276,7 @@ describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', ()
 
     await service.bulkCreate('user-123', [duplicate, fresh])
 
-    const stored = (repo.bulkCreate as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
+    const stored = (repo.bulkCreateWithinLimit as ReturnType<typeof vi.fn>).mock.calls[0][1] as Card[]
     expect(stored).toEqual([fresh])
   })
 
@@ -272,12 +287,12 @@ describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', ()
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.bulkCreate('user-123', [makeCard(1)])).rejects.toMatchObject({
       code: 'service_unavailable',
     })
-    expect(repo.bulkCreate).not.toHaveBeenCalled()
+    expect(repo.bulkCreateWithinLimit).not.toHaveBeenCalled()
   })
 })
 
@@ -324,7 +339,7 @@ describe('CardsService.delete', () => {
     const repo = makeRepo({
       deleteByUser: vi.fn(async () => { throw serviceUnavailable() }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.delete('user-123', 'card-id-abc')).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -353,10 +368,13 @@ describe('CardsService.review (Epic 12)', () => {
 
   it('never runs the card-limit precheck — a full free account can still review', async () => {
     const profiles = makeProfilesService(100)
-    const repo = makeRepo({ countByUser: vi.fn(async () => 100) })
+    const repo = makeRepo()
     const service = createCardsService({ repository: repo, profilesService: profiles })
     await expect(service.review('user-1', 'card-1', REVIEW_STATE)).resolves.toBeUndefined()
-    expect(repo.countByUser).not.toHaveBeenCalled()
+    // Since DD-28 there is no count to skip — the limit machinery is the profile read plus
+    // the enforcing store call, and rating engages neither.
+    expect(profiles.getProfile).not.toHaveBeenCalled()
+    expect(repo.createWithinLimit).not.toHaveBeenCalled()
   })
 
   it('maps a store failure to service_unavailable', async () => {
@@ -368,7 +386,7 @@ describe('CardsService.review (Epic 12)', () => {
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
       code: 'service_unavailable',
@@ -411,7 +429,7 @@ describe('CardsService.review — unstorable values are 400, outages are 503', (
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     return { repo, service }
   }

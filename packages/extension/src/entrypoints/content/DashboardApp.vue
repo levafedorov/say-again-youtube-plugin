@@ -127,6 +127,7 @@ import { useYouTubeTheme } from '../../lib/theme/use-youtube-theme'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePhrasesStore, FREE_CARD_LIMIT } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
+import { setPendingCardReplay } from '../../lib/storage/pending-card-replay-repository'
 import {
   getRetryState,
   watchRetryState,
@@ -140,9 +141,11 @@ import { useAuthStore } from '../../stores/auth'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 
-// The adapter is used ONLY for navigateTo here (cross-video full reload with the
-// `t` param — DD §7 Replay); with no `v` in the current URL it always takes the
-// full-navigation branch. No player root is required on these pages.
+// The adapter is used only for navigateTo and getCurrentVideoId here (cross-video
+// full reload with the `t` param — DD §7 Replay); on a page with no `v` in the URL
+// it always takes the full-navigation branch. No player root is required, and no
+// player loops run on these pages. See onCardsPlay for the one page that mounts
+// this surface WITH a `v`.
 const adapter = new YouTubePlayerAdapter()
 const { theme: youTubeTheme } = useYouTubeTheme()
 const phrasesStore = usePhrasesStore()
@@ -199,11 +202,44 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
   })),
 )
 
-// Play from the dashboard is ALWAYS a cross-video navigation: full reload to the
-// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior).
-function onCardsPlay(id: string) {
+// Play from the dashboard is normally a cross-video navigation: full reload to the
+// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior). It takes
+// exactly the watch page's cross-video branch (App.vue onCardsPlay): the one-shot
+// handoff is written and AWAITED first, so the record lands before the full-reload
+// navigation tears this page down (DD-17, Story 8.2 AC-77). The destination watch
+// page consumes it on mount and reopens the card + replays the phrase once. Without
+// this write the deck merely seeks: the video opens at `?t=` and plays straight on.
+// A failed write still navigates — the same degradation the watch page has: the
+// moment opens, just without the card.
+//
+// The same-video guard below is the watch page's own check, carried over in its
+// defensive form. On the home feed, search and channel pages there is no `v` in the
+// URL, so it never fires and nothing about those pages changes. It exists for one
+// page that does carry `v` while still mounting this surface: the popped-out
+// live-chat window (`/live_chat` — the surface router's filter in index.ts misses
+// it, a separate defect outside this fence). There `navigateTo` sees the ids match
+// and calls seekTo, which finds no <video> and silently does nothing — so no
+// navigation happens and nothing would ever consume a record we had written. It
+// would instead sit in chrome.storage.local, which every tab shares, and fire on
+// the NEXT load of that video within its two-minute life: the user's stream tab
+// would pop a card and jump to a fragment because of something done in a different
+// window. Write nothing when we cannot navigate away.
+async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
+  // Asked of the adapter, never parsed here: how a YouTube URL names its video is
+  // the adapter's knowledge, and a second copy of it in this component is exactly
+  // how the two surfaces drift apart again (App.vue asks the adapter too).
+  const currentVideoId = adapter.getCurrentVideoId()
+  if (currentVideoId && currentVideoId === card.video_id) {
+    adapter.navigateTo(card.video_url, card.timestamp_seconds)
+    return
+  }
+  try {
+    await setPendingCardReplay({ cardId: card.id, videoId: card.video_id, setAt: Date.now() })
+  } catch (err) {
+    console.error('[SayAgain] failed to write the pending card replay', err)
+  }
   adapter.navigateTo(card.video_url, card.timestamp_seconds)
 }
 

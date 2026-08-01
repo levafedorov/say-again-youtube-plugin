@@ -15,6 +15,10 @@ export interface SyncPassDeps {
   postReview(token: string, id: string, state: SrsState): Promise<CardApiResult>
   listCards(token: string): Promise<CardListResult>
   applyHydration(cards: Card[]): Promise<void>
+  /** Monotonic counter bumped at the START of every sign-out. Snapshotted when the pass
+   *  begins; re-read immediately before applyHydration. A changed value means a sign-out
+   *  landed during the pass and the download belongs to an account that has left. */
+  getSignOutEpoch(): number
 }
 
 export interface SyncPassResult {
@@ -33,6 +37,15 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
   if (!session) {
     return { status: 'inactive', flushedCount: 0, failedCount: 0, hydrated: false }
   }
+
+  // Sign-out epoch snapshot (DW-49). Everything below belongs to the account whose
+  // session was just read; the pass then spends a whole network round-trip before it
+  // writes anything. If a Sign out lands in that window it clears the card cache, and a
+  // late hydration would write the DEPARTED account's cards straight back — where nothing
+  // ever removes them, because the next pass sees no session and stops. A different
+  // account signing in on this machine would then bulk-upload them into its own cloud.
+  // Same counter, same shape as the pre-persist check in authed-request.ts.
+  const signOutEpochAtStart = deps.getSignOutEpoch()
 
   const token = session.accessToken
   const ops = await deps.getOutbox()
@@ -115,7 +128,13 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
     // refresh + retry inside the injected listCards; a malformed body surfaces as
     // a non-401 failure and simply skips hydration (no session loss).
     const listResult = await deps.listCards(token)
-    if (listResult.ok) {
+    // Re-read the epoch IMMEDIATELY before the write, not the session (DW-49): "there is
+    // a session now" would wave through the case where the user signed out and straight
+    // back in as ANOTHER account — a session exists, but not this download's. The epoch
+    // answers the question that actually matters: has a sign-out happened at all since
+    // this pass started? If it has, drop the write silently — no notice, no retry; the
+    // first pass after a fresh sign-in hydrates normally.
+    if (listResult.ok && deps.getSignOutEpoch() === signOutEpochAtStart) {
       await deps.applyHydration(listResult.cards)
       hydrated = true
     }

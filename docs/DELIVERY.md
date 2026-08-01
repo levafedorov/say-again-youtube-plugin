@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-01
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -546,8 +546,34 @@ start taking dumps.
   later — the first button press applies the migrations.)
 - **Step 8:** the deploy run is green **including the migration step**; the prod
   Supabase dashboard shows the full schema — `translations`, `profiles`, `videos`,
-  `cards` with its six `srs_*` / `phrase_end_seconds` columns, and the
-  `apply_card_review` function; `curl https://<cloud-run>/health` → 200; a
+  `cards` with its six `srs_*` / `phrase_end_seconds` columns, and the three
+  database functions the backend calls. Confirm those with a query rather than by
+  reading the dashboard — a missing function is the one failure this whole list
+  otherwise sails past:
+
+  ```sql
+  select distinct proname from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and proname in ('apply_card_review',
+                     'create_card_within_limit',
+                     'bulk_create_cards_within_limit');
+  ```
+
+  (`distinct` because `pg_proc` holds one row per overload — without it, three rows
+  could in principle be reached with one function missing and another overloaded.)
+
+  **Fewer than three rows means the backend is ahead of its migrations — stop the
+  deploy.** Nothing else in this checklist can see that state: tables are present,
+  `/health` answers 200, translation works, and meanwhile every card save gets
+  `PGRST202` → `503`. The extension reads `503` as transient and retries forever,
+  and because hydration only runs on a fully drained outbox, the user's cards
+  silently stop arriving from their other devices — with nothing red on screen.
+  To be clear about what this failure is and is not: a missing function means
+  **`503` on that path**, never silent unlimited operation. A backend without
+  `create_card_within_limit` does not save cards past the cap — it does not save
+  cards at all.
+  Then `curl https://<cloud-run>/health` → 200; a
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;
   `curl https://<cloud-run>/review-player.html` returns the relay page, and

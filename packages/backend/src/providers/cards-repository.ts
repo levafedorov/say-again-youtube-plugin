@@ -6,30 +6,50 @@ import { withSrsDefaults, type Card, type ReviewRequest } from '@say-again/share
 
 export interface CardsRepository {
   listByUser(userId: string): Promise<Card[]>
-  create(userId: string, card: Card): Promise<void>
-  bulkCreate(userId: string, cards: Card[]): Promise<void>
+  /**
+   * DD-28 (DW-50): insert `card` for `userId` only if the account is within `cardLimit`,
+   * deciding and inserting inside ONE database call — one transaction, holding a per-user
+   * advisory lock — so concurrent callers cannot both pass the check. The previous
+   * count-here-then-insert-there shape let N parallel saves from an account at the cap all
+   * read the same count and all succeed.
+   * `cardLimit === null` means unlimited (no counting at all).
+   * Returns `'stored'` when the row was written (including an idempotent re-save of a card
+   * the user already owns) and `'limit_reached'` when it was refused for the cap.
+   * Throws the raw store error for the service to map, like every other member.
+   */
+  createWithinLimit(
+    userId: string,
+    card: Card,
+    cardLimit: number | null,
+  ): Promise<'stored' | 'limit_reached'>
+  /**
+   * Same rule for the first-sign-in bulk upload: `candidates` arrive ALREADY ordered and
+   * trimmed by the caller's policy (newest incoming first, dedup'd by natural key —
+   * `selectBulkCardsWithinLimit`, which stays the single definition site of WHICH cards
+   * survive). The database stores the longest prefix that still fits under the lock and
+   * returns how many rows it actually wrote. Storing fewer than asked is a normal outcome,
+   * not an error.
+   */
+  bulkCreateWithinLimit(
+    userId: string,
+    candidates: Card[],
+    cardLimit: number | null,
+  ): Promise<number>
   deleteByUser(userId: string, id: string): Promise<void>
-  // Story 4.2 (AC5/AC13): the free/anon 100-card backstop. `countByUser` gives the
-  // current stored count; `existsForUser` lets the service tell a genuine new insert
-  // (enforce the limit) from an idempotent re-save of an already-stored card (allow,
-  // preserving Story 3.4 idempotency). Both are cheap head-only count queries.
-  countByUser(userId: string): Promise<number>
-  existsForUser(userId: string, id: string): Promise<boolean>
   // Epic 12 (DD-26): record one rating's resulting SRS state, CONDITIONALLY — the
   // last-write-wins comparison happens in the database, not in application code, so
   // two devices racing cannot both "win" between a read and a write.
   applyReview(userId: string, id: string, state: ReviewRequest): Promise<void>
 }
 
-// Natural-key unique constraint on `cards` (DD §6) — bulk dedup targets it (AC2).
-const CARDS_NATURAL_KEY =
-  'user_id,platform,video_id,timestamp_seconds,phrase_text'
-
 // Epic 12 (DD-24): the five scheduling columns, normalised so a pre-Epic-12 client
 // (which sends none of them) still stores a card that is due immediately rather than
-// one with NULL columns. Deliberately NOT part of the PK-conflict UPDATE in create():
-// a re-save must not roll a schedule back — only POST /cards/:id/review writes these
-// on an existing row, and it does so conditionally (DD-26).
+// one with NULL columns. These columns are NOT NULL DEFAULT on the table, and a key
+// MISSING from the jsonb payload arrives at the insert as an explicit NULL, which a
+// column default does not rescue (it would be a 23502) — so they are always sent.
+// Deliberately NOT part of the re-save UPDATE inside create_card_within_limit: a re-save
+// must not roll a schedule back — only POST /cards/:id/review writes these on an existing
+// row, and it does so conditionally (DD-26).
 function srsColumns(card: Card) {
   const c = withSrsDefaults(card)
   return {
@@ -41,16 +61,45 @@ function srsColumns(card: Card) {
   }
 }
 
+// The single home for the card's column list on the write paths. Both write members send
+// exactly this shape, and the database functions expand it with a matching column
+// definition list. Note what is NOT here: `user_id`. The functions always use their
+// `p_user_id` argument, which is the authenticated caller — ownership can never be taken
+// from the request body (AC7/AC8). `id` and `created_at` ARE the client's and are preserved
+// as-is (DD §5.3 — Node does not regenerate them). `video_url`/`video_title` ride along for
+// the `videos` upsert the functions perform in the same transaction.
+function cardPayload(card: Card) {
+  return {
+    id: card.id,
+    platform: card.platform,
+    video_id: card.video_id,
+    video_url: card.video_url,
+    video_title: card.video_title,
+    phrase_text: card.phrase_text,
+    translation: card.translation,
+    translation_status: card.translation_status,
+    translation_lang: card.translation_lang,
+    timestamp_seconds: card.timestamp_seconds,
+    phrase_end_seconds: card.phrase_end_seconds ?? null,
+    created_at: card.created_at,
+    ...srsColumns(card),
+  }
+}
+
 const CARDS_TABLE = 'cards'
-const VIDEOS_TABLE = 'videos'
 
 // Epic 12 (DD-26): the database function that performs the conditional rating UPDATE —
 // defined in migration 009, which must be applied BEFORE this backend is deployed (an
 // absent function answers PGRST202, which the service reports as a retryable 503).
 const APPLY_REVIEW_FN = 'apply_card_review'
 
-// Postgres unique-violation code — used to treat natural-key conflicts as success (AC2).
-const PG_UNIQUE_VIOLATION = '23505'
+// DD-28 (DW-50): the two functions that decide the card limit and perform the write in one
+// transaction, under a per-user advisory lock. Defined in migration
+// 20260801093000_cards_within_limit_fns.sql, which — exactly like migration 009 — must be
+// applied BEFORE this backend is deployed. Two names rather than one overload: PostgREST
+// cannot address overloaded functions.
+const CREATE_WITHIN_LIMIT_FN = 'create_card_within_limit'
+const BULK_CREATE_WITHIN_LIMIT_FN = 'bulk_create_cards_within_limit'
 
 export function createSupabaseCardsRepository(
   client: SupabaseClient,
@@ -91,140 +140,45 @@ export function createSupabaseCardsRepository(
       })) as Card[]
     },
 
-    async create(userId, card) {
-      // Step 1: upsert the video row (refresh title/url on re-capture, AC2).
-      // No ignoreDuplicates — we WANT to update title/url on conflict.
-      const { error: videoError } = await client.from(VIDEOS_TABLE).upsert(
-        {
-          platform: card.platform,
-          video_id: card.video_id,
-          url: card.video_url,
-          title: card.video_title,
-        },
-        { onConflict: 'platform,video_id' },
-      )
-      if (videoError) throw videoError
-
-      // Step 2: insert the card, then on PK conflict do a scoped UPDATE so a
-      // different user can never overwrite ownership (P1 — ownership safety).
-      // client-supplied id/created_at are preserved (DD §5.3 — Node does NOT regenerate).
-      const { error: insertError } = await client.from(CARDS_TABLE).insert({
-        id: card.id,
-        user_id: userId,
-        platform: card.platform,
-        video_id: card.video_id,
-        phrase_text: card.phrase_text,
-        translation: card.translation,
-        translation_status: card.translation_status,
-        translation_lang: card.translation_lang,
-        timestamp_seconds: card.timestamp_seconds,
-        phrase_end_seconds: card.phrase_end_seconds ?? null,
-        created_at: card.created_at,
-        ...srsColumns(card),
+    async createWithinLimit(userId, card, cardLimit) {
+      // The whole thing — take the per-user lock, count, decide, upsert the video, write the
+      // card — happens inside the function (DD-28). There is no window between the count and
+      // the insert for a concurrent save to slip through, which is exactly the window DW-50
+      // recorded: the backend runs on more than one instance, so this could not be closed in
+      // Node at all.
+      //
+      // A refusal comes back as the STRING 'limit_reached', never as an error. That
+      // distinction is the point: an exception from the database is indistinguishable from an
+      // outage, the service would map it to 503, and the extension's outbox retries a 503
+      // forever — so a legitimately-refused card would be retried until the end of time and
+      // (because hydration only runs on a fully drained outbox) would stall that account's
+      // whole down-sync.
+      const { data, error } = await client.rpc(CREATE_WITHIN_LIMIT_FN, {
+        p_user_id: userId,
+        p_card: cardPayload(card),
+        p_card_limit: cardLimit,
       })
-
-      if (insertError) {
-        if (insertError.code !== PG_UNIQUE_VIOLATION) throw insertError
-        // PK conflict: update only the mutable translation fields for THIS user's card.
-        // If the conflicting row belongs to a different user, eq('user_id') matches 0 rows —
-        // ownership is preserved (no-op).
-        // Natural-key conflict (different id, same phrase+video+timestamp): card.id is not in
-        // the DB, so eq('id') also matches 0 rows — idempotent success (AC2).
-        const { error: updateError } = await client
-          .from(CARDS_TABLE)
-          .update({
-            translation: card.translation,
-            translation_status: card.translation_status,
-            translation_lang: card.translation_lang,
-          })
-          .eq('id', card.id)
-          .eq('user_id', userId)
-        if (updateError) throw updateError
-      }
-    },
-
-    async bulkCreate(userId, cards) {
-      // First-sign-in bulk upload (AC2/AC3). An empty set is a no-op success —
-      // never issue a zero-row upsert.
-      if (cards.length === 0) return
-
-      // Step 1: upsert all DISTINCT video rows in one call (refresh title/url on
-      // conflict — no ignoreDuplicates, same as single create). Dedup by the
-      // (platform, video_id) key locally so we don't send the same video twice.
-      const videosByKey = new Map<string, { platform: string; video_id: string; url: string; title: string }>()
-      for (const card of cards) {
-        videosByKey.set(`${card.platform}:${card.video_id}`, {
-          platform: card.platform,
-          video_id: card.video_id,
-          url: card.video_url,
-          title: card.video_title,
-        })
-      }
-      const { error: videoError } = await client
-        .from(VIDEOS_TABLE)
-        .upsert([...videosByKey.values()], { onConflict: 'platform,video_id' })
-      if (videoError) throw videoError
-
-      // Step 2: bulk-insert the cards, skipping any already present by the
-      // natural key (AC2). ignoreDuplicates → INSERT … ON CONFLICT DO NOTHING,
-      // so rows are stored verbatim with the client id/created_at (AC3) or
-      // skipped silently against pre-existing rows (a re-run / second device is a
-      // clean no-op). Local ids are random (crypto.randomUUID per save), so a
-      // re-saved phrase shares the natural key but NOT the id — dedup keys on the
-      // natural key, never the id. Collapse any intra-payload natural-key
-      // duplicates locally first so the single INSERT never carries two rows that
-      // differ only by id (also avoids a PK collision the natural-key arbiter
-      // would not catch). user_id is ALWAYS the authed caller (AC7/AC8) — never
-      // taken from the card body.
-      const cardsByKey = new Map<string, Card>()
-      for (const card of cards) {
-        const key = `${card.platform}:${card.video_id}:${card.timestamp_seconds}:${card.phrase_text}`
-        if (!cardsByKey.has(key)) cardsByKey.set(key, card)
-      }
-      const { error: cardsError } = await client.from(CARDS_TABLE).upsert(
-        [...cardsByKey.values()].map((card) => ({
-          id: card.id,
-          user_id: userId,
-          platform: card.platform,
-          video_id: card.video_id,
-          phrase_text: card.phrase_text,
-          translation: card.translation,
-          translation_status: card.translation_status,
-          translation_lang: card.translation_lang,
-          timestamp_seconds: card.timestamp_seconds,
-          phrase_end_seconds: card.phrase_end_seconds ?? null,
-          created_at: card.created_at,
-          ...srsColumns(card),
-        })),
-        { onConflict: CARDS_NATURAL_KEY, ignoreDuplicates: true },
-      )
-      if (cardsError) throw cardsError
-    },
-
-    async countByUser(userId) {
-      // Head-only exact count (no rows returned — cheap). `count` is null on an
-      // empty/absent result; coerce to 0. Raw PostgREST error is thrown for the
-      // service to map (mirrors the other methods).
-      const { count, error } = await client
-        .from(CARDS_TABLE)
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
       if (error) throw error
-      return count ?? 0
+      return data as 'stored' | 'limit_reached'
     },
 
-    async existsForUser(userId, id) {
-      // Membership probe for the idempotent-re-save carve-out (AC13): does THIS
-      // user already own a card with this id? Head-only count scoped to the PK +
-      // owner — matches 0 or 1 row. eq('user_id') keeps it ownership-scoped so a
-      // different user's id never counts as "already stored".
-      const { count, error } = await client
-        .from(CARDS_TABLE)
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .eq('id', id)
+    async bulkCreateWithinLimit(userId, candidates, cardLimit) {
+      // An empty set is a no-op success — never issue a zero-row call.
+      if (candidates.length === 0) return 0
+
+      // The ARRAY ORDER is the priority order: the service has already sorted (newest
+      // incoming by created_at) and dedup'd by natural key, and the function stores the
+      // longest prefix that fits under the lock. It returns how many it wrote, which may be
+      // fewer than asked — a concurrent upload from another device may have taken the
+      // remaining slots between the service's read and this call, which is precisely the
+      // race this replaces.
+      const { data, error } = await client.rpc(BULK_CREATE_WITHIN_LIMIT_FN, {
+        p_user_id: userId,
+        p_cards: candidates.map(cardPayload),
+        p_card_limit: cardLimit,
+      })
       if (error) throw error
-      return (count ?? 0) > 0
+      return data as number
     },
 
     async applyReview(userId, id, state) {

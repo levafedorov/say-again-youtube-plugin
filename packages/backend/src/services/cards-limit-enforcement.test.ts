@@ -434,6 +434,38 @@ describe('AC-B3.4 — the database is not a second definition site for the limit
   })
 })
 
+describe('The enforcement functions are the boundary for a PAID limit — posture is contract', () => {
+  // Who may call these, and with whose privileges, is not a deployment detail: a function
+  // left SECURITY DEFINER with an unpinned search_path, or callable by `anon`, is a write
+  // path into anyone's cards. `supabase/migrations/` is the source of truth (AC-B3.6), so
+  // this is asserted against the file, not against whatever a live project happens to be.
+  it('the functions run as the caller, not as their owner (SECURITY INVOKER)', () => {
+    const sql = sqlWithoutComments(readLimitMigration().text)
+    expect(sql).not.toMatch(/security\s+definer/i)
+  })
+
+  it('the search_path is pinned, so no schema can be shadowed under the function', () => {
+    const sql = sqlWithoutComments(readLimitMigration().text)
+    const pins = sql.match(/set\s+search_path/gi) ?? []
+    expect(pins.length, 'expected search_path pinned on BOTH functions').toBeGreaterThanOrEqual(2)
+  })
+
+  it('EXECUTE is not handed to anon or authenticated — only the backend calls these', () => {
+    const sql = sqlWithoutComments(readLimitMigration().text)
+    const grantLines = sql.split('\n').filter((l) => /grant\s+execute/i.test(l))
+    expect(grantLines.length, 'expected explicit EXECUTE grants').toBeGreaterThan(0)
+    // Match the GRANTEE only — `public.` also appears as the schema qualifier in the
+    // function's own name, so testing the whole line would flag every correct grant.
+    const grantees = grantLines.map((l) => (/\bto\s+([^;]+)/i.exec(l)?.[1] ?? '').trim().toLowerCase())
+    expect(grantees.every((g) => g === 'service_role'), `granted to: ${grantees.join(' | ')}`).toBe(true)
+  })
+
+  it('the default EXECUTE-to-public that Postgres hands every new function is revoked', () => {
+    const sql = sqlWithoutComments(readLimitMigration().text)
+    expect(sql).toMatch(/revoke\s+(all|execute)[\s\S]{0,80}?from\s+public/i)
+  })
+})
+
 describe('DD-28 — the lock is per-user and transaction-scoped, not session-scoped', () => {
   it('the migration takes a transaction advisory lock, never a session one', () => {
     // A session-level pg_advisory_lock over a pooled connection survives into whatever

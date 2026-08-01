@@ -1,24 +1,37 @@
-import { MatchPattern } from 'wxt/sandbox'
-
 // Story 9.2 (DD-19): the content script's mount is routed by SURFACE, not just
 // on/off:
 //   'watch'     → the full watch app (capture, strip, panel, notices) on /watch
-//   'dashboard' → the thin dashboard app (right-edge tab + cards deck) on other
-//                 www.youtube.com pages — home feed, search, channels, feeds
+//   'dashboard' → the thin dashboard app (right-edge tab + cards deck) on the other
+//                 pages of the main site — home feed, search, channels, feeds
 //   null        → nothing: the pages listed in NO_SURFACE_SEGMENTS below (Shorts,
-//                 embeds, /live, and the popped-out live chat), and non-www
-//                 subdomains (YouTube Music, Studio, accounts)
+//                 embeds, /live, and the popped-out live chat), and every host that
+//                 is not the main site (YouTube Music, Studio, accounts, mobile)
+//
+// EVERY answer is decided the same two ways, in this order — host first, then the
+// WHOLE first path segment. Both rules are hoisted above all three outcomes on
+// purpose, because both have already been wrong once by being applied to one branch
+// only: `/watch` used to be matched by prefix (so `/watch_videos`, a real endpoint
+// that carries no player, mounted the full watch app) and the host was checked only
+// on the dashboard branch (so `music.youtube.com/watch?v=…` mounted the subtitle
+// strip and the capture UI over YouTube Music, which DD-19 excludes in as many
+// words). One shared gate cannot drift between branches the way three private ones
+// did, and any surface added later inherits it without knowing it exists.
 //
 // This decision lives in its own plain-TS module, apart from the entrypoint that
 // acts on it, so it can be exercised directly: the entrypoint evaluates WXT's
 // auto-imported globals at import time and therefore cannot be loaded by the unit
 // runner at all. A routing rule that no test can reach is one nobody notices going
-// wrong — which is exactly what happened to `/live_chat` below. Hence the explicit
-// `wxt/sandbox` import above rather than the auto-imported `MatchPattern`: it keeps
-// this file loadable outside the extension build.
+// wrong — which is what happened to all three defects above.
 export type Surface = 'watch' | 'dashboard' | null
 
-const watchPattern = new MatchPattern('*://*.youtube.com/watch*')
+// The hosts that are the main YouTube site. `www.youtube.com` is what the browser
+// actually sits on; the bare apex is admitted with it because DD-19 excludes non-www
+// *subdomains*, and the apex is not a subdomain — it is the same site, and a bare
+// `youtube.com/watch?v=…` link is a thing people click. YouTube redirects it to `www`
+// almost at once, so blocking it would only leave a window with no extension for no
+// benefit. Everything else is a different product: Music has no captions and not the
+// player we drive, Studio and accounts are not viewing surfaces at all.
+const SITE_HOSTS = new Set(['www.youtube.com', 'youtube.com'])
 
 // Pages that get NO surface, named by their FIRST PATH SEGMENT and compared for
 // whole-segment equality — never by prefix. That distinction is the whole point of
@@ -37,16 +50,18 @@ const watchPattern = new MatchPattern('*://*.youtube.com/watch*')
 const NO_SURFACE_SEGMENTS = new Set(['shorts', 'embed', 'live', 'live_chat', 'live_chat_replay'])
 
 export function surfaceFor(url: string): Surface {
-  if (watchPattern.includes(url)) return 'watch'
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
     return null
   }
-  if (parsed.hostname !== 'www.youtube.com') return null
+  if (!SITE_HOSTS.has(parsed.hostname)) return null
   // pathname always starts with '/', so [1] is the first segment ('' for the home
-  // feed). Query and hash are not part of pathname, so `/live_chat?v=…` matches.
-  if (NO_SURFACE_SEGMENTS.has(parsed.pathname.split('/')[1] ?? '')) return null
+  // feed). Query and hash are not part of pathname, so `/live_chat?v=…` matches, and
+  // `/watch_videos` does not match `watch`.
+  const segment = parsed.pathname.split('/')[1] ?? ''
+  if (segment === 'watch') return 'watch'
+  if (NO_SURFACE_SEGMENTS.has(segment)) return null
   return 'dashboard'
 }

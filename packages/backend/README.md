@@ -51,3 +51,32 @@ pnpm --filter @say-again/backend test   # Vitest, colocated *.test.ts
 
 `webhooks-stripe.integration.test.ts` runs in the same suite. Build `@say-again/shared`
 first if typecheck complains about missing `dist/`.
+
+That suite is **hermetic and offline** — nothing in it touches a network or a database,
+and it must stay that way.
+
+### The card-limit atomicity probe (not part of `test`)
+
+```bash
+pnpm --filter @say-again/backend exec tsx --env-file=.env \
+  scripts/verify-card-limit-atomicity.mts
+```
+
+Some things cannot be proved with a mock. The free-tier card cap (DW-50, DD-28, B3) is
+one of them: the claim is that two saves arriving *at the same instant* cannot both pass
+the same check, and a mocked repository can only ever show that the service called a
+member — the old, racy code passed every mock-level test it had. So this script fires ten
+genuinely parallel calls, from ten independent Supabase clients, at the real **dev**
+project, and counts rows. It also carries the one assertion the service-level suite could
+not keep once the decision moved into SQL: that a refusal writes **nothing** — not the
+card and not the `videos` row.
+
+It needs `SUPABASE_URL` / `SUPABASE_SECRET_KEY` from `packages/backend/.env` and the
+`*_cards_within_limit_fns.sql` migration applied to that project. It refuses to run
+against production. It creates its own throwaway auth user, its own `zz-<run>-…` video
+rows and nothing else, and deletes all of them in a `finally`. It is deliberately named
+`.mts` rather than `*.test.ts` so `pnpm test` never picks it up.
+
+Its first scenario is a **negative control**: the old count-then-insert shape, run at the
+same parallelism, must visibly break the cap. If that control ever stops failing, the race
+is not reproducing on that machine and every pass after it is unproven, not proved.

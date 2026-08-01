@@ -200,18 +200,36 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
   })),
 )
 
-// Play from the dashboard is ALWAYS a cross-video navigation: full reload to the
-// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior). Because it
-// is always cross-video, it takes exactly the watch page's cross-video branch
-// (App.vue onCardsPlay): the one-shot handoff is written and AWAITED first, so the
-// record lands before the full-reload navigation tears this page down (DD-17,
-// Story 8.2 AC-77). The destination watch page consumes it on mount and reopens the
-// card + replays the phrase once. Without this write the deck merely seeks: the
-// video opens at `?t=` and plays straight on. A failed write still navigates — the
-// same degradation the watch page has: the moment opens, just without the card.
+// Play from the dashboard is normally a cross-video navigation: full reload to the
+// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior). It takes
+// exactly the watch page's cross-video branch (App.vue onCardsPlay): the one-shot
+// handoff is written and AWAITED first, so the record lands before the full-reload
+// navigation tears this page down (DD-17, Story 8.2 AC-77). The destination watch
+// page consumes it on mount and reopens the card + replays the phrase once. Without
+// this write the deck merely seeks: the video opens at `?t=` and plays straight on.
+// A failed write still navigates — the same degradation the watch page has: the
+// moment opens, just without the card.
+//
+// The same-video guard below is the watch page's own check, carried over in its
+// defensive form. On the home feed, search and channel pages there is no `v` in the
+// URL, so it never fires and nothing about those pages changes. It exists for one
+// page that does carry `v` while still mounting this surface: the popped-out
+// live-chat window (`/live_chat` — the surface router's filter in index.ts misses
+// it, a separate defect outside this fence). There `navigateTo` sees the ids match
+// and calls seekTo, which finds no <video> and silently does nothing — so no
+// navigation happens and nothing would ever consume a record we had written. It
+// would instead sit in chrome.storage.local, which every tab shares, and fire on
+// the NEXT load of that video within its two-minute life: the user's stream tab
+// would pop a card and jump to a fragment because of something done in a different
+// window. Write nothing when we cannot navigate away.
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
+  const currentVideoId = new URL(location.href).searchParams.get('v') ?? ''
+  if (currentVideoId && currentVideoId === card.video_id) {
+    adapter.navigateTo(card.video_url, card.timestamp_seconds)
+    return
+  }
   try {
     await setPendingCardReplay({ cardId: card.id, videoId: card.video_id, setAt: Date.now() })
   } catch (err) {

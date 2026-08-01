@@ -13,6 +13,10 @@ import {
   fetchAndCacheProfile as runFetchAndCacheProfile,
   type FetchAndCacheProfileDeps,
 } from '../lib/profile/fetch-and-cache-profile'
+import {
+  patchAndCacheProfile,
+  type PatchAndCacheProfileDeps,
+} from '../lib/profile/patch-and-cache-profile'
 import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
 import type { TranslateMessage, TranslateRetryMessage, TranslateRetryResponse } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
@@ -225,6 +229,17 @@ const fetchProfileDeps: FetchAndCacheProfileDeps = {
 
 function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
   return runFetchAndCacheProfile(fetchProfileDeps)
+}
+
+// Up-sync (Story 3.7 AC3) — wiring only, same as the GET path above: PATCH /profile goes
+// out through the ONE refresh-aware wrapper, the cache is the repository, and the DW-49
+// guard reads the SAME epoch accessor as the other three readers.
+const patchProfileDeps: PatchAndCacheProfileDeps = {
+  updateProfile: (settings) =>
+    runAuthorized(authedRequestDeps, (token) => updateProfile(apiDeps, token, settings)),
+  getCachedProfile: () => profileCacheRepo.getCachedProfile(),
+  setCachedProfile: (profile) => profileCacheRepo.setCachedProfile(profile),
+  getSignOutEpoch,
 }
 
 // Worker-side sign-out deps for the shared, pure performSignOut routine (AC4/7/9,
@@ -486,47 +501,15 @@ export default defineBackground(() => {
           sendResponse(toProfileView(null, null, null))
         })
     } else if (msg?.type === 'profile/patch') {
-      // Profile up-sync (AC3): PATCH /profile through runAuthorized (AC7). On
-      // success, merge the new settings into the cached view (keeping the
-      // webhook-owned subscription/card_limit). On failure, report the code so the
-      // store reverts + goes read-only (AC4). subscription_status is never sent.
+      // Profile up-sync (AC3): the decision — PATCH, then merge into the cache under the
+      // sign-out guard (DD-29 / DW-49) — lives in lib/profile/patch-and-cache-profile.ts,
+      // where a test can reach it. Here: parse the message, call it, answer. On failure
+      // it returns the code so the store reverts + goes read-only (AC4).
+      // subscription_status is never sent.
       const settings = { native_language: msg.native_language, hover_to_pause: msg.hover_to_pause }
-      // DD-29 / DW-49, fourth site of the same class: this handler read-modify-WRITES the
-      // profile cache after a network round-trip, and the spread below carries
-      // subscription_status and card_limit — the subscription itself. Snapshot the epoch
-      // BEFORE the request goes out, not after it returns: the whole exposed window is
-      // the PATCH round-trip, and a snapshot taken later would only cover the storage read
-      // and make the guard cosmetic.
-      const epochAtStart = getSignOutEpoch()
-      runAuthorized(authedRequestDeps, (token) => updateProfile(apiDeps, token, settings))
-        .then(async (result) => {
-          if (result.ok) {
-            const cached = await profileCacheRepo.getCachedProfile()
-            // Re-read immediately before the write. A sign-out landing anywhere in that
-            // window means this merge would write the DEPARTED account's subscription
-            // back into a cache the sign-out just cleared — the next account on this
-            // machine would then be shown a paid subscription that is not theirs, and
-            // would keep seeing it for the length of any backend outage. Skip silently:
-            // no notice, no retry, same as the other two readers. Do NOT rely on the
-            // sign-out's own cache clear landing first — it happens AFTER a network
-            // POST /auth/signout, and this repository has no serialising write queue,
-            // so its read-modify-write is genuinely divisible.
-            if (cached && getSignOutEpoch() === epochAtStart) {
-              await profileCacheRepo.setCachedProfile({
-                ...cached,
-                native_language:
-                  msg.native_language !== undefined ? msg.native_language : cached.native_language,
-                hover_to_pause:
-                  msg.hover_to_pause !== undefined ? msg.hover_to_pause : cached.hover_to_pause,
-              })
-            }
-            // The reply stays ok: the server really did save the settings, and saying
-            // otherwise would be a lie about the account's stored state. Only the local
-            // cache write is dropped — that account's panel is gone anyway.
-            sendResponse({ ok: true } satisfies ProfilePatchResponse)
-          } else {
-            sendResponse({ ok: false, code: result.code } satisfies ProfilePatchResponse)
-          }
+      patchAndCacheProfile(patchProfileDeps, settings)
+        .then((response) => {
+          sendResponse(response satisfies ProfilePatchResponse)
         })
         .catch((err) => {
           console.error('[SayAgain] profile/patch failed', err)

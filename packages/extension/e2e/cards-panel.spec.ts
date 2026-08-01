@@ -157,16 +157,19 @@ test.describe('CardsPanel — list & interactions (5.3)', () => {
   })
 
   test('the panel open state persists across a reload', async ({ openWatch, context }) => {
-    // Opening the deck writes local:ui.cards_panel_open=true; after a reload the deck
-    // comes back open (its content re-hydrates) with no second click. (Migrated from the
-    // retired sidebar's open-state test — the redesign persists cards_panel_open.)
+    // RE-AIMED (DD-30): this test failed on the KEY NAME — it looked for
+    // `cards_panel_open` on disk, where the record now holds the single shared
+    // `deck_open`, so its second half (reload, deck still open) never ran. The
+    // behaviour it is here to protect is unchanged: opening the deck persists, and
+    // after a reload it comes back open with no second click. (Originally migrated
+    // from the retired sidebar's open-state test.)
     await seedCards(context, makeCards(3))
     const page = await openWatch(FIXTURE)
     await openPanel(page)
     await expect(page.getByText('seeded phrase 3')).toBeVisible()
     await expect
       .poll(async () => (await storageGetAll(context)).ui)
-      .toMatchObject({ cards_panel_open: true })
+      .toMatchObject({ deck_open: true })
 
     await page.reload()
     // Restored open with no click — the seeded card is on screen again.

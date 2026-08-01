@@ -11,8 +11,8 @@
       :class="[$style.deckbtn, uiStore.cardsSavedFlash && $style.deckbtnSaved]"
       aria-label="Cards"
       title="Cards"
-      :aria-pressed="uiStore.cardsPanelOpen"
-      @click="uiStore.toggleCardsPanel()"
+      :aria-pressed="uiStore.deckOpen"
+      @click="uiStore.toggleDeck()"
     >
       <IconCards :size="18" />
       <span :class="$style.badge">{{ phrasesStore.count }}</span>

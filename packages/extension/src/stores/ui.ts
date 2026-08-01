@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import * as repo from '../lib/storage/ui-state-repository'
+import type { UiState } from '../lib/storage/ui-state'
 
 // UI panel state (Story 1.5): sidebar open/closed + "current video only" filter,
 // persisted in chrome.storage.local via the repository (DD §4.4/§4.5) so both
@@ -14,32 +15,23 @@ export const useUiStore = defineStore('ui', () => {
   // (like sidebarOpen). Not persisted — no AC requires it.
   const settingsOpen = ref(false)
 
-  // Open/closed state of the redesign slide-in Cards panel (Story 5.2), toggled by the
-  // control-bar Cards button and read by content/App.vue to slide the CardsPanel in/out.
-  // PERSISTED (redesign fix) so the deck stays open/closed across the per-/watch re-mount
-  // when navigating between videos.
-  const cardsPanelOpen = ref(false)
-  function setCardsPanelOpen(value: boolean) {
-    cardsPanelOpen.value = value
-    persist()
+  // DD-30: whether the cards deck is open — ONE piece of state for BOTH surfaces.
+  // Toggled from the watch page by the control-bar Cards button (PlayerCardsControl)
+  // and from a no-video page by the right-edge DashboardTab; read by content/App.vue
+  // and content/DashboardApp.vue to slide the same presentational CardsPanel in/out.
+  // PERSISTED, so it survives a reload and the per-/watch re-mount — and because it is
+  // one field, opening it on either surface means it is already open on the other.
+  // There is deliberately no per-surface alias: two names for one fact is how the
+  // split grows back (§1.1). What stays per-surface is the entry point and the
+  // "current video only" filter — what the deck shows, not whether it is showing.
+  const deckOpen = ref(false)
+  function setDeckOpen(value: boolean) {
+    deckOpen.value = value
+    persist({ deck_open: deckOpen.value })
   }
-  function toggleCardsPanel() {
-    cardsPanelOpen.value = !cardsPanelOpen.value
-    persist()
-  }
-
-  // Story 9.2 (AC-83): the DASHBOARD deck's open/closed state — its own persisted
-  // key, independent of cardsPanelOpen (a deck left open on a watch page must not
-  // surprise-open over the home feed, and vice versa — DD-19). Toggled by the
-  // right-edge DashboardTab; read by DashboardApp to slide the panel in/out.
-  const dashboardOpen = ref(false)
-  function setDashboardOpen(value: boolean) {
-    dashboardOpen.value = value
-    persist()
-  }
-  function toggleDashboard() {
-    dashboardOpen.value = !dashboardOpen.value
-    persist()
+  function toggleDeck() {
+    deckOpen.value = !deckOpen.value
+    persist({ deck_open: deckOpen.value })
   }
 
   // Story 6.2 (AC-64): the one-time first-capture coach hint. `done` is persisted —
@@ -50,7 +42,7 @@ export const useUiStore = defineStore('ui', () => {
   function markFirstCaptureHintDone() {
     if (firstCaptureHintDone.value) return
     firstCaptureHintDone.value = true
-    persist()
+    persist({ first_capture_hint_done: true })
   }
 
   // Story 6.3 (AC-48 / AC-66): whether the one-time first-run language window has
@@ -60,7 +52,7 @@ export const useUiStore = defineStore('ui', () => {
   function markFirstRunLanguagePrompted() {
     if (firstRunLanguagePrompted.value) return
     firstRunLanguagePrompted.value = true
-    persist()
+    persist({ first_run_language_prompted: true })
   }
 
   // Redesign fix: a brief blue flash on the control-bar Cards button right after a save,
@@ -102,31 +94,30 @@ export const useUiStore = defineStore('ui', () => {
     currentVideoOnly.value = state.current_video_only
     firstCaptureHintDone.value = state.first_capture_hint_done
     firstRunLanguagePrompted.value = state.first_run_language_prompted
-    cardsPanelOpen.value = state.cards_panel_open // persist the deck across nav
-    dashboardOpen.value = state.dashboard_open // persist the dashboard deck too (9.2)
+    // `=== true` rather than a plain assignment: if the v6 migration ever failed,
+    // wxt swallows the error and hands back the un-migrated record, where deck_open
+    // is `undefined`. A second line of defence, so the deck is closed rather than
+    // neither open nor closed (DD-30).
+    deckOpen.value = state.deck_open === true
     settingsOpen.value = false
   }
 
-  // Persist the full record (last-write-wins of one small record). Fire-and-forget
-  // — the toggle flips instantly; the write is non-secret UI chrome (NFR6), so we
-  // never block the UI on it.
-  function persist() {
+  // Persist ONLY the fields that changed (DD-30). The repository reads the stored
+  // record and applies the patch, so a surface whose other refs are still at their
+  // mount-time defaults can no longer write staleness back over a field it never
+  // touched — which under one shared deck_open would close the deck the user just
+  // opened in another tab. Fire-and-forget: the toggle flips instantly; the write is
+  // non-secret UI chrome (NFR6), so we never block the UI on it.
+  function persist(patch: Partial<UiState>) {
     repo
-      .setState({
-        sidebar_open: sidebarOpen.value,
-        current_video_only: currentVideoOnly.value,
-        first_capture_hint_done: firstCaptureHintDone.value,
-        first_run_language_prompted: firstRunLanguagePrompted.value,
-        cards_panel_open: cardsPanelOpen.value,
-        dashboard_open: dashboardOpen.value,
-      })
+      .patchState(patch)
       .catch((err) => console.error('[SayAgain] failed to persist UI state', err))
   }
 
   function toggleSidebar() {
     sidebarOpen.value = !sidebarOpen.value
     if (!sidebarOpen.value) settingsOpen.value = false
-    persist()
+    persist({ sidebar_open: sidebarOpen.value })
   }
 
   function toggleSettings() {
@@ -135,15 +126,14 @@ export const useUiStore = defineStore('ui', () => {
 
   function setCurrentVideoOnly(value: boolean) {
     currentVideoOnly.value = value
-    persist()
+    persist({ current_video_only: value })
   }
 
   return {
     sidebarOpen,
     currentVideoOnly,
     settingsOpen,
-    cardsPanelOpen,
-    dashboardOpen,
+    deckOpen,
     firstCaptureHintDone,
     firstRunLanguagePrompted,
     cardsSavedFlash,
@@ -154,10 +144,8 @@ export const useUiStore = defineStore('ui', () => {
     toggleSidebar,
     setCurrentVideoOnly,
     toggleSettings,
-    setCardsPanelOpen,
-    toggleCardsPanel,
-    setDashboardOpen,
-    toggleDashboard,
+    setDeckOpen,
+    toggleDeck,
     markFirstCaptureHintDone,
     markFirstRunLanguagePrompted,
   }

@@ -11,8 +11,10 @@
     <p v-if="uiStore.flashNotice" :class="$style.notice">{{ uiStore.flashNotice }}</p>
 
     <!-- The entry tab: always rendered, even at 0 cards (AC-81); the opened deck
-         slides OVER it (deck z 50 > tab z 8, mockup stacking). -->
-    <DashboardTab :count="phrasesStore.count" @open="uiStore.setDashboardOpen(true)" />
+         slides OVER it (deck z 50 > tab z 8, mockup stacking). The tab stays this
+         surface's OWN entry point — it is only the open state behind it that is
+         shared with the watch page's control-bar button (DD-30). -->
+    <DashboardTab :count="phrasesStore.count" @open="uiStore.setDeckOpen(true)" />
 
     <!-- Same slide-in pattern as the watch page (App.vue .cardsSlide); the panel is a
          page-level surface, so it follows YouTube's live theme (AC-79, DD-18). -->
@@ -22,7 +24,7 @@
       :enter-from-class="$style.slideHidden"
       :leave-to-class="$style.slideHidden"
     >
-      <div v-if="uiStore.dashboardOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
+      <div v-if="uiStore.deckOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
         <CardsPanel
           :account="cardsAccount"
           :cards="cardsPanelCards"
@@ -42,7 +44,7 @@
           :due-count="reviewDueCount"
           :review-available="reviewAvailable"
           @open-review="onReviewOpen"
-          @close="uiStore.setDashboardOpen(false)"
+          @close="uiStore.setDeckOpen(false)"
           @sign-in="accountActions.openAuth"
           @go-pro="accountActions.upgrade"
           @manage-subscription="accountActions.manageSubscription"
@@ -213,17 +215,21 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
 // moment opens, just without the card.
 //
 // The same-video guard below is the watch page's own check, carried over in its
-// defensive form. On the home feed, search and channel pages there is no `v` in the
-// URL, so it never fires and nothing about those pages changes. It exists for one
-// page that does carry `v` while still mounting this surface: the popped-out
-// live-chat window (`/live_chat` — the surface router's filter in index.ts misses
-// it, a separate defect outside this fence). There `navigateTo` sees the ids match
-// and calls seekTo, which finds no <video> and silently does nothing — so no
-// navigation happens and nothing would ever consume a record we had written. It
-// would instead sit in chrome.storage.local, which every tab shares, and fire on
-// the NEXT load of that video within its two-minute life: the user's stream tab
-// would pop a card and jump to a fragment because of something done in a different
-// window. Write nothing when we cannot navigate away.
+// defensive form. It is DEFENSIVE, not reachable on today's routing: this surface
+// mounts on the home feed, search and channel pages, none of which carry a `v` in
+// the URL, so the branch does not fire and nothing about those pages changes. The
+// one page that used to carry a `v` while still mounting this surface — the
+// popped-out live-chat window (`/live_chat`) — no longer mounts anything at all,
+// since the surface router in index.ts was corrected in this same batch.
+//
+// It is kept precisely because its worth does not depend on that router staying
+// right. If this surface ever mounts on a page with a `v` again, `navigateTo` sees
+// the ids match and calls seekTo, which finds no <video> and silently does nothing —
+// so no navigation happens and nothing would ever consume a handoff record we had
+// written. It would instead sit in chrome.storage.local, which every tab shares, and
+// fire on the NEXT load of that video within its two-minute life: the user's stream
+// tab would pop a card and jump to a fragment because of something done in a
+// different window. Write nothing when we cannot navigate away.
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return

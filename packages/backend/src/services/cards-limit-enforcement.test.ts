@@ -383,19 +383,84 @@ describe('AC-B3.2 — a bulk upload that the database trims further is silent, n
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../../../../supabase/migrations/', import.meta.url))
 
+/**
+ * Reads the migration with its line endings NORMALISED to LF.
+ *
+ * This repo is checked out on Windows, so the very same committed bytes arrive as LF in
+ * one worktree and CRLF in another. Nothing below may depend on which: a guard whose
+ * verdict changes with the reader's git configuration is not a guard. Normalising here
+ * kills the whole class at the source, and `sqlWithoutComments` is independently robust
+ * as well, so neither is the single point that has to remember.
+ */
 function readLimitMigration(): { name: string; text: string } {
   const name = readdirSync(MIGRATIONS_DIR).find((f) => /within_limit/.test(f))
   if (!name) throw new Error('no migration matching /within_limit/ in supabase/migrations/')
-  return { name, text: readFileSync(MIGRATIONS_DIR + name, 'utf8') }
+  return { name, text: readFileSync(MIGRATIONS_DIR + name, 'utf8').replace(/\r\n?/g, '\n') }
 }
 
-/** SQL with `--` comments removed, so header prose cannot satisfy or break a code check. */
+/**
+ * SQL with `--` comments removed, so header prose cannot satisfy or break a code check.
+ *
+ * ⚠️ The obvious spelling of this is WRONG, and was shipped here before batch assembly
+ * caught it (2026-08-01):
+ *
+ *     text.split('\n').map((line) => line.replace(/--.*$/, ''))
+ *
+ * In JavaScript `.` never matches `\r`. On a CRLF checkout each line arrives as
+ * `-- text\r`, so `.*` stops short of the `\r`, `$` (no /m flag) demands the true end of
+ * the string, the match fails — and the WHOLE comment survives into what the callers then
+ * treat as executable SQL. It passed in the track worktree, where the file had been
+ * written with LF, and failed on the batch branch on byte-identical content.
+ *
+ * The loud direction was two red guards. The quiet direction is the dangerous one: header
+ * prose being read as code means these checks answer about the wrong text entirely.
+ *
+ * So: normalise line endings first, AND use `[^\n]*` rather than `.*`, so a future edit
+ * that drops one of the two still cannot resurrect the bug.
+ *
+ * Known simplification: a `--` inside a SQL string literal would also be stripped. That
+ * direction is the risky one for a "no literal 100" check, so it is guarded from the
+ * other side — the AC-B3.6 test below asserts both function definitions still survive
+ * stripping, which a stripper that ate real SQL could not satisfy.
+ */
 function sqlWithoutComments(text: string): string {
   return text
+    .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => line.replace(/--.*$/, ''))
+    .map((line) => line.replace(/--[^\n]*$/, ''))
     .join('\n')
 }
+
+describe('the comment stripper itself — it decides what every check below calls "SQL"', () => {
+  it('strips comments that end with a Windows line ending (the bug assembly caught)', () => {
+    const crlf = '-- the number 100 and subscription_status\r\n-- second comment line\r\n'
+    expect(sqlWithoutComments(crlf).trim()).toBe('')
+  })
+
+  it('strips comments that end with a Unix line ending', () => {
+    expect(sqlWithoutComments('-- the number 100\n-- more\n').trim()).toBe('')
+  })
+
+  it('strips comments that end with an old-Mac line ending', () => {
+    expect(sqlWithoutComments('-- the number 100\r-- more\r').trim()).toBe('')
+  })
+
+  it('strips a trailing comment while keeping the statement in front of it', () => {
+    expect(sqlWithoutComments('select 1; -- keeps 100 out\r\n').trim()).toBe('select 1;')
+  })
+
+  it('keeps real SQL — it must not answer "clean" by eating everything', () => {
+    expect(sqlWithoutComments('create function f() returns integer;\r\n')).toContain('create function f()')
+  })
+
+  it('gives the SAME verdict on the real migration whether it is read as LF or as CRLF', () => {
+    // The end-to-end statement of the invariant: two checkouts of identical bytes must
+    // not disagree. If this ever fails, the guards below are reporting on git config.
+    const { text } = readLimitMigration()
+    const asCrlf = text.replace(/\n/g, '\r\n')
+    expect(sqlWithoutComments(asCrlf)).toBe(sqlWithoutComments(text))
+  })
+})
 
 describe('AC-B3.6 — a fresh environment can be built from supabase/migrations/ alone', () => {
   it('the enforcement functions ship as a committed migration file', () => {
@@ -456,7 +521,9 @@ describe('The enforcement functions are the boundary for a PAID limit — postur
     expect(grantLines.length, 'expected explicit EXECUTE grants').toBeGreaterThan(0)
     // Match the GRANTEE only — `public.` also appears as the schema qualifier in the
     // function's own name, so testing the whole line would flag every correct grant.
-    const grantees = grantLines.map((l) => (/\bto\s+([^;]+)/i.exec(l)?.[1] ?? '').trim().toLowerCase())
+    // `[^;\r\n]` rather than `[^;]`: on a CRLF read this used to survive only because
+    // `.trim()` happened to eat the trailing `\r`. Safe by accident is not safe.
+    const grantees = grantLines.map((l) => (/\bto\s+([^;\r\n]+)/i.exec(l)?.[1] ?? '').trim().toLowerCase())
     expect(grantees.every((g) => g === 'service_role'), `granted to: ${grantees.join(' | ')}`).toBe(true)
   })
 

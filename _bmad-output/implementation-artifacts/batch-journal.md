@@ -213,6 +213,21 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests in progress | — | — |
+| `fix/signout-epoch-guard` (B2) | implementation → `09e9b5b`; tests in progress | — | — |
+| `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28, on this branch); implementation in progress | — | — |
+
+**On the batch branch (§13.2 duties 3 and 4), by the orchestrator:**
+- `docs/mvp/dd.md` — **DD-28** (B3's design, written by the `architect` stage) and **DD-29**
+  (the sign-out-epoch rule B2 applies; the defect was an unstated rule, not a missing
+  mechanism, so the rule is the deliverable).
+- `docs/mvp/srs.md` — **AC-83** corrected. It said only "clicking a card navigates to the
+  card's video at its timestamp", silent about the card reopening, which is exactly what let
+  the dashboard and watch-page paths diverge unnoticed. It now points at AC-77's full
+  behaviour.
+- Still to do here: close DW-49 and DW-50 in `deferred-work.md` at assembly (both tracks would
+  collide on that one file), add the new DW entries from the deferred table below, and run the
+  `e2e/live/` suite once (§13.2 duty 2).
 
 ## Questions for Lev (§13.7)
 
@@ -220,6 +235,8 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **B3 — the new database functions have to be applied to Supabase, and applying anything to a live project is your call.** Nothing works until they exist: the backend would call a function that is not there, get an error, and every card save would sit in the client's queue until it appeared (self-healing, but nothing reaches the cloud meanwhile). | Shipped as a migration **file** only, with the deploy order stated in its header — the same posture migration 009 had before you applied it by hand. **I will apply it to the DEV project myself** before the checkpoint, because otherwise the manual check-list for B3 cannot run at all. **PROD is untouched and stays yours** — it needs applying before the next backend deploy. |
+| **B1 — the dashboard's Play button now does one tiny thing before it navigates (writes the handoff note), so there is a sub-millisecond gap between the press and the page changing.** Should the button acknowledge the press at all (a pressed state, a disabled moment)? | **No acknowledgement added.** The watch-page button has none either, and a difference between the two surfaces is precisely the illness this item is curing. If you want feedback on the press, it is a separate task and it must be done on both surfaces at once. |
 
 ## Deferred (§13.8)
 
@@ -227,3 +244,6 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| **The first-sign-in merge still uploads whatever is in the local card store without checking whose it is.** B2 closes the way foreign cards *got* into local storage; it does not close what happens if they get there by some other, not-yet-found route. Fix direction: stamp the local store with its owner and refuse to upload what is stamped for someone else. | Discovery outside the item's fence (§7 — items do not grow). It is a second line of defence behind a hole that is now closed, not an open path a user is on today. Becomes a new `DW-xx` at assembly, and is named in DD-29's consequences so it cannot be lost. |
+| **Deleting a card from the dashboard shows "Couldn't delete — try again." but the actual reason goes nowhere** — not even to the browser console, unlike the handlers either side of it. Same in the watch-page app. | Outside B1's fence, and it leaves nobody on a broken path: the user is told, correctly, that the delete failed. Diagnostic quality only. Becomes a new `DW-xx`. |
+| **Pressing Play on a card whose video has been deleted or made private navigates to a dead page and says nothing.** The handoff note is written and simply expires unused. | Outside B1's fence. Real but pre-existing on both surfaces, and the honest fix is a product decision (what should the panel say about a card whose video is gone?) rather than a patch. Becomes a new `DW-xx`. |

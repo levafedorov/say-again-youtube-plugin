@@ -23,7 +23,7 @@ const LIVE_CHAT: Case[] = [
   ['the same window after the address is trimmed to its bare path', 'https://www.youtube.com/live_chat'],
   ['the same path written with a trailing slash', 'https://www.youtube.com/live_chat/'],
   ['the popout with a fragment on the end', 'https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&is_popout=1#chatframe'],
-  ['the embedded chat frame inside the watch page', 'https://www.youtube.com/live_chat?continuation=op2w0wQ'],
+  ['the popout opened with a continuation token', 'https://www.youtube.com/live_chat?continuation=op2w0wQ'],
 ]
 
 // The same window for a stream that has already ended — YouTube serves the archived chat

@@ -9,6 +9,10 @@ import { createPortalSession } from '../lib/sync/billing-api'
 import { runAuthorized, type AuthedRequestDeps } from '../lib/sync/authed-request'
 import { refreshSession, type RefreshResult } from '../lib/sync/refresh-api'
 import { performSignOut as runSignOut, type SignOutDeps } from '../lib/sync/sign-out'
+import {
+  fetchAndCacheProfile as runFetchAndCacheProfile,
+  type FetchAndCacheProfileDeps,
+} from '../lib/profile/fetch-and-cache-profile'
 import { BACKEND_URL, STRIPE_PAYMENT_LINK } from '../lib/config'
 import type { TranslateMessage, TranslateRetryMessage, TranslateRetryResponse } from '../lib/messaging/translate-message'
 import { toSessionView } from '../lib/messaging/auth-message'
@@ -208,29 +212,18 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
   }
 }
 
-// Down-sync (Story 3.7 AC1): fetch GET /profile through the ONE refresh-aware
-// path (AC7) and write the profile cache. Returns the fresh profile, or null on
-// any failure (non-fatal — the cache stays as-is / absent; the next profile/get
-// retries). Safe when signed out: runAuthorized short-circuits to a non-fatal
-// `unauthenticated` result without triggering sign-out.
-async function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
-  const epochAtStart = getSignOutEpoch()
-  const result = await runAuthorized(authedRequestDeps, (token) => getProfile(apiDeps, token))
-  if (!result.ok) return null
-  // DW-49: a Sign out that landed while this request was in flight has already cleared
-  // the profile cache — writing the answer now would restore the departed account's
-  // language, hover-to-pause and subscription state for whoever uses the browser next.
-  // Drop only the CACHE write: the caller still legitimately wants the profile it just
-  // read for the reply it is composing, so the return value is unchanged.
-  if (getSignOutEpoch() === epochAtStart) {
-    await profileCacheRepo.setCachedProfile({
-      native_language: result.profile.native_language,
-      hover_to_pause: result.profile.hover_to_pause,
-      subscription_status: result.profile.subscription_status,
-      card_limit: result.profile.card_limit,
-    })
-  }
-  return result.profile
+// Down-sync (Story 3.7 AC1): wiring only — the decision lives in
+// lib/profile/fetch-and-cache-profile.ts, where a test can reach it. GET /profile goes
+// through the ONE refresh-aware path (AC7); the DW-49 sign-out guard reads the same
+// single epoch accessor as the other two readers.
+const fetchProfileDeps: FetchAndCacheProfileDeps = {
+  getProfile: () => runAuthorized(authedRequestDeps, (token) => getProfile(apiDeps, token)),
+  getSignOutEpoch,
+  setCachedProfile: (profile) => profileCacheRepo.setCachedProfile(profile),
+}
+
+function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
+  return runFetchAndCacheProfile(fetchProfileDeps)
 }
 
 // Worker-side sign-out deps for the shared, pure performSignOut routine (AC4/7/9,

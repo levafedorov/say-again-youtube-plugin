@@ -215,17 +215,21 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
 // moment opens, just without the card.
 //
 // The same-video guard below is the watch page's own check, carried over in its
-// defensive form. On the home feed, search and channel pages there is no `v` in the
-// URL, so it never fires and nothing about those pages changes. It exists for one
-// page that does carry `v` while still mounting this surface: the popped-out
-// live-chat window (`/live_chat` — the surface router's filter in index.ts misses
-// it, a separate defect outside this fence). There `navigateTo` sees the ids match
-// and calls seekTo, which finds no <video> and silently does nothing — so no
-// navigation happens and nothing would ever consume a record we had written. It
-// would instead sit in chrome.storage.local, which every tab shares, and fire on
-// the NEXT load of that video within its two-minute life: the user's stream tab
-// would pop a card and jump to a fragment because of something done in a different
-// window. Write nothing when we cannot navigate away.
+// defensive form. It is DEFENSIVE, not reachable on today's routing: this surface
+// mounts on the home feed, search and channel pages, none of which carry a `v` in
+// the URL, so the branch does not fire and nothing about those pages changes. The
+// one page that used to carry a `v` while still mounting this surface — the
+// popped-out live-chat window (`/live_chat`) — no longer mounts anything at all,
+// since the surface router in index.ts was corrected in this same batch.
+//
+// It is kept precisely because its worth does not depend on that router staying
+// right. If this surface ever mounts on a page with a `v` again, `navigateTo` sees
+// the ids match and calls seekTo, which finds no <video> and silently does nothing —
+// so no navigation happens and nothing would ever consume a handoff record we had
+// written. It would instead sit in chrome.storage.local, which every tab shares, and
+// fire on the NEXT load of that video within its two-minute life: the user's stream
+// tab would pop a card and jump to a fragment because of something done in a
+// different window. Write nothing when we cannot navigate away.
 async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return

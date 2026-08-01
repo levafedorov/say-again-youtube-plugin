@@ -214,7 +214,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests in progress | — | — |
-| `fix/signout-epoch-guard` (B2) | implementation → `09e9b5b`; tests in progress | — | — |
+| `fix/signout-epoch-guard` (B2) | implementation → `09e9b5b`; tests → `4d8b6fe` (14 new, AC-B2.1/3/4/5 green) | **returned 2026-08-01** | **AC-B2.2 unprovable where the code lives.** `fetchAndCacheProfile` sits inside `entrypoints/background.ts`, whose only export is `defineBackground(...)`, so no test can reach it. The guard may well be right; nothing would tell us the day it is removed. AC-B2.2 is an acceptance criterion **and** this item is a cross-account data leak, so §13.8 forbids letting it through unproven on both counts. Sent home to extract the function into `lib/profile/fetch-and-cache-profile.ts` with injected deps — the fourth use of the pattern `runSyncPass` / `runAuthorized` / `performSignOut` already follow. Behaviour must not change; the test stage returns after it for AC-B2.2 alone. |
 | `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28, on this branch); implementation in progress | — | — |
 
 **On the batch branch (§13.2 duties 3 and 4), by the orchestrator:**

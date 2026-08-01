@@ -17,6 +17,31 @@ batch's state exists nowhere.
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
 | S1 | One shared open/closed state for the cards deck across both surfaces | Full criteria below | `story/shared-deck-state` |
+| L1 | The popped-out live chat must get no SayAgain surface at all | AC-L1.1 … AC-L1.3 below | `fix/live-chat-surface` |
+
+**L1 was added after the batch was cut, and that needs justifying against §13.10 ("a batch does
+not grow").** It is not new work found along the way — it is a **regression this batch causes**.
+The surface router has always mis-routed `/live_chat` (DW-76), but while the two decks had
+separate switches the chat window's own key was `false` for essentially everybody, so nothing
+was drawn there. Merging the switches makes a deck left open anywhere paint a full-height 300 px
+panel over a window whose whole purpose is a narrow chat column. Shipping S1 without L1 means
+shipping a visible regression to save one line, which §13.8 does not allow us to defer. Landing
+the fix is part of landing S1 safely, not an addition to its scope.
+
+### L1 — no surface in the popped-out live chat
+
+- **AC-L1.1** — On `youtube.com/live_chat` (with or without query parameters) **no** SayAgain
+  surface mounts: no right-edge tab, no deck, nothing. The window stays a plain chat column.
+- **AC-L1.2** — Every page that legitimately gets a surface still gets it: `/watch` → the watch
+  app; home, search, channel and feed pages → the dashboard surface (AC-81). `/shorts`,
+  `/embed`, `/live` still get nothing.
+- **AC-L1.3** — The file's comment describing which pages get nothing agrees with what the code
+  does. It currently does not: line 20 claims live-chat frames get nothing while line 33's
+  pattern lets them through.
+
+**Public interface:** none. This is internal routing in
+`packages/extension/src/entrypoints/content/index.ts`; no store member, no persisted field, no
+component prop changes.
 
 ---
 
@@ -122,5 +147,5 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
-| **`getState()` does not wait for the write queue**, so a click landing in the few milliseconds between the surface appearing and the read returning can open the deck and have it snap shut again. | Pre-existing, named in DD-30, and **not widened** by this change. The sibling repository (`cards-repository`) already solves it — `getAll()` awaits the queue — so the fix is one line, but it is outside the item's fence (§7) and belongs to whoever next opens that file. |
+| **`getState()` does not wait for the write queue.** Two distinct races hide behind that one sentence, and the review corrected me on the second: **(a)** a click landing between the surface appearing and the read returning — pre-existing, named in DD-30, and genuinely **not widened**; **(b)** a remount whose `hydrate()` reads the disk before a just-pressed toggle has landed — and this one **is** marginally new, because the old `setState` wrote in one step while `patchState` reads then writes, adding one storage round-trip between the press and the value being on disk. | Deliberately not fixed, but the wording is corrected here because "not widened" was true of (a) and false of (b), and in six months that imprecision would read as "this was all checked". (b) is practically unreachable: it needs a remount inside one storage round-trip of a press, and no code path writes `deck_open` and navigates at once — pressing a card navigates but does not touch `deck_open`; the X and the Cards button do not navigate. The fix, when someone next opens that file, is the one line `cards-repository` already has: await the write queue before reading. |
 | **`docs/mvp/dd.md` §4.4 says "Four stores" and lists Phrases / Settings / Auth / Review — the UI store is missing from the list entirely.** | Pure discovery, pre-existing, and unrelated to this item's subject: the section undercounts, it does not contradict our change. `doc-keeper` material. |

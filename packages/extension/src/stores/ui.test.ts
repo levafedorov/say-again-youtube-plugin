@@ -51,27 +51,94 @@ describe('ui store', () => {
     expect(repo.patchState).toHaveBeenCalledWith({ sidebar_open: true })
   })
 
-  // NOT RE-AIMED, AND CURRENTLY FAILING BY DESIGN. This case was written for DD-19,
-  // where the dashboard deck and the watch deck were independent. DD-30 reverses that
-  // — there is now ONE `deckOpen` — so the "the other one is still false" assertion
-  // below asserts the opposite of the requirement. It has been renamed to the new
-  // public interface so the file compiles, and nothing more: deciding what this case
-  // should assert now belongs to the test author working from AC-S1.1/S1.2, not to
-  // the implementer of the change it is judging (DEV_RULES §13.6).
-  it('setDashboardOpen()/toggleDashboard() flip dashboardOpen and persist it — independent of cardsPanelOpen (9.2)', () => {
+  // RE-AIMED (was: "setDashboardOpen()/toggleDashboard() … independent of cardsPanelOpen
+  // (9.2)"). That case asserted DD-19's independence — it set the state open and then
+  // demanded it be closed — which is precisely what AC-S1.1/AC-S1.2 reverse. Its name,
+  // its body and its citation were all obsolete, so it is re-pointed at the requirement
+  // as it now stands rather than patched into passing.
+  it('setDeckOpen()/toggleDeck() drive the ONE shared deck state (AC-S1.1/AC-S1.2)', () => {
     const store = useUiStore()
+    // The deck starts closed — a fresh surface shows nothing until the user asks (AC-81).
+    expect(store.deckOpen).toBe(false)
 
     store.setDeckOpen(true)
     expect(store.deckOpen).toBe(true)
-    // The watch-page panel state is untouched — the two decks keep independent state (DD-19).
-    expect(store.deckOpen).toBe(false)
+    // Exactly one field goes to storage. Not the whole record: a surface holding a
+    // stale copy of a neighbouring field would otherwise write its staleness back,
+    // and under one shared deck state that closes a deck nobody asked to close (DD-30).
     expect(repo.patchState).toHaveBeenCalledWith({ deck_open: true })
 
     store.toggleDeck()
     expect(store.deckOpen).toBe(false)
-    expect(repo.patchState).toHaveBeenLastCalledWith(
-      expect.objectContaining({ deck_open: false }),
-    )
+    expect(repo.patchState).toHaveBeenLastCalledWith({ deck_open: false })
+
+    // Closing is reachable from the toggle too — a toggle that only ever opened would
+    // still satisfy "opening crosses over" and be useless (AC-S1.2).
+    store.toggleDeck()
+    expect(store.deckOpen).toBe(true)
+    expect(repo.patchState).toHaveBeenLastCalledWith({ deck_open: true })
+
+    store.setDeckOpen(false)
+    expect(store.deckOpen).toBe(false)
+    expect(repo.patchState).toHaveBeenLastCalledWith({ deck_open: false })
+  })
+
+  it('the six per-surface members are gone — one fact, one name (DD-30)', () => {
+    // Removed rather than aliased: two names for one fact is how the split grows back.
+    // Read through an index signature because the members no longer exist on the type.
+    const store = useUiStore() as unknown as Record<string, unknown>
+    for (const gone of [
+      'cardsPanelOpen',
+      'setCardsPanelOpen',
+      'toggleCardsPanel',
+      'dashboardOpen',
+      'setDashboardOpen',
+      'toggleDashboard',
+    ]) {
+      expect(store[gone], `${gone} should no longer exist on the ui store`).toBeUndefined()
+    }
+  })
+
+  it('hydrate() never hands the UI an undefined deck state (AC-S1.4)', async () => {
+    // The shape a SWALLOWED migration leaves behind: WXT catches a throwing migration
+    // and logs it, so the record can come back at its old shape with no `deck_open` at
+    // all. Whatever else is wrong at that point, the store must still expose a real
+    // boolean — the deck is either drawn or it is not, and `undefined` is neither.
+    vi.mocked(repo.getState).mockResolvedValue({
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: false,
+      first_run_language_prompted: false,
+    } as unknown as UiState)
+
+    const store = useUiStore()
+    await store.hydrate()
+
+    expect(typeof store.deckOpen).toBe('boolean')
+    expect(store.deckOpen).toBe(false)
+  })
+
+  it('every setter patches exactly one field — none writes back a neighbour it never touched (DD-30, AC-S1.5)', () => {
+    const store = useUiStore()
+    store.toggleSidebar()
+    store.setCurrentVideoOnly(true)
+    store.setDeckOpen(true)
+    store.markFirstCaptureHintDone()
+    store.markFirstRunLanguagePrompted()
+
+    const calls = vi.mocked(repo.patchState).mock.calls
+    expect(calls.length).toBe(5)
+    for (const [patch] of calls) {
+      expect(Object.keys(patch as object)).toHaveLength(1)
+    }
+    // …and between them they cover every persisted field, each under its own key.
+    expect(calls.flatMap(([p]) => Object.keys(p as object)).sort()).toEqual([
+      'current_video_only',
+      'deck_open',
+      'first_capture_hint_done',
+      'first_run_language_prompted',
+      'sidebar_open',
+    ])
   })
 
   it('setCurrentVideoOnly() sets the ref and persists it', () => {

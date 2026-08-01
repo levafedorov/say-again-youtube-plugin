@@ -77,7 +77,7 @@ test.describe('dashboard — cards deck from the home feed (9.2)', () => {
     await expect(tab(page)).toBeVisible()
   })
 
-  test('the deck open state persists across a reload — its own key, not the watch panel state (AC-83)', async ({ openHome, context }) => {
+  test('the deck open state persists across a reload (AC-83, DD-30)', async ({ openHome, context }) => {
     await seedCards(context, makeCards(2))
     const page = await openHome()
     await waitForUi(page)
@@ -87,7 +87,10 @@ test.describe('dashboard — cards deck from the home feed (9.2)', () => {
 
     await page.reload()
     await waitForUi(page)
-    // Open again without any click — dashboard_open persisted.
+    // Open again without any click — the shared deck state persisted. (The title used
+    // to claim "its own key", which stopped being true at DD-30: there is one
+    // `deck_open` for both surfaces now. The behaviour asserted here is unchanged;
+    // the crossing between surfaces is covered in shared-deck-state.spec.ts.)
     await expect(page.getByText('seeded phrase 1')).toBeVisible()
   })
 

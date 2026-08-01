@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-07-31
+**Updated:** 2026-08-01
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -28,6 +28,9 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
+| `seedUiState` | Seed `local:ui` (+ `ui$` **v6**) at the CURRENT shape — `deck_open` is the ONE shared open state for both surfaces (DD-30). Defaults put a RETURNING user on screen (hint retired, language prompt done) so no onboarding overlay sits on top of what the spec is looking at. The version MUST track `UI_STATE_SCHEMA_VERSION`, same trap as `seedCards`. |
+| `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (AC-S1.4). The only helper that seeds a stale version deliberately; do not fix it forward. |
+| `readUiState` / `readUiStateVersion` | Read back the persisted `local:ui` record and its `ui$` version metadata — the latter is how a spec proves a migration ran to completion rather than being swallowed. |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
 | `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
@@ -261,7 +264,7 @@ states need a captured transcript, injected via a `sayagain-sniffer` `timedtext-
 | 5.3 › deleting a card removes it from the list and from storage | The first Delete control (aria-label "Delete card") removes the newest card from the DOM and shrinks `local:cards` 3→2. |
 | 5.3 › clicking a card from another video navigates to that video | A card whose `video_id` ≠ the current video → click → full navigation to that video's URL (mirrors the sidebar Play test). |
 | 5.3 › "This video only" filter narrows the list to the current video | The header focus button (aria-label "This video only") hides other-video cards, keeps this video's. |
-| 5.3 › the panel open state persists across a reload | Opening the deck writes `local:ui.cards_panel_open=true`; after a reload the deck comes back open with the seeded card on screen and no second click (migrated from the retired sidebar's open-state test). |
+| 5.3 › the panel open state persists across a reload | Opening the deck writes `local:ui.deck_open=true` — the ONE shared open state (DD-30); after a reload the deck comes back open with the seeded card on screen and no second click (migrated from the retired sidebar's open-state test). Re-aimed from the old `cards_panel_open` key name; the crossing between the two surfaces lives in `shared-deck-state.spec.ts`. |
 | 5.3 › dangerous characters in a card render as literal text (no HTML injection) | A phrase `x <b> & "y"` matches `getByText(…, { exact: true })` as ONE text node — an injected `<b>` would split it, so this proves Vue escaped it (the stored-verbatim half stays in save.spec). |
 | 5.3 › footer normal: "N/100 cards" count when a transcript is present | With a captured transcript and under the limit → footer shows the auto count "3/100 cards". |
 | 5.3 › footer no subtitles: "No subtitles here" when this video has no transcript | No transcript captured → footer shows the "No subtitles here" note. Since DW-71 it is held back while a transcript may still land, so on this fixture (unknown track count) it appears once the sniffer's ~6 s of attempts run out — hence the longer wait in the spec. |
@@ -418,10 +421,56 @@ The home feed is served from the `youtube-home.html` snapshot (no player; routes
 | dashboard › big counts go compact on the tab only — the panel keeps the full number (AC-82) | 1 500 seeded cards → `1.5k` on the tab; the opened panel shows full numbers (the free-tier limit footer). |
 | dashboard › no dashboard tab on a watch page; no control-bar Cards button on the home feed (AC-81, DD-19) | Surface routing: each opener exists only on its own surface. |
 | dashboard › tab click slides the deck in; it has no "This video only" filter; X closes it (AC-83) | Open/close + `filterAvailable=false` (no current video to filter by). |
-| dashboard › the deck open state persists across a reload — its own key (AC-83) | `dashboard_open` (ui-state v5) survives a reload, independent of `cards_panel_open`. |
+| dashboard › the deck open state persists across a reload (AC-83, DD-30) | The deck's open state survives a reload of the home feed. The row used to say "its own key" — that stopped being true at DD-30: there is now ONE shared `deck_open` for both surfaces, not a `dashboard_open` of its own. |
 | dashboard › clicking a card navigates to its video at the timestamp (AC-83) | Full-reload cross-video navigation to `watch?v=…&t=…` (T-10 path), served from the local snapshot. |
 | dashboard › the gear opens the settings window with no player present (AC-83) | SettingsWindow renders in a plain fixed host (no Teleport, no caption-layer host). |
 | dashboard › the deck follows YouTube theme; the tab stays accent-blue in both (AC-79, AC-81) | Light/dark deck via `html[dark]`; the tab is the deliberate non-theming brand surface. |
+
+### One shared deck open state, both surfaces — `shared-deck-state.spec.ts` (DD-30)
+The deck's open/closed state used to be two persisted switches — `cards_panel_open` for the
+watch page, `dashboard_open` for the dashboard. Since DD-30 it is **one** field, `deck_open`,
+at ui-state **v6**: opened on either surface means opened on the other.
+
+This is the one area that genuinely needs two pages open at once. The two surfaces are two
+separately mounted apps (DD-19) and no unit test can hold both, so "the user opens the deck on
+the home feed, clicks a video, and finds it already open" is only observable here. Tests seed
+`local:ui` through `seedUiState` (current shape, v6) or `seedLegacyUiStateV5` (the pre-upgrade
+shape, left at v5 **on purpose** so the real WXT migration chain runs on first read).
+| Test | Verifies |
+|---|---|
+| AC-S1.1 › open the deck on the home feed, then click into a video → it is already open there | Dashboard → watch crossing: one click on the right-edge tab, then a fresh watch page shows the deck open with no second click. |
+| AC-S1.1 › open the deck on a video, then go to the home feed → it is already open there | The mirror direction: watch → dashboard. Both are asserted because an implementation that only propagates one way passes either one alone. |
+| AC-S1.2 › close it on a video, then open the home feed → it is closed there | Closing crosses too. Without this, a deck that opens everywhere and never closes anywhere would pass AC-S1.1 in full. |
+| AC-S1.2 › close it on the home feed, then open a video → it is closed there | The mirror direction for closing. |
+| AC-S1.2 › the control-bar button still toggles shut on its own surface, and that shuts it everywhere | The entry point used as a toggle (not the panel's X) — the other way a user closes it on a watch page. |
+| AC-S1.3 › open on the home feed survives a reload of the home feed | Persistence of the shared state on the dashboard surface. |
+| AC-S1.3 › CLOSED also survives a reload — nothing opens by itself | The negative half: persistence that only ever restores "open" is indistinguishable from a deck that is always open. |
+| AC-S1.3 › an in-page jump to another video re-mounts the app with the deck still open | A different `?v=` does the load-bearing full rebuild (DD-19); the spec waits for a genuinely NEW `say-again-ui` host before asserting, so it cannot pass by reading the old one. |
+| AC-S1.3 › an in-page jump from a video to the home feed keeps the deck open across the surface swap | The crossing with no page load at all: the watch app is torn down, the dashboard app takes its place, and the deck stays open (watch opener gone, dashboard tab present). |
+| AC-S1.4 › a deck left open on watch pages before the update is open on the dashboard after it | The real migration chain, end to end: a v5 record with `cards_panel_open: true` → the surface that never had it open shows it open, `ui$` reaches v6, and both old keys are gone from disk. |
+| AC-S1.4 › a deck left open on the dashboard before the update is open on a watch page after it | The other side of "either open means open" (the case "take the watch page's value" would get wrong). |
+| AC-S1.4 › a user who had it closed on both surfaces still has it closed, and keeps every other setting | Both false → closed, and `sidebar_open` / `current_video_only` / `first_capture_hint_done` / `first_run_language_prompted` come through the upgrade with the values the user had set (AC-S1.5). |
+| AC-S1.4 › the migrated "current video only" filter is still applied to the deck it opens | The behavioural half of AC-S1.5: the filter did not merely survive as a stored value, it still filters. |
+| AC-S1.6 › with the deck open on both, each surface still shows only its own opener | Sharing the state did not merge the entry points: the control-bar Cards button exists only on watch, the right-edge tab only on no-video pages. |
+| AC-S1.6 › the "This video only" filter is on the watch deck and absent from the dashboard deck | What stays per-surface is *what the deck shows*, not *whether it is showing*. |
+| AC-S1.6 › the dashboard tab is still shown at 0 cards even though the shared state says open | AC-81 under the new regime: discoverability at zero does not depend on the deck state, and an open-but-empty deck does not swallow the tab. |
+| AC-S1.6 › the filter is per-surface state, not deck state — turning it on does not touch deck_open | The field-scoped write (DD-30): flipping the filter writes `current_video_only` alone and leaves `deck_open` where it was. |
+
+**Also covered elsewhere, on purpose:**
+- `first-capture-hint.spec.ts` seeds `ui$: { v: 4 }` and lets the whole chain run. That makes
+  every e2e pass a live **v4 → v5 → v6** migration — the cheapest real evidence AC-S1.4 holds.
+  Do **not** "fix" that seed forward.
+- The merge rule itself (all four combinations of the two old switches, the dropped keys, the
+  surviving fields, and the ugly inputs — a missing key, a non-boolean) is unit-tested in
+  `src/lib/storage/ui-state-repository.test.ts`, which drives the repository's real migration
+  steps directly. It has to be there rather than here: WXT **swallows a throwing migration**
+  (it catches and logs), so a failure would leave the record at its old shape with nothing on
+  screen to say so — a browser-level test would only see "the deck did not open".
+- The field-scoped write path (a patch to one field not disturbing another that changed
+  underneath, and two patches racing) is unit-tested in the same file — two browser tabs
+  writing in the same instant is not reproducible here.
+
+**Not automatable here:** nothing new. The shared state is entirely client-side and storage-backed.
 
 ### Auto-enable captions — ASR track by audio-track language — `auto-captions.spec.ts`
 A multi-audio video (original + dubs) exposes several ASR tracks. Auto-enable must pick the ASR subtitle whose language matches the CURRENTLY PLAYING audio track, so the karaoke strip runs the same language the user hears — not just the first ASR. Drives the REAL main-world sniffer against the `youtube-watch-player-multiaudio` mock: a test sets `window.__SA_E2E = { tracks, audio }` (+ optional `ytInitialPlayerResponse`), fires `request-auto-captions` (as App.vue does on mount), and asserts `window.__saSelectedTrack.languageCode`.

@@ -214,6 +214,80 @@ export async function seedSignedIn(
   })
 }
 
+// ── local:ui (the persisted UI state) ────────────────────────────────────────
+// Shape of the CURRENT (v6) record. Kept local to the harness for the same reason
+// SeedCard is: seeding never imports app code.
+export interface SeedUiState {
+  sidebar_open: boolean
+  current_video_only: boolean
+  first_capture_hint_done: boolean
+  first_run_language_prompted: boolean
+  /** ONE shared open state for the cards deck, both surfaces (DD-30). */
+  deck_open: boolean
+}
+
+// Seed local:ui at the CURRENT schema version, so the record is taken as-is and no
+// migration rewrites the fixture the spec just set up. The version MUST track
+// UI_STATE_SCHEMA_VERSION (v6 since DD-30) — exactly the trap seedCards documents.
+//
+// The defaults put a RETURNING user on screen (`first_capture_hint_done` and
+// `first_run_language_prompted` already true), so the coach pill and the first-run
+// language window never sit on top of what the spec is actually looking at.
+export async function seedUiState(context: BrowserContext, over: Partial<SeedUiState> = {}): Promise<void> {
+  await storageSet(context, {
+    ui: {
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: true,
+      first_run_language_prompted: true,
+      deck_open: false,
+      ...over,
+    } satisfies SeedUiState,
+    ui$: { v: 6 },
+  })
+}
+
+// Seed a PRE-UPGRADE (v5) record — the shape an installed extension carries before
+// DD-30 — and leave the version metadata at 5 so the real WXT migration chain runs
+// on the first read. This is the only place in the harness that deliberately seeds a
+// stale version; do NOT "fix it forward", the staleness is the point (AC-S1.4).
+export async function seedLegacyUiStateV5(
+  context: BrowserContext,
+  over: Partial<{
+    sidebar_open: boolean
+    current_video_only: boolean
+    first_capture_hint_done: boolean
+    first_run_language_prompted: boolean
+    cards_panel_open: boolean
+    dashboard_open: boolean
+  }> = {},
+): Promise<void> {
+  await storageSet(context, {
+    ui: {
+      sidebar_open: false,
+      current_video_only: false,
+      first_capture_hint_done: true,
+      first_run_language_prompted: true,
+      cards_panel_open: false,
+      dashboard_open: false,
+      ...over,
+    },
+    ui$: { v: 5 },
+  })
+}
+
+/** Read the persisted local:ui record (or undefined if nothing is stored yet). */
+export async function readUiState(context: BrowserContext): Promise<Record<string, unknown> | undefined> {
+  const all = await storageGetAll(context)
+  return all.ui as Record<string, unknown> | undefined
+}
+
+/** Read local:ui's WXT version metadata (`ui$`) — proof a migration ran to completion. */
+export async function readUiStateVersion(context: BrowserContext): Promise<number | undefined> {
+  const all = await storageGetAll(context)
+  return (all.ui$ as { v?: number } | undefined)?.v
+}
+
 // Seed local:settings. Setting a native_language matters for capture tests:
 // without one, the first-run language prompt opens with a full-viewport backdrop
 // (z-index 2) that sits over the phrase card (z-index 1) and intercepts the Save

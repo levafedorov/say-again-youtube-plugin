@@ -10,29 +10,10 @@ import { createNavigationTrigger } from '../../lib/navigation/navigation-trigger
 import type { NavTriggerSource } from '../../lib/navigation/navigation-trigger'
 import { whenYouTubeSettled } from '../../lib/youtube/youtube-settled'
 import { IS_DEV } from '../../lib/config'
-
-const watchPattern = new MatchPattern('*://*.youtube.com/watch*')
-
-// Story 9.2 (DD-19): the mount is routed by SURFACE, not just on/off:
-//   'watch'     → the full watch app (capture, strip, panel, notices) on /watch
-//   'dashboard' → the thin dashboard app (right-edge tab + cards deck) on other
-//                 www.youtube.com pages — home feed, search, channels, feeds
-//   null        → nothing: Shorts/embeds/live-chat frames (their own player UX)
-//                 and non-www subdomains (YouTube Music, Studio, accounts)
-type Surface = 'watch' | 'dashboard' | null
-
-function surfaceFor(url: string): Surface {
-  if (watchPattern.includes(url)) return 'watch'
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return null
-  }
-  if (parsed.hostname !== 'www.youtube.com') return null
-  if (/^\/(shorts|embed|live)(\/|$)/.test(parsed.pathname)) return null
-  return 'dashboard'
-}
+// WHICH page gets WHICH surface is DD-19's rule and lives in its own plain-TS module
+// (`lib/youtube/surface-router.ts`) — see there for the routing table and for why it
+// is not inlined here. This entrypoint only ACTS on the answer: mount, keep, tear down.
+import { surfaceFor } from '../../lib/youtube/surface-router'
 
 // The `?v=` video id of a watch URL ('' if absent/unparseable). Used to tell a real
 // video change from YouTube's hydration URL churn on the SAME video (DD-20).

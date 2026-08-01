@@ -63,12 +63,16 @@ const apiDeps = { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL
 // handed to runAuthorized via the get/set accessors below.
 let inFlightRefresh: Promise<RefreshResult> | null = null
 
-// Sign-out epoch: bumped at the start of every sign-out so an in-flight refresh
-// cannot resurrect the just-cleared session by writing the refreshed tokens back
-// (a refresh racing an explicit Sign out — the tokens must be gone afterwards,
-// NFR13). runAuthorized captures it when a refresh starts and re-checks before
-// persisting.
+// Sign-out epoch: bumped at the start of every sign-out so work that was already in
+// flight cannot write the departed account's data back afterwards. Three readers, all
+// the same shape — snapshot before the network call, re-read before the write, drop the
+// write silently if it moved: the refreshed session in runAuthorized (the tokens must be
+// gone after a Sign out, NFR13), the hydrated card list in runSyncPass, and the profile
+// cache in fetchAndCacheProfile (the last two: DW-49).
+//
+// ONE accessor, shared by all three, so there is a single source of truth for the count.
 let signOutEpoch = 0
+const getSignOutEpoch = () => signOutEpoch
 
 // The ONE refresh-aware request path deps (AC12). Every authenticated worker→Node
 // call runs through runAuthorized(authedRequestDeps, ...). The worker owns the
@@ -81,7 +85,7 @@ const authedRequestDeps: AuthedRequestDeps = {
   onSessionLost: () => performSignOut({ involuntary: true }),
   getInFlightRefresh: () => inFlightRefresh,
   setInFlightRefresh: (p) => { inFlightRefresh = p },
-  getSignOutEpoch: () => signOutEpoch,
+  getSignOutEpoch,
 }
 
 // Guard against concurrent runSync calls: outboxRepo.watch fires on every
@@ -120,6 +124,10 @@ async function runSync() {
       // keeps its local schedule — otherwise a rating given while the outbox was
       // draining would be rolled back by the very next hydrate.
       applyHydration: (cards) => cardsRepo.mergeFromCloud(cards),
+      // DW-49: the pass snapshots this when it starts and re-reads it right before the
+      // hydration write, so a Sign out that lands mid-fetch cannot have the departed
+      // account's cards written back into local storage after the cache was cleared.
+      getSignOutEpoch,
     })
 
     // Story 4.2 (align-on-403): a create op rejected by the server's free/anon
@@ -206,14 +214,22 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
 // retries). Safe when signed out: runAuthorized short-circuits to a non-fatal
 // `unauthenticated` result without triggering sign-out.
 async function fetchAndCacheProfile(): Promise<GetProfileResponse | null> {
+  const epochAtStart = getSignOutEpoch()
   const result = await runAuthorized(authedRequestDeps, (token) => getProfile(apiDeps, token))
   if (!result.ok) return null
-  await profileCacheRepo.setCachedProfile({
-    native_language: result.profile.native_language,
-    hover_to_pause: result.profile.hover_to_pause,
-    subscription_status: result.profile.subscription_status,
-    card_limit: result.profile.card_limit,
-  })
+  // DW-49: a Sign out that landed while this request was in flight has already cleared
+  // the profile cache — writing the answer now would restore the departed account's
+  // language, hover-to-pause and subscription state for whoever uses the browser next.
+  // Drop only the CACHE write: the caller still legitimately wants the profile it just
+  // read for the reply it is composing, so the return value is unchanged.
+  if (getSignOutEpoch() === epochAtStart) {
+    await profileCacheRepo.setCachedProfile({
+      native_language: result.profile.native_language,
+      hover_to_pause: result.profile.hover_to_pause,
+      subscription_status: result.profile.subscription_status,
+      card_limit: result.profile.card_limit,
+    })
+  }
   return result.profile
 }
 

@@ -36,6 +36,8 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     postReview: vi.fn(async () => ({ ok: true as const })),
     listCards: vi.fn(async () => ({ ok: true as const, cards: [CARD] })),
     applyHydration: vi.fn(async () => {}),
+    // No sign-out during the pass unless a test says otherwise (DW-49).
+    getSignOutEpoch: vi.fn(() => 0),
     ...overrides,
   }
 }

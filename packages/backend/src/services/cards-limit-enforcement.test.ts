@@ -88,7 +88,7 @@ function makeProfilesService(cardLimit: number | null): ProfilesService {
   }
 }
 
-const silentLogger = { error: vi.fn() }
+const silentLogger = { error: vi.fn(), info: vi.fn() }
 
 // ---------------------------------------------------------------------------
 // AC-B3.5 — error mapping, seen from where the caller actually sees it: the wire.

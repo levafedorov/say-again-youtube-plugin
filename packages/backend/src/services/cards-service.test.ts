@@ -81,7 +81,7 @@ describe('CardsService.list', () => {
     const repo = makeRepo({
       listByUser: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.list('user-123')).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -107,7 +107,7 @@ describe('CardsService.create', () => {
     const repo = makeRepo({
       createWithinLimit: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -126,7 +126,7 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'limit_reached',
@@ -181,7 +181,7 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
@@ -192,7 +192,7 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
     const repo = makeRepo()
     const profilesService = makeProfilesService(100)
     profilesService.getProfile = vi.fn(async () => { throw serviceUnavailable() })
-    const service = createCardsService({ repository: repo, profilesService, logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService, logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.create('user-123', MOCK_CARD)).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -221,7 +221,7 @@ describe('CardsService.bulkCreate', () => {
       listByUser: vi.fn(async () => []),
       bulkCreateWithinLimit: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.bulkCreate('user-123', [MOCK_CARD])).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -287,7 +287,7 @@ describe('CardsService.bulkCreate — free/anon limit backstop (2026-07-22)', ()
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(100),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.bulkCreate('user-123', [makeCard(1)])).rejects.toMatchObject({
       code: 'service_unavailable',
@@ -339,7 +339,7 @@ describe('CardsService.delete', () => {
     const repo = makeRepo({
       deleteByUser: vi.fn(async () => { throw serviceUnavailable() }),
     })
-    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn() } })
+    const service = createCardsService({ repository: repo, profilesService: makeProfilesService(), logger: { error: vi.fn(), info: vi.fn() } })
     await expect(service.delete('user-123', 'card-id-abc')).rejects.toMatchObject({
       code: 'service_unavailable',
     })
@@ -386,7 +386,7 @@ describe('CardsService.review (Epic 12)', () => {
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     await expect(service.review('user-1', 'card-1', REVIEW_STATE)).rejects.toMatchObject({
       code: 'service_unavailable',
@@ -429,7 +429,7 @@ describe('CardsService.review — unstorable values are 400, outages are 503', (
     const service = createCardsService({
       repository: repo,
       profilesService: makeProfilesService(),
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), info: vi.fn() },
     })
     return { repo, service }
   }

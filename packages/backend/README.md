@@ -1,6 +1,6 @@
 # @say-again/backend
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-01
 
 Hono service — the single boundary between the extension and the outside world
 (Supabase auth + Postgres, Google Cloud Translation, Stripe). The extension never calls
@@ -61,6 +61,23 @@ and it must stay that way.
 pnpm --filter @say-again/backend exec tsx --env-file=.env \
   scripts/verify-card-limit-atomicity.mts
 ```
+
+**When it is mandatory** (DEV_RULES §10 — a manual gate has to be declared, not assumed):
+
+- **Before any deploy** whose diff touches `src/providers/cards-repository.ts`,
+  `src/services/cards-service.ts`, or `supabase/migrations/*within_limit*`. Those three are
+  the whole enforcement path; a change to any of them can re-open the race while every
+  automated gate stays green.
+- **Once on a batch branch, before its checkpoint** (§13.2), together with the live-YouTube
+  suite — same reason it sits beside them: it needs a real database and cannot run in CI.
+
+It is **not** required for an unrelated backend change, and it is not run per track.
+
+The script itself is compiled by `pnpm --filter @say-again/backend typecheck`, which runs
+against `tsconfig.check.json` (`src` **+** `scripts`) rather than the build config. That is
+deliberate: this probe is the only evidence the cap is atomic, it imports the repository by
+name, and before that config existed a rename in `src` could kill it with CI still green.
+Running it is manual; keeping it *compiling* is automatic.
 
 Some things cannot be proved with a mock. The free-tier card cap (DW-50, DD-28, B3) is
 one of them: the claim is that two saves arriving *at the same instant* cannot both pass

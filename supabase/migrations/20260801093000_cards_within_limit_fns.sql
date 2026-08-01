@@ -49,9 +49,24 @@
 -- went live and were never written down, and for weeks the repo could not rebuild the
 -- database with nothing saying so. See docs/DELIVERY.md §5.5.
 --
--- STATUS: **NOT APPLIED ANYWHERE** as of 2026-08-01 — not to dev, not to the live project.
--- It ships as a file. Applying it is Lev's call at the batch checkpoint. It is
--- `create or replace`, so a re-run is harmless, but the live history is the record.
+-- STATUS, as of 2026-08-01:
+--   * **APPLIED to the DEV project**, deliberately OUTSIDE its migration history. The two
+--     bodies were pushed with `execute_sql`, not `apply_migration`, so that dev actually has
+--     the functions for the concurrency probe to fire at
+--     (packages/backend/scripts/verify-card-limit-atomicity.mts proves nothing against a
+--     project where they do not exist) WITHOUT consuming this file's version key. Two
+--     consequences, both intended, both worth knowing before you touch this:
+--       - dev has the functions but NO `20260801093000` row in
+--         `supabase_migrations.schema_migrations`. The next `supabase db push` at dev
+--         therefore still sees this migration as unseen and applies it — which is the point:
+--         the folder stays the source of truth and the recorded history does not disagree
+--         with it, which is precisely the DW-61 shape this avoids.
+--       - what is live on dev right now is this body with the COMMENTS STRIPPED, because
+--         that is what was pasted. The SQL is identical; the reasoning is not there. These
+--         are `create or replace`, so that push overwrites dev with this file verbatim,
+--         comments and all, and carries no state across.
+--   * **NOT APPLIED to the live (prod) project.** That is Lev's call at the batch
+--     checkpoint; nothing here pre-authorises it.
 --
 -- DEPLOY ORDER: apply this migration BEFORE deploying the backend that calls it. A backend
 -- calling a function that does not exist yet gets PGRST202 → 503 → saves stay queued in the
@@ -148,8 +163,17 @@ begin
     end if;
   end if;
 
-  -- Refresh title/url on re-capture. The WHERE on the DO UPDATE keeps an unchanged video
-  -- from taking a row lock and bumping updated_at for nothing.
+  -- Refresh title/url on re-capture. The WHERE on the DO UPDATE saves a pointless
+  -- `updated_at` bump (and the dead row version that goes with it) when nothing about the
+  -- video actually changed. It does NOT save a row lock — measured on dev: after an
+  -- `on conflict do update … where <false>` the conflicting row's `xmax` is already the
+  -- current transaction, because the row is locked BEFORE the WHERE is evaluated. Do not
+  -- read this clause as concurrency protection.
+  --
+  -- What actually keeps two concurrent uploads from deadlocking on `videos` is the FIXED
+  -- traversal order, and nothing else: advisory lock (per user) → `videos` ascending by
+  -- (platform, video_id) → `cards`. That is why the `order by` in the bulk path below is
+  -- load-bearing and must not be deleted as cosmetic.
   insert into public.videos (platform, video_id, url, title)
   values (c.platform, c.video_id, c.video_url, c.video_title)
   on conflict (platform, video_id) do update

@@ -37,7 +37,12 @@ export interface CardsServiceDeps {
   // the backstop never re-hardcodes 100. Mirrors index.ts where subscriptionService
   // reuses the same profilesRepository (one write path / one limit source).
   profilesService: ProfilesService
-  logger?: Pick<Console, 'error'>
+  // `info` as well as `error`, because one thing worth tracing on this path is NOT a
+  // failure: a bulk upload storing fewer rows than it offered. A pro account signing in on
+  // a second browser re-uploads a list that is already entirely in the cloud, the database
+  // correctly stores 0, and logging that at error level would put a routine event into the
+  // stream people read for problems — which teaches them not to read it.
+  logger?: Pick<Console, 'error' | 'info'>
 }
 
 // Natural key that uniquely identifies a card independent of its random client id
@@ -160,10 +165,13 @@ export function createCardsService(deps: CardsServiceDeps): CardsService {
         // has always behaved (T-48). So the count is logged, not returned.
         const stored = await deps.repository.bulkCreateWithinLimit(userId, toInsert, card_limit)
         if (stored < toInsert.length) {
-          // Not a failure — the two innocent causes are "already stored" (a re-run, or a
-          // second device that got there first) and "the cap filled up under the lock".
-          // Logged so an operator can see it happened; the caller still gets a plain 204.
-          logger.error(
+          // INFO, not error — this is a normal outcome, and the commonest cause is the most
+          // innocent one: a pro account (card_limit null, so nothing is trimmed above)
+          // re-uploading on a second browser a list the cloud already holds in full, which
+          // stores 0 of N and is exactly right. The other causes are a re-run and the cap
+          // filling under the lock. Kept as a trace because "how many actually landed" is
+          // otherwise invisible — the caller still gets a plain success either way.
+          logger.info(
             `[cards] bulkCreate: stored ${stored} of ${toInsert.length} offered cards (already present, or the card limit filled under the lock)`,
           )
         }

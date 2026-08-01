@@ -65,8 +65,18 @@
 --         that is what was pasted. The SQL is identical; the reasoning is not there. These
 --         are `create or replace`, so that push overwrites dev with this file verbatim,
 --         comments and all, and carries no state across.
---   * **NOT APPLIED to the live (prod) project.** That is Lev's call at the batch
---     checkpoint; nothing here pre-authorises it.
+--   * **Believed NOT APPLIED to the live (prod) project — and note that this line, unlike
+--     the dev one above, was NOT verified from here.** The dev bullet reports what was
+--     actually read out of that database; this one does not. The prod project was never
+--     queried: the read was refused by the permission classifier and was deliberately not
+--     worked around. So it rests on the absence of any deploy of this migration, not on an
+--     observation. Settle it, at the moment it actually matters, with the one query in
+--     `docs/DELIVERY.md` §9 step 8 — that is what that step is for.
+--     If this line is wrong, it is wrong in the SAFE direction: a spare unused function
+--     sitting in prod breaks nothing, whereas the opposite claim ("prod already has them")
+--     would license deploying the backend ahead of its migration, which is the one failure
+--     the DEPLOY ORDER paragraph below exists to prevent. Applying it to prod remains Lev's
+--     call at the batch checkpoint; nothing here pre-empts it.
 --
 -- DEPLOY ORDER: apply this migration BEFORE deploying the backend that calls it. A backend
 -- calling a function that does not exist yet gets PGRST202 → 503 → saves stay queued in the

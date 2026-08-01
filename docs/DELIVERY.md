@@ -552,7 +552,7 @@ start taking dumps.
   otherwise sails past:
 
   ```sql
-  select proname from pg_proc p
+  select distinct proname from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and proname in ('apply_card_review',
@@ -560,15 +560,19 @@ start taking dumps.
                      'bulk_create_cards_within_limit');
   ```
 
+  (`distinct` because `pg_proc` holds one row per overload — without it, three rows
+  could in principle be reached with one function missing and another overloaded.)
+
   **Fewer than three rows means the backend is ahead of its migrations — stop the
   deploy.** Nothing else in this checklist can see that state: tables are present,
   `/health` answers 200, translation works, and meanwhile every card save gets
   `PGRST202` → `503`. The extension reads `503` as transient and retries forever,
   and because hydration only runs on a fully drained outbox, the user's cards
   silently stop arriving from their other devices — with nothing red on screen.
-  (`apply_card_review` is DD-26; the two `*_within_limit` functions are DD-28 and
-  are what enforces the free-tier cap, so a backend running without them does not
-  merely error — it would have no cap at all if the calls were removed.)
+  To be clear about what this failure is and is not: a missing function means
+  **`503` on that path**, never silent unlimited operation. A backend without
+  `create_card_within_limit` does not save cards past the cap — it does not save
+  cards at all.
   Then `curl https://<cloud-run>/health` → 200; a
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;

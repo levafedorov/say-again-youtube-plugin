@@ -94,6 +94,20 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `story/shared-deck-state` (S1) | architecture → `366b3a6` (DD-30, on this branch); implementation → `e704716`; tests in progress | — | — |
+
+**On the batch branch, by the orchestrator:**
+- `docs/mvp/srs.md` **AC-83 reversed**, with the old reasoning and its false premise kept
+  visible rather than overwritten.
+- `docs/README.md` — the docs map said `DD-01…27`, stale since DD-28.
+- `deferred-work.md` **DW-76 severity raised** — and this one is not housekeeping, it is §7.2:
+  our own change invalidated the entry's assessment. While the decks had separate switches the
+  live-chat popout's own key was `false` for almost everyone, so nothing was drawn there and
+  "cosmetic" was true. With one shared state a deck left open anywhere now opens a full-height
+  panel over a window whose whole purpose is a narrow chat column.
+- **`packages/extension/e2e/COVERAGE.md` is deliberately left to the track**, not taken here:
+  the test author is re-aiming the rows anyway, and two editors on one file across two branches
+  is a merge conflict that hides exactly the contradiction §13.2 warns about.
 
 ## Questions for Lev (§13.7)
 
@@ -108,3 +122,5 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| **`getState()` does not wait for the write queue**, so a click landing in the few milliseconds between the surface appearing and the read returning can open the deck and have it snap shut again. | Pre-existing, named in DD-30, and **not widened** by this change. The sibling repository (`cards-repository`) already solves it — `getAll()` awaits the queue — so the fix is one line, but it is outside the item's fence (§7) and belongs to whoever next opens that file. |
+| **`docs/mvp/dd.md` §4.4 says "Four stores" and lists Phrases / Settings / Auth / Review — the UI store is missing from the list entirely.** | Pure discovery, pre-existing, and unrelated to this item's subject: the section undercounts, it does not contradict our change. `doc-keeper` material. |

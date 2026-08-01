@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/shared-deck-state` | 2026-08-01 | The cards deck open/closed state becomes ONE shared state across the watch page and the dashboard: opened on either surface means opened on the other (reverses DD-19's separate-key decision and AC-83's independence clause) |

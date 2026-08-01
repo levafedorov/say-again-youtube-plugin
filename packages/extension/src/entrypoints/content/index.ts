@@ -17,9 +17,26 @@ const watchPattern = new MatchPattern('*://*.youtube.com/watch*')
 //   'watch'     → the full watch app (capture, strip, panel, notices) on /watch
 //   'dashboard' → the thin dashboard app (right-edge tab + cards deck) on other
 //                 www.youtube.com pages — home feed, search, channels, feeds
-//   null        → nothing: Shorts/embeds/live-chat frames (their own player UX)
-//                 and non-www subdomains (YouTube Music, Studio, accounts)
+//   null        → nothing: the pages listed in NO_SURFACE_SEGMENTS below (Shorts,
+//                 embeds, /live, and the popped-out live chat), and non-www
+//                 subdomains (YouTube Music, Studio, accounts)
 type Surface = 'watch' | 'dashboard' | null
+
+// Pages that get NO surface, named by their FIRST PATH SEGMENT and compared for
+// whole-segment equality — never by prefix. That distinction is the whole point of
+// this shape: the previous form was a regex, `^/(shorts|embed|live)(/|$)`, whose
+// hand-written boundary let `/live_chat` through — the popped-out live-chat window,
+// which then got a full dashboard surface (a 300 px deck over a window that is
+// nothing but a narrow column of chat), while the comment above claimed it got
+// nothing (DW-76). A set of exact segments cannot make that mistake again: a new
+// YouTube path that merely STARTS with one of these words is a different segment and
+// has to be added here deliberately.
+//
+// Note this only ever sees TOP-LEVEL documents: the content script does not declare
+// `allFrames`, so the live-chat <iframe> embedded in a watch page never runs it. What
+// reaches us is the chat POPPED OUT into its own window — `/live_chat` for a live
+// stream, `/live_chat_replay` for an archived one — each its own tab.
+const NO_SURFACE_SEGMENTS = new Set(['shorts', 'embed', 'live', 'live_chat', 'live_chat_replay'])
 
 function surfaceFor(url: string): Surface {
   if (watchPattern.includes(url)) return 'watch'
@@ -30,7 +47,9 @@ function surfaceFor(url: string): Surface {
     return null
   }
   if (parsed.hostname !== 'www.youtube.com') return null
-  if (/^\/(shorts|embed|live)(\/|$)/.test(parsed.pathname)) return null
+  // pathname always starts with '/', so [1] is the first segment ('' for the home
+  // feed). Query and hash are not part of pathname, so `/live_chat?v=…` matches.
+  if (NO_SURFACE_SEGMENTS.has(parsed.pathname.split('/')[1] ?? '')) return null
   return 'dashboard'
 }
 

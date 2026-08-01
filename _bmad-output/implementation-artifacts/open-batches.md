@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-01
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,3 +36,4 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/sniffer-spa-nav` | 2026-08-01 | 1.0.1: sniffer fires /api/timedtext several times per SPA navigation, and picks the previous video's caption language |

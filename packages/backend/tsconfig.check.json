@@ -1,0 +1,23 @@
+// Typecheck-only configuration: the same compiler options as tsconfig.json, over a WIDER
+// set of files. `tsconfig.json` stays the BUILD config and keeps `include: ["src"]` with
+// `rootDir: ./src`, so `pnpm build` still emits exactly `src` into `dist` and nothing else.
+//
+// Why this file exists: `scripts/` was in no compiler programme at all. That is harmless
+// for `serve-review-relay.mts`, but `verify-card-limit-atomicity.mts` is the ONLY evidence
+// that the free-tier card cap is actually atomic (AC-B3.1, AC-B3.2, and the half of
+// AC-B3.3 that a mock cannot reach — a refusal writing nothing). It imports
+// `createSupabaseCardsRepository` from `src`, so a rename in the repository silently stops
+// it compiling: typecheck green, unit suite green, merged — and the proof is dead while
+// the code it was guarding may have re-opened the race. Compiling it in CI turns that
+// silent rot into a build failure a human sees.
+//
+// `rootDir` is widened to the package root because `scripts/` sits outside `src`. Nothing
+// is emitted from this config (`typecheck` runs it with `--noEmit`), so `outDir` is inert
+// here; it is left pointing at the same place only so the two configs cannot disagree.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "."
+  },
+  "include": ["src", "scripts"]
+}

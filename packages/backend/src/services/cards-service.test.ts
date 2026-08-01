@@ -145,9 +145,22 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
     expect(call[2]).toBeNull()
   })
 
-  it('free user at exactly 100 RE-SAVING an already-stored card → NOT 403 (idempotent, AC13)', async () => {
-    // The carve-out lives in the SQL function now; at this seam it shows up as 'stored'
-    // coming back even though the account is at the cap.
+  it('a "stored" answer at exactly the cap is passed through — the service adds no refusal of its own', async () => {
+    // ⚠️ READ THE NAME, NOT THE OLD ONE. This test used to be called "free user at exactly
+    // 100 RE-SAVING an already-stored card → NOT 403 (idempotent, AC13)", and since DD-28
+    // it can no longer deliver that. What it actually proves is narrower: that when the
+    // store answers 'stored' the service does NOT invent a rejection on top of it just
+    // because the profile's limit is 100. That is worth keeping — a service that second-
+    // guessed the store's answer would break the carve-out from above — but on its own it
+    // is the same shape as the "under-limit free user" test four lines below.
+    //
+    // The REAL carve-out (AC-B3.3: an account at exactly the cap re-saving a card it
+    // already owns is stored, not refused) is a property of the SQL function, invisible at
+    // this seam because the mock is the one choosing the answer. It is proved against the
+    // real database by the scenario "At exactly the cap, re-saving a card the account
+    // already owns must still be stored" in
+    // packages/backend/scripts/verify-card-limit-atomicity.mts.
+    // Break the carve-out in SQL and THIS test stays green; that one goes red.
     const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'stored' as const) })
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
     await expect(service.create('user-123', MOCK_CARD)).resolves.toBeUndefined()

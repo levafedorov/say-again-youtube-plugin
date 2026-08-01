@@ -4,11 +4,12 @@
 //   'dashboard' → the thin dashboard app (right-edge tab + cards deck) on the other
 //                 pages of the main site — home feed, search, channels, feeds
 //   null        → nothing: the pages listed in NO_SURFACE_SEGMENTS below (Shorts,
-//                 embeds, /live, and the popped-out live chat), and every host that
-//                 is not the main site (YouTube Music, Studio, accounts, mobile)
+//                 embeds, /live, and the popped-out live chat), every host that is
+//                 not the main site (YouTube Music, Studio, accounts, mobile), and
+//                 any address that cannot be parsed at all (see below)
 //
-// EVERY answer is decided the same two ways, in this order — host first, then the
-// WHOLE first path segment. Both rules are hoisted above all three outcomes on
+// A PARSED address is decided the same two ways, in this order — host first, then
+// the WHOLE first path segment. Both rules are hoisted above the surface outcomes on
 // purpose, because both have already been wrong once by being applied to one branch
 // only: `/watch` used to be matched by prefix (so `/watch_videos`, a real endpoint
 // that carries no player, mounted the full watch app) and the host was checked only
@@ -16,6 +17,16 @@
 // strip and the capture UI over YouTube Music, which DD-19 excludes in as many
 // words). One shared gate cannot drift between branches the way three private ones
 // did, and any surface added later inherits it without knowing it exists.
+//
+// An address that cannot be parsed is the third outcome, and it is decided by
+// neither rule: it returns `null` — no surface — and must never throw (DW-82). That
+// is why the parse is the FIRST thing the function does, with every input inside the
+// `try`: this function is asked on every navigation, BEFORE anything is mounted, so a
+// throw here does not degrade one surface — it takes the whole plugin off the page,
+// leaving a user on an ordinary-looking YouTube page with no extension and one
+// console line nobody will ever read. The `try/catch` is therefore load-bearing, not
+// defensive noise; the earlier shape called MatchPattern.includes() before it and did
+// throw. Keep the parse first, and keep the catch returning `null`.
 //
 // This decision lives in its own plain-TS module, apart from the entrypoint that
 // acts on it, so it can be exercised directly: the entrypoint evaluates WXT's

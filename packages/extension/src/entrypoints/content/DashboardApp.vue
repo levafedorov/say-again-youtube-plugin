@@ -127,6 +127,7 @@ import { useYouTubeTheme } from '../../lib/theme/use-youtube-theme'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { usePhrasesStore, FREE_CARD_LIMIT } from '../../stores/phrases'
 import * as cardsRepo from '../../lib/storage/cards-repository'
+import { setPendingCardReplay } from '../../lib/storage/pending-card-replay-repository'
 import {
   getRetryState,
   watchRetryState,
@@ -200,10 +201,22 @@ const cardsPanelCards = computed<CardsPanelCard[]>(() =>
 )
 
 // Play from the dashboard is ALWAYS a cross-video navigation: full reload to the
-// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior).
-function onCardsPlay(id: string) {
+// card's watch URL at its timestamp (AC-83; T-10 full-reload behavior). Because it
+// is always cross-video, it takes exactly the watch page's cross-video branch
+// (App.vue onCardsPlay): the one-shot handoff is written and AWAITED first, so the
+// record lands before the full-reload navigation tears this page down (DD-17,
+// Story 8.2 AC-77). The destination watch page consumes it on mount and reopens the
+// card + replays the phrase once. Without this write the deck merely seeks: the
+// video opens at `?t=` and plays straight on. A failed write still navigates — the
+// same degradation the watch page has: the moment opens, just without the card.
+async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
+  try {
+    await setPendingCardReplay({ cardId: card.id, videoId: card.video_id, setAt: Date.now() })
+  } catch (err) {
+    console.error('[SayAgain] failed to write the pending card replay', err)
+  }
   adapter.navigateTo(card.video_url, card.timestamp_seconds)
 }
 

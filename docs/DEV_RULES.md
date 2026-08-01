@@ -1,6 +1,6 @@
 # Development Rules
 
-Updated: 2026-07-31
+Updated: 2026-08-01
 Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed in full: phases 0–6 are all merged to `main`. Phase 5's product is on the trunk too — `.github/workflows/ci.yml`, `.github/workflows/deploy-backend.yml` and `docs/DELIVERY.md`. What CI actually runs, and what is deliberately left outside it, is §10; do not read "phase 5 is merged" as "everything in §10 is machine-checked".
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.

@@ -36,6 +36,8 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     postReview: vi.fn(async () => ({ ok: true as const })),
     listCards: vi.fn(async () => ({ ok: true as const, cards: [CARD] })),
     applyHydration: vi.fn(async () => {}),
+    // No sign-out during the pass unless a test says otherwise (DW-49).
+    getSignOutEpoch: vi.fn(() => 0),
     ...overrides,
   }
 }
@@ -260,5 +262,277 @@ describe('runSyncPass — review ops (Epic 12)', () => {
     expect(deps.postReview).toHaveBeenCalled()
     expect(deps.deleteCard).toHaveBeenCalled()
     expect(result.flushedCount).toBe(3)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B2 / DW-49 — a Sign out landing while a pass is in flight must not write the
+// departed account's cards back onto the device.
+//
+// The story being prevented: the pass reads the session, goes to the network,
+// and while it is waiting the user presses Sign out — session cleared, card
+// cache emptied, outbox cleared. The late response then re-writes the departed
+// account's cards into local storage, where nothing ever cleans them up, and a
+// different account signing in on the same machine uploads them into its own
+// cloud. The sign-out EPOCH (a counter bumped at the start of every sign-out)
+// is what tells the pass that this happened.
+//
+// Written from the acceptance criteria only, without reading the guard.
+// ---------------------------------------------------------------------------
+
+/** A second, unrelated account on the same machine (AC-B2.3). */
+const OTHER_SESSION: AuthSession = {
+  accessToken: 'other-account-token',
+  refreshToken: 'other-account-refresh',
+  expiresAt: 9999999999,
+  user: { id: 'user-2', email: 'someone-else@example.com' },
+}
+
+describe('runSyncPass — a sign-out landing mid-pass (AC-B2.1)', () => {
+  it('sign-out lands while the card list is downloading: nothing is written locally', async () => {
+    let epoch = 0
+    const deps = makeDeps({
+      // The Sign out lands while this fetch is in flight: it bumps the epoch
+      // and (in the worker) clears the session, the card cache and the outbox.
+      listCards: vi.fn(async () => {
+        epoch += 1
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    // Not "hydrated with an empty list" — no write at all. Writing [] would
+    // still be this pass overwriting whatever the sign-out left behind.
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('sign-out lands while the outbox is flushing: the later download is still not written', async () => {
+    let epoch = 0
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => {
+        epoch += 1
+        return { ok: true as const }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('sign-out lands after the download, during the dequeue: the download is not written', async () => {
+    let epoch = 0
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      dequeueOp: vi.fn(async () => {
+        epoch += 1
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('two sign-outs during one pass are still caught', async () => {
+    let epoch = 4
+    const deps = makeDeps({
+      listCards: vi.fn(async () => {
+        epoch += 2 // signed out, signed in, signed out again
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+  })
+})
+
+describe('runSyncPass — the guard keys on a sign-out HAVING HAPPENED (AC-B2.3)', () => {
+  it('signed out and immediately signed in as ANOTHER account: the departed account\'s cards are still dropped', async () => {
+    let epoch = 0
+    // First read (at the top of the pass) is the account that owns this pass.
+    // Every later read is the account that signed in after the sign-out — so a
+    // "is there a session now?" re-check would happily say yes and let the
+    // departed account's download through. Only the epoch catches this.
+    let sessionReads = 0
+    const getSession = vi.fn(async () => {
+      sessionReads += 1
+      return sessionReads === 1 ? SESSION : OTHER_SESSION
+    })
+    const deps = makeDeps({
+      getSession,
+      listCards: vi.fn(async () => {
+        epoch += 1 // Sign out …then user-2 signs in; a session exists again.
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+
+    // Premise check: a session really is present at write time, so this test
+    // fails for the right reason if the guard is ever weakened to a getSession()
+    // re-read.
+    expect(await deps.getSession()).toBe(OTHER_SESSION)
+  })
+
+  it('sign-outs that happened BEFORE the pass began do not block it — the snapshot is per-pass', async () => {
+    // The counter is monotonic and never resets, so an implementation that
+    // compared it against zero (rather than against this pass's own snapshot)
+    // would refuse to ever sync again after the first sign-out.
+    const deps = makeDeps({ getSignOutEpoch: () => 7 })
+
+    const result = await runSyncPass(deps)
+
+    expect(deps.applyHydration).toHaveBeenCalledWith([CARD])
+    expect(result.hydrated).toBe(true)
+  })
+})
+
+describe('runSyncPass — no sign-out, no behaviour change (AC-B2.4)', () => {
+  // Deliberately restates behaviour the suite already covers: these are the
+  // negative control for the guard. If the guard ever fires when no sign-out
+  // occurred, this block is what says so.
+
+  it('an ordinary pass hydrates the server list exactly as before', async () => {
+    const deps = makeDeps()
+    const result = await runSyncPass(deps)
+    expect(deps.applyHydration).toHaveBeenCalledWith([CARD])
+    expect(result.hydrated).toBe(true)
+    expect(result.status).toBe('flushed')
+  })
+
+  it('flush ordering is untouched: post, then dequeue, then hydrate', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const callOrder: string[] = []
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => { callOrder.push('post'); return { ok: true as const } }),
+      dequeueOp: vi.fn(async () => { callOrder.push('dequeue') }),
+      applyHydration: vi.fn(async () => { callOrder.push('hydrate') }),
+    })
+    await runSyncPass(deps)
+    expect(callOrder).toEqual(['post', 'dequeue', 'hydrate'])
+  })
+
+  it('align-on-403 is untouched: a limit_reached create is dropped and the pass still hydrates', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => ({ ok: false as const, code: 'limit_reached' as const })),
+      listCards: vi.fn(async () => ({ ok: true as const, cards: [] })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).toHaveBeenCalledWith(createOp)
+    expect(result.failedCount).toBe(0)
+    expect(deps.applyHydration).toHaveBeenCalledWith([])
+    expect(result.hydrated).toBe(true)
+  })
+
+  it('the drain gate is untouched: a transient failure still skips the hydrate', async () => {
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      postCard: vi.fn(async () => ({ ok: false as const, code: 'service_unavailable' as const })),
+    })
+    const result = await runSyncPass(deps)
+    expect(deps.dequeueOp).not.toHaveBeenCalled()
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.failedCount).toBe(1)
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('a pass with no session is still inactive and touches nothing', async () => {
+    const deps = makeDeps({ getSession: vi.fn(async () => null) })
+    const result = await runSyncPass(deps)
+    expect(result.status).toBe('inactive')
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+  })
+})
+
+describe('runSyncPass — a dropped write is silent (AC-B2.5)', () => {
+  it('the pass resolves normally, reports the flush it really did, and counts no failure', async () => {
+    let epoch = 0
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      listCards: vi.fn(async () => {
+        epoch += 1
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    const result = await runSyncPass(deps)
+
+    // No throw (awaiting it above is the assertion) and nothing that reads as
+    // an error to the caller: the outbox genuinely drained, so the pass is a
+    // 'flushed' one — which is exactly what the worker treats as success.
+    expect(result.status).toBe('flushed')
+    expect(result.failedCount).toBe(0)
+    expect(result.flushedCount).toBe(1)
+    expect(result.hydrated).toBe(false)
+  })
+
+  it('nothing is retried on the dropped write\'s account: no re-fetch, no re-queue', async () => {
+    let epoch = 0
+    const createOp: OutboxOp = { kind: 'create', card: CARD }
+    const deps = makeDeps({
+      getOutbox: vi.fn(async () => [createOp]),
+      listCards: vi.fn(async () => {
+        epoch += 1
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+
+    await runSyncPass(deps)
+
+    expect(deps.listCards).toHaveBeenCalledTimes(1) // no second attempt
+    expect(deps.postCard).toHaveBeenCalledTimes(1)
+    expect(deps.dequeueOp).toHaveBeenCalledTimes(1) // the op it really flushed
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+  })
+
+  it('the next pass after a fresh sign-in hydrates normally — the guard does not latch', async () => {
+    let epoch = 0
+    const raced = makeDeps({
+      listCards: vi.fn(async () => {
+        epoch += 1
+        return { ok: true as const, cards: [CARD] }
+      }),
+      getSignOutEpoch: () => epoch,
+    })
+    await runSyncPass(raced)
+    expect(raced.applyHydration).not.toHaveBeenCalled()
+
+    // user-2 has now signed in; the counter has settled at its new value.
+    const NEW_CARD: Card = { ...CARD, id: 'aaaaaaaa-0000-4000-8000-000000000009' }
+    const after = makeDeps({
+      getSession: vi.fn(async () => OTHER_SESSION),
+      listCards: vi.fn(async () => ({ ok: true as const, cards: [NEW_CARD] })),
+      getSignOutEpoch: () => epoch,
+    })
+    const result = await runSyncPass(after)
+
+    expect(after.applyHydration).toHaveBeenCalledWith([NEW_CARD])
+    expect(result.hydrated).toBe(true)
   })
 })

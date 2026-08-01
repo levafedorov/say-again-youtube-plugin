@@ -215,7 +215,8 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests in progress | — | — |
 | `fix/signout-epoch-guard` (B2) | implementation → `09e9b5b`; tests → `4d8b6fe` (14 new, AC-B2.1/3/4/5 green) | **returned 2026-08-01** | **AC-B2.2 unprovable where the code lives.** `fetchAndCacheProfile` sits inside `entrypoints/background.ts`, whose only export is `defineBackground(...)`, so no test can reach it. The guard may well be right; nothing would tell us the day it is removed. AC-B2.2 is an acceptance criterion **and** this item is a cross-account data leak, so §13.8 forbids letting it through unproven on both counts. Sent home to extract the function into `lib/profile/fetch-and-cache-profile.ts` with injected deps — the fourth use of the pattern `runSyncPass` / `runAuthorized` / `performSignOut` already follow. Behaviour must not change; the test stage returns after it for AC-B2.2 alone. |
-| `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28, on this branch); implementation in progress | — | — |
+| `fix/signout-epoch-guard` (B2), 2nd return | review → wiring VERIFIED by eye (one counter, one bumper, one reader, read at call time; all five ACs met) | **returned again 2026-08-01**, fixed → `2e3d177` | **A FOURTH write of the class DD-29 forbids, unguarded:** the `profile/patch` handler awaits `PATCH /profile`, then reads the profile cache and writes it back merged — and that merge carries `subscription_status` and `card_limit`. Not in B2's acceptance criteria, but DD-29 makes the RULE the deliverable, and §13.8 forbids deferring anything touching security. What saved us until now was an accident of ordering, not a check, and this cache has no serialising write-queue (unlike `cards-repository`), so its read-modify-write is genuinely divisible. Fixed on the same branch — four lines, same file the track already holds. |
+| `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28); implementation → `1f11aea`; tests in progress | — | — |
 
 **On the batch branch (§13.2 duties 3 and 4), by the orchestrator:**
 - `docs/mvp/dd.md` — **DD-28** (B3's design, written by the `architect` stage) and **DD-29**
@@ -225,6 +226,21 @@ Who holds what, and what came back. A returned item names the track it went home
   card's video at its timestamp", silent about the card reopening, which is exactly what let
   the dashboard and watch-page paths diverge unnoticed. It now points at AC-77's full
   behaviour.
+- `docs/mvp/dd.md` — **DD-29 corrected after review.** Its first draft said "three sites are
+  guarded, and the list is meant to be exhaustive"; the review then found a fourth that had
+  been there all along. The entry now states the general rule and demotes the list to an
+  appendix, and records why the profile cache is the weakest of the four (no serialising write
+  queue behind it, unlike the card repository).
+- **The two B3 database functions are applied to the DEV project** (2026-08-01), by
+  `execute_sql` rather than `apply_migration` **on purpose**: the migration file keeps its own
+  version key `20260801093000` and must be applied by `supabase db push` under it, so recording
+  a different version now would leave the history disagreeing with the folder — the defect
+  DW-61 was about. Both are `create or replace`, so the later push is a harmless re-run.
+  Verified on dev: both present, `prosecdef = false` (SECURITY INVOKER), `search_path` pinned
+  empty, EXECUTE granted to `service_role` and denied to `anon`/`authenticated`. **This also
+  closed the one thing the implementer could not check:** plpgsql compiles a function body only
+  at CREATE time, so until this moment nothing had validated the bodies at all. Both compiled.
+  **PROD is untouched — Lev's call (see the questions table).**
 - Still to do here: close DW-49 and DW-50 in `deferred-work.md` at assembly (both tracks would
   collide on that one file), add the new DW entries from the deferred table below, and run the
   `e2e/live/` suite once (§13.2 duty 2).

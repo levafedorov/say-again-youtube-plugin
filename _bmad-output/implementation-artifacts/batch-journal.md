@@ -214,9 +214,22 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests in progress | — | — |
-| `fix/signout-epoch-guard` (B2) | implementation → `09e9b5b`; tests → `4d8b6fe` (14 new, AC-B2.1/3/4/5 green) | **returned 2026-08-01** | **AC-B2.2 unprovable where the code lives.** `fetchAndCacheProfile` sits inside `entrypoints/background.ts`, whose only export is `defineBackground(...)`, so no test can reach it. The guard may well be right; nothing would tell us the day it is removed. AC-B2.2 is an acceptance criterion **and** this item is a cross-account data leak, so §13.8 forbids letting it through unproven on both counts. Sent home to extract the function into `lib/profile/fetch-and-cache-profile.ts` with injected deps — the fourth use of the pattern `runSyncPass` / `runAuthorized` / `performSignOut` already follow. Behaviour must not change; the test stage returns after it for AC-B2.2 alone. |
+| `fix/signout-epoch-guard` (B2) — **MERGED into the batch, reviewed clean, no findings** | implementation → `09e9b5b`; tests → `4d8b6fe` (14 new, AC-B2.1/3/4/5 green) | **returned 2026-08-01** | **AC-B2.2 unprovable where the code lives.** `fetchAndCacheProfile` sits inside `entrypoints/background.ts`, whose only export is `defineBackground(...)`, so no test can reach it. The guard may well be right; nothing would tell us the day it is removed. AC-B2.2 is an acceptance criterion **and** this item is a cross-account data leak, so §13.8 forbids letting it through unproven on both counts. Sent home to extract the function into `lib/profile/fetch-and-cache-profile.ts` with injected deps — the fourth use of the pattern `runSyncPass` / `runAuthorized` / `performSignOut` already follow. Behaviour must not change; the test stage returns after it for AC-B2.2 alone. |
 | `fix/signout-epoch-guard` (B2), 2nd return | review → wiring VERIFIED by eye (one counter, one bumper, one reader, read at call time; all five ACs met) | **returned again 2026-08-01**, fixed → `2e3d177` | **A FOURTH write of the class DD-29 forbids, unguarded:** the `profile/patch` handler awaits `PATCH /profile`, then reads the profile cache and writes it back merged — and that merge carries `subscription_status` and `card_limit`. Not in B2's acceptance criteria, but DD-29 makes the RULE the deliverable, and §13.8 forbids deferring anything touching security. What saved us until now was an accident of ordering, not a check, and this cache has no serialising write-queue (unlike `cards-repository`), so its read-modify-write is genuinely divisible. Fixed on the same branch — four lines, same file the track already holds. |
+| `fix/dashboard-deck-replay` (B1) | implementation → `2c82465`; tests → `ab1fe51` (3 e2e; two full suite runs 208/208 green) | — | review running |
 | `fix/card-limit-atomic` (B3) | architecture → `77058cc` (DD-28); implementation → `1f11aea`; tests in progress | — | — |
+
+**B2 final state (merged `2026-08-01`).** All four writes of DD-29's class are guarded and
+proven: the refreshed token (pre-existing), the hydrated card list, the profile cache on read,
+and the profile cache on a settings write. 28 tests, each paired with a negative control on the
+same inputs. Two extractions were commissioned — `lib/profile/fetch-and-cache-profile.ts` and
+`lib/profile/patch-and-cache-profile.ts` — **not to change behaviour but to make the guards
+provable**: both guards sat inside `background.ts`, whose only export is `defineBackground(...)`,
+so nothing could have caught either being removed later. The review verified the wiring by eye
+across all four composition sites (one counter, one accessor, read at call time, bumped before
+any clearing) and confirmed there is no fifth unguarded site. **What no test can ever cover
+here** is that wiring itself; it is an eyeball check by design, and it is the reason it was
+made an explicit review instruction rather than left to notice.
 
 **On the batch branch (§13.2 duties 3 and 4), by the orchestrator:**
 - `docs/mvp/dd.md` — **DD-28** (B3's design, written by the `architect` stage) and **DD-29**

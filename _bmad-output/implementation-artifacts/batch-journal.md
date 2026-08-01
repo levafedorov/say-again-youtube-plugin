@@ -16,6 +16,196 @@ batch's state exists nowhere.
 
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
+| B1 | Dashboard deck replay does not behave like the watch-page deck | Full criteria in **B1** below | `fix/dashboard-deck-replay` |
+| B2 | DW-49 — sign-out race resurrects the departed account's cards, and a later sign-in leaks them | Full criteria in **B2** below | `fix/signout-epoch-guard` |
+| B3 | DW-50 — the server-side 100-card limit is not atomic | Full criteria in **B3** below | `fix/card-limit-atomic` |
+
+Written before distribution (§13.4). Each item states the observable behaviour AND the public
+interface, because the interface is what `test-author` writes against without reading the
+implementation (§13.6).
+
+---
+
+### B1 — Playing a card from the DASHBOARD deck must behave exactly as from the watch-page deck
+
+**Where it comes from:** Lev, 2026-08-01, against production `1.0.1`.
+
+**What happens now.** `entrypoints/content/DashboardApp.vue:204-208` (`onCardsPlay`) calls
+`adapter.navigateTo(...)` and nothing else. The watch-page twin
+(`entrypoints/content/App.vue:944-967`) first `await`s
+`setPendingCardReplay({ cardId, videoId, setAt })` — the one-shot, reload-surviving handoff
+(`lib/storage/pending-card-replay-repository.ts`) that the destination page consumes on mount
+(`App.vue` `resolvePendingReplay` → `armPendingReplay` → `openCardReplica` +
+`replayPendingCard`). Without that record the destination has nothing to consume: the video
+opens at `?t=`, plays through the phrase and carries on, no card, no pause.
+
+**Acceptance.**
+
+- **AC-B1.1** — On a no-video YouTube page (home / search / channel), pressing Play on a card
+  in the dashboard deck navigates to that card's video and, once the page has loaded and any
+  pre-roll ad has finished, the prefilled capture popup for that card opens by itself and
+  stays open — the same popup, in the same state (phrase, stored translation, green saved
+  check), that the watch-page deck produces (AC-77, FR29).
+- **AC-B1.2** — On that arrival the phrase plays **once** and playback **pauses at the end of
+  the phrase** — it does not run on into the next line. Identical to the watch-page path,
+  which is `replayPendingCard` → `replayFragment(start, end)` with the per-word end.
+- **AC-B1.3** — No `POST /translate` is issued by that arrival: the replica shows the card's
+  stored translation (T-59).
+- **AC-B1.4** — The handoff stays one-shot: a plain reload of that destination video
+  afterwards does **not** reopen the card (AC-77's last clause), and a dashboard Play whose
+  handoff write fails still navigates — the video opens at the moment, only without the
+  auto-opened card (the watch page's existing degradation, `App.vue:960-965`).
+- **AC-B1.5** — Nothing about the watch-page deck changes: same-video Play and cross-video
+  Play from a watch page keep their current behaviour, including the in-page (no reload)
+  navigation and the ad-deferred same-video seek (AC-88, AC-90, DD-23).
+
+**Public interface.** No new module, no new type. `DashboardApp.vue`'s `onCardsPlay` becomes
+`async (id: string) => Promise<void>` and calls the already-exported
+
+```ts
+setPendingCardReplay(rec: PendingCardReplay): Promise<void>
+// PendingCardReplay = { cardId: string; videoId: string; setAt: number }
+```
+
+from `lib/storage/pending-card-replay-repository`, awaited **before**
+`adapter.navigateTo(card.video_url, card.timestamp_seconds)`, with a failed write logged and
+the navigation still performed. `CardsPanel`'s `@play` contract is unchanged.
+
+**Docs this item invalidates.** `docs/mvp/srs.md` AC-83 says only "clicking a card navigates
+to the card's video at its timestamp" — silent about the card reopening, which is what let the
+two paths diverge. AC-83 is a **shared document**, so it is corrected on the batch branch
+(§13.2 duty 3), not in the track.
+
+---
+
+### B2 — DW-49: a sign-out landing mid-fetch must not write the departed account's data
+
+**What happens now.** `runSyncPass` (`lib/sync/sync-engine.ts:31-35`) reads the session once at
+the start, then does a network round-trip and writes the downloaded list via `applyHydration`
+(`:113-122`) with no re-check. A Sign out pressed during that fetch completes — session
+cleared, card cache emptied, outbox cleared — and the late response then writes the departed
+account's cards back into `chrome.storage.local`. The next pass sees no session, does nothing,
+and clears the alarm; nothing ever removes them. A **different** account signing in on the same
+machine then bulk-uploads those foreign cards into its own cloud (`runMergeOnce`). The same
+hole exists for the profile cache in `entrypoints/background.ts:208-218`
+(`fetchAndCacheProfile` → `profileCacheRepo.setCachedProfile`).
+
+The sign-out **epoch** already exists for exactly this class of race — `background.ts:71`,
+bumped at `:247` before anything is cleared — but is consulted in one place only:
+`lib/sync/authed-request.ts:111`, before persisting a refreshed token.
+
+**Acceptance.**
+
+- **AC-B2.1** — If a sign-out occurs at any point after a sync pass has read the session and
+  before that pass writes the hydrated card list, the write is dropped: the local card store is
+  left as the sign-out left it (empty). The pass reports itself as not hydrated.
+- **AC-B2.2** — The same for the profile cache: a profile fetch whose sign-out landed while it
+  was in flight does not write `local:profile-cache`.
+- **AC-B2.3** — The guard fires on **sign-out having happened at all**, not on "there is no
+  session now" — so *sign out, then immediately sign in as another account* is also caught
+  (the reason the epoch is used rather than a re-read of `getSession()`).
+- **AC-B2.4** — No behaviour change when no sign-out occurred: an ordinary pass hydrates
+  exactly as before, and the merge/limit/align-on-403 paths are untouched.
+- **AC-B2.5** — A dropped write is silent for the user — no notice, no error. Nothing is
+  retried on its account; the next pass after a fresh sign-in hydrates normally.
+
+**Public interface.**
+
+```ts
+// lib/sync/sync-engine.ts
+export interface SyncPassDeps {
+  // …existing members unchanged…
+  /** Monotonic counter bumped at the START of every sign-out. Snapshotted when the pass
+   *  begins; re-read immediately before applyHydration. A changed value means a sign-out
+   *  landed during the pass and the download belongs to an account that has left. */
+  getSignOutEpoch(): number
+}
+```
+
+`SyncPassResult` keeps its shape; a dropped hydration reports `hydrated: false` (and, for a
+pass that otherwise drained, `status: 'flushed'` — the outbox really did drain).
+
+In `entrypoints/background.ts`, `fetchAndCacheProfile` snapshots `signOutEpoch` before the
+request and skips `profileCacheRepo.setCachedProfile` if it moved; its return value is
+unchanged (`GetProfileResponse | null`), because the caller still legitimately wants the
+freshly-read profile for the reply it is composing.
+
+**Not in scope** (stays DW-49-adjacent, do not grow the item, §7): the general
+`fetch`-has-no-timeout gap (DW-56), the outbox stall (DW-60), and DW-51's "a card saved during
+hydration vanishes". Those are separate register entries and separate windows.
+
+---
+
+### B3 — DW-50: the server-side card limit must be atomic
+
+**What happens now.** `packages/backend/src/services/cards-service.ts` checks then inserts,
+with nothing between them: `create` counts at `:104` and inserts at `:122`; `bulkCreate` lists
+at `:142`, trims in TS at `:150` and inserts at `:154`. N parallel `POST /cards` from an
+account at 99 all read 99, all pass, all insert. Two parallel bulk uploads can roughly double
+the cap. The extension's own pre-check is not a defence — it is the client, and the whole point
+of the server backstop is that the client may be wrong or absent.
+
+**A single-process promise-chain is not sufficient here and must not be used.** The backend
+runs on Cloud Run (`docs/DELIVERY.md` §5), which scales horizontally; per-process
+serialization would be a guard that reports success while the race stays open across
+instances. The enforcement has to be in the one place all instances share — the database.
+
+**Acceptance.**
+
+- **AC-B3.1** — Given a free account holding exactly `card_limit - 1` cards, N concurrent
+  `POST /cards` with distinct new cards result in **exactly one** stored card and N-1 answers
+  of `403 limit_reached`; the account never exceeds `card_limit`.
+- **AC-B3.2** — Given a free account at exactly `card_limit`, concurrent bulk uploads store
+  **nothing** further; given one below the cap, concurrent bulk uploads together store no more
+  than the remaining slots, and the cards that survive are the ones the existing policy
+  chooses — the newest incoming by `created_at`, dedup'd by natural key
+  (`selectBulkCardsWithinLimit`). That policy keeps its single definition site in TypeScript;
+  the database enforces only the count.
+- **AC-B3.3** — The idempotent-re-save carve-out survives: an account at exactly the limit
+  re-saving a card it already owns (same id) is stored/updated, not rejected (AC13). The
+  known narrower gap for a re-save under a *different* id stays as it is (DW-5) — this item
+  does not close it and does not widen it.
+- **AC-B3.4** — A pro account (`subscription_status = 'active'` → `card_limit === null`) is
+  never counted and never limited; the `active → unlimited` rule stays derived in
+  `ProfilesService.getProfile` alone, and `FREE_CARD_LIMIT` keeps its single home in
+  `@say-again/shared` (T-57). No literal `100` appears in SQL.
+- **AC-B3.5** — Error mapping is unchanged from the caller's point of view: a store failure of
+  the enforcement path is `503 service_unavailable` (transient, retried), a limit rejection is
+  `403 limit_reached` (non-transient, dropped from the outbox and reconciled by align-on-403,
+  T-48). A rejection must never surface as a 503, and an outage must never surface as a 403.
+- **AC-B3.6** — A fresh environment can be built from `supabase/migrations/` alone: the new
+  function ships as a migration file in that directory, which is the source of truth
+  (`docs/DELIVERY.md` §5.5, DW-61). Deploy order is stated in the file's header — the
+  migration is applied **before** the backend that calls it, or the calls 503 until it exists.
+
+**Public interface.**
+
+```ts
+// packages/backend/src/providers/cards-repository.ts — CardsRepository grows ONE member.
+/**
+ * Insert `card` for `userId` only if the account is within `cardLimit`, deciding and
+ * inserting inside ONE database statement so concurrent callers cannot both pass the check.
+ * `cardLimit === null` means unlimited (no counting at all).
+ * Returns `'stored'` when the row was written (including an idempotent re-save of a card the
+ * user already owns) and `'limit_reached'` when it was refused for the cap.
+ * Throws the raw store error for the service to map, like every other member.
+ */
+createWithinLimit(userId: string, card: Card, cardLimit: number | null): Promise<'stored' | 'limit_reached'>
+
+/** Same rule for the bulk path: `candidates` arrive ALREADY ordered and trimmed by the
+ *  caller's policy; the database stores the longest prefix that fits under the lock and
+ *  returns how many it stored. */
+bulkCreateWithinLimit(userId: string, candidates: Card[], cardLimit: number | null): Promise<number>
+```
+
+`CardsService`'s own surface (`create`, `bulkCreate`, …) does **not** change: `create` still
+returns `Promise<void>` and still throws `limitReached()`; `bulkCreate` still returns
+`Promise<void>`. The route contracts (`POST /cards`, `POST /cards/bulk`) are untouched.
+
+**The architecture stage (§13.5) owns the SQL shape** — one function or two, how the per-user
+serialization is taken, and the `DD-xx` that records it. It runs on this branch before B3 is
+distributed; the interface above is the contract it must satisfy, not a prescription of its
+body.
 
 ## Out and back
 

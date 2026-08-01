@@ -141,7 +141,7 @@
     >
       <!-- data-sa-theme drives the shared --sa-* tokens (DD-18): the panel is a
            page-level surface, so it follows YouTube's live theme (AC-79). -->
-      <div v-if="uiStore.cardsPanelOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
+      <div v-if="uiStore.deckOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
         <CardsPanel
           :account="cardsAccount"
           :cards="cardsPanelCards"
@@ -162,7 +162,7 @@
           :due-count="reviewDueCount"
           :review-available="reviewAvailable"
           @open-review="onReviewOpen"
-          @close="uiStore.setCardsPanelOpen(false)"
+          @close="uiStore.setDeckOpen(false)"
           @sign-in="openCardsAuth"
           @go-pro="onCardsUpgrade"
           @manage-subscription="onCardsManageSubscription"
@@ -705,7 +705,8 @@ const onCardsManageSubscription = accountActions.manageSubscription
 const onCardsSignOut = accountActions.signOut
 
 // ---- Story 5.2: control-bar Cards button + slide-in CardsPanel --------------------
-// The button (PlayerCardsControl) toggles uiStore.cardsPanelOpen; the panel below
+// The button (PlayerCardsControl) toggles uiStore.deckOpen — the SAME state the
+// dashboard's right-edge tab toggles, so an open deck follows the user (DD-30); the panel below
 // reads the same real cards/filter the MVP Sidebar does, so behaviour matches Epic
 // 1-4. Read once at setup: the app re-mounts per /watch SPA navigation, so this
 // re-reads the new video each time — what makes the "current video only" filter

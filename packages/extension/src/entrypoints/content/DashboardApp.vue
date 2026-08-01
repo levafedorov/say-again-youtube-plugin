@@ -11,8 +11,10 @@
     <p v-if="uiStore.flashNotice" :class="$style.notice">{{ uiStore.flashNotice }}</p>
 
     <!-- The entry tab: always rendered, even at 0 cards (AC-81); the opened deck
-         slides OVER it (deck z 50 > tab z 8, mockup stacking). -->
-    <DashboardTab :count="phrasesStore.count" @open="uiStore.setDashboardOpen(true)" />
+         slides OVER it (deck z 50 > tab z 8, mockup stacking). The tab stays this
+         surface's OWN entry point — it is only the open state behind it that is
+         shared with the watch page's control-bar button (DD-30). -->
+    <DashboardTab :count="phrasesStore.count" @open="uiStore.setDeckOpen(true)" />
 
     <!-- Same slide-in pattern as the watch page (App.vue .cardsSlide); the panel is a
          page-level surface, so it follows YouTube's live theme (AC-79, DD-18). -->
@@ -22,7 +24,7 @@
       :enter-from-class="$style.slideHidden"
       :leave-to-class="$style.slideHidden"
     >
-      <div v-if="uiStore.dashboardOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
+      <div v-if="uiStore.deckOpen" :class="$style.cardsSlide" :data-sa-theme="youTubeTheme">
         <CardsPanel
           :account="cardsAccount"
           :cards="cardsPanelCards"
@@ -42,7 +44,7 @@
           :due-count="reviewDueCount"
           :review-available="reviewAvailable"
           @open-review="onReviewOpen"
-          @close="uiStore.setDashboardOpen(false)"
+          @close="uiStore.setDeckOpen(false)"
           @sign-in="accountActions.openAuth"
           @go-pro="accountActions.upgrade"
           @manage-subscription="accountActions.manageSubscription"

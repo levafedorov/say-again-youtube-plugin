@@ -69,13 +69,33 @@ const NO_SURFACE_PAGES: Case[] = [
 // Not www: different products entirely, and our UI has no business in any of them.
 // DD-19: "none on /shorts, /embed, /live, or non-www subdomains."
 //
-// FINDING, 2026-08-01 (test stage of L1): the Music and mobile rows below FAIL — a /watch
-// path on ANY *.youtube.com host returns 'watch'. Reported to the batch, deliberately left
-// red rather than re-aimed at the behaviour.
+// These three were red when this spec was first written — a /watch path on ANY *.youtube.com
+// host returned 'watch', so the whole watch app mounted inside YouTube Music. Fixed in L1 by
+// hoisting the host check above both branches; the rows stay as the guard against it coming
+// back, since a per-branch host check is exactly how it escaped the first time.
 const OTHER_SUBDOMAINS: Case[] = [
   ['YouTube Music', 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'],
+  ['YouTube Music’s own home', 'https://music.youtube.com/'],
   ['YouTube Studio', 'https://studio.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ/videos'],
   ['the mobile site', 'https://m.youtube.com/watch?v=dQw4w9WgXcQ'],
+  ['the mobile home feed', 'https://m.youtube.com/'],
+]
+
+// ── The apex host is admitted, subdomains are not ──────────────────────────────
+// A deliberate reading of DD-19, decided in L1: the rule excludes non-www SUBDOMAINS, and
+// `youtube.com` with nothing in front of it is not a subdomain — it is the root of the same
+// site. Links shared without the `www.` are ordinary and YouTube serves them, so the surfaces
+// belong there for the same reason they belong on `www`.
+//
+// The dashboard half of this is a CHANGE, not a restatement: while the host check sat only on
+// the dashboard branch, `youtube.com/` returned nothing at all, and `youtube.com/watch` slipped
+// through the branch that had no check. One shared gate above both makes the two agree.
+const APEX_HOST: Array<[what: string, url: string, expected: Surface]> = [
+  ['a video opened from a link shared without the www', 'https://youtube.com/watch?v=dQw4w9WgXcQ', 'watch'],
+  ['the home feed at the bare domain', 'https://youtube.com/', 'dashboard'],
+  ['a search at the bare domain', 'https://youtube.com/results?search_query=spanish+lesson', 'dashboard'],
+  ['the live chat popout at the bare domain', 'https://youtube.com/live_chat?v=dQw4w9WgXcQ&is_popout=1', null],
+  ['a Short at the bare domain', 'https://youtube.com/shorts/abc123XYZ', null],
 ]
 
 function expectSurface(url: string, expected: Surface) {
@@ -110,6 +130,21 @@ describe('surfaceFor — the pages that must still get their surface (AC-L1.2)',
   })
 })
 
+describe('surfaceFor — one host gate above both branches: the apex is us, a subdomain is not', () => {
+  it.each(APEX_HOST)('treats %s exactly as it would with the www', (_what, url, expected) => {
+    expectSurface(url, expected)
+  })
+
+  it('admits the apex without admitting anything that merely ends in youtube.com', () => {
+    // The pair is the whole point: the same path decides differently on the root and on a
+    // subdomain, so this reads as "the apex is us" and not as "the host check was loosened".
+    expectSurface('https://youtube.com/results?search_query=x', 'dashboard')
+    expectSurface('https://music.youtube.com/results?search_query=x', null)
+    expectSurface('https://youtube.com/watch?v=dQw4w9WgXcQ', 'watch')
+    expectSurface('https://m.youtube.com/watch?v=dQw4w9WgXcQ', null)
+  })
+})
+
 // ── The class of bug, not only the instance ────────────────────────────────────
 // DW-76 was not "we forgot live_chat". It was a hand-written segment boundary: the rule
 // matched the prefix `live` and assumed the segment ended at a `/` or at the end of the
@@ -136,8 +171,8 @@ const NEIGHBOURS_OF_A_BLOCKED_WORD: Case[] = [
 // `/watch_videos?video_ids=…` is a real YouTube endpoint (an ad-hoc playlist) and is one of
 // these, not a `/watch` page.
 //
-// FINDING, 2026-08-01 (test stage of L1): this row FAILS — the watch branch is still decided
-// by a prefix, which is the same shape of mistake DW-76 was. Left red on purpose.
+// This row was red when the spec was first written — the watch branch was still decided by a
+// prefix, the same shape of mistake as DW-76 on the other side of the ledger. Fixed in L1.
 const NEIGHBOURS_OF_WATCH: Case[] = [
   ['YouTube’s ad-hoc playlist endpoint', 'https://www.youtube.com/watch_videos?video_ids=abc123,def456'],
 ]
@@ -155,5 +190,32 @@ describe('surfaceFor — a first segment is matched whole, never by its prefix (
     // A channel that happens to be called "live_chat" is still a channel page.
     expectSurface('https://www.youtube.com/@live_chat/videos', 'dashboard')
     expectSurface('https://www.youtube.com/feed/live_chat', 'dashboard')
+  })
+})
+
+// ── An address it cannot make sense of must cost nothing (DW-82) ───────────────
+// This is the router's blast radius, not a curiosity about odd strings. The content script
+// asks this one question on every navigation, before anything is mounted. If the answer can
+// be an exception instead of a value, then one address the parser dislikes takes the entire
+// mount down with it — no subtitle strip, no deck, no capture, no settings, on a page that
+// looks perfectly normal to the user — and the only trace is a line in a console nobody
+// opens. "No surface" is a decision the caller can act on; a throw is not.
+//
+// Until L1 the function did throw here, because the path was inspected before the address was
+// parsed. Hoisting the host check made parsing the first thing that happens, which put every
+// input inside the guard. That is why this is asserted as a requirement and not recorded as a
+// quirk: the shape of the code no longer has a place for the old behaviour to hide.
+const UNUSABLE_ADDRESSES: Case[] = [
+  ['plain text that is not an address at all', 'not a url'],
+  ['an empty string', ''],
+  ['a bare path with no scheme or host', '/watch?v=dQw4w9WgXcQ'],
+  ['a host with no scheme', 'www.youtube.com/watch?v=dQw4w9WgXcQ'],
+  ['a scheme with nothing after it', 'https://'],
+]
+
+describe('surfaceFor — an address it cannot parse yields no surface, never an exception (DW-82)', () => {
+  it.each(UNUSABLE_ADDRESSES)('answers "no surface" for %s instead of taking the mount down', (_what, url) => {
+    expect(() => surfaceFor(url)).not.toThrow()
+    expectSurface(url, null)
   })
 })

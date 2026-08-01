@@ -366,6 +366,17 @@ test.describe('dashboard deck replay — same arrival as the watch-page deck (B1
     // …so watching this video again later does not spontaneously pop the card open.
     await page.reload()
     await page.locator('say-again-ui').waitFor({ state: 'attached' })
+
+    // The popup has to be given a REAL chance to appear before we assert it does not.
+    // A count-of-zero read straight after mount is satisfied by "not built yet" — it
+    // would stay green even if the record survived consumption entirely, because on an
+    // honest arrival the card opens only once the page has finished loading (the replay
+    // arms itself behind `readyState === 'complete'` and the end of any ad), which is
+    // strictly later than the mount just waited for. So: wait for the load, then sit out
+    // the same window the neighbouring flicker test uses to prove a non-event, and only
+    // then assert the absence.
+    await page.waitForLoadState('load')
+    await page.waitForTimeout(WATCHDOG_ELAPSED_MS)
     await expect(popup(page)).toHaveCount(0)
   })
 
@@ -404,7 +415,12 @@ test.describe('dashboard deck replay — same arrival as the watch-page deck (B1
     // that stopped at the phrase is paused here; one that ran on is still playing.
     await setClock(page, 0.7)
     await expect.poll(paused).toBe(true)
-    const t = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)
-    expect(t).toBeLessThan(2.0)
+
+    // And the same "phrase, not line" rule as the person sees it on screen: the card
+    // that came back carries the SAVED sub-phrase, not the whole caption line it was cut
+    // from. (Reading the clock back here would prove nothing — 0.7 is the value this
+    // test itself just assigned, so the check could never fail.)
+    await expect(popup(page)).toContainText('alpha bravo')
+    await expect(popup(page)).not.toContainText('charlie')
   })
 })

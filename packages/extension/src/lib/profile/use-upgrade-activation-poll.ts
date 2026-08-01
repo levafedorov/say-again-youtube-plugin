@@ -16,7 +16,9 @@ import { onScopeDispose, ref, type Ref } from 'vue'
 // every INTERVAL_MS until either the account reads active (done) or a TIMEOUT_MS
 // budget runs out (give up quietly — the foreground re-pull still covers a very late
 // webhook, and the user can reopen the panel). `activating` drives a transient
-// "Activating your subscription…" notice while the poll runs.
+// "Checking your subscription…" notice while the poll runs. It says CHECKING because
+// arming the poll only proves the checkout tab OPENED — the user may close it without
+// paying and still watch the notice for the whole budget.
 //
 // `poke()` is the foreground hook: coming back to the tab runs an immediate re-pull
 // instead of waiting for the next interval — hidden tabs throttle timers to ~1/min,
@@ -27,7 +29,7 @@ const INTERVAL_MS = 3000
 const TIMEOUT_MS = 60000
 
 export interface UpgradeActivationPoll {
-  /** True while the poll is running — drives the "Activating…" notice. */
+  /** True while the poll is running — drives the "Checking your subscription…" notice. */
   activating: Ref<boolean>
   /** Start (or extend) the poll — call when a Go Pro checkout has opened. */
   arm: () => void

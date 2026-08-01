@@ -27,11 +27,15 @@
           </span>
         </template>
 
-        <!-- activating-pro: a Go Pro checkout is being confirmed; the poll is waiting
-             for the webhook to flip the account to Pro. Blue = action in progress. -->
+        <!-- activating-pro: a Go Pro checkout was OPENED and the poll is waiting to see
+             whether the webhook flips the account to Pro. Blue = action in progress.
+             The wording says CHECKING, not activating: opening the checkout is the only
+             thing we actually know happened. The user may close the Stripe tab without
+             paying and would still watch this banner for the length of the poll, so
+             "Activating your subscription…" announced an activation nobody started. -->
         <template v-else-if="status === 'activating-pro'">
           <IconLoader2 :size="16" :class="[$style.action, $style.spin]" />
-          <span :class="$style.txt">Activating your subscription…</span>
+          <span :class="$style.txt">Checking your subscription…</span>
         </template>
 
         <!-- session-lost: an involuntary sign-out — the refresh token is dead, the ONE

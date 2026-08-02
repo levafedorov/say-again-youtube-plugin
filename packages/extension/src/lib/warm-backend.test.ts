@@ -20,6 +20,11 @@ import { useReviewStore } from '../stores/review'
 
 // The rating path writes to storage, which this test has no business booting.
 vi.mock('./review/record-review', () => ({ recordReview: vi.fn(async () => ({})) }))
+// One seam further out, same reason: the review store raises analytics events (DD-32),
+// and the real seam pulls in `wxt/storage`, whose `defineItem` fires a floating read at
+// module scope — in a `node` environment with no `browser` global that rejects inside WXT,
+// where nothing here could catch it.
+vi.mock('./analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
 
 const NOW = new Date('2026-07-28T12:00:00.000Z')
 

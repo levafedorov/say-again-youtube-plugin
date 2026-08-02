@@ -3,6 +3,7 @@ import type { Rating } from '@say-again/shared'
 import { useReviewStore } from '../../stores/review'
 import { dueCards } from './review-queue'
 import type { usePhrasesStore } from '../../stores/phrases'
+import { trackError } from '../analytics/track'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The ONE implementation of the review-session wiring (Epic 12, Stories 12.2 and
@@ -148,6 +149,16 @@ export function useReviewSession(deps: {
   function onPlayerUnavailable(reason: string) {
     playerFailed.value = true
     console.info('[SayAgain] review player unavailable:', reason)
+    // AC A2.9 — the card has just dropped to text only: the learner sees the phrase and
+    // its translation but cannot hear it, which is most of what review is for.
+    //
+    // The `reason` above stays in the console and does NOT go with the event. It is an
+    // enum today ('timeout', 'offline', 'relay-misconfigured'), but it also has a
+    // free-form member — `player-error-<code>` is built by string concatenation — and
+    // `error_occurred` carries a code from a closed list and nothing else. So the count
+    // says the player was lost, never which way; the shapes it takes are a diagnosis
+    // question, and diagnosis is what DD-32 explicitly did not buy (T-18).
+    trackError('review_player_unavailable')
   }
 
   // Each card gets a fresh verdict — one dead video must not condemn the next card.

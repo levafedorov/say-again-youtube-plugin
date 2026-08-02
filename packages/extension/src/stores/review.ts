@@ -1,10 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { DEFAULT_SESSION_SIZE, scheduler, toSrsState, type Rating } from '@say-again/shared'
+import {
+  DEFAULT_SESSION_SIZE,
+  scheduler,
+  toSrsState,
+  withSrsDefaults,
+  type Rating,
+} from '@say-again/shared'
 import type { StoredCard } from '../lib/storage/card'
 import { recordReview } from '../lib/review/record-review'
 import { dueCards, nextDueAt, sessionSizeBounds, takeSession } from '../lib/review/review-queue'
 import { warmForReview } from '../lib/warm-backend'
+import { track } from '../lib/analytics/track'
 
 export type ReviewPhase = 'closed' | 'start' | 'caughtUp' | 'card' | 'summary'
 
@@ -15,6 +22,36 @@ export type ReviewPhase = 'closed' | 'start' | 'caughtUp' | 'card' | 'summary'
 export const MAX_AGAIN_REPEATS = 3
 
 const emptyTally = (): Record<Rating, number> => ({ again: 0, hard: 0, good: 0, easy: 0 })
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+/**
+ * How many days late the MOST overdue card in the queue is (AC A2.4). `dueCards` returns
+ * oldest-due first, so that is simply the head. Floored at zero: a card that came due
+ * seconds ago is "0 days overdue", never a negative number.
+ */
+function daysOverdue(due: StoredCard[], now: Date): number {
+  const head = due[0]
+  if (!head) return 0
+  // Through `withSrsDefaults`, the same reading `dueCards` itself used to select these —
+  // a card saved before the review feature existed has no schedule and falls back to its
+  // save date, exactly as the queue treats it.
+  const dueAt = Date.parse(withSrsDefaults(head).srs_due_at)
+  if (!Number.isFinite(dueAt)) return 0
+  return Math.max(0, Math.floor((now.getTime() - dueAt) / MS_PER_DAY))
+}
+
+/**
+ * Ratings given so far — the sum of the four-way tally, NOT the number of distinct cards
+ * finished. A card sent back by "Again" is answered more than once, and both
+ * `review_session_completed` and `review_session_abandoned` carry this alongside the four
+ * flat tallies (AC A2.5, AC A2.6), so the five numbers have to add up. `reviewedCount`
+ * remains what the sheet shows the learner, which is distinct cards, and is a different
+ * question.
+ */
+function ratingsGiven(t: Record<Rating, number>): number {
+  return t.again + t.hard + t.good + t.easy
+}
 
 /**
  * The review session (SRS §4.17). Deliberately EPHEMERAL — nothing here is persisted
@@ -97,6 +134,15 @@ export const useReviewStore = defineStore('review', () => {
     revealed.value = false
     tally.value = emptyTally()
     phase.value = 'card'
+    // AC A2.4 — the session has ACTUALLY begun: a first card is on screen. Not raised
+    // when the start screen merely opened (`openReview` above), and not on either
+    // "caught up" branch, which never show a card at all. Placed after the phase flips
+    // so the event and the state it describes cannot disagree.
+    track('review_session_started', {
+      cards_overdue_count: due.length,
+      days_overdue: daysOverdue(due, now),
+      session_size: sessionTotal.value,
+    })
   }
 
   function reveal() {
@@ -112,8 +158,24 @@ export const useReviewStore = defineStore('review', () => {
     const card = currentCard.value
     if (!card || phase.value !== 'card') return
 
+    // Where in the session this answer falls, read BEFORE the queue moves — after the
+    // mutation below `position` already describes the NEXT card. It is the 1-based
+    // number the learner sees in "n / N", so a card sent back by "Again" is answered at
+    // the same position twice, which is the truth about what they were looking at.
+    const positionInSession = position.value
+
     const nextState = await recordReview(card, rating, now)
     tally.value = { ...tally.value, [rating]: tally.value[rating] + 1 }
+
+    // AC A2.5 — one event per rating, with the FOUR real values. No card id and no
+    // phrase: the allowlist has no key for either, and `reps` plus the new interval say
+    // everything about how the schedule moved without saying whose card it was.
+    track('review_card_rated', {
+      rating,
+      reps: nextState.reps,
+      interval_days_after: nextState.interval_days,
+      position_in_session: positionInSession,
+    })
 
     // Keep the in-session copy in step, so a card shown again previews from its new state.
     const updated: StoredCard = {
@@ -138,11 +200,37 @@ export const useReviewStore = defineStore('review', () => {
     }
 
     revealed.value = false
-    if (queue.value.length === 0) phase.value = 'summary'
+    if (queue.value.length === 0) {
+      phase.value = 'summary'
+      // AC A2.6 — the session is COMPLETE, raised on the transition into the summary
+      // and nowhere else. The breakdown goes out as four FLAT numbers, not a nested
+      // `tally` object: an analytics property may only be a string, a number, a boolean
+      // or null, so `{ tally: {…} }` would be dropped in full and the four-way split —
+      // the only reason this event is interesting — would arrive empty.
+      track('review_session_completed', {
+        cards_rated: ratingsGiven(tally.value),
+        tally_again: tally.value.again,
+        tally_hard: tally.value.hard,
+        tally_good: tally.value.good,
+        tally_easy: tally.value.easy,
+      })
+    }
   }
 
   /** Abort: the session ends and every rating already given stays (AC-96). */
   function abort() {
+    // AC A2.6 — an ABANDONED session, and the guard is the whole of it. `close()` calls
+    // this function, so pressing Done on the summary screen reaches here too; without
+    // the check, every completed session would also be counted as abandoned and the two
+    // numbers would say nothing. Only a session still on a card was abandoned — 'start'
+    // and 'caughtUp' never began one, and 'summary' finished it.
+    //
+    // What this cannot see is a page reload, which drops the whole store: that shows up
+    // as a session started and never ended, with no event at all. Recording it would
+    // need the session persisted, which SRS §4.17 deliberately does not do.
+    if (phase.value === 'card') {
+      track('review_session_abandoned', { cards_rated: ratingsGiven(tally.value) })
+    }
     phase.value = 'closed'
     queue.value = []
     revealed.value = false

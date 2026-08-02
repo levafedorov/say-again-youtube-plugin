@@ -285,6 +285,11 @@ import {
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
+// Analytics (DD-32, AC A2.1-A2.9). `track` is the ONE seam: from a content script it
+// scrubs against the shared per-event allowlist and sends the worker one message — it
+// never writes storage and never reaches a network. It cannot throw, cannot reject and
+// cannot delay anything below, so no call site here needs to guard it.
+import { track, trackError } from '../../lib/analytics/track'
 
 const degraded = ref(false)
 // Story 6.3: whether the redesign first-run language window is open (replaces the MVP
@@ -436,6 +441,13 @@ const stopCaptionAvailability = listenCaptionAvailability({
   onCaptionTracks: ({ videoId, count }) =>
     transcriptStore.setCaptionTracks({ videoId, count: forceNoCaptionTracks() ? 0 : count }),
   onAutoCaptionsExhausted: ({ videoId }) => transcriptStore.markAutoCaptionsExhausted(videoId),
+  // AC A2.8 — the MAIN-world sniffer could not tie any of a multi-audio video's ASR
+  // tracks to the audio being played, so the captions on screen may not be the language
+  // being spoken. The handler takes NO arguments and the value below is this file's own
+  // literal: the window channel it arrives on is writable by YouTube's own scripts and
+  // by any other extension in the page, so the event is CONSTRUCTED here rather than
+  // forwarded from a message. Nothing about what to send comes from the page.
+  onAsrTrackMismatch: () => track('subtitle_conflict_detected', { kind: 'asr_track_mismatch' }),
 })
 
 // Dev-only instrumentation overlay — DEV BUILDS ONLY. The overlay component is pulled
@@ -467,7 +479,23 @@ const stripPlaybackActive = ref(false)
 // cursor leaves the strip. Scoped to strip captures, so native-line behavior is
 // untouched. Cleared when the selection is dismissed (watcher below).
 const stripCaptureOpen = ref(false)
+// AC A2.1's `source`, carried as a one-shot mark rather than read off UI state at the
+// moment the watcher runs. `stripCaptureOpen` looks like it would answer the same
+// question and does not: a native capture that replaces a strip capture without passing
+// through null leaves that flag true, and the selection would be reported as a strip
+// one. This mark is set by the strip path only, read once, and reset to `native`, so it
+// describes the capture that just happened rather than the surface's lingering state.
+let nextCaptureSource: 'native' | 'strip' = 'native'
+
+// How many words a captured phrase has (AC A2.1, AC A2.2). A COUNT, never the text —
+// the allowlist has no key that could carry the words themselves, and this is the whole
+// of what analytics is told about what somebody selected.
+function wordCount(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length
+}
+
 function onStripCapture(phrase: SelectedPhrase) {
+  nextCaptureSource = 'strip'
   selectedPhrase.value = phrase
   stripCaptureOpen.value = true
 }
@@ -530,6 +558,42 @@ watch(
 const serverProblem = computed(() => authStore.signedIn && translateServerProblem.value)
 const offline = computed(() => translateOffline.value)
 
+// AC A2.8 — the SETTLED verdict that this video has no usable subtitles, defined once
+// and used twice: the banner reads it below, and the analytics watcher further down
+// raises `subtitles_unavailable` off it.
+//
+// Deliberately WITHOUT the two things the banner adds on top. `noSubsDismissed` is the
+// person closing a notice, which does not un-settle the verdict; and the banner's fixed
+// priority can bury 'no-subtitles' under 'limit' or 'session-lost', which would make the
+// count depend on what else happened to be on screen. Both would undercount, silently.
+//
+// It is the settled state, never the in-flight guess: `noSubsSettled` is the 4 s grace,
+// and `stillTrying` is DW-71's honesty term — an unknown track count means we are still
+// waiting, not that the video has none.
+const noSubtitlesSettled = computed(
+  () => noSubsSettled.value && !transcriptStore.captured && !transcriptStore.stillTrying,
+)
+
+// Raised once per mounted video, the moment that verdict settles. The latch is belt and
+// braces — the settle flag is cleared for good by a transcript arriving — but a metric
+// that can double-count on a reactive re-evaluation is not worth the two lines saved.
+let noSubtitlesReported = false
+watch(noSubtitlesSettled, (settled) => {
+  if (!settled || noSubtitlesReported) return
+  noSubtitlesReported = true
+  track('subtitles_unavailable', {
+    // The two ways the question closes, and they are genuinely different products of a
+    // failure: `no_tracks` is YouTube's own answer that this video declares no captions
+    // at all (nothing is wrong), while `attempts_exhausted` means it may well have them
+    // and we never got one — which is the case a rising rate would be telling us about.
+    reason: transcriptStore.noCaptionTracks ? 'no_tracks' : 'attempts_exhausted',
+    // Measured from the moment the wait for THIS video began — the store's own mark,
+    // restarted per video in `reset()`, so an SPA navigation never hands the next video
+    // the previous one's clock.
+    waited_ms: Math.max(0, Date.now() - transcriptStore.waitStartedAtMs),
+  })
+})
+
 const bannerStatus = computed<BannerStatus | null>(() => {
   if (bannerSaved.value) return 'saved'
   // An involuntary sign-out (dead refresh token) — the app can't recover on its own, so
@@ -545,13 +609,7 @@ const bannerStatus = computed<BannerStatus | null>(() => {
   // that window instead; the two are gated on the SAME `stillTrying`, so they can never
   // both show and never both hide. Once we stop trying, this notice returns — an
   // endless shimmer would be its own lie.
-  if (
-    noSubsSettled.value &&
-    !transcriptStore.captured &&
-    !transcriptStore.stillTrying &&
-    !noSubsDismissed.value
-  )
-    return 'no-subtitles'
+  if (noSubtitlesSettled.value && !noSubsDismissed.value) return 'no-subtitles'
   // A 503 from the backend (reached but erroring) → "Server problem" (signed-in only); no
   // connectivity (network_error) → a plain "Offline", same wording for both audiences.
   if (serverProblem.value) return 'server-problem'
@@ -647,6 +705,12 @@ function toggleLoop() {
   const phrase = selectedPhrase.value
   if (!phrase) return
   toggleFragmentLoop(phrase.timestamp, fragmentEndSec(phrase.text, phrase.timestamp))
+  // AC A2.3 — only the press that STARTS a loop is a replay. The second press stops it
+  // and resumes the video, which is the opposite gesture, and counting it would report
+  // exactly twice as many loops as happened. `loopActive` is useLoop's own `looping`
+  // ref, so it is true after this call precisely when a loop is now running — which
+  // also excludes the case where there was no player and the loop never began.
+  if (loopActive.value) track('phrase_replayed', { surface: 'capture_loop' })
 }
 
 // Story 8.3 (FR30, AC-78): the captured phrase's per-word karaoke timeline for the
@@ -793,6 +857,13 @@ function onCardsRetry(id: string) {
 // preset (the watcher below shows it with NO translate call, T-59) and the saved
 // (green-check) state. x/y are unused by the popup (it self-centres in the caption
 // layer), so 0/0 is safe for a synthetic phrase.
+//
+// ANALYTICS NOTE (AC A2.1): this deliberately raises NO `phrase_selected`. The replica
+// travels down the same `selectedPhrase` path as a live capture, but it carries a
+// `preset`, and the watcher at the bottom of this file uses exactly that to tell a human
+// selecting text from a saved card being reopened. Do not "fix" the watcher's guard: a
+// replica is a replay, and the card may have been saved on another device by someone who
+// never made a selection on this one.
 function openCardReplica(card: StoredCard) {
   selectedPhrase.value = {
     text: card.phrase_text,
@@ -897,6 +968,15 @@ function armPendingReplay(latch: ReplayLatch) {
     openCardReplica(card)
     if (!current.opened) {
       current.opened = true
+      // AC A2.3 — `deck_cross_video`, raised HERE on the destination page rather than
+      // at the click that started the jump. A cross-video jump is a full reload: the
+      // event raised beside `adapter.navigateTo` would be racing the page's own
+      // teardown, which is the one residual DD-32 names, and it would count intents
+      // rather than replays (a jump the person abandons, a handoff record that expires
+      // behind a long ad). This branch runs once per jump — `opened` is on the latch,
+      // which survives YouTube's hydration and ad remounts — and it runs at the moment
+      // the phrase actually plays.
+      track('phrase_replayed', { surface: 'deck_cross_video' })
       nextTick(() => replayPendingCard(card))
     }
   }
@@ -946,6 +1026,11 @@ async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
+    // AC A2.3 — `deck_same_video`. Raised on the gesture, because unlike the cross-video
+    // branch below nothing tears this page down: the replay happens here, either now or
+    // (behind an ad) in a few seconds on the same document. One event per press either
+    // way, so the deferred path is covered without a second call site that could drift.
+    track('phrase_replayed', { surface: 'deck_same_video' })
     // Same video. If an ad is showing we must not seek the ad's <video> — defer the
     // replica open + fragment replay until the ad ends (DD-21, AC-88). Otherwise open now.
     if (adapter.isAdPlaying()) {
@@ -963,12 +1048,20 @@ async function onCardsPlay(id: string) {
     } catch (err) {
       console.error('[SayAgain] failed to write the pending card replay', err)
     }
+    // No `phrase_replayed` here on purpose — see `armPendingReplay` above, which raises
+    // `deck_cross_video` on the destination page once the phrase actually plays.
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
   }
 }
 
 function onCardsDelete(id: string) {
-  phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
+  phrasesStore.remove(id).catch(() => {
+    uiStore.flash("Couldn't delete — try again.")
+    // AC A2.9. The person pressed delete, the card is still in the deck, and all they
+    // are told is "try again" — nothing here can say why, and a code is all that may
+    // leave (`Error.message` on this path can carry a card id).
+    trackError('delete_failed')
+  })
 }
 
 // (Account actions — Sign in / Go Pro / Manage subscription / Sign out — live in
@@ -988,7 +1081,49 @@ function onSettingsSelectLanguage(code: string) {
   settingsStore.setNativeLanguage(code)
 }
 
-watch(selectedPhrase, (newPhrase) => {
+watch(selectedPhrase, (newPhrase, oldPhrase) => {
+  // AC A2.1 — `phrase_selected`, raised HERE because this watcher is where all three
+  // capture paths meet: a drag on YouTube's own caption line, a drag on our rolling
+  // strip, and a card reopened from the deck. Instrumenting the paths separately would
+  // be three chances to disagree.
+  //
+  // `!newPhrase.preset` is exactly "a human just selected text". A deck replica arrives
+  // with a preset (its stored translation and its card id) and is a REPLAY of something
+  // saved earlier, possibly on another device — counting it as a selection would inflate
+  // the top of the funnel with events that had no selection in them at all. The same
+  // predicate already guards the first-capture coach hint a few lines below, for the
+  // same reason.
+  //
+  // The second guard is `reasserted` below, and it is not defensive tidying — it was
+  // measured. The native path never clears the browser's text selection after a capture
+  // (unlike the strip, which does), so `useSubtitleCapture`'s document-level `mouseup`
+  // runs again on the NEXT click anywhere — including the click on Save inside the
+  // popup — finds the same highlighted words still inside the caption line, and assigns
+  // a brand-new object holding the same phrase. Nothing visible happens: the popup is
+  // already open on that phrase. But the watcher fires, and without this guard every
+  // native capture that is then saved counts as two selections, so the whole
+  // selected → saved funnel would report roughly half the conversion it really has.
+  const captureSource = nextCaptureSource
+  nextCaptureSource = 'native'
+  const reasserted =
+    !!newPhrase &&
+    !!oldPhrase &&
+    !newPhrase.preset &&
+    !oldPhrase.preset &&
+    oldPhrase.text === newPhrase.text &&
+    oldPhrase.timestamp === newPhrase.timestamp
+  if (newPhrase && !newPhrase.preset && !reasserted) {
+    track('phrase_selected', {
+      source: captureSource,
+      word_count: wordCount(newPhrase.text),
+      // Whether this video's transcript carries a spoken time per WORD (ASR) rather
+      // than one time per caption block. It decides whether Play again / Loop can cut
+      // to the phrase instead of the whole line, so it is the difference between two
+      // quite different products from the person's side.
+      has_per_word_timing: transcriptStore.perWord,
+      native_language_set: !!settingsStore.nativeLanguage,
+    })
+  }
   // Story 8.2 robustness: retire the deck-replay latch the moment the user dismisses
   // the card (→ null) or captures a DIFFERENT phrase, so the latch (which re-opens the
   // replica across YouTube's hydration/ad remounts) never fights the user's own
@@ -1277,7 +1412,13 @@ function onPlay() {
     clearReplayError()
     replayError.value = true
     replayErrorTimer = setTimeout(clearReplayError, 3000)
+    return
   }
+  // AC A2.3 — a replay from the capture popup, counted only when the audio actually
+  // started. A press that found no player is a failure, not a replay, and it already
+  // shows the person an error; folding the two together would make the replay count
+  // rise whenever the player broke.
+  track('phrase_replayed', { surface: 'capture_popup' })
 }
 
 let saving = false
@@ -1310,6 +1451,32 @@ async function onSave() {
     const endMs = findSelectionEndMs(transcriptStore.words, target.text, target.timestamp * 1000)
     const phraseEnd = endMs !== undefined && endMs / 1000 > target.timestamp ? endMs / 1000 : null
     await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot, phraseEnd)
+    // AC A2.2 — ONE event per card that actually reached storage.
+    //
+    // Placed on the line after the await and BEFORE the moved-selection guard below.
+    // The await is what decides: it either threw (nothing was written, nothing is
+    // counted) or the card is on disk. The guard beneath is about which popup gets the
+    // green check when the person captured something else mid-save; a card that reached
+    // storage while their attention moved is still a saved card, and skipping it would
+    // undercount exactly the busiest users.
+    //
+    // Not once per attempt (the `saving` / `cardSaved` guards above make a second press
+    // a no-op), not again when the card later syncs (the outbox and the sync engine
+    // raise nothing), and not once per card during the bulk upload at first sign-in —
+    // that runs in the background worker's merge service, which never reaches this
+    // function. Instrumenting the outbox instead would have counted all three.
+    track('phrase_saved', {
+      word_count: wordCount(target.text),
+      had_translation: snapshot.translation !== null,
+      // The language, never the translated text. `null` when no native language was
+      // set — the honest encoding of "this card was saved without one" (AC-66/AC-67).
+      translation_lang: snapshot.lang,
+      // Whether per-word timing placed the phrase's spoken END. That is what lets a
+      // replay cut to the phrase instead of the caption line around it, here and in
+      // review (T-66), so it is the difference the person actually hears.
+      precise_timing: phraseEnd !== null,
+      deck_size_after: phrasesStore.count,
+    })
     // The selection moved on during the await → the saved card is gone; don't touch the new
     // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
     if (selectedPhrase.value !== target) return
@@ -1328,7 +1495,13 @@ async function onSave() {
   } catch (e) {
     // A limit hit here means atLimit is now true → the PlayerBanner 'limit' state covers
     // it; only a genuine write failure needs the transient error toast.
-    if (!(e instanceof CardLimitReachedError)) flashSaveError()
+    if (!(e instanceof CardLimitReachedError)) {
+      flashSaveError()
+      // AC A2.9. The person pressed Save on a phrase they wanted and got "Couldn't save
+      // — try again." Hitting the card cap is NOT this: that is the product working as
+      // designed and has its own notice, so counting it would bury the real failures.
+      trackError('save_failed')
+    }
   } finally {
     saving = false
   }

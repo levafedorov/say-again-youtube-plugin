@@ -6,6 +6,7 @@ import { buildCard, type StoredCard, type TranslationSnapshot } from '../lib/sto
 import * as repo from '../lib/storage/cards-repository'
 import * as outbox from '../lib/storage/outbox-repository'
 import { useAuthStore } from './auth'
+import { trackError } from '../lib/analytics/track'
 
 // The free/anon card limit lives in the shared package (ONE source across backend +
 // extension). Re-exported here so existing importers (e.g. Sidebar.vue) keep working.
@@ -66,9 +67,15 @@ export const usePhrasesStore = defineStore('phrases', () => {
     // coalescing happens inside outbox.enqueue — no need to check here. A failure here
     // means the card may not reach the cloud; log it (the card is safe locally, and the
     // next sync pass re-derives the outbox from storage) instead of swallowing silently.
-    outbox
-      .enqueue({ kind: 'create', card })
-      .catch((err) => console.warn('[SayAgain] outbox enqueue (create) failed', err))
+    outbox.enqueue({ kind: 'create', card }).catch((err) => {
+      console.warn('[SayAgain] outbox enqueue (create) failed', err)
+      // AC A2.9. The card is safe on this machine and the person is told nothing is
+      // wrong — correctly, because from where they sit nothing is. What has failed
+      // silently is the card ever reaching their other devices, and only a count can
+      // tell us it is happening. NOT the place `phrase_saved` belongs: that event says
+      // a card reached storage, which by this line it already has.
+      trackError('outbox_enqueue_failed')
+    })
     // storage.watch in App.vue may have already prepended the card; only update
     // if it hasn't (prevents the duplicate that arises when the watch fires
     // before this line in the same tick).
@@ -81,9 +88,13 @@ export const usePhrasesStore = defineStore('phrases', () => {
     await repo.remove(id)
     // Fire-and-forget outbox enqueue for the delete op. Log a failure rather than
     // swallow it — the local delete already happened; only the cloud sync is at risk.
-    outbox
-      .enqueue({ kind: 'delete', id })
-      .catch((err) => console.warn('[SayAgain] outbox enqueue (delete) failed', err))
+    outbox.enqueue({ kind: 'delete', id }).catch((err) => {
+      console.warn('[SayAgain] outbox enqueue (delete) failed', err)
+      // The delete has happened here and will not travel. Worse than the create above
+      // from the person's side: the card comes BACK on the next hydration from the
+      // cloud, and they delete it again.
+      trackError('outbox_enqueue_failed')
+    })
     cards.value = cards.value.filter((c) => c.id !== id)
   }
 
@@ -111,9 +122,14 @@ export const usePhrasesStore = defineStore('phrases', () => {
     const stamped = await repo.stampLanguageOnPending(lang)
     for (const card of stamped) {
       // Fire-and-forget, coalesced in the outbox (replaces any pending create(null)).
-      outbox
-        .enqueue({ kind: 'create', card })
-        .catch((err) => console.warn('[SayAgain] outbox enqueue (adopt-language) failed', err))
+      outbox.enqueue({ kind: 'create', card }).catch((err) => {
+        console.warn('[SayAgain] outbox enqueue (adopt-language) failed', err)
+        // Same silent failure, and this one strands the card for good: the next
+        // hydration overwrites the local language stamp with the still-null cloud row,
+        // so the card sits on "Set language to translate" forever. NO `phrase_saved`
+        // here — these cards were saved long ago and are only being stamped.
+        trackError('outbox_enqueue_failed')
+      })
     }
   }
 

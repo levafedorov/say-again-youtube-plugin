@@ -7,6 +7,7 @@ import { fromSrsState, scheduler, toSrsState, type Rating, type SrsState } from 
 import type { StoredCard } from '../storage/card'
 import * as cardsRepo from '../storage/cards-repository'
 import * as outbox from '../storage/outbox-repository'
+import { trackError } from '../analytics/track'
 
 /**
  * Apply one rating to one card: schedule it, write it locally, then queue the cloud
@@ -28,6 +29,10 @@ export async function recordReview(
     await outbox.enqueue({ kind: 'review', id: card.id, state: next })
   } catch (err) {
     console.warn('[SayAgain] outbox enqueue (review) failed', err)
+    // AC A2.9. The rating is already durable locally, so the learner sees nothing wrong
+    // — and that is exactly why this needs counting: their schedule will silently fail
+    // to follow them to another device, and nobody will report it.
+    trackError('outbox_enqueue_failed')
   }
   return next
 }

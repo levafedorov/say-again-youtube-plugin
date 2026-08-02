@@ -5,6 +5,11 @@ const outbox = vi.hoisted(() => ({ enqueue: vi.fn(async () => {}) }))
 
 vi.mock('../storage/cards-repository', () => repo)
 vi.mock('../storage/outbox-repository', () => outbox)
+// The analytics seam (DD-32). Mocked because the real module pulls in `wxt/storage`,
+// whose `defineItem` fires a floating read at module scope, and this suite runs in a
+// `node` environment with no `browser` global — so the rejection lands inside WXT, where
+// nothing in this file could catch it.
+vi.mock('../analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
 
 import { recordReview } from './record-review'
 import type { StoredCard } from '../storage/card'

@@ -318,6 +318,21 @@ whoever publishes it knows what they are agreeing to rather than discovering it 
    reads as an oversight, and once an opt-out ships, this paragraph is what gets replaced
    by a description of it.
 
+**And one question the documents cannot answer, raised here because this is where it
+lands.** `docs/mvp/urs.md` **CON-06** says the extension must not collect or transmit
+*user data* externally without explicit consent. The design satisfies that on its face —
+no phrase, no page, no account attribute and no identifier derived from the person is
+transmitted, and the install id is random rather than derived (`docs/mvp/srs.md` §4.19,
+AC-102, AC-103). What an agent cannot settle is whether a **purely random per-install
+identifier** is nonetheless personal data in a jurisdiction that treats a persistent
+device identifier as one, in which case disclosure would not be enough on its own and a
+consent step — the very opt-out this stage deliberately does not ship — becomes the
+answer rather than an improvement. It is not a code question and not a documentation
+question; it is Lev's, and it is worth deciding **before** the analytics build is
+submitted rather than after users exist. Nothing in this batch is blocked on it: if the
+answer turns out to be "consent required", the single client seam is what makes adding
+the switch a small change (DD-32).
+
 ---
 
 ## 6. Known gaps in this first submission

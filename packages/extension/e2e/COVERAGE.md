@@ -40,6 +40,11 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `simulateYtNavigate` | Drive a real in-page (SPA) navigation: `history.pushState` + a `yt-navigate-finish` `CustomEvent` dispatched from the page's main world — what YouTube itself does (DD-22). |
 | `simulateUrlChangeOnly` | Change the URL **without** announcing it: YouTube's same-video hydration churn, and the shape of a YouTube that stopped firing the event. Routed by the URL watchdog only. |
 | `WATCHDOG_ROUTE_TIMEOUT_MS` / `WATCHDOG_ELAPSED_MS` | Ceiling for asserting the watchdog *did* route (8 s), and a fixed wait after which it definitely *would have* (3.8 s = 1 s poll + 2 s grace + margin) for proving a non-event. |
+| `readAnalyticsQueue` | Read `local:analyticsQueue` off disk (its own **bare, unversioned** array item — no `$` companion, DD-32). This is how a spec proves an event was **persisted before anything was sent** (AC-106) and how it proves an outage kept events instead of losing them. |
+| `seedAnalyticsQueue` / `makeAnalyticsEvent` | Put `{ name, props, at }` events straight into that queue. The harness's stand-in for a call site, needed because the eleven events are the LATER track's work — see the analytics section for exactly which tests seed and which do not. |
+| `readInstallId` / `INSTALL_ID_RE` | The anonymous id as stored (`local:installId`, another bare unversioned scalar) and the "v4 UUID and nothing else" pattern from the batch's public interface. `undefined` means it has not been minted — minting is lazy, so a spec polls rather than assuming. |
+| `analyticsRequests` / `forwardedAnalytics` / `uninstallAnswers` | The fake backend's three analytics readers: every `POST /a/e` body **verbatim as the extension sent it** (nothing is normalised on the way in, so a "no phrase ever leaves" assertion is looking at the wire), every event a *configured* backend would have forwarded with its own `environment` stamped on, and every `POST /a/uninstall` body. |
+| `postAnalyticsBatch` / `BACKEND_ORIGIN` | POST straight at the ingest route with no extension in the picture (for the cases about what the ENDPOINT does with a body), and the fake backend's origin — which has to leave the module because the goodbye page is a real page a spec navigates a real tab to. |
 
 ## Fixtures (`pages/`)
 
@@ -659,6 +664,105 @@ the `true` default, `applyActionState` against a fake `ActionSurface`, and `targ
 truth table are **unit tests** — none of them is observable from a browser, and the first is not
 reproducible here at all.
 
+### Anonymous product analytics — the transport — `analytics.spec.ts` (DD-32, SRS §4.19)
+The client half of AC-101…AC-109: one seam, a durable queue, a drain in the background
+worker, an anonymous install id, and the goodbye page the browser opens on uninstall. The
+extension ships **no vendor SDK, no vendor key and no new browser permission** — every
+event goes to `POST /a/e` on the origin already in `host_permissions`, and the backend
+re-applies the allowlist, stamps `environment` and forwards.
+
+**The eleven events do not exist yet, and this file says so rather than implying
+otherwise.** They are wired at their real call sites by the batch's *second* track
+(`story/analytics-events`, AC A2.1…A2.9), so today there is nothing on screen a person can
+press to raise a `phrase_saved`. That splits the file in two, deliberately:
+
+- **The loop test seeds nothing.** Item A1 wires one call site for itself — `trackError` —
+  so the first test makes our own backend answer a translation with a body that breaks the
+  contract, and follows the resulting `error_occurred` from the queue on disk to the
+  ingest route. It is a real condition, a real event and a real delivery, end to end.
+- **The transport tests seed the queue** (`seedAnalyticsQueue`), because batching, the
+  install id and an outage need more events than one wired call site can raise —
+  `trackError` is bounded per code per worker lifetime (measured: it stops counting a
+  given code after the third raise, 2026-08-02), so it cannot simply be pressed again.
+  **The call sites those events will come from are the later track's coverage, not this
+  file's.**
+
+**What drains the queue, and why it is a Save.** DD-32 drains at every worker start, at the
+end of every sync pass, and on a retry alarm armed only when a drain left work behind. A
+save is the wake the product was going to make anyway (the outbox watch runs a pass the
+instant an op is enqueued), so every drain here is triggered by **saving a phrase** — a
+real user action, not a nudge to an internal. It also means every drain test asserts the
+thing AC-107 cares about most for free: the save still saved.
+
+**The goodbye page under test is the REAL page.** Unlike the review-player relay — where a
+look-alike is unavoidable because the real thing drives a YouTube embed — the uninstall
+page is plain static HTML, one stylesheet and one script with no third-party anything. So
+`fake-backend/server.mjs` lifts the three assets and the CSP value **out of
+`packages/backend/src/http/routes/goodbye.ts` as text** and serves those bytes; the two
+`${…}` holes in the script are re-bound to the answer list (read back out of the real
+HTML's `data-reason` attributes) and to the install-id pattern (written from the public
+interface, not imported). A hand-written replica would have made these assertions
+circular — they would prove the *harness's* page has no `<input>`, which nobody was
+worried about. If those constants are ever renamed the extraction throws and every
+goodbye test fails loudly with the reason.
+
+| Test | Verifies |
+|---|---|
+| analytics › our own backend answers a translation with nonsense: the user sees a quiet notice, and a bare code reaches our analytics endpoint | The whole loop with **nothing seeded**. `translate: 'malformed'` (200, no `translation` field) → the popup shows the ordinary non-blocking "Translation unavailable" (AC-107: a broken contract is not a different experience), the `error_occurred` is in `local:analyticsQueue` **before any drain has had a reason to run** (AC-106's first half — durable first is what makes an eviction survivable), a real Save drains it, and it arrives carrying `props` of exactly `{ code: 'backend_contract_mismatch' }`. Then the same claim made bluntly over the whole wire: `Kenobi`, `youtube.com`, `localhost`, `http` and the video title are all absent from everything sent (AC-101, AC-102). The event COUNT is deliberately not asserted — the harness's drag-select settles over one to three mouse passes, so one selection produces one to three mismatches. |
+| analytics › two separate batches carry the same anonymous install id — once per request, never on an event | Two seeded events go out in **one** request whose top-level keys are exactly `install_id` + `events`; the id matches the v4 UUID pattern and equals what is stored. Every event object carries exactly `name`/`props`/`at` and **no** `install_id`, `distinct_id` or `environment` — the id is attached at the batch, which is the difference between an anonymous transport and a queue full of identities. Then a second save from a different page produces a second request with the **same** id: the identity is the device's, not the batch's (AC-103, AC-109's client half). |
+| analytics › the install id is not an account fact: signing out leaves it exactly where it was | AC-103's trap, named by DD-32 itself: `performSignOut` clears the session, the card cache, the profile cache and the outbox, and the day somebody adds the analytics items to that list is the day the id stops being an install id. A real sign-out through the panel account menu → the card cache is gone (proof the sign-out happened) and `local:installId` is unchanged; the id is also absent from `local:settings`, the record that syncs to the cloud profile. |
+| analytics › the client cannot label its own events: `environment` is whatever the server is configured with | AC-109, driven at the endpoint with **no extension in the picture**, because the claim is about a caller we do not control — the route is public and unauthenticated by design. A body carrying `environment: 'prod'` (top level *and* inside the props) still records `dev`; re-configuring the backend to `prod` and re-posting the same forged body records `prod`. The value tracks the server's configuration, never the request. |
+| analytics › with analytics unconfigured on the backend, nothing on screen changes and the client cannot tell | AC-105 — the state the store build is in until a key is set, and the state a developer running the stack without one stays in. `analytics: 'unconfigured'` → the phrase saves, the translation arrives, no "Server problem" and no "Offline"; nothing is forwarded; and yet the client behaves exactly as in the configured case: the batch is dropped rather than retried, the ingest count stays at **one** across a further 3 s (no retry into a hole), and no page-side console error mentions analytics. |
+| analytics › while the analytics endpoint is down a save still saves, and the events wait rather than disappear | AC-106 + AC-107 from both sides at once. `analytics: 'unavailable'` (503) → the save is untouched, including its on-screen "Saved!"; the drain really tried (the ingest count moves) and really failed (nothing forwarded); **both** seeded events are still on disk in order. Then the backend returns, the next save carries them out, and the queue empties. A transport that treated a 503 as "sent" would pass every other test in this file and lose every event of every outage. |
+| analytics › no new browser permission: the built manifest asks for exactly what it asked for before | AC-104, and the acceptance test DD-32 names for its own central decision. Reads `.output/chrome-mv3-e2e/manifest.json`: `permissions` is exactly `alarms`/`identity`/`storage` and `host_permissions` exactly `*://*.youtube.com/*` + the backend origin — the values in `wxt.config.ts` as of the last commit that touched it (`a3fcb1f`, the DD-31 batch), i.e. before this batch existed. Plus a sweep for `posthog` anywhere in the manifest. A new host entry on a published item **disables the extension for every existing install until each user re-accepts it**, which is why this cheap read is worth a test of its own. |
+| goodbye › it asks one question, offers a fixed set of answers, and gives nobody anywhere to type | AC-108 on the real page's bytes, in a real browser, at `/goodbye.html?id=<the minted install id>`: the heading, the one question, exactly five answer **buttons** with their exact labels — and **zero** `input`, `textarea`, `select` or `contenteditable` anywhere. That absence is the enforcement, not the courtesy: a page with nothing to type into is a route that cannot receive prose and therefore cannot receive a leak. The visible text also contains no "email", no "@", and not the id itself. |
+| goodbye › one tap records the reason against the anonymous id and thanks the person | One click → the thank-you is shown and the question is hidden **immediately and unconditionally** (this is the last screen we ever show somebody, so it is never a spinner and never an error), and `POST /a/uninstall` receives a body whose keys are exactly `install_id` + `reason`, with the id from the URL and one enum value. Nothing else has a way into that body. |
+| goodbye › it lets nobody frame it — its own policy, not the review relay's YouTube one | AC A1.9: the served `Content-Security-Policy` contains `frame-ancestors 'none'`, contains neither `youtube.com` nor `frame-src`, and does carry the `form-action 'self'` / `connect-src 'self'` a page that takes an answer needs and the relay has no use for. Plus `Referrer-Policy: no-referrer`, because the id is in our own URL and must not be handed onward. |
+
+**Also covered elsewhere, on purpose.** Three things this file deliberately does not duplicate:
+- **The allowlist as a rule** — that a caller passing a phrase, an `Error` or an unlisted key
+  produces an event *without* it (AC-102's "even for a caller that tries") is a property of the
+  pure `scrubProps` function and belongs to its unit test. It is not observable here for a
+  concrete reason: **no wired call site passes an unlisted property**, so there is no caller to
+  misbehave, and making the fake backend re-implement the scrub would only prove the harness
+  scrubs. What e2e *does* observe from outside is the one case that exists — `error_occurred`
+  reaching the wire with nothing but its code, raised beside a translation and a URL.
+- **The second enforcement, on the server** — `packages/backend/src/services/analytics-service.test.ts`
+  owns the allowlist re-application, the `environment` stamp and the unconfigured/failing paths;
+  `packages/backend/src/http/routes/analytics.test.ts` owns the 204-in-every-case contract and the
+  `install_id` / batch-size guards. The fake backend mirrors only the `environment` rule, the way
+  `/cards/bulk` mirrors the real limit backstop, so a spec has something to assert against.
+- **The goodbye page's real headers** — that the real Hono route *attaches* the CSP, the
+  referrer policy and `no-store` is `packages/backend/src/http/routes/goodbye.test.ts`. What is
+  proved here is the page's real bytes behaving in a real browser: the click, the post, the
+  thank-you.
+
+**Not automatable here (DEV_RULES §10).** Five gaps, each with where it is covered instead:
+- **The uninstall itself → `DW-90`.** Playwright cannot uninstall an extension and cannot click
+  browser chrome, and `chrome.runtime` exposes **no getter** for the uninstall URL —
+  `setUninstallURL` is write-only, so the registration cannot be read back from the service
+  worker either. That the worker *calls* it with a URL carrying the install id and nothing else is
+  a **unit test** over the worker's start-up; that the page at that address behaves is the three
+  specs above, which build the URL themselves from the stored `local:installId`. The link between
+  them — Chrome firing its uninstall path and opening what we registered — is covered by
+  **nothing automated**, and is a manual gate in the same family as `DW-84`: remove the extension
+  from `chrome://extensions`, watch the tab open, check the id in the address bar against storage.
+- **AC-106's actual eviction.** Nothing in Playwright can suspend and revive an MV3 worker on
+  demand. What is proved here is the property that makes an eviction survivable — the event is in
+  `chrome.storage.local` *before* anything is sent — and that storage survives a worker restart is
+  Chrome's contract, not ours.
+- **The queue's cap and its lossy end.** `ANALYTICS_QUEUE_MAX` (200) and "drop the oldest" need
+  201 events and a full drain cycle to observe; that is the repository's own unit test, and forcing
+  it here would be a slow proxy for a pure function.
+- **`environment` reaching PostHog.** No third party is contacted by anything in this repo's test
+  suites. The forwarder is `packages/backend/src/providers/posthog-provider.test.ts`.
+- **Exactly-once delivery.** DD-32 calls the transport "deliberately at-most-once", and this
+  harness observed the **same batch accepted twice** when the recovery drain and the queue's retry
+  alarm overlap (2026-08-02: two seeded events, four forwarded). It is not pinned by an assertion
+  because that assertion would pass or fail on timing; it is raised as a finding against the drain
+  instead. The outage test therefore asserts the criterion nobody disputes — after an outage, no
+  event was lost.
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -667,7 +771,10 @@ reproducible here at all.
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
 | `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
 | `GET /__test/state` | Read `{ counts, received, cardIds, cards }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
-| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok. |
+| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok; `malformed` → **200 with no `translation` field** — the backend keeping its promise to answer and breaking the contract in the body, which is the condition behind `error_occurred` / `backend_contract_mismatch` (DD-32). |
+| `POST /a/e` | Anonymous analytics ingest (DD-32). **Public — no bearer**, deliberately: the body carries no account data and a token would attach an identity to the one thing built not to have one, so it sits above the auth gate exactly as the real route does. `analytics.mode`: `ok` → 204 and the batch is "forwarded" into `received.analyticsForwarded` with `environment` stamped from `analytics.environment` (the real service's rule, mirrored here the way `/cards/bulk` mirrors the real limit backstop) \| `unconfigured` → 204 and **nothing forwarded**, the state a build with no key is in and one the client must not be able to detect \| `unavailable` → 503 \| `network` → socket destroyed. Bodies land in `received.analytics` **verbatim**, counted in `counts.analyticsIngest`. |
+| `POST /a/uninstall` | The goodbye page's answer (DD-32). Public, 204, body recorded verbatim in `received.uninstall` and counted in `counts.uninstall`. |
+| `GET /goodbye.html`\|`.css`\|`.js` | The uninstall page, served from the **real backend module's own bytes** — HTML, CSS, script and the CSP value are extracted as text from `packages/backend/src/http/routes/goodbye.ts` rather than re-written, so the assertions are about the real page (see the analytics section for why, and for what that still does not prove). A 500 with the reason is served if the extraction ever fails. |
 | `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
 | `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
 | `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
@@ -710,6 +817,14 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   the icon→handler hop is a manual step plus the built-manifest assertion. The same section
   lists the other three toolbar cases that stay manual (a full browser restart, a
   service-worker eviction, badge legibility).
+- **A real uninstall opening the goodbye page** (DD-32, `DW-90`) — Playwright cannot uninstall an
+  extension, cannot click browser chrome, and `chrome.runtime` exposes **no getter** for the
+  uninstall URL, so `setUninstallURL` cannot even be read back from the service worker.
+  `analytics.spec.ts` builds the URL itself from the stored `local:installId` and owns everything
+  downstream of it; the hop from "the user removes SayAgain" to "that page opens with that id" is a
+  manual gate, exactly like `DW-84`. The same section lists the four other analytics cases that
+  stay unit-tested or backend-tested (the allowlist as a rule, the queue cap, the vendor forward,
+  and exactly-once delivery).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

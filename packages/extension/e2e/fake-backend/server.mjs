@@ -14,9 +14,13 @@
 //
 // Error envelope everywhere: { error: { code, message } }.
 import { createServer } from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3100)
 const nowSec = () => Math.floor(Date.now() / 1000)
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 const USER = { id: 'user-1', email: 'test@example.com' }
 function session(accessToken) {
@@ -30,7 +34,10 @@ function session(accessToken) {
 
 function defaultState() {
   return {
-    // POST /translate: 'ok' → { translation }; 'unavailable' → 503; 'delay' → wait then ok.
+    // POST /translate: 'ok' → { translation }; 'unavailable' → 503; 'delay' → wait then ok;
+    // 'malformed' → 200 with NO `translation` field. The last one is the backend keeping
+    // its promise to answer and breaking the contract in the body — the condition behind
+    // `error_occurred` / `backend_contract_mismatch` (DD-32, AC A2.9).
     translate: { mode: 'ok', delayMs: 0 },
     // The profile GET /profile returns (PATCH merges into it → down-sync tests).
     profile: { native_language: null, hover_to_pause: false, subscription_status: 'free', card_limit: 100 },
@@ -66,10 +73,37 @@ function defaultState() {
     signin: { mode: 'ok' }, // 'ok' → session; 'invalid' → 401 unauthenticated
     confirmEmail: { mode: 'ok' }, // 'ok' → session; 'invalid' → 401
     signup: { mode: 'ok' }, // 'ok' → {}; 'exists' → 409-ish validation
+    // POST /a/e — anonymous analytics ingest (DD-32, AC-105 / AC-107 / AC-109).
+    //   'ok'           → 204, and the batch is "forwarded" (recorded in
+    //                    received.analyticsForwarded with `environment` stamped from
+    //                    the value below — the real service's rule, mirrored here the
+    //                    same way /cards/bulk mirrors the real limit backstop)
+    //   'unconfigured' → 204 as well, and NOTHING is forwarded. This is the state a
+    //                    build with no POSTHOG_API_KEY is in, and the whole point is
+    //                    that the client cannot tell it from 'ok' (AC-105)
+    //   'unavailable'  → 503 (the backend is up but broken)
+    //   'network'      → the socket is destroyed (no connectivity at all)
+    // `environment` is what the SERVER says every forwarded event came from. It is
+    // never read from the request body — a label the caller can set is not a
+    // separation (AC-109).
+    analytics: { mode: 'ok', environment: 'dev' },
     // internal
     _refreshed: false,
-    counts: { refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0, translate: 0, signout: 0 },
-    received: { cards: [], bulk: [], profilePatch: [], reviews: [] },
+    counts: {
+      refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0,
+      translate: 0, signout: 0, analyticsIngest: 0, uninstall: 0,
+    },
+    received: {
+      cards: [], bulk: [], profilePatch: [], reviews: [],
+      // The ingest bodies EXACTLY as the extension sent them — nothing is normalised on
+      // the way in, so a spec asserting "no phrase ever leaves" is looking at the wire.
+      analytics: [],
+      // What a configured backend would hand to PostHog: one entry per event, with the
+      // server's own `environment` stamped on. Empty in every mode but 'ok'.
+      analyticsForwarded: [],
+      // POST /a/uninstall bodies, verbatim.
+      uninstall: [],
+    },
   }
 }
 let state = defaultState()
@@ -101,6 +135,93 @@ function authorized(req) {
   if (state.auth.mode === 'reject-always') return false
   if (state.auth.mode === 'reject-until-refresh') return state._refreshed
   return true // 'accept'
+}
+
+// --- the goodbye page: the REAL page's bytes, not a replica ------------------
+// The uninstall page (DD-32, AC-108) is a plain static page — HTML, one stylesheet,
+// one script, no framework and no third-party anything — so unlike the review-player
+// relay there is no reason to stand up a look-alike here. Serving a hand-written
+// replica would make the e2e assertions circular: they would prove the harness's own
+// page has no <input>, which nobody was worried about.
+//
+// So the three assets and the Content-Security-Policy are lifted OUT of the backend's
+// own route module as text. The two `${…}` holes in the script are re-bound to the
+// same two names: the answer list, read back out of the real HTML's `data-reason`
+// attributes, and the install-id pattern, written here from the public interface ("a
+// v4 UUID and nothing else") rather than imported. Everything a spec then asserts —
+// the closed answer set, the absence of any way to type, the post to /a/uninstall, the
+// CSP value — is the backend's real text.
+//
+// What this deliberately does NOT prove: that the real route ATTACHES these headers,
+// or that Hono serves these bodies. That is `packages/backend/src/http/routes/
+// goodbye.test.ts`. If the constants below are ever renamed or restructured, the
+// extraction throws and every goodbye test fails loudly with the reason — which is the
+// only acceptable failure mode for a derived fixture.
+const GOODBYE_SOURCE = path.resolve(HERE, '../../../backend/src/http/routes/goodbye.ts')
+const INSTALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function templateLiteral(src, name) {
+  const at = src.indexOf(`const ${name} = \``)
+  if (at === -1) throw new Error(`could not find \`const ${name} = \`…\`\` in ${GOODBYE_SOURCE}`)
+  const from = src.indexOf('`', at) + 1
+  const to = src.indexOf('`', from) // none of the three templates contains a backtick
+  if (to === -1) throw new Error(`unterminated template for ${name} in ${GOODBYE_SOURCE}`)
+  return src.slice(from, to)
+}
+
+function loadGoodbye() {
+  const src = fs.readFileSync(GOODBYE_SOURCE, 'utf8')
+
+  const cspBlock = src.match(/const CSP = \[([\s\S]*?)\]\.join\('; '\)/)
+  if (!cspBlock) throw new Error(`could not find the CSP array in ${GOODBYE_SOURCE}`)
+  const csp = cspBlock[1]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => JSON.parse(s))
+    .join('; ')
+
+  const html = templateLiteral(src, 'GOODBYE_HTML')
+  const css = templateLiteral(src, 'GOODBYE_CSS')
+  const reasons = [...html.matchAll(/data-reason="([a-z_]+)"/g)].map((m) => m[1])
+  if (reasons.length === 0) throw new Error(`no data-reason answers found in GOODBYE_HTML`)
+  // Re-evaluate the real script template with the two bindings it interpolates.
+  const script = new Function(
+    'UNINSTALL_REASONS',
+    'INSTALL_ID_RE',
+    'return `' + templateLiteral(src, 'GOODBYE_SCRIPT') + '`',
+  )(reasons, INSTALL_ID_RE)
+
+  return { csp, html, css, script }
+}
+
+let goodbye = null
+let goodbyeError = null
+function goodbyeAssets() {
+  if (goodbye || goodbyeError) return goodbye
+  try {
+    goodbye = loadGoodbye()
+  } catch (err) {
+    goodbyeError = err
+    console.error(`[fake-backend] goodbye page unavailable: ${err.message}`)
+  }
+  return goodbye
+}
+
+function serveGoodbye(res, body, contentType) {
+  const assets = goodbyeAssets()
+  if (!assets) {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    return res.end(`fake-backend could not read the goodbye page: ${goodbyeError.message}`)
+  }
+  res.writeHead(200, {
+    'content-type': contentType,
+    'content-security-policy': assets.csp,
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+  })
+  return res.end(body(assets))
 }
 
 const server = createServer(async (req, res) => {
@@ -144,6 +265,8 @@ const server = createServer(async (req, res) => {
       return
     }
     if (t.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    // A 200 the client cannot use: the contract is broken in the body, not the status.
+    if (t.mode === 'malformed') return sendJson(res, 200, { ok: true })
     if (t.mode === 'delay' && t.delayMs) await delay(t.delayMs)
     return sendJson(res, 200, { translation: `[${body.targetLang ?? '??'}] ${body.text ?? ''}` })
   }
@@ -179,6 +302,56 @@ const server = createServer(async (req, res) => {
     state.counts.signout++
     return sendJson(res, 200, { ok: true })
   }
+
+  // --- anonymous analytics (DD-32) — PUBLIC, and deliberately so ----------
+  // Unauthenticated by design: the body carries no account data, and asking for a
+  // token would attach an identity to the one thing built not to have one. So these
+  // two routes sit ABOVE the bearer gate below, exactly as the real backend has them
+  // outside its authenticated router.
+  if (pathname === '/a/e' && method === 'POST') {
+    state.counts.analyticsIngest++
+    const body = await readBody(req)
+    state.received.analytics.push(body)
+    const mode = state.analytics.mode
+    if (mode === 'network') return req.socket.destroy()
+    if (mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    if (mode === 'ok') {
+      // Mirror the real forwarder's ONE rule the client can observe nothing about:
+      // `environment` is written from OUR configuration, and an `environment` in the
+      // request is overwritten rather than honoured (AC-109). Recorded per event, the
+      // way PostHog would store them.
+      for (const ev of Array.isArray(body.events) ? body.events : []) {
+        state.received.analyticsForwarded.push({
+          name: ev?.name,
+          props: { ...(ev?.props ?? {}), environment: state.analytics.environment },
+          at: ev?.at,
+          distinct_id: body.install_id,
+        })
+      }
+    }
+    // 204 in EVERY observable case — configured, unconfigured, or the vendor
+    // rejecting the payload. The client must not be able to tell, and must not retry
+    // into a hole (AC-105).
+    res.writeHead(204)
+    return res.end()
+  }
+  if (pathname === '/a/uninstall' && method === 'POST') {
+    state.counts.uninstall++
+    state.received.uninstall.push(await readBody(req))
+    res.writeHead(204)
+    return res.end()
+  }
+
+  // --- the goodbye page (DD-32, AC-108) ------------------------------------
+  // Served on the backend origin, beside the relay, and opened by the browser on
+  // uninstall as `/goodbye.html?id=<install id>`. The bytes are the real page's — see
+  // the loader above.
+  if (pathname === '/goodbye.html' && method === 'GET')
+    return serveGoodbye(res, (a) => a.html, 'text/html; charset=utf-8')
+  if (pathname === '/goodbye.css' && method === 'GET')
+    return serveGoodbye(res, (a) => a.css, 'text/css; charset=utf-8')
+  if (pathname === '/goodbye.js' && method === 'GET')
+    return serveGoodbye(res, (a) => a.script, 'application/javascript; charset=utf-8')
 
   // --- everything below is PROTECTED (needs a valid bearer) ---------------
   const isProtected =

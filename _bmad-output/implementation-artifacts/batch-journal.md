@@ -172,7 +172,15 @@ selection). Properties: `source` (`native` | `strip`), `word_count`, `has_per_wo
 **AC A2.2 — `phrase_saved`** fires once per card that actually reaches storage — not once per
 attempt, not again when the card later syncs to the cloud, and not once per card during the
 bulk upload at first sign-in. Properties: `word_count`, `had_translation`, `translation_lang`,
-`precise_timing`, `deck_size_after`.
+`precise_timing`, `deck_size_after`. **It is raised inside `stores/phrases.ts`'s `save()`,
+after the local write succeeds — not by the container that calls it.** *(Decided 2026-08-02
+after the blind test stage: raised in `App.vue`, this criterion is provable by nothing. Vue
+single-file components are not unit-tested in this project (`A-08`), so the one number the
+whole batch exists to produce had no test at any layer, and a future edit to the container
+could double it or lose it silently. In the store, "once per card that reaches storage" becomes
+a property of the module rather than of a container's discipline. The store is already the
+single funnel — the first-sign-in bulk upload goes through the worker's merge service and never
+touches `save()`.)*
 
 **AC A2.3 — `phrase_replayed`** fires for each surface a person can replay from, and says
 which: `surface` ∈ `capture_popup` | `capture_loop` | `deck_same_video` | `deck_cross_video` |
@@ -184,6 +192,9 @@ distinguishable and must not silently inflate "people replay their saved phrases
 **AC A2.4 — `review_session_started`** fires when a session actually begins — not when the
 start screen opens, and not when the sheet lands on "all caught up". Properties:
 `cards_overdue_count`, `days_overdue` (the most overdue card in the queue), `session_size`.
+**`days_overdue` is whole days, floored** — a card twelve hours late is `0`, not `1`. *(Settled
+2026-08-02: the criterion did not say, and the choice decides whether the commonest value in
+the whole dataset is zero or one.)*
 
 **AC A2.5 — `review_card_rated`** fires once per rating with `rating` ∈ `again` | `hard` |
 `good` | `easy` — the four real values. Properties: `rating`, `reps`, `interval_days_after`,
@@ -191,7 +202,11 @@ start screen opens, and not when the sheet lands on "all caught up". Properties:
 
 **AC A2.6 — `review_session_completed`** fires when the summary is reached, with the four-way
 breakdown as **four flat properties** — `tally_again`, `tally_hard`, `tally_good`,
-`tally_easy` — and `cards_rated`. *(Corrected 2026-08-02: this criterion said "the four-way
+`tally_easy` — and `cards_rated`, which is **distinct cards finished**, not ratings given.
+*(Settled 2026-08-02: the criterion said only "and `cards_rated`". Rating a card `Again` and
+then `Good` is one card and two ratings, so the two readings diverge — and the sum of the four
+`tally_*` already gives ratings given, which would make `cards_rated` redundant under the
+other reading. It is what decides what "12 cards a session" means.)* *(Corrected 2026-08-02: this criterion said "the four-way
 `tally`", and `AnalyticsValue` admits no objects, so a nested `tally` is dropped in full. The
 blind test author holds a test that proves it is dropped, so the wording had to move rather
 than the code.)* A session **abandoned** raises a distinct `review_session_abandoned`
@@ -229,8 +244,15 @@ work, to be built against live-suite evidence rather than reasoned into existenc
 enumerated list** and never a free-text message. The list covers at minimum: the UI failing to
 mount at all, YouTube no longer announcing navigation (the canary for the site changing under
 us), a save failing, a delete failing, an outbox enqueue failing, a sync pass failing, the
-sign-in merge failing, the review player dropping to text-only (with its existing reason
-string, which is already an enum), and a backend contract mismatch. Free-text and `Error.message`
+sign-in merge failing, the review player dropping to text-only — **as distinct codes, one per reason**
+(`review_player_embed_refused`, `review_player_timeout`, `review_player_relay_unreachable`,
+`review_player_offline`, `review_player_error`), not as one code carrying a reason string —
+and a backend contract mismatch.
+*(Corrected 2026-08-02 by the blind test stage. The criterion said "with its existing reason
+string, which is already an enum", and that is impossible as written: `error_occurred` admits
+exactly one property, `code`, and `trackError(code)` takes nothing else. The reason string is
+also not fully an enum — `player-error-${code}` is built by concatenation. Distinct codes are
+what the criterion meant: the reason gets counted, and no free text goes near the wire.)* Free-text and `Error.message`
 are forbidden precisely because they carry URLs and card ids today.
 
 ---

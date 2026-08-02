@@ -183,6 +183,12 @@ function applyEnabled(ctx: ContentScriptContext, enabled: boolean) {
     // the page while it is off, not merely that the UI is gone.
     removeUi()
     removeSubtitleStyles()
+    // The one thing of ours that is NOT owned by the app and NOT in the DOM: a deck
+    // jump arms a landing watcher that deliberately outlives the app so it can sit out
+    // a pre-roll ad (DD-23), polling for up to five minutes. Left armed, it would seek
+    // the video to the saved moment and pause it MINUTES after the user switched
+    // SayAgain off — the extension moving the playhead while it is switched off.
+    adapter.cancelPendingLanding()
     return
   }
   // On. Styles first, so the strip's text is already selectable by the time the app

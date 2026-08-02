@@ -152,4 +152,41 @@ describe('YouTubePlayerAdapter.navigateTo (one landing at a time, DD-23)', () =>
     // Same video: seek in place, no new landing armed.
     expect(landOnMomentStub).toHaveBeenCalledTimes(1)
   })
+
+  // Switching SayAgain off at the toolbar (DD-31) is the second thing that can end a
+  // jump early, and the first one that is not itself a jump. Without this the watcher
+  // keeps polling while the extension is off and, when the ad finally ends, seeks the
+  // video to the saved moment and pauses it — the extension moving the playhead after
+  // the user switched it off.
+  it('retires a pending landing when SayAgain is switched off', () => {
+    const cancelB = vi.fn()
+    landOnMomentStub.mockReturnValueOnce(cancelB)
+    const adapter = new YouTubePlayerAdapter()
+    fakeWatchPage('AAA')
+
+    adapter.navigateTo('https://www.youtube.com/watch?v=BBB', 120)
+    expect(cancelB).not.toHaveBeenCalled()
+
+    adapter.cancelPendingLanding()
+    expect(cancelB).toHaveBeenCalledTimes(1)
+    // No new landing is armed by the cancel — switching off arms nothing.
+    expect(landOnMomentStub).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancelling twice, or with nothing pending, does nothing at all', () => {
+    // The gate calls this on every switch-off, which a user can press repeatedly and
+    // from a page that never made a deck jump. A throw here would take the rest of the
+    // teardown (the page-level stylesheet removal) with it.
+    const cancelB = vi.fn()
+    landOnMomentStub.mockReturnValueOnce(cancelB)
+    const adapter = new YouTubePlayerAdapter()
+    fakeWatchPage('AAA')
+
+    expect(() => adapter.cancelPendingLanding()).not.toThrow()
+
+    adapter.navigateTo('https://www.youtube.com/watch?v=BBB', 120)
+    adapter.cancelPendingLanding()
+    adapter.cancelPendingLanding()
+    expect(cancelB).toHaveBeenCalledTimes(1)
+  })
 })

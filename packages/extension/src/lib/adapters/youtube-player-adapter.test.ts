@@ -2,10 +2,18 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { YouTubePlayerAdapter, watchNavigationEndpoint } from './youtube-player-adapter'
 
 // The landing watcher is timing over the live DOM and has its own unit tests; here we
-// only care that the adapter OWNS the cancel handle it hands back, so it is replaced
-// with a stub that reports which landing was armed and when it was retired.
+// only care that the adapter DELEGATES — arms through the module and asks the module to
+// retire what is current — so both are replaced with stubs that record the calls.
+//
+// The adapter deliberately keeps no handle of its own: the landing belongs to the
+// document, not to one adapter instance (see `land-on-moment.ts`, and
+// `landing-ownership.test.ts` for the cross-object behaviour over the REAL module).
 const landOnMomentStub = vi.hoisted(() => vi.fn())
-vi.mock('../navigation/land-on-moment', () => ({ landOnMoment: landOnMomentStub }))
+const cancelCurrentLandingStub = vi.hoisted(() => vi.fn())
+vi.mock('../navigation/land-on-moment', () => ({
+  landOnMoment: landOnMomentStub,
+  cancelCurrentLanding: cancelCurrentLandingStub,
+}))
 
 // getSubtitleSelectableCss returns a plain string (no DOM), so it's unit-testable
 // directly. Story 10.2 (DD-21): the selectable-caption rules must be scoped so they
@@ -66,9 +74,12 @@ describe('watchNavigationEndpoint (in-page deck navigation, DD-23)', () => {
 })
 
 // A landing armed by a deck jump keeps polling for up to five minutes, because it has
-// to be able to sit out a pre-roll ad (DD-23). That makes it something the adapter must
-// OWN: a jump whose landing is never retired keeps a DOM poll alive long after the user
-// has moved on, and every further jump adds another one. These pin the ownership.
+// to be able to sit out a pre-roll ad (DD-23). A jump whose landing is never retired
+// keeps a DOM poll alive long after the user has moved on, and every further jump adds
+// another one — so every navigateTo must retire what is current before it does anything
+// else. These pin that it asks the MODULE, on every path, rather than consulting a
+// handle of its own: the previous jump is usually a different adapter instance's, since
+// App.vue is rebuilt on every video-to-video navigation.
 describe('YouTubePlayerAdapter.navigateTo (one landing at a time, DD-23)', () => {
   // `environment: 'node'` — no DOM at all, so the watch page the adapter reads
   // (location, the player root, ytd-app, the media element) is stubbed by hand. The
@@ -112,35 +123,48 @@ describe('YouTubePlayerAdapter.navigateTo (one landing at a time, DD-23)', () =>
   afterEach(() => {
     vi.unstubAllGlobals()
     landOnMomentStub.mockReset()
+    cancelCurrentLandingStub.mockReset()
   })
 
-  it('retires the previous landing when a second deck jump starts', () => {
+  it('retires whatever landing is current before arming a new one', () => {
     // The user opens a card for video B, changes their mind while it is still loading
-    // and opens a card for video C. Without this, B's watcher stays armed for five
+    // and opens a card for video C. Without the retire, B's watcher stays armed for five
     // minutes and grabs the user the next time they open B on their own.
-    const cancelB = vi.fn()
-    const cancelC = vi.fn()
-    landOnMomentStub.mockReturnValueOnce(cancelB).mockReturnValueOnce(cancelC)
+    //
+    // The retire is asserted against the MODULE, and the ordering matters: retire first,
+    // arm second. Reversed, a jump would cancel the landing it had just armed.
     const adapter = new YouTubePlayerAdapter()
     fakeWatchPage('AAA')
 
     adapter.navigateTo('https://www.youtube.com/watch?v=BBB', 120)
+    expect(cancelCurrentLandingStub).toHaveBeenCalledTimes(1)
     expect(landOnMomentStub).toHaveBeenCalledTimes(1)
-    expect(cancelB).not.toHaveBeenCalled()
+    expect(cancelCurrentLandingStub.mock.invocationCallOrder[0]).toBeLessThan(
+      landOnMomentStub.mock.invocationCallOrder[0],
+    )
 
     adapter.navigateTo('https://www.youtube.com/watch?v=CCC', 30)
-    expect(cancelB).toHaveBeenCalledTimes(1)
+    expect(cancelCurrentLandingStub).toHaveBeenCalledTimes(2)
     expect(landOnMomentStub).toHaveBeenCalledTimes(2)
-    // The new jump's own landing is left running — it is the one the user asked for.
-    expect(cancelC).not.toHaveBeenCalled()
+  })
+
+  it('a jump made through a DIFFERENT adapter instance retires the previous landing', () => {
+    // App.vue is torn down and rebuilt on every video-to-video navigation, so the second
+    // jump of a session is almost always made by a different object from the first. When
+    // the handle lived on the instance this case retired nothing, and no test noticed
+    // because every test used one adapter.
+    fakeWatchPage('AAA')
+
+    new YouTubePlayerAdapter().navigateTo('https://www.youtube.com/watch?v=BBB', 120)
+    new YouTubePlayerAdapter().navigateTo('https://www.youtube.com/watch?v=CCC', 30)
+
+    expect(cancelCurrentLandingStub).toHaveBeenCalledTimes(2)
   })
 
   it('retires a pending landing even when the next jump is a seek within one video', () => {
     // Landing on B is still pending when the user picks a card from the video they are
     // already watching. That seek is the newer intent, so B's watcher must go too —
-    // hence the cancel happens before navigateTo's same-video early return.
-    const cancelB = vi.fn()
-    landOnMomentStub.mockReturnValueOnce(cancelB)
+    // hence the retire happens before navigateTo's same-video early return.
     const adapter = new YouTubePlayerAdapter()
     const page = fakeWatchPage('AAA')
 
@@ -148,7 +172,7 @@ describe('YouTubePlayerAdapter.navigateTo (one landing at a time, DD-23)', () =>
     expect(page.videoId).toBe('BBB')
 
     adapter.navigateTo('https://www.youtube.com/watch?v=BBB', 300)
-    expect(cancelB).toHaveBeenCalledTimes(1)
+    expect(cancelCurrentLandingStub).toHaveBeenCalledTimes(2)
     // Same video: seek in place, no new landing armed.
     expect(landOnMomentStub).toHaveBeenCalledTimes(1)
   })

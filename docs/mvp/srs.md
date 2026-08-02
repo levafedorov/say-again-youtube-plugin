@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-08-01 | **Status:** Approved
+**Updated:** 2026-08-02 | **Status:** Approved
 
 ---
 
@@ -24,6 +24,7 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 - **Dashboard** — entry into the cards panel from YouTube pages with no video open (home feed, search, channels), via a right-edge tab with a compact card count (see §4.14)
 - **Theme following** — page-level surfaces automatically match YouTube's light/dark theme; over-video surfaces stay dark (see §4.15)
 - **Spaced repetition review** — a review session launched from the cards panel: due count, session size, a listen-first card that plays its own moment, four ratings, and a session summary; SRS state lives on the card and syncs to the cloud (see §4.17)
+- **Extension on/off switch** — a profile-wide enabled state, on by default, switched from the browser-toolbar action, clearing and restoring every YouTube surface with no page reload (see §4.18)
 
 **Out of scope (deferred to later stages)**
 - Full-screen library page, search, and video filter
@@ -289,6 +290,21 @@ The system shall schedule saved cards for spaced repetition and present them in 
 - **Conflict resolution is last-write-wins by rating timestamp**, applied identically on both sides: the backend stores an incoming rating only if it is newer than the stored one, and a hydration keeps the local SRS state of any card whose local rating is newer than the cloud's (AC-94, DD-26).
 - Review shall work fully offline from the local cache: the queue, the schedule and the ratings are all computed and stored locally (UN-25, AC-93).
 
+### 4.18 Extension on/off switch
+
+The system shall carry a **profile-wide enabled state**, switched only from the browser-toolbar action, from which every SayAgain surface and the toolbar indicator are derived (UN-66, DD-31).
+
+- The state shall default to **on**, so installing and enabling the extension starts it working on YouTube with no first click (AC-97).
+- The **browser-toolbar action is the only control**. There is no on/off switch in the in-page settings window, and the state is not per tab, per video or per site — it is one state for the browser profile.
+- Switching it off shall remove every SayAgain surface from **every open YouTube tab** — the rolling strip, the control-bar pill and Cards button, the cards panel and its edge tab, the capture popup, the player banners, the first-capture hint and the review sheet — **without reloading the page and without moving playback** (AC-98).
+- While off, a YouTube page shall be YouTube's own: **no SayAgain stylesheet remains in the page**, YouTube's captions are visible and behave normally, and a page opened while off shall never show a SayAgain surface even momentarily (AC-98).
+- Switching it back on shall restore the surface the tab's **current** URL deserves — even if the tab was navigated while it was off — with the cards panel in the open/closed state the user left it (AC-98). Both directions shall complete within **one second on a tab that has finished loading**; a tab still loading is served by the readiness gate of §4.16 instead.
+- The action shall be **clickable from any tab, not only a YouTube one**: the click writes the state and never inspects the active tab, so clicking it from any page flips the switch and every open YouTube tab reacts identically (AC-98).
+- The **toolbar action shall show the state**: off — an `OFF` badge over the extension icon plus a tooltip saying it is off; on — no badge and a tooltip saying it is on. The indicator shall be correct after a browser restart and after the background worker has been suspended and revived (AC-99, UX-DR-23).
+- The state shall **persist across browser restarts** and shall be stored on the device only: it is not part of the user's cloud profile and is not synchronised between devices, because it is a property of this browser and not of the account (A-22).
+- Switching it off shall **destroy nothing** — no sign-out, no card deleted, no setting reset — and signing out shall not switch it back on (AC-100).
+- **Deliberate fence:** the background worker keeps running while off. Card sync, the outbox flush and translation retries continue, because "off" means the YouTube page is clean, not that the extension is uninstalled; stopping them would risk a saved card never reaching the cloud.
+
 ---
 
 ## 5. Non-functional Requirements
@@ -398,12 +414,16 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 | AC-94 | When the same card carries conflicting SRS state locally and in the cloud, the state with the **newer rating timestamp** wins — the backend rejects an older incoming rating, and a hydration keeps the newer local state instead of overwriting it. (FR40, DD-26) |
 | AC-95 | A review session plays each card's moment through the review card's own embedded player: consecutive cards from different videos play one after another with **no page navigation and no reload**, and the host page's own player is paused for the duration so audio never overlaps. (UN-64, CON-05, DD-27) |
 | AC-96 | Aborting a session keeps every rating already given (those cards keep their new schedule) and returns to the cards panel; the session otherwise ends when the chosen number of cards has been rated. (FR37) |
+| AC-97 | A freshly installed and enabled extension works on YouTube with no toolbar click: the enabled state defaults to on. (UN-66, §4.18, FR41) |
+| AC-98 | One click on the browser-toolbar action clears every SayAgain surface from every open YouTube tab within a second, with no page reload and no change to playback position, and leaves no SayAgain stylesheet in the page — YouTube's own captions stay visible and behave normally; a YouTube page opened while off shows no SayAgain surface at any point. Clicking again restores, in every open tab, the surface that tab's **current** URL deserves — including a tab navigated while it was off — with the cards panel in the state the user left it. The click works from **any** tab: pressed while a non-YouTube page is in front, it flips the state just the same and the open YouTube tabs react identically. (UN-66, §4.18, FR41, DD-31) |
+| AC-99 | The toolbar action shows the state: off — an `OFF` badge over the icon and a tooltip saying SayAgain is off; on — no badge and a tooltip saying it is on. The state and its indicator survive a full browser restart and a suspend/revive of the background worker. (UN-66, §4.18, UX-DR-23, DD-31) |
+| AC-100 | Switching the extension off signs nobody out, deletes no card and resets no setting; switching it back on shows the same account and the same cards. Signing out does not switch it back on. (UN-66, §4.18, DD-31) |
 
 ---
 
 ## 7. Functional Requirement Register (FR)
 
-This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8, FR31–FR32 by Epic 10, FR35–FR40 by Epic 12. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
+This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8, FR31–FR32 by Epic 10, FR35–FR40 by Epic 12, FR41 by the toolbar-toggle batch. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
 
 | ID | Requirement | Defined in / see |
 |---|---|---|
@@ -447,6 +467,7 @@ This register is the **definition site for the FR ids** cited across `epics.md` 
 | FR38 | The review card plays the moment on open, shows only media + progress + "Show answer" before reveal, and phrase + translation + "video · timestamp" + four interval-labelled ratings after reveal; it degrades to phrase text only when playback is impossible. | §4.17, AC-18, AC-92, UX-DR-21, UX-DR-22 |
 | FR39 | The review card owns an embedded YouTube IFrame player, mounted through the backend-served relay page inside the plugin's shadow host: it loads the card's video, seeks to the card's timestamp, plays the moment **once and then pauses**, offers Play again (once more, then pause) and Loop (repeat with a gap), pauses the host page's own player while the session is active, and requires no navigation or reload when the next card is from another video. | §4.17, AC-95, CON-05, DD-27 |
 | FR40 | A rating is written to the local card first and queued as a `review` outbox operation delivered to `POST /cards/:id/review`; the backend applies it only if its rating timestamp is newer than the stored one, and hydration merges SRS state by the same rule instead of overwriting it. | §4.17, AC-93, AC-94, DD-26 |
+| FR41 | The extension carries a profile-wide enabled flag, default on, written only by the browser-toolbar action; every YouTube surface, the page-level stylesheet and the toolbar indicator are derived from it and update in every open tab with no reload. | §4.18, AC-97, AC-98, AC-99, AC-100, DD-31 |
 
 ---
 
@@ -475,3 +496,4 @@ Derived/architectural requirements established during solutioning. This register
 - **A-19:** The spaced-repetition scheduler is a **pure module in `packages/shared`** behind a `Scheduler` interface (`initial`, `next(state, rating, now)`, `preview(state, now)`), with an SM-2 implementation. It has no dependency on Vue, storage, or the network, and the review UI never reads algorithm internals — the rating-button captions come from `preview()`. Replacing SM-2 with FSRS means adding a second implementation and additive fields, never a destructive migration.
 - **A-20:** SRS state is carried as **five flat fields** on the shared `Card` contract (`srs_due_at`, `srs_interval_days`, `srs_ease`, `srs_reps`, `srs_reviewed_at`), mapping 1:1 to five `cards` columns. They are **optional** in the Zod schema and normalised through one shared helper at every boundary, so a client built before Epic 12 can still `POST /cards` without a `validation_failed`.
 - **A-21:** The review player's YouTube embed is framed through a **backend-served relay page** on the backend's own https origin. YouTube's embed refuses to play when its immediate parent document is `youtube.com` itself or a `chrome-extension://` page (observed `onError` 152 / 153 — see `docs/temp/review-embedded-player-feasibility.md`); an ordinary https parent is accepted even when nested inside a YouTube page. The relay exposes only play / pause / seek / loop / state over `postMessage`, validates origins in both directions, and its unavailability degrades the card to text-only (AC-18).
+- **A-22:** The enabled flag (§4.18) lives in its **own unversioned `local:` storage item**, separate from both the settings record (which syncs to the cloud profile) and the UI-state record (which is read at mount and not live-watched), and is delivered to every extension context by `storage.onChanged` alone — no messaging path, no `tabs` permission, and no additional browser permission. The toolbar action is declared by a manifest `action` key with no popup; the icon and tooltip are projections of the same flag, re-applied at every background-worker start.

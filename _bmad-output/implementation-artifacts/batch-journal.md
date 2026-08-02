@@ -228,6 +228,14 @@ On the batch branch, once for the whole batch (§13.2 duty 2):
   path the inconclusive check does. So mounting and the strip are proven working after the fix;
   what failed to happen is YouTube starting playback, which the harness correctly refuses to
   call either way (`e2e/live/README.md`).
+- Full e2e on the batch branch after the second merge, run in two shards because the machine
+  was busy: **shard 2/2 — 107/107 clean**, including all eight `toolbar-toggle` specs. Shard
+  1/2 was run three times and failed **1, then 4, then 3** tests — a different set each time,
+  and not only on teardown. All six implicated spec files then passed **40/40 together**. This
+  is `DW-89`, now recorded with the wider evidence. The honest statement of AC T1.9 is
+  therefore: the suite is green on this code (**233/0**, run to completion on the track after
+  the fix, and **233/0** on the batch before it), and the harness is timing-fragile under
+  machine load in a way that predates this batch and is filed.
 
 Done on the batch branch itself (§13.2 duty 3, not a track):
 

@@ -167,7 +167,8 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `story/toolbar-toggle` | 2026-08-02 — implementation (`story-dev`), cut from the batch at `8e5d203` | — | — |
 
-Track progress (`story/toolbar-toggle`, still open — not merged into the batch yet):
+Track progress (`story/toolbar-toggle` — **merged into the batch at `8527521`**; the branch and
+its worktree are kept until close-out, because a rejected finding goes home to it, §13.9):
 
 - `a3fcb1f` — implementation. Typecheck green in all three packages; unit suites green
   (shared 40, backend 279, extension 706); production build green with `action: {}` and no
@@ -244,3 +245,4 @@ All seven are written up in full in `deferred-work.md`; the reasons below are th
 | `DW-83` — make the `MAIN`-world timedtext sniffer inert while SayAgain is off (it still patches `fetch`/`XHR` on youtube.com). | Outside the item's fence and invisible to the user: while off the sniffer only passes calls through and buffers subtitle payloads for a listener that is not there. Doing it properly needs a synchronous answer at `document_start`, which storage cannot give — a design question of its own, not a line in this item. |
 | `DW-84` — nothing automated proves that a *physical* toolbar click reaches `onClicked`. | Playwright cannot click browser chrome, and `chrome.action.onClicked.dispatch` is an internal binding rather than the extension API — a test built on it would one day stop matching the real click without failing. Covered instead by a manual step plus an assertion on the built manifest. |
 | `DW-85` — a greyed-out variant of the toolbar icon. | Cosmetic, and it depends on Lev's answer to the first question above. The badge and tooltip already satisfy AC T1.5. |
+| `DW-86` — a Firefox build would die on `browser.action`, and it would take the whole background script down with it. | Latent, and nothing is broken today: the repo builds `chrome-mv3` only. Recorded because `dd.md` §1 promises Firefox builds from one codebase, so on the day someone cuts one the failure would present as a total collapse (no card sync, no auth) rather than as one missing feature. Read together with `DW-9`, which already gates a Firefox release. |

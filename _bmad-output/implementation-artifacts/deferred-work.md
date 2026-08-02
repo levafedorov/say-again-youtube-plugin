@@ -184,9 +184,9 @@ acceptance criteria; each is recorded with its reason for not being fixed there 
 ## Surfaced by the batch `toolbar-toggle` (2026-08-02)
 
 Seven items, none of them in the batch's acceptance criteria and none leaving a user on a
-broken path (§13.8). The first two were named by the architecture stage as known limits of
-DD-31; `DW-86` was found by the implementation stage; `DW-87`–`DW-89` by the adversarial
-review. All are recorded here so they outlive the batch journal, which is deleted at
+broken path (§13.8). The first three were named by the architecture and documentation stages
+as known limits of DD-31; `DW-86` was found by the implementation stage; `DW-87`–`DW-89` by the
+adversarial track review. All are recorded here so they outlive the batch journal, which is deleted at
 close-out. `DW-89` is the one to read first — it is about the suite, not the feature.
 
 - **DW-83 — The `MAIN`-world timedtext sniffer keeps patching `fetch`/XHR while SayAgain is switched off (LOW).** `timedtext-sniffer.content.ts` runs at `document_start` in the page's own world and replaces `window.fetch` and `XMLHttpRequest` so the player's json3 caption responses can be read. The toolbar switch (DD-31) does not reach it: a content script at `document_start` must decide synchronously, and the enabled flag lives in `storage`, whose read is asynchronous — waiting for it would miss the very requests the sniffer exists to catch. **Why deferred rather than fixed:** it is outside the item's fence and invisible to the user. While off the sniffer is entirely passive — it passes every call through untouched, buffers at most `MAX_BUFFERED` caption bodies, and never acts on its own, because both the caption auto-enable and the transcript replay are requested by the isolated-world side, which is not mounted. What is left is a principle, not a symptom: a user who switched the extension off would reasonably expect nothing of ours to be running in the page. **Fix direction:** a mechanism that can answer synchronously at `document_start` — a `declarativeNetRequest`-style rule, a build-time split, or registering the script dynamically via `chrome.scripting` so it is not injected at all while off. **Fix when:** such a mechanism exists, or the sniffer is next reworked for any reason. [`packages/extension/src/entrypoints/timedtext-sniffer.content.ts`, `docs/mvp/dd.md` DD-31]

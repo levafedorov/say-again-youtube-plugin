@@ -35,10 +35,18 @@ import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
-import { trackError } from '../lib/analytics/track'
+import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
+import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
+
+// AC A1.11 — `local:analyticsQueue` has exactly one writer, and this is it. Declared at
+// module scope, before any listener can fire, so a `trackError` raised by the very first
+// thing this worker does already appends instead of messaging a receiver that is itself.
+// `track` would auto-detect the same answer (a service worker has no `window`); saying it
+// here means the production answer is stated rather than inferred.
+declareAnalyticsWriter()
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
@@ -480,8 +488,21 @@ export default defineBackground(() => {
       | ProfileMessage
       | UpgradeMessage
       | BillingMessage
+      | AnalyticsTrackMessage
 
-    if (msg?.type === 'translate') {
+    if (msg?.type === 'analytics/track') {
+      // AC A1.11 — the ONLY way an event from a content script or `auth.html` reaches
+      // `local:analyticsQueue`. The sender scrubbed it, minted its uuid and stamped `at`;
+      // this side appends it and, if the message carried a surface, decides the session
+      // window on the same serialised chain.
+      //
+      // Answered immediately and unconditionally: the sender does not wait for a reply and
+      // there is none worth waiting for. A failure here costs one analytics event and
+      // nothing else (AC A1.7) — deliberately without a console line, because a save
+      // raises several events and a persistent failure would print on every one.
+      sendResponse(undefined)
+      receiveAnalyticsEvent(msg.event, msg.surface ?? null).catch(() => {})
+    } else if (msg?.type === 'translate') {
       requestTranslation(apiDeps, { text: msg.text, targetLang: msg.targetLang }).then(sendResponse)
     } else if (msg?.type === 'translate/retry') {
       // Manual retry (redesign): a card exhausted its automatic retries and is stuck
@@ -800,9 +821,16 @@ export default defineBackground(() => {
   //
   // This is also the first caller of `getInstallId` on a fresh profile, which is why
   // lazy minting needs no `onInstalled` listener to back it up.
+  // The id rides in the FRAGMENT, not the query string, and that is the difference between
+  // disclosing a thing and not having it. A fragment never appears in the request line, so
+  // it is not in Cloud Run's access logs — and more than that, the id reaches our server
+  // only if the person chooses to answer, in the body of `POST /a/uninstall`. Someone who
+  // opens this page and closes it is never known to us at all. It costs nothing to adopt
+  // late, because this URL is re-registered at every worker start, so already-installed
+  // copies move themselves.
   getInstallId()
     .then((id) =>
-      browser.runtime.setUninstallURL(`${BACKEND_URL}/goodbye.html?id=${encodeURIComponent(id)}`),
+      browser.runtime.setUninstallURL(`${BACKEND_URL}/goodbye.html#id=${encodeURIComponent(id)}`),
     )
     .catch((err) => console.error('[SayAgain] failed to set the uninstall URL', err))
 

@@ -151,6 +151,65 @@ describe('analytics service — unconfigured and failing (AC A1.5, AC A1.7)', ()
   })
 })
 
+describe('analytics service — the de-duplication uuid', () => {
+  it("forwards the client's uuid verbatim — that pass-through IS the de-duplication", async () => {
+    const { service, fake } = build()
+    const uuid = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
+    await service.ingest(INSTALL_ID, [{ name: 'session_started', props: {}, at: AT, uuid }])
+
+    expect(fake.last[0]!.uuid).toBe(uuid)
+  })
+
+  it('the same stored event ingested twice carries the same uuid both times', async () => {
+    // The case it exists for: a 204 lost on the way back leaves the batch on disk and the
+    // client sends it again. It is the same record, so it carries the same value, so the
+    // vendor drops the second copy. Delivery is at-least-once; this is what makes that safe.
+    const { service, fake } = build()
+    const event = {
+      name: 'phrase_saved',
+      props: { word_count: 3 },
+      at: AT,
+      uuid: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+    }
+
+    await service.ingest(INSTALL_ID, [event])
+    const first = fake.last[0]!.uuid
+    await service.ingest(INSTALL_ID, [event])
+    const second = fake.last[0]!.uuid
+
+    expect(first).toBe(second)
+  })
+
+  it('mints a replacement when a public caller sends junk, rather than rejecting the batch', async () => {
+    const { service, fake } = build()
+    await service.ingest(INSTALL_ID, [
+      { name: 'session_started', props: {}, at: AT, uuid: 'not-a-uuid' },
+      { name: 'phrase_saved', props: { word_count: 1 }, at: AT },
+    ])
+
+    expect(fake.last).toHaveLength(2)
+    for (const forwarded of fake.last) {
+      expect(forwarded.uuid).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      )
+    }
+    // Two absent-or-junk uuids must not collapse into each other either.
+    expect(fake.last[0]!.uuid).not.toBe(fake.last[1]!.uuid)
+  })
+
+  it('a replacement costs only that sender its own de-duplication', async () => {
+    const { service, fake } = build()
+    const junk = { name: 'session_started', props: {}, at: AT, uuid: '../../etc/passwd' }
+
+    await service.ingest(INSTALL_ID, [junk])
+    const first = fake.last[0]!.uuid
+    await service.ingest(INSTALL_ID, [junk])
+    const second = fake.last[0]!.uuid
+
+    expect(first).not.toBe(second)
+  })
+})
+
 describe('analytics service — the uninstall answer', () => {
   it('becomes a PostHog event against that install id, with the stamped environment', async () => {
     const { service, fake } = build({ environment: 'prod' })

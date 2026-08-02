@@ -25,6 +25,7 @@ const ev = (n: number): AnalyticsEvent => ({
   name: 'phrase_replayed',
   props: { surface: 'capture_popup' },
   at: new Date(1_700_000_000_000 + n).toISOString(),
+  uuid: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
 })
 
 /**

@@ -1,11 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createPostHogProvider, PostHogForwardError, type ForwardedEvent } from './posthog-provider.js'
 
+const EVENT_UUID = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
+
 const EVENT: ForwardedEvent = {
   event: 'session_started',
   distinctId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
   properties: { surface: 'watch', days_since_install: 4, environment: 'prod' },
   timestamp: '2026-08-02T10:00:00.000Z',
+  uuid: EVENT_UUID,
 }
 
 function okFetch() {
@@ -82,7 +85,7 @@ describe('PostHog provider', () => {
     for (const item of batch) expect(item.properties.$geoip_disable).toBe(true)
   })
 
-  it('maps our fields onto PostHog\'s: distinct_id, timestamp, and a server-minted uuid', async () => {
+  it('maps our fields onto PostHog\'s: distinct_id, timestamp, and the event\'s own uuid', async () => {
     const fetchMock = okFetch()
     const provider = createPostHogProvider({
       apiKey: 'phc_test',
@@ -96,7 +99,31 @@ describe('PostHog provider', () => {
     expect(batch[0]!.event).toBe('session_started')
     expect(batch[0]!.distinct_id).toBe(EVENT.distinctId)
     expect(batch[0]!.timestamp).toBe(EVENT.timestamp)
-    expect(typeof batch[0]!.uuid).toBe('string')
+    expect(batch[0]!.uuid).toBe(EVENT_UUID)
+  })
+
+  it('forwards the SAME uuid when the same event is sent twice — this is the de-duplication', async () => {
+    // The case it exists for: a 204 lost on the way back, or a browser killed between the
+    // 204 and the client's own dropSent. The batch is still on disk, so it goes again —
+    // and because the uuid was minted once and stored on the record, PostHog sees the same
+    // value and drops the second. Minting one here instead would give the duplicate a
+    // fresh identity and de-duplicate nothing.
+    const fetchMock = okFetch()
+    const provider = createPostHogProvider({
+      apiKey: 'phc_test',
+      host: 'https://eu.i.posthog.com',
+      fetch: fetchMock as unknown as typeof globalThis.fetch,
+    })
+
+    await provider.send([EVENT])
+    await provider.send([EVENT])
+
+    const uuids = fetchMock.mock.calls.map((call) => {
+      const parsed = JSON.parse((call[1]!.body as string)) as { batch: Array<{ uuid: string }> }
+      return parsed.batch[0]!.uuid
+    })
+    expect(uuids[0]).toBe(EVENT_UUID)
+    expect(uuids[1]).toBe(EVENT_UUID)
   })
 
   it('sends nothing at all for an empty batch', async () => {

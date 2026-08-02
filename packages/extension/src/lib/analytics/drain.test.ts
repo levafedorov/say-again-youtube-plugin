@@ -20,6 +20,9 @@ const ev = (n: number): AnalyticsEvent => ({
   name: 'phrase_replayed',
   props: { surface: 'capture_popup', n } as AnalyticsEvent['props'],
   at: new Date(1_700_000_000_000 + n).toISOString(),
+  // `uuid` is minted once at track() time and stored on the queued record, so a fixture
+  // event has a stable one keyed to its ordinal (added when the field landed, 2026-08-02).
+  uuid: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
 })
 
 /** A batch of `n` events, plus spies for everything the drain is allowed to touch. */
@@ -151,6 +154,7 @@ describe('the body fits the backend’s 16 KB cap, or the queue jams for ever', 
         deck_size_after: i,
       },
       at: new Date(1_700_000_000_000 + i).toISOString(),
+      uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
     }))
     const { deps, calls } = rig({ batch: fat })
     await drainAnalytics(deps)
@@ -167,6 +171,7 @@ describe('the body fits the backend’s 16 KB cap, or the queue jams for ever', 
       name: 'phrase_saved' as const,
       props: { translation_lang: 'x'.repeat(64), word_count: i },
       at: new Date(1_700_000_000_000 + i).toISOString(),
+      uuid: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
     }))
     const { deps, calls, dropped } = rig({ batch: fat, queueSizeAfter: 10 })
     const result = await drainAnalytics(deps)

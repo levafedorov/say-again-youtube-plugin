@@ -20,13 +20,22 @@ describe('GET /goodbye.html', () => {
     expect(csp).not.toContain("'unsafe-inline'")
   })
 
-  it('does not hand the install id onward to wherever the person goes next', async () => {
-    const res = await route.request('/goodbye.html?id=3f2504e0-4f89-41d3-9a0c-0305e82c3301')
+  it('does not hand anything onward to wherever the person goes next', async () => {
+    const res = await route.request('/goodbye.html')
 
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
-    // And the id is never cached: a copy of the identity in a shared cache would be a
-    // second store nobody chose.
     expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('reads the id from the FRAGMENT, which never reaches the server at all', async () => {
+    // The uninstall URL is `/goodbye.html#id=<uuid>`. A fragment is not in the request
+    // line, so it is not in an access log — and more than that, the id reaches us only in
+    // the body of POST /a/uninstall, and only if the person answers. Someone who opens
+    // this page and closes it is never known to us.
+    const js = await (await route.request('/goodbye.js')).text()
+
+    expect(js).toContain('location.hash')
+    expect(js, 'the page still reads the query string').not.toContain('location.search')
   })
 
   it('AC A1.8: asks ONE question and offers no way to type anything', async () => {
@@ -40,6 +49,8 @@ describe('GET /goodbye.html', () => {
   })
 
   it('AC A1.8: never interpolates the id into the page — the script reads the URL itself', async () => {
+    // Belt and braces now that the id rides in the fragment: even a caller who puts one in
+    // the query string must not see it echoed back into the document.
     const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
     const html = await (await route.request(`/goodbye.html?id=${id}`)).text()
 

@@ -15,7 +15,6 @@
 // returns, so a fire-and-forget forward would be lost exactly as often as it was
 // convenient. It is time-bounded, and a timeout DROPS rather than delays — the client
 // is answered 204 either way.
-import { randomUUID } from 'node:crypto'
 
 /** One event, already scrubbed and already stamped by the service. */
 export interface ForwardedEvent {
@@ -28,6 +27,21 @@ export interface ForwardedEvent {
    *  client queue land events at the time they happened rather than the time they
    *  arrived. */
   timestamp: string
+  /**
+   * The event's own de-duplication id, minted by the CLIENT at `track()` time and stored
+   * on the queued record — passed through here VERBATIM and never regenerated.
+   *
+   * Regenerating it would quietly destroy the only mechanism that makes this transport
+   * safe. Delivery is lossy and at-least-once: a `204` lost on the way back sends an
+   * already-accepted batch a second time. It is the same stored record, so it carries the
+   * same value, so PostHog drops it. A fresh uuid per forward would give every duplicate a
+   * new identity and leave nothing to match on — and duplicates concentrate on outage
+   * recoveries, whose numbers matter most.
+   *
+   * The service guarantees this is a real uuid: a public caller of `/a/e` can put anything
+   * in the field, and the service replaces junk before it reaches here.
+   */
+  uuid: string
 }
 
 export interface PostHogProvider {
@@ -88,17 +102,14 @@ export function createPostHogProvider(deps: PostHogProviderDeps): PostHogProvide
             $geoip_disable: true,
           },
           timestamp: event.timestamp,
-          // PostHog deduplicates on `uuid`, and this one is FRESH on every forward —
-          // which means it deduplicates nothing here. Stated plainly because the
-          // opposite is the natural reading and it is wrong: if the same batch is
-          // forwarded twice (the client resent it after an ambiguous response, or the
-          // browser died between our 204 and the client's own `dropSent`), PostHog sees
-          // two different uuids and counts two events. A uuid DERIVED from the event —
-          // install id, name, `at`, properties — would make the retry idempotent, at
-          // the cost of collapsing two genuinely identical events raised in the same
-          // millisecond. That is a decision about the transport's "at-most-once" claim
-          // (DD-32, SRS §4.19) and is raised as a finding rather than made here.
-          uuid: randomUUID(),
+          // PostHog de-duplicates on `uuid`, and this one is the CLIENT's, forwarded
+          // verbatim — which is the whole of the de-duplication (DD-32, amended after the
+          // review that found this field being regenerated here). The same batch forwarded
+          // twice — the client resent after a lost 204, or the browser died between our
+          // 204 and its own `dropSent` — carries the same value both times, because it is
+          // the same stored record, so the vendor drops the second. Minting one here
+          // instead gave every duplicate a fresh identity and de-duplicated nothing.
+          uuid: event.uuid,
         })),
         sent_at: new Date().toISOString(),
       })

@@ -44,6 +44,29 @@ export interface AnalyticsEvent {
   props: Record<string, AnalyticsValue>
   /** Client clock, so an event queued before an eviction still lands at the right time. */
   at: string // ISO
+  /**
+   * v4, minted at `track()` time and STORED on the queued event, then forwarded verbatim
+   * as PostHog's `uuid` — the field the vendor de-duplicates on.
+   *
+   * This is the whole of the de-duplication, and it exists for one narrow case which is
+   * also the one that matters most. The client drops a batch on a `204`, so a successful
+   * send is never retried — but a `204` lost on the way back, or a browser killed between
+   * that answer and the drop, leaves the batch on disk and it goes again. Because the
+   * uuid was minted once and lives on the stored record, the resend carries the IDENTICAL
+   * value and the vendor drops it.
+   *
+   * Deriving it on the backend by hashing the event was considered and rejected: it needs
+   * no wire field, but it makes correctness depend on a canonicalisation of the property
+   * bag staying byte-stable across every future refactor, with nothing to signal when it
+   * stops — and two genuinely distinct events with identical props in the same
+   * millisecond would silently collapse into one, which in practice means a programmatic
+   * double-emission, exactly the bug the numbers should reveal. A value that was *stored*
+   * can neither drift nor collide.
+   *
+   * The backend validates the shape and mints a replacement if a caller of the public
+   * `/a/e` route supplies anything else.
+   */
+  uuid: string
 }
 
 // ---------------------------------------------------------------------------
@@ -79,8 +102,16 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[] = Object.freez
 // Identity + limits
 // ---------------------------------------------------------------------------
 
+/** One pattern, two roles below — a v4 UUID as `crypto.randomUUID()` produces it. */
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 /** The install id: a v4 UUID and nothing else. */
-export const INSTALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+export const INSTALL_ID_RE = UUID_V4_RE
+
+/** An event's de-duplication id. Same shape, different job — named separately because the
+ *  two are validated at different places for different reasons: the install id is an
+ *  identity we refuse to guess at, the event uuid is a value we happily replace. */
+export const EVENT_UUID_RE = UUID_V4_RE
 
 /** A string value longer than this is dropped whatever its key — so a phrase pasted
  *  into an allowlisted field does not survive either. */
@@ -342,6 +373,13 @@ export const AnalyticsIngestEventSchema = z.object({
   name: z.string().check(z.maxLength(64)),
   props: z.record(z.string(), z.unknown()),
   at: z.string().check(z.maxLength(40)),
+  // Deliberately OPTIONAL and only length-bounded here, not shape-checked. The route is
+  // public and unauthenticated, so a caller can put anything in this field — and the
+  // answer to that must not be rejecting the whole batch, which would also punish a
+  // client version we have not shipped yet. The service checks it against `EVENT_UUID_RE`
+  // and mints a replacement when it does not match, so junk costs the sender its own
+  // de-duplication and costs everyone else nothing.
+  uuid: z.optional(z.string().check(z.maxLength(64))),
 })
 
 export const AnalyticsIngestRequestSchema = z.object({

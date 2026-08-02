@@ -16,11 +16,13 @@ import {
   isAnalyticsEventName,
   scrubProps,
   ENVIRONMENT_PROP,
+  EVENT_UUID_RE,
   UNINSTALL_EVENT_NAME,
   type AnalyticsEnvironment,
   type AnalyticsValue,
   type UninstallReason,
 } from '@say-again/shared'
+import { randomUUID } from 'node:crypto'
 import type { ForwardedEvent, PostHogProvider } from '../providers/posthog-provider.js'
 
 /** The shape the route hands over: envelope-validated, nothing else assumed. */
@@ -28,6 +30,24 @@ export interface IngestEvent {
   name: string
   props: Record<string, unknown>
   at: string
+  /** The client's de-duplication id. Optional and unvalidated at the envelope, because
+   *  `/a/e` is public: a caller can put anything here, and rejecting the batch over it
+   *  would punish a client version we have not shipped yet. Checked below instead. */
+  uuid?: string | undefined
+}
+
+/**
+ * The client's uuid if it is one, a fresh one otherwise.
+ *
+ * A replacement costs that sender its own de-duplication — a resend of the same event
+ * would then be counted twice — and costs nobody else anything. That is the right way
+ * round for a public route: the honest client keeps the guarantee, the caller sending junk
+ * loses only its own.
+ */
+function resolveUuid(candidate: string | undefined): string {
+  return typeof candidate === 'string' && EVENT_UUID_RE.test(candidate)
+    ? candidate
+    : randomUUID()
 }
 
 export interface AnalyticsService {
@@ -84,6 +104,10 @@ export function createAnalyticsService(deps: AnalyticsServiceDeps): AnalyticsSer
           distinctId: installId,
           properties: stamp(scrubProps(event.name, event.props)),
           timestamp: event.at,
+          // Verbatim when it is a real uuid — that pass-through IS the de-duplication of
+          // a batch resent after a lost 204. Replaced when it is not, because the route
+          // is public and a caller may send anything.
+          uuid: resolveUuid(event.uuid),
         })
       }
 
@@ -106,6 +130,11 @@ export function createAnalyticsService(deps: AnalyticsServiceDeps): AnalyticsSer
           distinctId: installId,
           properties: stamp({ reason }),
           timestamp: new Date().toISOString(),
+          // Minted here, and here it is right to: this event is born on the server from a
+          // form submission, so there is no stored client record whose value could be
+          // resent. A double-tap on the goodbye page IS two answers, and counting two is
+          // the truthful outcome.
+          uuid: randomUUID(),
         },
       ])
     },

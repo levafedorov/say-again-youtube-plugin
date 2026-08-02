@@ -81,6 +81,9 @@ const ev = (n: number, atMs = T0 + n): AnalyticsEvent => ({
   name: 'review_session_abandoned',
   props: { cards_rated: n },
   at: new Date(atMs).toISOString(),
+  // `uuid` is minted once at track() time and stored on the record, so a fixture event
+  // carries a stable one keyed to its ordinal (added when the field landed, 2026-08-02).
+  uuid: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
 })
 
 const ordinals = (events: AnalyticsEvent[]) => events.map((e) => e.props.cards_rated as number)

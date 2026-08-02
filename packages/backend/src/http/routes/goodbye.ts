@@ -1,6 +1,6 @@
 // The uninstall page (AC A1.8, A1.9, DD-32).
 //
-// The browser opens `GET /goodbye.html?id=<install id>` when the extension is removed
+// The browser opens `GET /goodbye.html#id=<install id>` when the extension is removed
 // (`browser.runtime.setUninstallURL`, re-applied at every worker start). The page asks
 // ONE question with a fixed set of answers, thanks the person, and stops. No email
 // field, no free-text box, no identifying question — and the fixed answer set is not
@@ -8,18 +8,20 @@
 // receive a leak.
 //
 // ---------------------------------------------------------------------------
-// KNOWN AND DELIBERATE: the install id is in the URL, so it lands in Cloud Run's
-// ACCESS LOGS — a second store, with a different retention policy and a different
-// access story from PostHog. It is an anonymous per-install UUID and nothing else, so
-// what accumulates there is "this install visited the goodbye page at this time", but
-// it is a copy of the identity in a place nobody chose for it, and it is written on
-// every request including retries and crawls. Recorded here so it is a known property
-// of the design rather than a surprise found later.
+// THE ID IS IN THE FRAGMENT, NOT THE QUERY STRING, and that is the difference between
+// disclosing a thing well and not having it.
 //
-// (A URL FRAGMENT — `#id=…` — would keep it out of the logs entirely, because a
-// fragment is never sent to the server and the page's own script can still read it.
-// That is a change to a URL fixed in DD-32 and in the batch's public interface, so it
-// is raised as a recommendation rather than made here.)
+// A fragment is never sent to the server: it is not in the request line, so it is not in
+// Cloud Run's access logs — a store with its own retention, outside PostHog and outside
+// anything the privacy policy describes. But the log copy is only the smaller half. Under
+// `?id=` we would learn the install id of everyone who so much as OPENED this page,
+// including someone who read the question and closed the tab. Under `#id=` the id reaches
+// our server only in the body of `POST /a/uninstall`, and only if the person chooses to
+// answer. Someone who opens the page and leaves is never known to us at all.
+//
+// The page's own script reads `location.hash` exactly as easily as `location.search`, so
+// this costs four lines — and it cost nothing at rollout either, because the uninstall URL
+// is re-registered at every worker start, so already-installed copies moved themselves.
 // ---------------------------------------------------------------------------
 //
 // This page takes DD §5.1's static-asset exception exactly as the review relay does,
@@ -116,7 +118,14 @@ const GOODBYE_SCRIPT = `(function () {
   var REASONS = ${JSON.stringify(UNINSTALL_REASONS)}
   var INSTALL_ID_RE = ${INSTALL_ID_RE.toString()}
 
-  var params = new URLSearchParams(window.location.search)
+  // The FRAGMENT, not the query string — the id never travelled to the server to get
+  // here, and it only will if this person answers. URLSearchParams parses id=<uuid> out
+  // of the hash exactly as it would out of a search string.
+  //
+  // NB: no backticks anywhere in this template. The e2e fake backend serves the REAL
+  // page's bytes by slicing this literal out of the source between its first and second
+  // backtick, so one here truncates the script and every goodbye spec fails.
+  var params = new URLSearchParams(window.location.hash.slice(1))
   var id = params.get('id') || ''
   var canRecord = INSTALL_ID_RE.test(id)
 

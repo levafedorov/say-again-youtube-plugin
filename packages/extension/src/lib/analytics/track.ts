@@ -8,6 +8,16 @@
 // `track` is synchronous and returns `void`. Everything after the scrub happens in a
 // floating promise that cannot reject into the caller (AC A1.7): a full queue, a dead
 // backend, a rejected payload and an absent key are all silent, and a save still saves.
+//
+// WHERE THE EVENT GOES DEPENDS ON WHERE `track` IS RUNNING, and that is the whole of
+// AC A1.11. `local:analyticsQueue` has exactly ONE writer, the background worker:
+//   * in the worker, `track` appends to the queue directly — it IS the writer;
+//   * anywhere else, `track` scrubs, mints the uuid, stamps `at`, and sends ONE
+//     `runtime.sendMessage`; the worker appends.
+// A second writer on a record the drain deletes BY POSITION can put up to fifty
+// already-sent events back on disk, or erase a fresh one. A message costs one event in
+// the milliseconds before the worker's write, and only if the page is destroyed inside
+// that window.
 import {
   isAnalyticsEventName,
   scrubProps,
@@ -18,13 +28,40 @@ import {
 import * as queueRepo from '../storage/analytics-queue-repository'
 import * as sessionRepo from '../storage/analytics-session-repository'
 import { getInstalledAt } from '../storage/install-id-repository'
+import type { AnalyticsSurface, AnalyticsTrackMessage } from '../messaging/analytics-message'
 
-export type AnalyticsSurface = 'watch' | 'dashboard'
+export type { AnalyticsSurface }
 
 // Module-level, therefore per extension context: a content-script container sets it at
 // mount, and the background worker never does. This is load-bearing rather than
 // cosmetic — see `track` below.
 let declaredSurface: AnalyticsSurface | null = null
+
+/**
+ * Whether THIS context is the queue's single writer.
+ *
+ * Auto-detected by default, because getting it wrong silently is the one outcome worth
+ * designing against: an MV3 service worker has no `window`, while a content script and an
+ * extension page both do. `background.ts` also declares it explicitly at module scope, so
+ * the production answer is stated rather than inferred, and a test can put itself on
+ * either side of the split.
+ */
+let writerOverride: boolean | null = null
+
+function isWriterContext(): boolean {
+  return writerOverride ?? typeof window === 'undefined'
+}
+
+/** Called once by the background worker, at module scope, before anything can raise an
+ *  event. Pass `false` to force the sending side (tests only). */
+export function declareAnalyticsWriter(isWriter = true): void {
+  writerOverride = isWriter
+}
+
+/** Test hook: forget the declaration and go back to auto-detection. */
+export function resetAnalyticsWriter(): void {
+  writerOverride = null
+}
 
 /**
  * Declares which surface this context is. Called once by each content-script container
@@ -126,28 +163,83 @@ export function resetErrorBudget(): void {
 }
 
 async function raise(name: AnalyticsEventName, props: Record<string, unknown>): Promise<void> {
-  const scrubbed = scrubProps(name, props)
-  const now = Date.now()
-  const surface = declaredSurface
+  const event = toEvent(name, scrubProps(name, props), Date.now())
 
-  // A surface-declaring context stamps activity on every event, and if the idle window
-  // had lapsed it raises `session_started` AHEAD of the caller's own event so the
-  // session opens before the thing that happened inside it.
-  //
-  // `session_started` itself is excluded so a caller that raises it by hand cannot
-  // recurse, and the worker is excluded by having no surface at all.
-  if (surface !== null && name !== 'session_started') {
-    const opened = await sessionRepo.touch(now).catch(() => false)
-    if (opened) await appendSessionStarted(surface, now)
+  if (isWriterContext()) {
+    // The worker: append directly, because here `track` is the single writer. The surface
+    // it passes is whatever this context declared — which in the real worker is always
+    // `null`, since nothing there ever calls `setAnalyticsSurface`. That is the same rule
+    // the message carries, applied at the only other door into the queue.
+    await appendWithSession(event, declaredSurface)
+    return
   }
 
-  await queueRepo.append(toEvent(name, scrubbed, now))
+  // A content script or an extension page: one message, and no storage write at all.
+  const message: AnalyticsTrackMessage =
+    declaredSurface === null
+      ? { type: 'analytics/track', event }
+      : { type: 'analytics/track', event, surface: declaredSurface }
+
+  // Fire and forget. A rejection here means there was no receiver — the worker was gone
+  // and could not be woken, or the extension is being unloaded — and the event is simply
+  // lost. That is the single named residual of the one-writer rule, and it is smaller
+  // than what it replaced: MV3 WAKES the worker to deliver a message, so an evicted
+  // worker is not a lost event and AC A1.6 still holds.
+  await browser.runtime.sendMessage(message)
+}
+
+/**
+ * The worker's side of the queue: append the event, opening a session ahead of it when
+ * the message that carried it declared a surface and the idle window had lapsed.
+ *
+ * Exported so `background.ts` can hand it a message's contents. It runs in the worker and
+ * nowhere else, which is what makes the read-modify-write on `local:analyticsSession`
+ * indivisible: one context, one serialised chain, so two tabs can no longer both conclude
+ * that the window has lapsed.
+ *
+ * It re-validates and re-scrubs what arrives. The sender already did both, from this same
+ * module and against the same table, so for our own code this is a no-op — which is the
+ * point. It makes "the queue can only ever hold allowlisted properties" a property the
+ * single WRITER enforces, rather than one that holds because every sender remembered to.
+ * The single-writer rule is about who may write; this is about what may be written, and
+ * having gone to the trouble of having one door it would be odd not to check at it.
+ */
+export function receiveAnalyticsEvent(
+  event: AnalyticsEvent,
+  surface: AnalyticsSurface | null,
+): Promise<void> {
+  if (!event || !isAnalyticsEventName(event.name)) return Promise.resolve()
+  return appendWithSession(
+    { ...event, props: scrubProps(event.name, event.props) },
+    surface,
+  )
+}
+
+async function appendWithSession(
+  event: AnalyticsEvent,
+  surface: AnalyticsSurface | null,
+): Promise<void> {
+  // A surface stamps activity, and if the idle window had lapsed it raises
+  // `session_started` AHEAD of the caller's own event, so the session opens before the
+  // thing that happened inside it. No surface — the worker's own events, a context that
+  // never declared — stamps nothing and opens nothing: a background sync failure is not a
+  // person using SayAgain.
+  //
+  // `session_started` itself is excluded so a caller that raises it by hand cannot recurse.
+  if (surface !== null && event.name !== 'session_started') {
+    const now = Date.parse(event.at)
+    const at = Number.isFinite(now) ? now : Date.now()
+    const opened = await sessionRepo.touch(at).catch(() => false)
+    if (opened) await appendSessionStarted(surface, at)
+  }
+
+  await queueRepo.append(event)
 }
 
 async function appendSessionStarted(surface: AnalyticsSurface, now: number): Promise<void> {
-  // `days_since_install` is the one thing a page context reads from the identity
-  // repository, and it reads only the DATE — the install id itself never enters a
-  // content script's data flow (it is attached once per request by the worker's drain).
+  // Read in the WORKER, which is also the only context that reads the install id — a page
+  // no longer touches the identity repository at all, because the session decision moved
+  // here with the queue.
   let daysSinceInstall: number | null = null
   try {
     const installedAt = await getInstalledAt()
@@ -174,5 +266,11 @@ function toEvent(
   // The client clock, so an event queued before an eviction still lands at the right
   // time — PostHog accepts a past `timestamp`. The honest caveat: a machine whose clock
   // is wrong produces events that land at the wrong time and nothing here detects that.
-  return { name, props, at: new Date(now).toISOString() }
+  //
+  // The uuid is minted HERE, once, where the event is born — not at drain time and not on
+  // the backend. That is what makes a resend harmless: the batch that goes a second time
+  // after a lost `204` is the same stored record, carrying the same value, so the vendor
+  // drops it. Minting it later, anywhere, would give the duplicate a fresh identity and
+  // there would be nothing to match on.
+  return { name, props, at: new Date(now).toISOString(), uuid: crypto.randomUUID() }
 }

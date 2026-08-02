@@ -118,7 +118,18 @@ Two guarantees cannot both hold; this is the one worth keeping.
 
 **AC A1.6 — events survive the worker being evicted.** MV3 kills an idle service worker within
 seconds. An event raised just before that must still arrive; losing events because the worker
-went away between raising and sending is not acceptable.
+went away between raising and sending is not acceptable. *(Mechanism changed 2026-08-02, the
+guarantee did not: MV3 wakes the worker in order to deliver a message, so the eviction window
+is closed by the wake rather than by a same-context storage write. The residual is different
+and is stated rather than hidden — a page destroyed inside the message's flight loses at most
+one event. Eviction survival and page-teardown survival are different promises; this criterion
+asks for the first.)*
+
+**AC A1.11 — the analytics queue has exactly one writer.** `local:analyticsQueue` is written by
+the background worker and by nothing else; every other context reaches it by message. *(Added
+2026-08-02 by the review. It is the whole of the fix for a defect that was unreachable in A1
+and would have become routine the day A2 wired eleven call sites in content scripts — and
+without a criterion it is a convention any one of those eleven sites could quietly break.)*
 
 **AC A1.7 — analytics can never break the product.** Every failure path — the backend down,
 the key wrong, PostHog rejecting the payload, the queue full — is silent to the user and
@@ -179,7 +190,11 @@ start screen opens, and not when the sheet lands on "all caught up". Properties:
 `position_in_session`. No card id, no phrase.
 
 **AC A2.6 — `review_session_completed`** fires when the summary is reached, with the four-way
-`tally` and `cards_rated`. A session **abandoned** raises a distinct `review_session_abandoned`
+breakdown as **four flat properties** — `tally_again`, `tally_hard`, `tally_good`,
+`tally_easy` — and `cards_rated`. *(Corrected 2026-08-02: this criterion said "the four-way
+`tally`", and `AnalyticsValue` admits no objects, so a nested `tally` is dropped in full. The
+blind test author holds a test that proves it is dropped, so the wording had to move rather
+than the code.)* A session **abandoned** raises a distinct `review_session_abandoned`
 with `cards_rated` — otherwise started ≫ completed with no way to tell why, which makes both
 numbers useless. A page reload aborts a session silently today; that shows up as an abandon
 with no event, and the check-list says so rather than pretending otherwise.
@@ -249,6 +264,46 @@ say what is now true instead of quietly contradicting the code.
 
 The test author writes against this and never reads the implementation (§13.6).
 
+> **AMENDED 2026-08-02, after the adversarial review of A1.** Three changes, all decided by
+> the architecture stage on the merits (`DD-32`, commit `2bdca23`), one of them a reversal of
+> its own earlier decision. Read these before writing anything against the block below.
+>
+> 1. **`local:analyticsQueue` has exactly one writer: the background worker.** A content
+>    script scrubs, mints the `uuid`, stamps `at`, and sends `runtime.sendMessage` with
+>    `{ type: 'analytics/track', event, surface? }`; the worker appends. From the worker,
+>    `track()` appends directly — it *is* the writer. `track()`'s and
+>    `setAnalyticsSurface()`'s signatures are unchanged, but their **observable behaviour is
+>    not**: from a content script or `auth.html`, a `track()` call shows up as a message, not
+>    as a storage write. A test asserting "after `track()` the queue contains the event" is
+>    valid **only in the worker**.
+>    *Why the reversal:* `chrome.storage` has no compare-and-set, and `dropSent` deletes by
+>    position — so a page's stale whole-array write can put **up to fifty already-sent events
+>    back on disk**, or the worker's truncating write can erase the page's fresh one. Against
+>    that, `sendMessage`'s residual is one event lost if the page is destroyed inside the
+>    message's flight — and MV3 **wakes the worker to deliver a message**, so eviction cannot
+>    lose it. AC A1.6 asks about eviction and still holds; page-teardown survival is a
+>    different promise that was never made.
+>    *Free consequence:* the session window moves into the worker on the same serialised
+>    chain and is driven by the message's shape — a message carrying a `surface` may open a
+>    session, one without cannot. "Only a surface-declaring context may start a session"
+>    stops being a convention and becomes structural, and the two-tabs race is gone.
+> 2. **"At-most-once" was wrong and is struck.** Delivery is **lossy and at-least-once,
+>    de-duplicated at the vendor**: lossy by design (queue cap, seven-day age limit,
+>    unconfigured backend, vendor rejection) and at-least-once because a lost `204` makes the
+>    client resend a batch already accepted — which it *should*, since dropping on an
+>    ambiguous answer loses events in the same window. The new `uuid` field is what makes the
+>    resend harmless. A deterministic hash of the event was considered and rejected: it would
+>    make correctness depend on a canonicalisation staying byte-stable across every future
+>    refactor with nothing to signal when it stopped, and it would silently collapse two
+>    genuinely distinct identical events in the same millisecond — which in practice means a
+>    programmatic double-emission, exactly the bug you want the numbers to reveal.
+> 3. **The goodbye URL uses a fragment: `GET /goodbye.html#id=<install id>`.** The page reads
+>    `location.hash.slice(1)`. A fragment never appears in the request line, so this is not
+>    merely "no access-log copy" — **the install id reaches our server only if the person
+>    chooses to answer**, in the body of `POST /a/uninstall`. Someone who opens the page and
+>    closes it is never known to us at all. Costs nothing at rollout: the uninstall URL is
+>    re-registered at every worker start, so installed copies move themselves.
+
 > **CHANGED BY THE ARCHITECTURE STAGE, 2026-08-02 (DD-32). Four changes, three of them
 > to the signatures below — read them before writing a test.**
 >
@@ -287,6 +342,15 @@ export interface AnalyticsEvent {
   props: Record<string, AnalyticsValue>
   /** Client clock, so an event queued before an eviction still lands at the right time. */
   at: string // ISO
+  /**
+   * v4, minted at track() time and STORED on the queued event, then forwarded verbatim as
+   * PostHog's `uuid`. This is the whole of the de-duplication: a resend after a lost 204
+   * carries the identical value because it is the same stored record, so the vendor drops
+   * it. The backend validates the shape and mints a replacement if a public caller of
+   * `/a/e` supplies junk. *(Added 2026-08-02 by the review of A1 — see the amendment
+   * banner below.)*
+   */
+  uuid: string
 }
 
 /** The install id: a v4 UUID and nothing else. */
@@ -357,7 +421,8 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[]
 //     an older client must not start erroring because the server moved on.
 //   Unauthenticated by design: it carries no account data, so requiring a token would
 //   attach an identity to something meant not to have one.
-// GET  /goodbye.html?id=<install id>   the uninstall page, its own CSP
+// GET  /goodbye.html#id=<install id>   the uninstall page, its own CSP. FRAGMENT, not query —
+//   a fragment is never sent to the server, so the id reaches us only if the person answers.
 // POST /a/uninstall  body: { install_id: string, reason: string }  → 204
 ```
 
@@ -365,8 +430,43 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[]
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `story/analytics-transport` | — | — | — |
-| `story/analytics-events` | — | — | — |
+| `story/analytics-transport` | 2026-08-02 — implementation done; typecheck green, **1201 unit tests / 0 failed**, **233 e2e / 0 failed**, built manifest byte-identical to `main` on permissions and hosts. | 2026-08-02, from the blind test stage | **Two defects, each with a failing test already on the branch.** (1) `track` never calls `isAnalyticsEventName`, although `shared` exports it — the closed union is enforced only by TypeScript, which is gone at runtime, so a typo'd event name is queued, occupies one of the 200 slots and **evicts a real event** when the queue is full. DD-32 promises the seam "takes nothing else"; the code did not. (2) `analytics-queue-repository.append` spreads the stored value without checking it is an array, and spreading a **string** yields its letters — a corrupt record becomes `['a','b','c',{event}]`, the backend rejects the whole batch as a permanent 4xx, and the real event is dropped with the garbage. No criterion demanded (2); ruled in anyway, because the e2e harness seeds raw keys and a defect our own rig can trigger is not hypothetical. **Both fixed at `dc9c569`**, the committed tests green and unweakened; `pnpm -r test` **1428 passed / 0 failed**; manifest still identical to `main`. The four unguessable names got comments rather than renames, and the error budget's real shape became `T-69`. |
+| `story/analytics-events` | not cut yet — waits for A1 to merge | — | — |
+
+### A process finding, recorded because it is about this batch's own method
+
+**The §13.4 interface was fixed incompletely, and the blind test stage is what proved it.**
+Six modules had to be covered; only three had a published signature. `analytics-queue-repository`,
+`analytics-session-repository` and `drain` were never written into the interface block — yet
+they are where "bounded at 200" and "batches of 50" actually live. The test author could not
+write against nothing, and resorted to extracting export *declarations* with `grep` (no bodies),
+then said so plainly rather than quietly reading the code. That is the right behaviour and the
+wrong situation: §13.4 exists so this cannot happen, and the orchestrator — me — published an
+interface that stopped at the seam the *callers* use instead of covering every module the test
+stage was told to cover.
+
+Two names inside those modules also read backwards, which cost real time: **`dropSent(count)`
+resolves to how many are LEFT, not how many went** (and that value arms the retry alarm, so
+reading it the obvious way would re-arm forever on an empty queue), and **`takeBatch` is a peek,
+not a take** — events stay until `dropSent`, which is what AC A1.6 requires but is unguessable
+from the name. Both are getting comments rather than renames, because the tests are already
+written against them.
+
+### Two things A1 settled that A2 must obey
+
+Both are consequences of the implementation, recorded here because A2's author will otherwise
+reach for the obvious thing and be wrong.
+
+1. **`review_session_completed` has no `tally` object.** `AnalyticsValue` admits no objects, so
+   the four-way breakdown is **flattened**: `tally_again`, `tally_hard`, `tally_good`,
+   `tally_easy`, alongside `cards_rated`. AC A2.6 says "the four-way `tally`" and an author
+   could reasonably send `{ tally: {...} }` — it would be dropped in full.
+2. **A value outside a declared enum is dropped even though its key is allowlisted.** The
+   allowlist is a per-property *spec*, not a name list: `scrubProps('phrase_selected',
+   { source: 'evil' })` returns `{}`, not `{ source: 'evil' }`. So `source`, `surface`,
+   `rating`, `reason`, `kind`, `code` and `translation_lang` must use exactly the vocabularies
+   the acceptance criteria name. The published `EVENT_PROPS` signature is unchanged — the spec
+   is the single definition site and `EVENT_PROPS` is derived from it.
 
 ## Questions for Lev (§13.7)
 

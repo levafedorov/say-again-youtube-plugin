@@ -142,6 +142,11 @@ import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
+// Analytics (DD-32). The SURFACE this container is — `dashboard` — is declared once by
+// the entrypoint that mounts it (`content/index.ts`, at the mount commit), before this
+// app's first tick, so there is one declaration site for both containers rather than two
+// that could disagree. Nothing here declares it again.
+import { track, trackError } from '../../lib/analytics/track'
 
 // The adapter is used only for navigateTo and getCurrentVideoId here (cross-video
 // full reload with the `t` param — DD §7 Replay); on a page with no `v` in the URL
@@ -238,6 +243,11 @@ async function onCardsPlay(id: string) {
   // how the two surfaces drift apart again (App.vue asks the adapter too).
   const currentVideoId = adapter.getCurrentVideoId()
   if (currentVideoId && currentVideoId === card.video_id) {
+    // AC A2.3 — the same-video branch, which is defensive rather than reachable on
+    // today's routing (see the note above). Counted anyway, because if this surface ever
+    // mounts on a page with a `v` again the replay is real and an uncounted one would be
+    // a hole nobody would think to look for.
+    track('phrase_replayed', { surface: 'deck_same_video' })
     adapter.navigateTo(card.video_url, card.timestamp_seconds)
     return
   }
@@ -246,11 +256,20 @@ async function onCardsPlay(id: string) {
   } catch (err) {
     console.error('[SayAgain] failed to write the pending card replay', err)
   }
+  // No `phrase_replayed` here. A jump from the dashboard is a full reload, and the watch
+  // page raises `deck_cross_video` when the replica actually opens and plays there
+  // (App.vue, `armPendingReplay`) — one call site for the whole cross-video path, on the
+  // side of the navigation that is not being torn down (AC A2.3, DD-32).
   adapter.navigateTo(card.video_url, card.timestamp_seconds)
 }
 
 function onCardsDelete(id: string) {
-  phrasesStore.remove(id).catch(() => uiStore.flash("Couldn't delete — try again."))
+  phrasesStore.remove(id).catch(() => {
+    uiStore.flash("Couldn't delete — try again.")
+    // AC A2.9 — the same failure as the watch page's deck, on the surface where most
+    // tidying-up actually happens.
+    trackError('delete_failed')
+  })
 }
 
 function onCardsRetry(id: string) {

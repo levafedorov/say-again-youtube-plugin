@@ -20,6 +20,11 @@ vi.mock('./record-review', () => ({
   ),
 }))
 
+// The analytics seam (DD-32), kept out for the same reason storage is — and for one more:
+// the real module pulls in `wxt/storage`, whose `defineItem` fires a floating read at
+// module scope, and this suite runs in a `node` environment with no `browser` global.
+vi.mock('../analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
+
 import { usePhrasesStore } from '../../stores/phrases'
 import { useReviewSession, type ReviewSession } from './use-review-session'
 

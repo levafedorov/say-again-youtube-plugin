@@ -16,6 +16,12 @@ vi.mock('../lib/storage/outbox-repository', () => ({
   enqueue: vi.fn(async () => {}),
 }))
 
+// The analytics seam (DD-32), mocked for the same reason as the two above plus one: the
+// real module pulls in `wxt/storage`, whose `defineItem` fires a floating read at module
+// scope, and this suite runs in a `node` environment with no `browser` global — so the
+// rejection lands inside WXT where nothing here can catch it.
+vi.mock('../lib/analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
+
 import * as repo from '../lib/storage/cards-repository'
 import { usePhrasesStore, FREE_CARD_LIMIT, CardLimitReachedError } from './phrases'
 import { useAuthStore } from './auth'

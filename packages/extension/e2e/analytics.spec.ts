@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, EXTENSION_PATH } from './fixtures'
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
+import type { AnalyticsEventRecord } from './helpers'
 import {
   analyticsRequests,
   backendState,
@@ -30,21 +31,26 @@ import {
 // What this file is about, stated before anything else, because it decides what every
 // test below is allowed to claim:
 //
-// **The events themselves do not exist yet.** The eleven named events are the batch's
-// second item and are wired at their real call sites there, so today there is nothing on
-// screen a person can press to raise a `phrase_saved`. What A1 built is the pipe: one
-// seam, a durable queue, a drain in the worker, an install id, and the goodbye page. So
-// the specs split in two, and the split is deliberate rather than convenient:
+// **This file is about the PIPE, not about how many events a capture raises.** Item A2
+// has since wired the eleven named events at their real call sites, so one
+// capture-and-save now legitimately raises `session_started`, `phrase_selected` and
+// `phrase_saved` of its own. None of the transport tests has an opinion about that — a
+// test here that asserted the whole array would go red the next time a call site is
+// added, which teaches people to edit assertions rather than read them. So:
 //
 //   - **The loop test drives no seam at all.** Item A1 wires one call site itself —
 //     `trackError` — so the first test makes our own backend answer a translation with a
 //     body that breaks the contract, and follows the resulting `error_occurred` from the
-//     queue on disk all the way to `POST /a/e`. Nothing is seeded and nothing is faked.
-//   - **The transport tests seed the queue** (`seedAnalyticsQueue`) because batching, the
-//     install id and an outage need more events than one wired call site can raise (and
-//     `trackError` is bounded per code per worker lifetime, so it cannot be pressed
-//     twice). The call sites those events will one day come from are the LATER track's
-//     coverage, not this file's — COVERAGE.md says so rather than implying otherwise.
+//     queue on disk all the way to `POST /a/e`. Nothing is planted and nothing is faked.
+//   - **The transport tests PLANT their own events** (`seedAnalyticsQueue`) because
+//     batching and an outage need events under the test's control (and `trackError` is
+//     bounded per code per worker lifetime, so it cannot be pressed twice). A planted
+//     event carries a value no real capture produces — the `SEED_MARK` below — and each
+//     test picks exactly those back out. What the call sites themselves raise is the
+//     events track's coverage, not this file's; COVERAGE.md says which is which.
+//   - **One exception, and it is about an event rather than the transport:** the
+//     selection-counting test, which is here because it is a counting trap of the same
+//     family — invisible on screen, visible only in the numbers, months later.
 //
 // **What drains the queue, and why a Save is the trigger.** DD-32 drains at every worker
 // start, at the end of every sync pass, and on a retry alarm armed only when a drain left
@@ -63,6 +69,51 @@ async function captureAndSave(page: Page): Promise<void> {
   await page.getByRole('dialog', { name: 'Saved phrase' }).getByRole('button', { name: 'Save' }).click()
 }
 
+// ── Telling a planted event from a real one ─────────────────────────────────
+// Since item A2 wired the eleven events at their call sites, a capture-and-save
+// legitimately raises `session_started`, `phrase_selected` and `phrase_saved` of its own.
+// That is the product working, and it must not be something the TRANSPORT tests have an
+// opinion about: none of them is about how many events a capture raises. So the events
+// they plant carry a value no real capture ever produces, and they pick exactly those
+// back out. The alternative — asserting the whole array — makes every transport test fail
+// the next time a call site is added, which teaches people to edit the assertion rather
+// than read it.
+const SEED_MARK = 4242
+const isSeeded = (e: { props: Record<string, unknown> }) =>
+  e.props.days_since_install === SEED_MARK || e.props.word_count === SEED_MARK
+
+/** Two marked events, one of each shape, in a known order. */
+const seedPair = () => [
+  makeAnalyticsEvent('session_started', { surface: 'watch', days_since_install: SEED_MARK }),
+  makeAnalyticsEvent('phrase_saved', { word_count: SEED_MARK }),
+]
+
+/** The four fields an event on the wire may carry, and no others. */
+const WIRE_FIELDS = ['at', 'name', 'props', 'uuid']
+
+/**
+ * Drag-select the caption ONCE — deliberately not `selectCaption`.
+ *
+ * `selectCaption` polls and re-drags until the selection matches the whole line, which is
+ * right for a spec that needs the whole line and wrong for one that COUNTS selections: a
+ * re-drag is a real second gesture and would be a real second event, so a count taken
+ * after it could never tell the harness's doing from the product's. One drag, one
+ * gesture. If that single drag under-selects, the popup still opens on fewer words and
+ * the count still means what it says.
+ */
+async function dragCaptionOnce(page: Page): Promise<void> {
+  await page.locator('say-again-ui').waitFor({ state: 'attached' })
+  const segment = page.locator('.ytp-caption-segment')
+  const box = await segment.boundingBox()
+  if (!box) throw new Error('the caption line has no box to drag across')
+  const midY = box.y + box.height / 2
+  await page.mouse.move(box.x + 1, midY)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, midY, { steps: 20 })
+  await page.mouse.up()
+  await page.getByRole('dialog', { name: 'Saved phrase' }).waitFor()
+}
+
 async function savedCardCount(context: BrowserContext): Promise<number> {
   return (await readCards(context)).length
 }
@@ -71,6 +122,26 @@ async function savedCardCount(context: BrowserContext): Promise<number> {
 async function installId(context: BrowserContext): Promise<string> {
   await expect.poll(() => readInstallId(context), { timeout: 15_000 }).toMatch(INSTALL_ID_RE)
   return (await readInstallId(context)) as string
+}
+
+/**
+ * Every DISTINCT `phrase_selected` raised so far, wherever it currently is.
+ *
+ * Counted across both the queue on disk and everything already delivered, because a drain
+ * in flight legitimately has a copy in each — and de-duplicated by the event's own
+ * `uuid`, which is exactly what that field is for. A genuine second raise mints a
+ * different one, so a real duplicate survives this de-duplication and a bookkeeping
+ * artefact does not.
+ */
+async function distinctSelections(
+  context: BrowserContext,
+  request: APIRequestContext,
+): Promise<AnalyticsEventRecord[]> {
+  const everywhere = [
+    ...(await readAnalyticsQueue(context)),
+    ...(await analyticsRequests(request)).flatMap((b) => b.events ?? []),
+  ].filter((e) => e.name === 'phrase_selected')
+  return [...new Map(everywhere.map((e) => [e.uuid ?? JSON.stringify(e), e])).values()]
 }
 
 const ingestCount = (request: APIRequestContext) =>
@@ -161,8 +232,8 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     const id = await installId(context)
 
-    // Batch one: two events, one request.
-    await seedAnalyticsQueue(context, [makeAnalyticsEvent(), makeAnalyticsEvent('phrase_saved', { word_count: 4 })])
+    // Batch one: two planted events, plus whatever the capture itself raises.
+    await seedAnalyticsQueue(context, seedPair())
     const first = await openWatch(FIXTURE)
     await captureAndSave(first)
     await ingestCount(request).toBeGreaterThan(0)
@@ -173,31 +244,100 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     expect(Object.keys(batchOne).sort()).toEqual(['events', 'install_id'])
     expect(batchOne.install_id).toBe(id)
     expect(batchOne.install_id).toMatch(INSTALL_ID_RE)
-    expect(batchOne.events).toHaveLength(2)
+    // BATCHING, which is what this test is for: both queued events left in ONE request,
+    // in the order they were queued. Not "the batch had exactly two events" — a capture
+    // now raises its own, and counting those is the events track's question.
+    expect((batchOne.events ?? []).filter(isSeeded).map((e) => e.name)).toEqual([
+      'session_started',
+      'phrase_saved',
+    ])
+
     // ONCE PER REQUEST: the id is attached at the batch, never copied onto each event.
-    // An id per event is how a queue ends up carrying an identity it never needed.
+    // An id per event is how a queue ends up carrying an identity it never needed. This
+    // loop now runs over the REAL events too, which is the strongest thing in the file:
+    // it is the wire, checked against a closed list of fields, on events nobody planted.
     for (const event of batchOne.events ?? []) {
-      expect(Object.keys(event).sort()).toEqual(['at', 'name', 'props'])
+      expect(
+        Object.keys(event).filter((k) => !WIRE_FIELDS.includes(k)),
+        `an unexpected field reached the wire on ${event.name}`,
+      ).toEqual([])
+      expect(event.name).toBeTruthy()
+      expect(event.at).toBeTruthy()
       expect(event.props).not.toHaveProperty('install_id')
       expect(event.props).not.toHaveProperty('distinct_id')
       // AC-109's client half: the extension never labels its own environment.
       expect(event.props).not.toHaveProperty('environment')
     }
 
-    // Batch two, from a different page and a different save, after the first is gone.
-    await expect.poll(async () => (await readAnalyticsQueue(context)).length, { timeout: 15_000 }).toBe(0)
+    // The per-event `uuid` the transport added is a DEDUP key, and the difference between
+    // that and a second identity is worth pinning: every real event has its own, they are
+    // all different, and none of them is the install id. A uuid that repeated across
+    // events, or equalled the device's, would be an identity wearing another name.
+    const real = (batchOne.events ?? []).filter((e) => !isSeeded(e))
+    expect(real.length, 'the capture raised no events of its own — has A2 regressed?').toBeGreaterThan(0)
+    for (const event of real) expect(event.uuid).toMatch(INSTALL_ID_RE)
+    expect(new Set(real.map((e) => e.uuid)).size).toBe(real.length)
+    expect(real.map((e) => e.uuid)).not.toContain(id)
+
+    // Batch two needs nothing planted at all now: a second capture on a second video
+    // raises its own events, which is a truer second batch than a planted one was.
     await first.close()
-    await seedAnalyticsQueue(context, [makeAnalyticsEvent('session_started', { surface: 'watch', days_since_install: 1 })])
     const second = await openWatch(FIXTURE, 'VIDEO_TWO')
     await captureAndSave(second)
     await ingestCount(request).toBeGreaterThan(1)
 
     const batches = await analyticsRequests(request)
     expect(batches.length).toBeGreaterThan(1)
-    // The identity is the DEVICE's, not the batch's: a second, later request from a
-    // different page carries the same id. An id minted per drain would pass every other
+    // The identity is the DEVICE's, not the batch's: every request, early or late, from
+    // either page, carries the same id. An id minted per drain would pass every other
     // assertion in this file and make retention numbers meaningless.
-    expect(batches[1].install_id).toBe(id)
+    for (const batch of batches) expect(batch.install_id).toBe(id)
+  })
+
+  test('one native caption capture counts as ONE selection, even though the Save click re-fires the same mouseup', async ({
+    openWatch,
+    context,
+    request,
+  }) => {
+    // The defect this guards is invisible on screen and only shows up months later as a
+    // conversion rate nobody trusts. The native capture path leaves the browser's text
+    // selection in place, so the document-level `mouseup` fires again on the very next
+    // click — the click on **Save** — sees the same words still highlighted, and raises a
+    // second `phrase_selected` ~87 ms after the first with identical properties. Every
+    // native capture that was then saved would count as two selections, and the
+    // selected → saved funnel would report roughly HALF its real conversion.
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+
+    const page = await openWatch(FIXTURE)
+    await dragCaptionOnce(page)
+    await page.getByRole('dialog', { name: 'Saved phrase' }).getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => savedCardCount(context), { timeout: 10_000 }).toBe(1)
+
+    // The duplicate lands ~87 ms after the first, so a count taken immediately would pass
+    // with the defect fully present. Wait well past that window before counting.
+    await page.waitForTimeout(2000)
+    const first = await distinctSelections(context, request)
+
+    expect(
+      first.map((e) => e.props),
+      'one capture must count once — the funnel this event exists for is the whole point',
+    ).toHaveLength(1)
+    expect(first[0].props.source).toBe('native')
+    expect(first[0].props.word_count).toBe(CAPTION.split(' ').length)
+
+    // The counter proves itself, in the same page, rather than being taken on trust: a
+    // count of one is only evidence if two is reachable at all. Moving the clock makes the
+    // next identical drag a genuinely NEW selection — the same words, a different moment —
+    // which is precisely the case the de-duplication must NOT swallow. So this half is two
+    // assertions in one: the detector is not blind, and the guard does not over-reach into
+    // "the learner looked at the same line twice and we only counted it once".
+    await page.evaluate(() => ((document.querySelector('video') as HTMLVideoElement).currentTime = 42))
+    await dragCaptionOnce(page)
+    await page.waitForTimeout(2000)
+    expect(
+      (await distinctSelections(context, request)).length,
+      'a real second selection of the same line was swallowed — the guard reaches too far',
+    ).toBe(2)
   })
 
   test('the install id is not an account fact: signing out leaves it exactly where it was', async ({
@@ -263,7 +403,7 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // developer running the stack without one is in for as long as they like.
     await configureBackend(request, { analytics: { mode: 'unconfigured' } })
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    await seedAnalyticsQueue(context, [makeAnalyticsEvent()])
+    await seedAnalyticsQueue(context, seedPair())
 
     const noise: string[] = []
     const page = await openWatch(FIXTURE)
@@ -280,15 +420,21 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     await expect(page.getByText('Server problem')).toHaveCount(0)
     await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)
 
-    await ingestCount(request).toBe(1)
+    await ingestCount(request).toBeGreaterThan(0)
     // Nothing reached the vendor …
     expect(await forwardedAnalytics(request)).toEqual([])
-    // … and yet the client behaved as if it had: the batch is dropped, not retried into
-    // a hole. A client that could tell would sit in a retry loop forever on a build with
-    // no key, which is most of them.
-    await expect.poll(async () => (await readAnalyticsQueue(context)).length, { timeout: 15_000 }).toBe(0)
+    // … and yet the client behaved as if it had: the batch is DROPPED, not retried into a
+    // hole. The queued events are gone from disk, and the ingest count then stops moving.
+    // A client that could tell the unconfigured case apart would sit in a retry loop
+    // forever on a build with no key, which is most of them. (Counted this way rather
+    // than "exactly one request" because a capture raises its own events now, and how
+    // many drains carry them is not what this test is about.)
+    await expect
+      .poll(async () => (await readAnalyticsQueue(context)).filter(isSeeded).length, { timeout: 15_000 })
+      .toBe(0)
+    const settled = (await backendState(request)).counts.analyticsIngest
     await page.waitForTimeout(3000)
-    expect((await backendState(request)).counts.analyticsIngest).toBe(1)
+    expect((await backendState(request)).counts.analyticsIngest).toBe(settled)
 
     expect(noise.filter((t) => /analytic/i.test(t))).toEqual([])
   })
@@ -302,10 +448,7 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // person must not notice, and the events must not be the price of that.
     await configureBackend(request, { analytics: { mode: 'unavailable' } })
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    await seedAnalyticsQueue(context, [
-      makeAnalyticsEvent('session_started', { surface: 'watch', days_since_install: 0 }),
-      makeAnalyticsEvent('phrase_saved', { word_count: 4 }),
-    ])
+    await seedAnalyticsQueue(context, seedPair())
 
     const page = await openWatch(FIXTURE)
     await captureAndSave(page)
@@ -317,9 +460,14 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // The drain really did try and really did fail …
     await ingestCount(request).toBeGreaterThan(0)
     expect(await forwardedAnalytics(request)).toEqual([])
-    // … and both events are still on disk. A transport that treated a 503 as "sent"
-    // would pass every other test in this file and lose every event of every outage.
-    expect((await readAnalyticsQueue(context)).map((e) => e.name)).toEqual(['session_started', 'phrase_saved'])
+    // … and both queued events are still on disk, in the order they went in. A transport
+    // that treated a 503 as "sent" would pass every other test in this file and lose
+    // every event of every outage. (The capture's own events are on disk too; whether
+    // they are is the events track's business, not the transport's.)
+    expect((await readAnalyticsQueue(context)).filter(isSeeded).map((e) => e.name)).toEqual([
+      'session_started',
+      'phrase_saved',
+    ])
 
     // The backend comes back, and the next wake carries them out.
     await configureBackend(request, { analytics: { mode: 'ok' } })
@@ -335,12 +483,14 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // that would pass or fail on timing. What this test is for is the criterion nobody
     // disputes: after an outage, no event was lost.
     await expect
-      .poll(async () => [...new Set((await forwardedAnalytics(request)).map((e) => e.name))].sort(), {
-        timeout: 60_000,
-        intervals: [1000],
-      })
+      .poll(
+        async () => [...new Set((await forwardedAnalytics(request)).filter(isSeeded).map((e) => e.name))].sort(),
+        { timeout: 60_000, intervals: [1000] },
+      )
       .toEqual(['phrase_saved', 'session_started'])
-    await expect.poll(async () => (await readAnalyticsQueue(context)).length, { timeout: 15_000 }).toBe(0)
+    await expect
+      .poll(async () => (await readAnalyticsQueue(context)).filter(isSeeded).length, { timeout: 15_000 })
+      .toBe(0)
   })
 
   test('no new browser permission: the built manifest asks for exactly what it asked for before', async () => {

@@ -48,6 +48,13 @@ export interface AnalyticsEventRecord {
   props: Record<string, unknown>
   /** Client clock (ISO), so an event queued before an eviction lands at the right time. */
   at: string
+  /**
+   * The event's own id, minted where it was raised — a DEDUP key, not an identity, and
+   * the thing that lets a spec count "how many distinct raises" without double-counting a
+   * drain that has a copy in flight and a copy still on disk. Optional here because a
+   * PLANTED event (`seedAnalyticsQueue`) has no reason to carry one.
+   */
+  uuid?: string
 }
 
 /** One `POST /a/e` body: the install id ONCE, and the batch of events. */

@@ -297,9 +297,41 @@ export default defineContentScript({
 
     const baseLang = (c?: string): string => (c ?? '').toLowerCase().split('-')[0]
 
+    // Videos for which the ASR fall-through below has already been announced. The fact
+    // is "this video's captions may not match its audio" — one per video, however many
+    // times App.vue re-asks for auto-captions across YouTube's hydration and ad
+    // remounts (AC A2.8).
+    const asrMismatchAnnounced = new Set<string>()
+
+    /**
+     * AC A2.8 — `subtitle_conflict_detected`, kind `asr_track_mismatch`.
+     *
+     * This script runs in the MAIN world, which has no `browser.*` messaging and
+     * therefore cannot call `track` (DD-32). It posts over the SAME window channel that
+     * already carries the transcript body and the caption-availability answers — no new
+     * boundary — and the ISOLATED side raises the event.
+     */
+    const announceAsrMismatch = (videoId: string) => {
+      if (!videoId || asrMismatchAnnounced.has(videoId)) return
+      asrMismatchAnnounced.add(videoId)
+      window.postMessage(
+        {
+          source: 'sayagain-sniffer',
+          type: 'subtitle-conflict',
+          kind: 'asr_track_mismatch',
+          videoId,
+        },
+        '*',
+      )
+    }
+
     const pickAsrTrack = (
       tracklist: CaptionTrack[],
       audioLang?: string,
+      // Called at the multi-audio fall-through below, where the track we are about to
+      // select may not be the language actually being spoken. Optional, so the picking
+      // logic itself stays free of the reporting.
+      onAmbiguous?: () => void,
     ): CaptionTrack | undefined => {
       if (!Array.isArray(tracklist) || tracklist.length === 0) return undefined
       const asr = tracklist.filter((t) => t?.kind === 'asr')
@@ -315,7 +347,12 @@ export default defineContentScript({
         const base = asr.find((t) => baseLang(t.languageCode) === baseLang(audioLang))
         if (base) return base
       }
-      // Audio language unknown or no match → first ASR (previous behavior).
+      // Audio language unknown or no match → first ASR (previous behavior). This is
+      // the fall-through AC A2.8 counts: more than one ASR track exists and none could
+      // be tied to the audio actually playing, so the captions being drawn may not be
+      // the language being spoken. Naturally rare — a single-audio video never reaches
+      // here — which is what makes it worth counting rather than noise.
+      onAmbiguous?.()
       return asr[0]
     }
 
@@ -530,7 +567,7 @@ export default defineContentScript({
       } catch {
         audioLang = undefined
       }
-      const picked = pickAsrTrack(tracklist, audioLang)
+      const picked = pickAsrTrack(tracklist, audioLang, () => announceAsrMismatch(videoId))
       if (!picked) {
         giveUpAutoEnable(videoId)
         return

@@ -7,6 +7,13 @@ import { parseJson3, parseJson3Cues, findSelectionStartMs, type TranscriptWord, 
 const HEAD_START_SEC = 0.3
 
 /**
+ * The ONE conflict kind the MAIN-world sniffer may announce over this channel — a
+ * private literal held on THIS side of the boundary, used to recognise the message and
+ * never taken from it. The isolated side owns the vocabulary; the page merely knocks.
+ */
+const ASR_TRACK_MISMATCH = 'asr_track_mismatch'
+
+/**
  * Ask the long-lived MAIN-world sniffer to replay the buffered transcript for the
  * given video (Step 3 nav-gap fix). Called on content-script mount: if the
  * timedtext response already fired before this fresh mount attached its listener,
@@ -56,21 +63,59 @@ export function requestCaptionTracks(videoId: string): void {
  *                               "No subtitles here" notice is true).
  *   `auto-captions-exhausted` — the sniffer has run out of attempts and nothing landed,
  *                               so the skeleton must stop shimmering and give way.
+ *   `subtitle-conflict`       — the multi-audio ASR fall-through (AC A2.8). Analytics
+ *                               only: it changes nothing on screen.
  *
- * Both carry the videoId they belong to; the caller matches it against the video on
- * screen before believing them. Returns an unsubscribe for onUnmounted.
+ * The first two carry the videoId they belong to; the caller matches it against the
+ * video on screen before believing them. Returns an unsubscribe for onUnmounted.
+ *
+ * THIS CHANNEL IS PAGE-WRITABLE, and the third handler is where that matters. `window`
+ * message events on youtube.com can be posted by YouTube's own scripts and by any other
+ * extension running in the page, so nothing arriving here is trusted input. The other
+ * two handlers only ever move numbers that decide whether a skeleton shimmers. The
+ * conflict one feeds an analytics event, so it is handled by CONSTRUCTION, never by
+ * forwarding: this listener checks the announced kind against its own literal and then
+ * calls a NO-ARGUMENT callback. Nothing from `event.data` reaches `track`. The property
+ * allowlist would constrain the key and the enum, but a page-controlled value that
+ * happened to be a legal enum member would still have got through — so the value never
+ * comes from the page at all.
+ *
+ * WHAT THE VALUE BEING SAFE DOES NOT COVER: HOW OFTEN. Constructing the event stops the
+ * page choosing what is said; it does nothing about the page choosing how many times it
+ * is said, and the count is the whole of this event. So the conflict is announced AT
+ * MOST ONCE per listener — which is once per mounted video, matching both the sniffer's
+ * own per-video guard on the far side and the once-per-document latch its sibling
+ * `foreign_mutation` already has. Without the latch a single script sitting on this
+ * channel could fill the 200-slot analytics queue (which drops the OLDEST) with copies
+ * of one event and evict every real one, and could keep the 30-minute session window
+ * permanently refreshed so `session_started` never fires again. Neither is user-visible
+ * and neither is recoverable afterwards.
  */
 export function listenCaptionAvailability(handlers: {
   onCaptionTracks: (msg: { videoId: string; count: number }) => void
   onAutoCaptionsExhausted: (msg: { videoId: string }) => void
+  /** The MAIN-world sniffer announced the ASR fall-through. Takes nothing, on purpose. */
+  onAsrTrackMismatch?: () => void
 }): () => void {
+  // Per listener, therefore per mounted video: a fresh mount is a fresh fact.
+  let conflictAnnounced = false
   const onMessage = (e: MessageEvent) => {
-    const d = e.data as { source?: string; type?: string; videoId?: string; count?: number }
+    const d = e.data as {
+      source?: string
+      type?: string
+      videoId?: string
+      count?: number
+      kind?: string
+    }
     if (d?.source !== 'sayagain-sniffer') return
     if (d.type === 'caption-tracks' && typeof d.count === 'number') {
       handlers.onCaptionTracks({ videoId: d.videoId ?? '', count: d.count })
     } else if (d.type === 'auto-captions-exhausted') {
       handlers.onAutoCaptionsExhausted({ videoId: d.videoId ?? '' })
+    } else if (d.type === 'subtitle-conflict' && d.kind === ASR_TRACK_MISMATCH) {
+      if (conflictAnnounced) return
+      conflictAnnounced = true
+      handlers.onAsrTrackMismatch?.()
     }
   }
   window.addEventListener('message', onMessage)

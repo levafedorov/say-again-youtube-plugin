@@ -3,6 +3,8 @@ import type { Rating } from '@say-again/shared'
 import { useReviewStore } from '../../stores/review'
 import { dueCards } from './review-queue'
 import type { usePhrasesStore } from '../../stores/phrases'
+import { trackError } from '../analytics/track'
+import { playerFailureCode } from './player-failure-code'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The ONE implementation of the review-session wiring (Epic 12, Stories 12.2 and
@@ -148,6 +150,17 @@ export function useReviewSession(deps: {
   function onPlayerUnavailable(reason: string) {
     playerFailed.value = true
     console.info('[SayAgain] review player unavailable:', reason)
+    // AC A2.9 — the card has just dropped to text only: the learner sees the phrase and
+    // its translation but cannot hear it, which is most of what review is for.
+    //
+    // The reason is TRANSLATED into a code, never carried. `error_occurred` admits one
+    // property, and this string is the one field on this path that could hold a URL —
+    // `player-error-${code}` is assembled from a number an embed we do not control gave
+    // us. So the distinction survives (a video whose owner forbids embedding is not the
+    // same failure as an unreachable relay) while the text stops here. A reason the
+    // mapping has never seen falls to `review_player_unavailable`, the floor of the
+    // closed list, rather than being forced into the nearest named code.
+    trackError(playerFailureCode(reason))
   }
 
   // Each card gets a fresh verdict — one dead video must not condemn the next card.

@@ -71,11 +71,48 @@ export interface LandOnMomentOptions {
   holdMs?: number
 }
 
+// The landing armed in THIS document, or null when none is. It lives here, in the
+// module that creates the interval, because that is what it is a fact about: a document
+// can have at most one landing in flight, and the thing that retires it is usually not
+// the thing that armed it.
+//
+// It used to be a private field on `YouTubePlayerAdapter`, and that was wrong in a way
+// no test could see. A document holds THREE adapter instances — the content
+// entrypoint's (readiness signal + CSS, never navigates), `App.vue`'s (the one that
+// jumps, rebuilt on every video-to-video navigation) and `DashboardApp.vue`'s — so a
+// per-instance handle could only ever retire a landing that same instance armed. The
+// toolbar switch cancelled through the entrypoint's instance, whose handle is
+// permanently null, so switching SayAgain off left the watcher polling and the video
+// seeked itself to the saved moment minutes later, with the extension switched off. The
+// pre-existing "a new jump retires the previous one" rule had the same hole, since
+// `App.vue`'s instance is a different object either side of a navigation; only the
+// `hasArrived` latch below happened to cover it.
+let currentLanding: (() => void) | null = null
+
+/**
+ * Retire the landing currently armed in this document, if there is one.
+ *
+ * Called by the toolbar on/off gate when SayAgain is switched off (DD-31): the user has
+ * told us to stop touching the page, and a watcher that then seeks the video and pauses
+ * it would be the extension acting after it was switched off. Also called by
+ * `navigateTo` on every deck jump, where the newer intent replaces the older one.
+ *
+ * A no-op when nothing is armed, and safe to call any number of times.
+ */
+export function cancelCurrentLanding(): void {
+  currentLanding?.()
+}
+
 /**
  * Place the saved moment as soon as the destination's media can hold it.
- * Returns a cancel function; calling it after we have finished is a no-op.
+ *
+ * Arming retires whatever landing this document already had — one at a time, always the
+ * newest. Returns a cancel function, which callers may keep but need not: the module
+ * itself owns the current landing, and `cancelCurrentLanding()` reaches it from
+ * anywhere. Cancelling after the landing has finished is a no-op.
  */
 export function landOnMoment(opts: LandOnMomentOptions): () => void {
+  cancelCurrentLanding()
   const { target, isAtDestination, isAdPlaying, media, getTime, seek, hold, isPlaying, release } =
     opts
   const pollMs = opts.pollMs ?? LAND_POLL_MS
@@ -163,10 +200,24 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
     }, holdMs)
   }
 
+  // What the outside world can call to end this landing. It wraps `stop` rather than
+  // being it, because `stop` is also used INSIDE the success path to tear the arrival
+  // poll down before the hold phase arms its own timers — deregistering there would
+  // leave the hold's release timer unreachable, and a release that fires after the user
+  // has switched SayAgain off is the same defect one step later: the extension starting
+  // playback while it is off.
+  const cancel = () => {
+    if (currentLanding === cancel) currentLanding = null
+    stop()
+  }
+  // Registered BEFORE the first tick, so a landing that succeeds immediately still has
+  // its hold-and-release phase cancellable.
+  currentLanding = cancel
+
   poll = setInterval(tick, pollMs)
   timer = setTimeout(stop, timeoutMs)
   // Try at once: when the destination is already seekable this lands on the first frame.
   tick()
 
-  return stop
+  return cancel
 }

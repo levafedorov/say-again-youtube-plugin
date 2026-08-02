@@ -7,6 +7,7 @@ import DashboardApp from './DashboardApp.vue'
 import { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { YouTubeNativeNavigationSource } from '../../lib/adapters/youtube-navigation-source'
 import { createNavigationTrigger } from '../../lib/navigation/navigation-trigger'
+import { cancelCurrentLanding } from '../../lib/navigation/land-on-moment'
 import type { NavTriggerSource } from '../../lib/navigation/navigation-trigger'
 import { whenYouTubeSettled } from '../../lib/youtube/youtube-settled'
 import { IS_DEV } from '../../lib/config'
@@ -188,7 +189,12 @@ function applyEnabled(ctx: ContentScriptContext, enabled: boolean) {
     // a pre-roll ad (DD-23), polling for up to five minutes. Left armed, it would seek
     // the video to the saved moment and pause it MINUTES after the user switched
     // SayAgain off — the extension moving the playhead while it is switched off.
-    adapter.cancelPendingLanding()
+    //
+    // Asked of the landing module itself, NOT of the adapter above: that instance is
+    // this entrypoint's, used for the readiness signal and the CSS, and it has never
+    // navigated anywhere. The jump was made by App.vue's own instance, so a cancel
+    // routed through this one would retire nothing while every test still passed.
+    cancelCurrentLanding()
     return
   }
   // On. Styles first, so the strip's text is already selectable by the time the app

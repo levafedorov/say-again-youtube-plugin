@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { landOnMoment, LAND_POLL_MS, LAND_TIMEOUT_MS, HOLD_FOR_CARD_MS } from './land-on-moment'
+import {
+  landOnMoment,
+  cancelCurrentLanding,
+  LAND_POLL_MS,
+  LAND_TIMEOUT_MS,
+  HOLD_FOR_CARD_MS,
+} from './land-on-moment'
 
 // Pure timing over injected probes — `environment: 'node'`, fake timers, no DOM.
 
@@ -48,7 +54,12 @@ function fakeArrival(
 
 describe('landOnMoment', () => {
   beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    // The current landing is module state (it belongs to the document, not to whoever
+    // armed it), so it is retired between tests like any other shared fixture.
+    cancelCurrentLanding()
+    vi.useRealTimers()
+  })
 
   it('places the moment immediately when the arriving media is already seekable', () => {
     const a = fakeArrival()
@@ -273,13 +284,87 @@ describe('landOnMoment', () => {
     expect(vi.getTimerCount()).toBe(2)
 
     cancel()
-    // Cancelling tears both down on the spot — this is the handle the player adapter
-    // keeps so a new deck jump can retire the landing armed by the previous one.
+    // Cancelling tears both down on the spot.
     expect(vi.getTimerCount()).toBe(0)
     a.state.media = { hasMetadata: true, duration: DURATION }
     vi.advanceTimersByTime(LAND_TIMEOUT_MS)
 
     expect(a.state.seeks).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// One landing per DOCUMENT, owned here rather than by whoever armed it. The caller that
+// retires a landing is usually not the caller that armed it: the toolbar switch cancels
+// from the content entrypoint, whose adapter never navigates, and even a second deck
+// jump normally comes from a rebuilt App.vue holding a fresh adapter. While the handle
+// was a field on the adapter instance, both of those retired nothing.
+describe('landOnMoment — the current landing belongs to the document', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    cancelCurrentLanding()
+    vi.useRealTimers()
+  })
+
+  it('arming a second landing retires the first, with no handle passed between them', () => {
+    const first = fakeArrival({ media: { hasMetadata: false, duration: NaN } })
+    landOnMoment(first.opts)
+    const second = fakeArrival({ media: { hasMetadata: false, duration: NaN } })
+    landOnMoment(second.opts)
+
+    // One landing's worth of timers (its poll and its ceiling), not two landings'.
+    expect(vi.getTimerCount()).toBe(2)
+
+    first.state.media = { hasMetadata: true, duration: DURATION }
+    second.state.media = { hasMetadata: true, duration: DURATION }
+    vi.advanceTimersByTime(LAND_POLL_MS)
+
+    expect(first.state.seeks).toEqual([])
+    expect(second.state.seeks).toEqual([TARGET])
+  })
+
+  it('cancelCurrentLanding retires a landing armed by someone else entirely', () => {
+    const a = fakeArrival({ media: { hasMetadata: false, duration: NaN } })
+    landOnMoment(a.opts) // the returned handle is deliberately thrown away
+    expect(vi.getTimerCount()).toBe(2)
+
+    cancelCurrentLanding()
+
+    expect(vi.getTimerCount()).toBe(0)
+    a.state.media = { hasMetadata: true, duration: DURATION }
+    vi.advanceTimersByTime(LAND_TIMEOUT_MS)
+    expect(a.state.seeks).toEqual([])
+  })
+
+  it('cancelling reaches the hold as well, so nothing restarts playback afterwards', () => {
+    // The landing has already seeked and is holding the moment for the card. If the user
+    // switches SayAgain off inside that window, the safety valve must not fire: handing
+    // playback back would be the extension starting the video while it is switched off.
+    const a = fakeArrival()
+    landOnMoment(a.opts)
+    expect(a.state.acts).toEqual(['hold'])
+
+    cancelCurrentLanding()
+    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+
+    expect(a.state.acts).toEqual(['hold'])
+    expect(a.state.playing).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does nothing at all when no landing is armed, however often it is called', () => {
+    // The gate calls this on every switch-off, which a user can press repeatedly and
+    // from a page that never made a deck jump. A throw here would take the rest of the
+    // teardown — the page-level stylesheet removal — with it.
+    expect(() => {
+      cancelCurrentLanding()
+      cancelCurrentLanding()
+    }).not.toThrow()
+
+    const a = fakeArrival({ media: { hasMetadata: false, duration: NaN } })
+    landOnMoment(a.opts)
+    cancelCurrentLanding()
+    expect(() => cancelCurrentLanding()).not.toThrow()
     expect(vi.getTimerCount()).toBe(0)
   })
 })

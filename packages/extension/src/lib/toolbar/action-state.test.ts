@@ -157,11 +157,16 @@ describe('switched on: the badge is cleared and the tooltip says it is on (AC T1
   })
 })
 
-describe('the projection can be re-applied any number of times (DD-31, every worker start)', () => {
+describe('the projection is idempotent, which is what makes re-applying it cheap (DD-31)', () => {
   // DD-31 re-applies this at every service-worker start and again on every flip, so it runs
   // far more often than the user clicks. Two runs with the same argument must leave the
   // toolbar in the same place as one — no state accumulated between calls, no badge that
   // only clears the first time.
+  //
+  // What this does NOT prove is that the worker re-projects AT START: that is one line at
+  // the end of `defineBackground`, and entry points are not loaded by the unit runner at
+  // all. It is a manual step, in the same family as DW-84 — recorded in e2e/COVERAGE.md so
+  // the two are not read as one claim.
 
   it('applying "on" twice ends with the same instructions as applying it once', async () => {
     const first = makeAction()

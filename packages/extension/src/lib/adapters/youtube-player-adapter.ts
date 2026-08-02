@@ -1,5 +1,5 @@
 import type { VideoPlayerAdapter, VideoInfo } from './video-player-adapter'
-import { landOnMoment } from '../navigation/land-on-moment'
+import { landOnMoment, cancelCurrentLanding } from '../navigation/land-on-moment'
 
 // This adapter is the ONLY module that knows YouTube's caption/player markup.
 // Every other module reaches this DOM through the VideoPlayerAdapter interface,
@@ -81,11 +81,11 @@ const HIDE_SKIP_AHEAD_STYLE_ID = 'sayagain-hide-skip-ahead'
 const SUGGESTED_ACTION_SELECTOR = '.ytp-suggested-action, .ytp-timely-actions-content'
 
 export class YouTubePlayerAdapter implements VideoPlayerAdapter {
-  // Cancel handle for the landing watcher armed by the last cross-video deck jump
-  // (DD-23), or null when nothing is pending. The watcher polls the DOM every 50ms for
-  // up to five minutes, so it MUST be owned by something: dropping the handle would
-  // leave one live poll per deck jump, all racing to place a position.
-  private cancelLanding: (() => void) | null = null
+  // No landing handle lives here. The watcher armed by a cross-video deck jump polls for
+  // up to five minutes and outlives both this object and the app that built it, so it is
+  // owned by `land-on-moment.ts` for the whole document — see the note there for the
+  // defect that per-instance ownership hid. This class arms it and asks for it to be
+  // retired; it never holds it.
 
   // Single seam for the underlying <video>; null when the player isn't rendered.
   // The 'video' tag-name overload already types this as HTMLVideoElement | null,
@@ -143,24 +143,6 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     return v ? v.paused : true
   }
 
-  /**
-   * Retire a landing armed by an earlier deck jump, if one is still pending.
-   *
-   * The landing watcher deliberately outlives the Vue app — it has to sit out a
-   * pre-roll ad, so it polls for up to five minutes and survives the SPA remount the
-   * jump itself causes (DD-23). Until the toolbar switch existed, the only thing that
-   * ever retired it was the NEXT deck jump, which was enough: nothing else could end a
-   * jump early. Switching SayAgain off (DD-31) is exactly that — the user has told us
-   * to stop touching the page, and a watcher that then seeks the video and pauses it
-   * would be the extension acting after it was switched off. So the gate cancels it.
-   *
-   * A no-op when nothing is pending, and safe to call any number of times.
-   */
-  cancelPendingLanding(): void {
-    this.cancelLanding?.()
-    this.cancelLanding = null
-  }
-
   getCurrentVideoInfo(): VideoInfo {
     const id = new URL(location.href).searchParams.get('v') ?? ''
     const titleEl = document.querySelector('h1.ytd-video-primary-info-renderer yt-formatted-string')
@@ -181,8 +163,11 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     // failed in-page navigation drop it too. Otherwise the old watcher keeps polling
     // and, if the user ever returns to that video within the five-minute ceiling,
     // yanks them to a moment they abandoned (DD-23).
-    this.cancelLanding?.()
-    this.cancelLanding = null
+    //
+    // Asked of the module, not of `this`: the previous jump was very likely made by a
+    // DIFFERENT adapter instance, because App.vue is rebuilt on every video-to-video
+    // navigation. A per-instance handle silently retired nothing in exactly that case.
+    cancelCurrentLanding()
 
     // Same video → seek in place.
     const currentId = new URL(location.href).searchParams.get('v') ?? ''
@@ -225,9 +210,10 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
 
   /** Arrive AT the saved moment rather than at the start and then jump (DD-23). */
   private landOnMoment(videoId: string, timestamp: number, mediaBefore: string): void {
-    // Keep the cancel handle: the watcher outlives this call by design (it waits ads
-    // out), so the next navigation needs a way to retire it.
-    this.cancelLanding = landOnMoment({
+    // The returned handle is deliberately dropped: the watcher outlives this call, this
+    // object and the app that built it, so `land-on-moment.ts` keeps it for the document
+    // and `cancelCurrentLanding()` reaches it from anywhere.
+    landOnMoment({
       target: timestamp,
       isAtDestination: () => this.getCurrentVideoId() === videoId,
       isAdPlaying: () => this.isAdPlaying(),

@@ -301,6 +301,49 @@ export async function seedSettings(
   await storageSet(context, { settings, settings$: { v: 2 } })
 }
 
+// ── The toolbar on/off switch (DD-31) ────────────────────────────────────────
+// `local:extensionEnabled` is a BARE boolean under the raw key `extensionEnabled`,
+// with NO `$` version companion — the item is deliberately unversioned (a single
+// boolean has no shape that can change, DD-31), so unlike seedCards / seedUiState /
+// seedSettings there is no metadata to keep in step and no migration to trip over.
+//
+// This is also how a spec "presses" the toolbar button, and that substitution is
+// deliberate rather than convenient. Playwright cannot click real browser chrome, and
+// `chrome.action.onClicked.dispatch` is an INTERNAL test binding rather than the
+// extension API — a spec built on it could keep passing long after a real click had
+// stopped reaching the handler. So the harness drives the one thing the click is
+// specified to do (flip the flag) and owns everything downstream of it; the one-line
+// binding between the physical click and `toggleEnabled` is a declared manual gate
+// (DW-84), not something to paper over here.
+export async function seedExtensionEnabled(context: BrowserContext, enabled: boolean): Promise<void> {
+  await storageSet(context, { extensionEnabled: enabled })
+}
+
+/**
+ * Read the raw flag back. `undefined` means nothing has ever written it — which is the
+ * state a fresh install is in, and the only state in which "on by default" is really
+ * being tested (a spec that seeds `true` proves the seed works, not the default).
+ */
+export async function readExtensionEnabled(context: BrowserContext): Promise<boolean | undefined> {
+  const all = await storageGetAll(context)
+  return all.extensionEnabled as boolean | undefined
+}
+
+/**
+ * Read the toolbar indicator back out of the browser. `chrome.action.getBadgeText` and
+ * `chrome.action.getTitle` are REAL extension APIs callable from the service worker, so
+ * the badge/tooltip state is machine-checkable even though its pixels are not. Called
+ * with `{}` (no tabId) on purpose: the switch is one state for the whole profile, so the
+ * GLOBAL indicator is what must move — a per-tab badge would read empty here.
+ */
+export async function readActionState(context: BrowserContext): Promise<{ badge: string; title: string }> {
+  const sw = await serviceWorker(context)
+  return sw.evaluate(async () => ({
+    badge: await chrome.action.getBadgeText({}),
+    title: await chrome.action.getTitle({}),
+  }))
+}
+
 // ── In-page (SPA) navigation ──────────────────────────────────────────────────
 // Since Story 11.1 the extension routes navigation on YouTube's own
 // `yt-navigate-finish` event (DD-22), which makes SPA navigation drivable from a

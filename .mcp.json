@@ -7,6 +7,10 @@
     "supabase-prod": {
       "type": "http",
       "url": "https://mcp.supabase.com/mcp?project_ref=orjlvnxrtpmpnzklhkcf&read_only=true"
+    },
+    "posthog": {
+      "type": "http",
+      "url": "https://mcp.posthog.com/mcp"
     }
   }
 }

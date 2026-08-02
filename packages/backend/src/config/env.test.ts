@@ -23,6 +23,54 @@ describe('loadEnv', () => {
       stripeWebhookSecret: 'whsec_test_123',
       stripePortalReturnUrl: 'https://www.youtube.com',
       port: 3000,
+      // DD-32: both analytics vars are optional, so a config with none of them present
+      // is a perfectly valid one — the routes exist and discard.
+      posthogApiKey: undefined,
+      posthogHost: undefined,
+      analyticsEnvironment: 'dev',
+    })
+  })
+
+  describe('analytics configuration (DD-32)', () => {
+    it('boots green with NO PostHog variables — an unconfigured deploy must start', () => {
+      const config = loadEnv({ ...FULL_ENV })
+      expect(config.posthogApiKey).toBeUndefined()
+      expect(config.posthogHost).toBeUndefined()
+    })
+
+    it('reads both variables when they are set', () => {
+      const config = loadEnv({
+        ...FULL_ENV,
+        POSTHOG_API_KEY: 'phc_abc',
+        POSTHOG_HOST: 'https://eu.i.posthog.com',
+      })
+      expect(config.posthogApiKey).toBe('phc_abc')
+      expect(config.posthogHost).toBe('https://eu.i.posthog.com')
+    })
+
+    it('treats a present-but-blank variable as absent, not as a key', () => {
+      const config = loadEnv({ ...FULL_ENV, POSTHOG_API_KEY: '   ', POSTHOG_HOST: '' })
+      expect(config.posthogApiKey).toBeUndefined()
+      expect(config.posthogHost).toBeUndefined()
+    })
+
+    it('AC A1.10: POSTHOG_ENVIRONMENT=prod is the ONLY way to get the prod stamp', () => {
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'prod' }).analyticsEnvironment).toBe('prod')
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: ' prod ' }).analyticsEnvironment).toBe('prod')
+    })
+
+    it('AC A1.10: absent, blank or misspelt means `dev` — the failure that announces itself', () => {
+      // Production mislabelled as dev reads zero on a dashboard and somebody notices;
+      // development mislabelled as prod is indistinguishable from real usage forever.
+      expect(loadEnv({ ...FULL_ENV }).analyticsEnvironment).toBe('dev')
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: '' }).analyticsEnvironment).toBe('dev')
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'production' }).analyticsEnvironment).toBe('dev')
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'PROD' }).analyticsEnvironment).toBe('dev')
+      expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'true' }).analyticsEnvironment).toBe('dev')
+    })
+
+    it('a misspelt POSTHOG_ENVIRONMENT does not stop the service booting', () => {
+      expect(() => loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'staging' })).not.toThrow()
     })
   })
 

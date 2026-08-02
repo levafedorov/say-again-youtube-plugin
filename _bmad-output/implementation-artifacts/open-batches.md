@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/toolbar-toggle` | 2026-08-02 | Toolbar action toggle: click the extension icon to turn SayAgain off/on on YouTube; default stays on after install |

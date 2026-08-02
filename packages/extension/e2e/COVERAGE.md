@@ -590,7 +590,14 @@ frame an `http://localhost` origin — mixed content is blocked before the reque
 and the relay must remain a separate origin from both youtube.com and the extension, which
 is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL` there.
 
-### The toolbar on/off switch — `toolbar-toggle.spec.ts` (DD-31, AC T1.1 – T1.9)
+### The toolbar on/off switch — `toolbar-toggle.spec.ts` (DD-31, SRS §4.18)
+The `AC T1.x` labels carried by the test names are the batch journal's working ids, and the
+journal does not outlive the batch. The permanent ids live in `docs/mvp/srs.md` §4.18:
+T1.1 → **AC-97** (on by default); T1.2, T1.3, T1.4 and T1.7 → **AC-98** (one click clears and
+restores every open tab, with no reload, no playback jump, no stylesheet left in the page, the
+CURRENT url's surface on the way back, and the click working from any tab); T1.5 → **AC-99**
+(the indicator); T1.8 → **AC-100** (nothing is destroyed).
+
 One stored boolean, `local:extensionEnabled` (raw key `extensionEnabled`, a bare boolean with
 no `$` metadata, default `true` when absent), is the whole feature. Everything else — the
 toolbar badge and tooltip, and what is present in every open YouTube tab — is a **projection**
@@ -610,11 +617,11 @@ button, caption line for the strip); the no-video surface is the home feed via `
 | Test | Verifies |
 |---|---|
 | toolbar-toggle › installing it and never touching the toolbar: YouTube looks exactly as it does today (AC T1.1) | **Nothing seeds the flag.** A watch page comes up with the shadow host, the control-bar Cards button, the strip and the page stylesheet; the home feed comes up with the right-edge tab — and `extensionEnabled` is still **absent from storage**, so it really was the default that decided it. The one test in the file that can fail if the install default flips; a spec that always seeds `true` proves only that the seeder works. |
-| toolbar-toggle › switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC T1.2) | **Two tabs open at once.** With the strip live and the Cards button present on the watch page and the deck tab on the (never-focused) home feed, one flip removes the shadow host, the strip, the Cards button and the deck tab from **both**, each first assertion budgeted at **1 s** from the write. Both pages keep the `__saSameDocument` marker (no reload) and the video's `currentTime` is still where it was. An implementation that only cleans the active tab passes without the second page. |
+| toolbar-toggle › switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC T1.2) | **Two tabs open at once.** With the strip live and the Cards button present on the watch page and the deck tab on the home feed, one flip removes the shadow host, the strip, the Cards button and the deck tab from **both**, each first assertion budgeted at **1 s** from the write. Both pages keep the `__saSameDocument` marker (no reload) and the video's `currentTime` is still where it was. The home feed is opened **last**, so in Chromium it is the foreground tab and the watch page is the background one; what the pair proves is that one of the two is in the background at the moment of the flip and **both** are asserted afterwards — so an implementation that only cleans the active tab fails here. |
 | toolbar-toggle › switched off, the page is YouTube's own again: our stylesheet is gone and YouTube's captions are back (AC T1.3) | The page-level styles are asserted **present first** (`say-again-subtitle-styles`, and `sayagain-hide-native-captions` dimming the native line to `opacity: 0`), then both are `document.getElementById` → `null` after the flip, the native caption window computes back to `opacity: 1`, and YouTube's own line ("Hello there general Kenobi") is visible. This is the criterion with teeth: a surviving native-caption hide leaves the user with **no subtitles at all** while SayAgain is off. A sweep for anything of ours left in the page's own DOM (`say-again-ui`, `[id^=say-again]`, `[id^=sayagain]`, `[data-sayagain-strip]`, `[data-sayagain-ctrl-host]`) must come back empty. |
 | toolbar-toggle › a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC T1.3) | Flag seeded `false`, then the page is opened **by hand** (not via `openWatch`) so an `addInitScript` recorder is installed before the document exists. It records **insertions** from the MutationObserver's own records — not the DOM at callback time, which would already be clean again after an add-and-remove inside one task — so a mount that appeared and retracted is caught, which a check made only after a long wait cannot distinguish from "never appeared". Asserted after **6 s**, past the DD-20 hard-timeout backstop. The recorder then **proves itself in the same page**: switching on must fill it, or the emptiness meant "the detector is blind" rather than "nothing appeared". |
 | toolbar-toggle › turned back on after browsing while off, it lands on the page the user is on NOW (AC T1.4) | Off on `?v=VIDEO_A`, then two in-page navigations while off (another video, then the home feed), then on → the **home feed's** right-edge tab appears and the watch page's Cards button does **not**, in the same document. The trap is remembered state: an implementation that restores the surface the tab had when it was switched off passes every other test in this file. |
-| toolbar-toggle › switching it off destroys nothing: the cards and the open deck come back untouched (AC T1.8) | Three seeded cards and `deck_open: true` before the flip; while off, `local:cards` and `local:ui` are unchanged on disk; after flipping back on the deck is open again **with no click** and both cards are on screen. Off decides what is *shown*, never what is *kept*. |
+| toolbar-toggle › switching it off destroys nothing: the cards and the open deck come back untouched (AC T1.8) | Three seeded cards (`makeCards(3)`) and `deck_open: true` before the flip; while off, `local:cards` still holds all three ids and `local:ui` still says the deck is open; after flipping back on the deck is open again **with no click**, and two of the three cards ("seeded phrase 1" and "seeded phrase 3") are asserted on screen. Off decides what is *shown*, never what is *kept*. |
 | toolbar-toggle › the toolbar icon says which state it is in: an OFF badge and a matching tooltip, both ways (AC T1.5) | Read back through the real APIs from the service worker (`readActionState`): on → badge `''` + `SayAgain is on — click to turn it off on YouTube`; off → badge `OFF` + `SayAgain is off — click to turn it on`; and back. Both directions, because an indicator that only ever turns on is half an indicator. The expected strings are taken from the batch journal, not from the source, so a change to the user-facing copy has to be a decision. |
 | toolbar-toggle › the built extension declares a clickable toolbar action — an action key, and no popup on it | Reads `.output/chrome-mv3-e2e/manifest.json` and asserts an `action` key exists carrying **no** `default_popup`. That is exactly the condition Chrome uses to decide whether `onClicked` fires at all, so this one cheap check catches the configuration regression that would silently kill the whole feature with nothing else failing. |
 
@@ -631,13 +638,20 @@ button, caption line for the strip); the no-video surface is the home feed via `
   not ours. Manual step: switch off, quit Chrome completely, reopen.
 - **AC T1.5 after a restart or a service-worker eviction** — nothing in Playwright can suspend
   and revive an MV3 worker on demand, so the re-projection at every worker start is not
-  drivable here. Covered by a unit test over `applyActionState` against a fake `ActionSurface`,
-  and by a manual step (leave the browser idle, reopen it, look at the icon).
+  drivable here, and the two halves of it are worth separating rather than merging into one
+  claim. What IS covered automatically is that the projection is **idempotent**: the unit test
+  over `applyActionState` against a fake `ActionSurface` ("can be re-applied any number of
+  times") shows that applying the same state again is no worse than applying it once. What is
+  **not** covered by anything automated is that the worker actually re-projects **at start** —
+  that is a single line at the end of `defineBackground`, and entry points are not loaded by the
+  unit runner at all. It rests on a **manual step** (leave the browser idle until the worker is
+  evicted, or quit and reopen it, then look at the icon), in the same family as `DW-84`.
 - **Badge legibility** — a pixel judgement, manual by nature.
 
 AC T1.7's *click origin* (a click made from a non-YouTube tab) is likewise part of `DW-84` — but
 its consequence is covered above rather than missing: every flip in this file is written with no
-tab involved at all, and the second tab in the AC T1.2 test is never focused, so a flip that only
+tab involved at all, and the AC T1.2 test keeps two YouTube tabs open — one of which is in the
+background at the moment of the flip — and asserts **both** are emptied, so a flip that only
 reaches the active YouTube tab fails here.
 
 Also covered elsewhere, on purpose: `toggleEnabled`'s serialization under two concurrent clicks,

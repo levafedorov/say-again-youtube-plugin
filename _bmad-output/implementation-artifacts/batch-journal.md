@@ -177,7 +177,33 @@ Track progress (`story/toolbar-toggle`, still open — not merged into the batch
   different things about a failed storage read, so the case could not be written at all. The
   code was already right; the decision is now written down (`6bacdca` on the batch branch).
 - `3b9b6cc` — e2e (`e2e-author`). 8 new specs, suite 225 → **233 passed, 0 failed, 0 flaky**.
-- review (`story-reviewer`) — running.
+- review (`story-reviewer`) — two real defects found and fixed **on the track**, three debts filed:
+  `d0228d0` a deck jump's landing watcher survived into the off state, so a switched-off
+  extension still seeked the video and paused it; `abf7fd1` the indicator's serialized
+  projection sat inside the entrypoint where no test could reach it, so the very race DD-31
+  was refined for was unproven; `5de5c5d` the slowest new spec had no room for a slow harness
+  teardown.
+- merged into the batch as `8527521`.
+
+On the batch branch, once for the whole batch (§13.2 duty 2):
+
+- `pnpm -r typecheck` — green in all three packages.
+- `pnpm -r test` — shared **40**, backend **279**, extension **834**. Zero failures.
+- `pnpm --filter @say-again/extension e2e:build` — first run **8 failed / 225 passed (16.3m)**,
+  every failure `Tearing down "context" exceeded the test timeout`, never an assertion. All
+  eight pass when re-run alone (50/50 with the new spec). Clean re-run with nothing else on the
+  machine: **233 passed, 0 failed (9.2m)**. The flake is pre-existing and is `DW-89` — the
+  review proved it reproduces with this batch's entrypoint files reverted to the base commit.
+- `e2e/live/` against real youtube.com — **4 passed, 0 failed, 0 inconclusive**. Note honestly
+  what that does and does not mean: the live suite exercises the sniffer, capture from the live
+  strip, and deck-jump landing through a real 75-second ad. **None of it touches the switch.**
+  Green here is evidence of *no regression*, not evidence the feature works; the feature's live
+  proof is Lev's manual walk.
+- Production build green — `.output/chrome-mv3`, 505 kB, extension id `gpedaoooaehggconcfjgfafhpldgegma`
+  (the main worktree's id, which is what dev auth is keyed to — §4.7).
+- Card-limit atomicity probe **not run**: this batch does not touch the limit-enforcement path
+  (`packages/backend/README.md`'s trigger list), and no backend file changed at all.
+- integration review (§13.9) — running.
 
 Done on the batch branch itself (§13.2 duty 3, not a track):
 

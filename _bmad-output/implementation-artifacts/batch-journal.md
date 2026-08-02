@@ -130,6 +130,17 @@ the install id only. The page asks **one** question about why, records the answe
 id, and thanks the person. It renders on a phone and it does not ask for an email address or
 anything else identifying.
 
+**AC A1.10 — every event says which environment it came from, and the server is what says
+it.** Each event carries `environment` (`dev` | `prod`), stamped **by the backend from its own
+configuration**, never by the client and never overridable by a request. *(Added 2026-08-02
+after Lev found that a free PostHog organisation is limited to one project, so dev and
+production must share it.)* This is part of the transport being correct rather than an
+addition to the item: without it, Lev's manual testing is permanently indistinguishable from
+real usage in the only dataset the batch exists to produce, and analytics events cannot be
+selectively deleted. The client must not be able to set or influence it — a stamp a caller can
+forge is not a separation. Splitting into two PostHog projects later must then require **no
+code change at all**: a different `POSTHOG_API_KEY` on the production service and nothing else.
+
 **AC A1.9 — the goodbye page is safe on its own.** It carries its own Content-Security-Policy,
 not the review relay's — the relay's header is written for a page that is framed *by YouTube*
 and would be wrong for a page a person lands on directly.

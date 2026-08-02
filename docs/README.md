@@ -24,7 +24,7 @@ artifacts cite them.
 | What is the business? | `brs.md` |
 | What must the MVP do for the user? | `mvp/urs.md` |
 | What must the system do? (FR/NFR/A/AC/CON registers) | `mvp/srs.md` |
-| How is it designed? (DD-01…31) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
+| How is it designed? (DD-01…32) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
 | What are the UX requirements + mockup map? (UX-DR) | `mvp/ux.md` |
 | What did we deliberately give up? (T-xx) | `mvp/considerations.md` |
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |

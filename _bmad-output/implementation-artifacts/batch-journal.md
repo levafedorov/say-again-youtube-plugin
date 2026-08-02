@@ -47,15 +47,21 @@ open, one click on the SayAgain toolbar icon removes every piece of SayAgain UI 
 them within one second. The video keeps playing, no page reloads, and the playback position
 does not move.
 
-**AC T1.3 — off stays off for pages opened afterwards.** While it is off, a newly opened
-YouTube watch page and a newly opened YouTube home page show no SayAgain UI at all, and the
-page's subtitles behave like plain YouTube — the extension's selectable-subtitle stylesheet is
-not present in the page.
+**AC T1.3 — off stays off for pages opened afterwards, and the page is YouTube's again.**
+While it is off, a newly opened YouTube watch page and a newly opened YouTube home page show
+no SayAgain UI at all. **YouTube's own captions are visible and behave normally, and no
+SayAgain stylesheet remains in the page** — not the selectable-subtitle one, and not the
+native-caption hide. (Widened after the architecture stage: the original wording named only
+the selectable-subtitle stylesheet, so the far worse failure — a surviving native-caption hide
+leaving the user with no subtitles at all while SayAgain is off — would have passed it.)
 
 **AC T1.4 — one click turns it back on, with no reload.** Clicking again restores the UI in
 every open YouTube tab within one second, each on the surface that page deserves (strip plus
-panel on a watch page, the deck tab on the home page). The cards-panel open/closed state, the
-signed-in account, the settings and the saved cards are exactly what they were.
+panel on a watch page, the deck tab on the home page) — and it is the surface the tab's
+**current** url deserves, even if the tab was navigated several times while it was off. The
+cards-panel open/closed state, the signed-in account, the settings and the saved cards are
+exactly what they were. *One second is measured on a tab that has finished loading; a tab
+still mid-load gets its UI when the page settles, under DD-20's existing readiness rule.*
 
 **AC T1.5 — the toolbar shows which state it is in.** Off: the icon carries a badge reading
 `OFF` and its tooltip says SayAgain is off. On: no badge, and the tooltip says it is on. The
@@ -98,16 +104,22 @@ The test author writes against this and never reads the implementation (§13.6).
 export const EXTENSION_ENABLED_DEFAULT = true
 
 // packages/extension/src/lib/storage/extension-enabled-repository.ts
-// The ONLY module that imports `wxt/storage` for this item (DD §4.5), key `local:extensionEnabled`.
+// The ONLY module that imports `wxt/storage` for this item (DD §4.5). Storage item
+// `local:extensionEnabled` — so the raw key a test or the e2e harness seeds is
+// `extensionEnabled`, a bare boolean with no `$` metadata (the item is unversioned).
 export function getEnabled(): Promise<boolean>
-export function setEnabled(enabled: boolean): Promise<void>
-/** Flips the flag under a serialized write and resolves to the NEW value. */
+/** Flips the flag under a serialized read-modify-write and resolves to the NEW value. */
 export function toggleEnabled(): Promise<boolean>
 /** Fires on every change, in every extension context. Returns an unsubscribe. */
 export function watch(cb: (enabled: boolean) => void): () => void
+// NOTE: there is deliberately no `setEnabled`. `toggleEnabled` is the only writer the
+// product has, and DD-28 rules that a member with no caller is dead code, not a spare.
+// A unit test arranges the `false` state by calling `toggleEnabled()` from the default;
+// the e2e harness seeds the raw storage key above.
 
 // packages/extension/src/lib/toolbar/action-state.ts
 export const ACTION_BADGE_OFF = 'OFF'
+export const ACTION_BADGE_OFF_COLOR: string
 export const ACTION_TITLE_ON: string
 export const ACTION_TITLE_OFF: string
 /** Narrow seam over `browser.action` so the state logic is unit-testable without Chrome. */
@@ -154,5 +166,6 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
-| Make the `MAIN`-world timedtext sniffer inert while SayAgain is off (it still patches `fetch`/`XHR` on youtube.com). | Outside the item's fence and invisible to the user: the sniffer only passes calls through and hands subtitle payloads to a listener that no longer exists while off. Doing it properly needs a synchronous answer at `document_start`, which storage cannot give — a design question of its own, not a line in this item. To be filed as a `DW-xx`. |
-| A greyed-out variant of the toolbar icon. | Cosmetic, and it depends on Lev's answer to the first question above. The badge already satisfies AC T1.5. |
+| `DW-83` — make the `MAIN`-world timedtext sniffer inert while SayAgain is off (it still patches `fetch`/`XHR` on youtube.com). | Outside the item's fence and invisible to the user: while off the sniffer only passes calls through and buffers subtitle payloads for a listener that is not there. Doing it properly needs a synchronous answer at `document_start`, which storage cannot give — a design question of its own, not a line in this item. |
+| `DW-84` — nothing automated proves that a *physical* toolbar click reaches `onClicked`. | Playwright cannot click browser chrome, and `chrome.action.onClicked.dispatch` is an internal binding rather than the extension API — a test built on it would one day stop matching the real click without failing. Covered instead by a manual step plus an assertion on the built manifest. |
+| `DW-85` — a greyed-out variant of the toolbar icon. | Cosmetic, and it depends on Lev's answer to the first question above. The badge and tooltip already satisfy AC T1.5. |

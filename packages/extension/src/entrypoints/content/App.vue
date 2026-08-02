@@ -992,7 +992,18 @@ async function openSameVideoReplica(card: StoredCard) {
   await nextTick()
   if (!replayFragment(card.timestamp_seconds, fragmentEndSec(card.phrase_text, card.timestamp_seconds))) {
     uiStore.flash("Couldn't replay — player not found.")
+    return
   }
+  // AC A2.3 — `deck_same_video`, counted HERE and not at the press, because this is the
+  // line at which the phrase actually started playing. It is still ONE call site for the
+  // whole same-video path: the immediate branch and the ad-deferred poll both arrive
+  // through this function, so nothing can drift. Counting the press instead would count
+  // three things that are not replays — a press that found no player (the person gets
+  // "Couldn't replay" and we would have recorded a replay), a jump behind an ad the poll
+  // eventually gives up on, and one the person navigates away from — and it would make
+  // this surface the only one of the six that counts intent, so `deck_same_video` could
+  // not be compared with `capture_popup`, `strip_line` or `review_card` beside it.
+  track('phrase_replayed', { surface: 'deck_same_video' })
 }
 
 // Story 10.2 (DD-21, AC-88): the same-video card was played during an ad. Poll until the
@@ -1022,11 +1033,8 @@ async function onCardsPlay(id: string) {
   const card = phrasesStore.cards.find((c) => c.id === id)
   if (!card) return
   if (adapter.getCurrentVideoInfo().videoId === card.video_id) {
-    // AC A2.3 — `deck_same_video`. Raised on the gesture, because unlike the cross-video
-    // branch below nothing tears this page down: the replay happens here, either now or
-    // (behind an ad) in a few seconds on the same document. One event per press either
-    // way, so the deferred path is covered without a second call site that could drift.
-    track('phrase_replayed', { surface: 'deck_same_video' })
+    // No `phrase_replayed` here — `openSameVideoReplica` raises `deck_same_video` at the
+    // moment the phrase actually starts playing, which both branches below arrive at.
     // Same video. If an ad is showing we must not seek the ad's <video> — defer the
     // replica open + fragment replay until the ad ends (DD-21, AC-88). Otherwise open now.
     if (adapter.isAdPlaying()) {

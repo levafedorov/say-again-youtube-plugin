@@ -12,10 +12,122 @@ to `decision-log.md`, a debt to `deferred-work.md`, a defect that shipped to
 Keep it current as work moves. This file is what survives a lost context — if it is stale, the
 batch's state exists nowhere.
 
+## Intake (§13.3)
+
+One source, one item: Lev's message of 2026-08-02. `prod-reports/` holds nothing new for this
+batch and the extension has no public complaint channel yet.
+
+> Today the plugin turns itself on as soon as it is installed and enabled on the extensions
+> page. Lev wants the user to be able to switch it off from the browser's extensions toolbar
+> instead of going back to `chrome://extensions`. Install → it starts working on YouTube by
+> itself (today's flow); later the user opens the toolbar, clicks the icon, and it stops;
+> clicks again and it comes back. If keeping "on by default" turns out to be impossible, the
+> non-negotiable part is the toolbar switch.
+
+Keeping "on by default" is possible — a stored flag defaulting to `true` needs no first click —
+so the item carries both halves.
+
 ## Items and acceptance
+
+Acceptance is the observable behaviour that decides *done*, written before distribution
+(§13.4). "The UI" below means every visible SayAgain surface: the subtitle strip, the
+control-bar pill, the cards panel and its edge tab, the capture popup, the player notices, the
+first-capture hint and the review sheet.
 
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
+| 1 | Toolbar on/off switch for SayAgain | AC T1.1 – T1.9 below | `story/toolbar-toggle` |
+
+**AC T1.1 — on by default.** After a fresh install and enabling the extension on
+`chrome://extensions`, opening a YouTube watch page shows the SayAgain UI exactly as it does
+today. No toolbar click is needed to get the current behaviour.
+
+**AC T1.2 — one click turns it off everywhere, with no reload.** With two or more YouTube tabs
+open, one click on the SayAgain toolbar icon removes every piece of SayAgain UI from all of
+them within one second. The video keeps playing, no page reloads, and the playback position
+does not move.
+
+**AC T1.3 — off stays off for pages opened afterwards.** While it is off, a newly opened
+YouTube watch page and a newly opened YouTube home page show no SayAgain UI at all, and the
+page's subtitles behave like plain YouTube — the extension's selectable-subtitle stylesheet is
+not present in the page.
+
+**AC T1.4 — one click turns it back on, with no reload.** Clicking again restores the UI in
+every open YouTube tab within one second, each on the surface that page deserves (strip plus
+panel on a watch page, the deck tab on the home page). The cards-panel open/closed state, the
+signed-in account, the settings and the saved cards are exactly what they were.
+
+**AC T1.5 — the toolbar shows which state it is in.** Off: the icon carries a badge reading
+`OFF` and its tooltip says SayAgain is off. On: no badge, and the tooltip says it is on. The
+indicator is correct immediately after the click, after a browser restart, and after the
+service worker has been suspended and revived.
+
+**AC T1.6 — the choice persists.** Off, then quit Chrome completely and reopen it: still off.
+On, then quit and reopen: still on. It is one state for the whole browser profile, not per tab
+and not per video.
+
+**AC T1.7 — the icon is never dead.** Clicking it from a non-YouTube tab still flips the
+state, and the open YouTube tabs react to that flip exactly as in T1.2 / T1.4.
+
+**AC T1.8 — turning it off destroys nothing.** No sign-out, no card deleted, no setting reset.
+Turning it back on shows the same account and the same cards.
+
+**AC T1.9 — nothing else changed.** With the extension on, the full unit suite and the full
+e2e suite pass, and the live-YouTube suite passes on the batch branch.
+
+### Scope fence — what item 1 is *not*
+
+- **No second control.** There is no on/off switch inside the in-page settings window; the
+  toolbar icon is the only place this is switched.
+- **No custom icon artwork.** The state indicator is the badge and the tooltip. A greyed-out
+  or alternative icon image is out (see the questions below).
+- **No per-site or per-tab scope.** One flag for the profile.
+- **The background service worker keeps working while off.** Card sync, the outbox flush and
+  translation retries continue — "off" means "no SayAgain on the YouTube page", not "the
+  extension is uninstalled". Stopping them would risk already-saved work.
+- **The `MAIN`-world timedtext sniffer is not in scope.** It runs at `document_start`, before
+  an asynchronous storage read can answer, so making it inert while off is its own piece of
+  work — invisible to the user either way (see the deferred list).
+
+### Public interface, fixed before distribution (§13.4)
+
+The test author writes against this and never reads the implementation (§13.6).
+
+```ts
+// packages/extension/src/lib/storage/extension-enabled.ts
+export const EXTENSION_ENABLED_DEFAULT = true
+
+// packages/extension/src/lib/storage/extension-enabled-repository.ts
+// The ONLY module that imports `wxt/storage` for this item (DD §4.5), key `local:extensionEnabled`.
+export function getEnabled(): Promise<boolean>
+export function setEnabled(enabled: boolean): Promise<void>
+/** Flips the flag under a serialized write and resolves to the NEW value. */
+export function toggleEnabled(): Promise<boolean>
+/** Fires on every change, in every extension context. Returns an unsubscribe. */
+export function watch(cb: (enabled: boolean) => void): () => void
+
+// packages/extension/src/lib/toolbar/action-state.ts
+export const ACTION_BADGE_OFF = 'OFF'
+export const ACTION_TITLE_ON: string
+export const ACTION_TITLE_OFF: string
+/** Narrow seam over `browser.action` so the state logic is unit-testable without Chrome. */
+export interface ActionSurface {
+  setBadgeText(details: { text: string }): Promise<void>
+  setBadgeBackgroundColor(details: { color: string }): Promise<void>
+  setTitle(details: { title: string }): Promise<void>
+}
+export function applyActionState(action: ActionSurface, enabled: boolean): Promise<void>
+
+// packages/extension/src/lib/toolbar/enabled-gate.ts
+import type { Surface } from '../youtube/surface-router'
+/** What the content script should have mounted: the page's surface, or nothing when off. */
+export function targetSurface(url: string, enabled: boolean): Surface | null
+```
+
+Manifest (`packages/extension/wxt.config.ts`): an `action` key with **no** `default_popup`, so
+`browser.action.onClicked` fires. No new permission — `action` needs none, and
+`tabs.query({ url: '*://*.youtube.com/*' })` already works under the existing host permission
+(the precedent is `broadcastSessionChanged` in `background.ts`).
 
 ## Out and back
 
@@ -23,6 +135,7 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `story/toolbar-toggle` | — | — | — |
 
 ## Questions for Lev (§13.7)
 
@@ -30,6 +143,10 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| How should the toolbar icon show that SayAgain is off — a grey `OFF` badge over the normal icon, or a greyed-out version of the icon itself? | The grey `OFF` badge plus a tooltip. It needs no new image assets, stays legible at every icon size, and Chrome renders it identically on all platforms. A greyed icon is the nicer look and can be added later without touching anything else. |
+| The tooltip wording (it is user-facing text, so it is yours). | On: `SayAgain is on — click to turn it off on YouTube`. Off: `SayAgain is off — click to turn it on`. |
+| Should turning it off also stop the background sync of already-saved cards? | No. Off means the page is clean; the sync keeps protecting work the user already did. Stopping it risks losing an unsent card. |
+| When it is turned off with the cards panel open, should the panel be open again when it is turned back on? | Yes — the panel's open/closed state is left untouched, so turning it back on restores exactly the view the user left. |
 
 ## Deferred (§13.8)
 
@@ -37,3 +154,5 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| Make the `MAIN`-world timedtext sniffer inert while SayAgain is off (it still patches `fetch`/`XHR` on youtube.com). | Outside the item's fence and invisible to the user: the sniffer only passes calls through and hands subtitle payloads to a listener that no longer exists while off. Doing it properly needs a synchronous answer at `document_start`, which storage cannot give — a design question of its own, not a line in this item. To be filed as a `DW-xx`. |
+| A greyed-out variant of the toolbar icon. | Cosmetic, and it depends on Lev's answer to the first question above. The badge already satisfies AC T1.5. |

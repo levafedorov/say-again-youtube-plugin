@@ -11,21 +11,35 @@
 // look healthy while measuring something else.
 //
 // WHERE THIS FILE STOPS. `phrase_saved` is raised HERE, in the store, precisely so that
-// this file can assert it — that was settled after this file was first written, on the
-// grounds it made: raised in a container it would have been provable by nothing, because
-// Vue single-file components are not unit-tested in this project (A-08). So the positive
-// half of AC A2.2 is asserted below, alongside the two halves that were already here:
+// this file can assert it — settled after this file was first written, on the grounds it
+// made: raised in a container it would have been provable by nothing, because Vue
+// single-file components are not unit-tested in this project (A-08). Four things are
+// asserted below, and the criterion needs all four:
 //
 //   1. Only a save counts. Every path that puts cards into memory without a person
-//      pressing Save — hydration, the first sign-in's whole-deck replacement, a
-//      deletion — must stay silent, and they are exercised here.
+//      pressing Save — hydration, the first sign-in's whole-deck replacement, a deletion,
+//      the one-off language back-fill — must stay silent.
 //   2. A save that did not happen must FAIL LOUDLY, and must count nothing.
+//   3. The count follows the WRITE, not the attempt: nothing while the write is in
+//      flight, one once it lands, and still one when only the cloud queue behind it fails
+//      — because the card is on disk, which is the whole of the criterion.
+//   4. The five properties are exactly the five named, and the two that describe a
+//      half-finished state — a translation still on its way, a selection dragged across
+//      the caption break — are the ones a happy-path reading gets wrong.
 //
-// `save_failed` and `delete_failed` are still raised one layer above, in the watch and
-// dashboard containers, and are still provable nowhere: they are error codes rather than
-// the funnel, and moving them down would make the stores answer for what a container
-// chose to show the person. What this file asserts about them is the reverse — that the
-// store never manufactures a reliability event of its own.
+// The criterion's other two clauses — "not again when the card later syncs to the cloud"
+// and "not once per card during the bulk upload at first sign-in" — cannot be shown from
+// here, because neither path touches this store. They are proven at the seams that own
+// them, in `lib/sync/cloud-paths-analytics.test.ts`.
+//
+// `save_failed` and `delete_failed` stay one layer above, in the watch and dashboard
+// containers. That is the right place and not a gap being tolerated: the container is
+// what decides whether a failure is shown to the person, and it must tell a broken write
+// apart from the free limit, which has its own banner and is the product working. What
+// this store owes that decision IS provable, and is proven below — the two refusals leave
+// by different doors (`CardLimitReachedError` against a plain failure), so the container
+// has something to tell them apart BY. What this file asserts about the codes themselves
+// is the reverse: that the store never manufactures a reliability event of its own.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { EVENT_PROPS } from '@say-again/shared'
 import type { StoredCard, TranslationSnapshot } from '../lib/storage/card'
@@ -49,6 +63,7 @@ vi.mock('../lib/storage/outbox-repository', () => ({
 vi.mock('../lib/analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
 
 import * as repo from '../lib/storage/cards-repository'
+import * as outbox from '../lib/storage/outbox-repository'
 import { track, trackError } from '../lib/analytics/track'
 import { usePhrasesStore, FREE_CARD_LIMIT, CardLimitReachedError } from './phrases'
 import { setActivePinia, createPinia } from 'pinia'
@@ -62,6 +77,9 @@ const info: VideoInfo = {
 }
 const pendingSnapshot: TranslationSnapshot = { translation: null, status: 'pending', lang: null }
 const doneSnapshot: TranslationSnapshot = { translation: 'привет', status: 'done', lang: 'ru' }
+/** Saved before the translation came back, but with a native language already chosen —
+ *  the ordinary shape whenever the translation service is slow or offline (AC-59, FR15). */
+const inFlightSnapshot: TranslationSnapshot = { translation: null, status: 'pending', lang: 'ru' }
 
 function makeCard(id: string, overrides: Partial<StoredCard> = {}): StoredCard {
   return {
@@ -207,6 +225,72 @@ describe('phrase_saved — once per card that reaches storage (AC A2.2)', () => 
 
     const props = raised('phrase_saved')[0]!
     expect(Object.keys(props).sort()).toEqual([...EVENT_PROPS.phrase_saved].sort())
+  })
+
+  it('counts the save only once the write has actually LANDED, not while it is in flight', async () => {
+    // "Once per card that ACTUALLY REACHES STORAGE" is an ordering claim, and a test that
+    // only checks the two finished outcomes cannot see it broken. An implementation that
+    // counted alongside the write instead of after it — `void repo.add(…)` then `track(…)`
+    // — passes every other test in this file, and then counts every save that a full disk
+    // is about to reject. This is the test that pins the order.
+    let landTheWrite: () => void = () => {}
+    vi.mocked(repo.add).mockReturnValue(
+      new Promise<void>((resolve) => {
+        landTheWrite = resolve
+      }),
+    )
+
+    const store = usePhrasesStore()
+    const pending = store.save(phrase, info, pendingSnapshot)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(raised('phrase_saved')).toHaveLength(0)
+
+    landTheWrite()
+    await pending
+    expect(raised('phrase_saved')).toHaveLength(1)
+  })
+
+  it('still counts the save when only the CLOUD queue fails — the card is on disk', async () => {
+    // The card reached storage, which is the whole of the criterion. What failed is the
+    // queue that will carry it to the cloud later, and that queue fails precisely when a
+    // person is offline. Losing the count here would quietly under-report every save made
+    // on a train, and the shortfall would look like people saving less rather than like a
+    // broken counter. NFR7 says the same thing from the other side: cloud sync is
+    // fire-and-forget and must not block the confirmation, so the save must not fail either.
+    vi.mocked(outbox.enqueue).mockRejectedValueOnce(new Error('storage full'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const store = await hydrateWith(0)
+
+    await expect(store.save(phrase, info, pendingSnapshot)).resolves.not.toThrow()
+    warn.mockRestore()
+
+    expect(repo.add).toHaveBeenCalledOnce()
+    expect(raised('phrase_saved')).toHaveLength(1)
+  })
+
+  it('counts the words of a selection that spans two caption lines', async () => {
+    // Dragging across the caption break is the ordinary way people select a whole
+    // sentence here, and what arrives carries a newline and uneven spacing. A count that
+    // splits on a single space reads this as four words, and then the one distribution
+    // that says whether people save words or sentences is wrong for the commonest case.
+    const store = await hydrateWith(0)
+    await store.save({ ...phrase, text: '  the sound\nof   the eighties  ' }, info, pendingSnapshot)
+
+    expect(raised('phrase_saved')[0]!.word_count).toBe(5)
+  })
+
+  it('a card saved while its translation is still on the way says which language it waits for', async () => {
+    // The everyday shape when the translation service is slow or the person is offline
+    // (FR15): the card is saved at once with a language but no translation yet. If the
+    // language were dropped along with the missing translation, "which languages do people
+    // learn into" would count only the people whose network was fast.
+    const store = await hydrateWith(0)
+    await store.save(phrase, info, inFlightSnapshot)
+
+    const props = raised('phrase_saved')[0]!
+    expect(props.had_translation).toBe(false)
+    expect(props.translation_lang).toBe('ru')
   })
 
   it('adopting a language onto old cards is not a save', async () => {

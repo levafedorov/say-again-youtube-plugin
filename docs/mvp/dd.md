@@ -496,7 +496,36 @@ It needs **its own CSP, and the relay's is wrong for it in both directions**: th
 
 **What stops it being a spam endpoint.** Both new write routes are unauthenticated by design — they carry no account data, and requiring a token would attach an identity to the one thing built not to have one — so the guards are the ones that do not need identity: the shared 16 KB body cap; `ANALYTICS_MAX_BATCH` on the events array; the closed event-name union and the allowlist, so an unknown name or property is dropped rather than stored; the existing per-IP fixed-window limiter (`createRateLimiter`, one bucket per route); and the `INSTALL_ID_RE` check, which makes an id cheap to forge but not cheap to forge *plausibly at volume*. What none of that prevents is a determined party injecting noise into our own analytics project. That costs nothing user-facing and nothing in money **provided** the PostHog project carries a billing cap — which is Lev's to set and is recorded as a question rather than assumed.
 
-**Configuration, and what happens when it is absent.** Two backend variables, `POSTHOG_API_KEY` and `POSTHOG_HOST`, and **nothing on the extension side** — the extension already knows `BACKEND_URL` and needs nothing else, which is a direct dividend of the proxy shape. Neither is added to `REQUIRED_VARS`: they follow the `GOOGLE_APPLICATION_CREDENTIALS` precedent of a variable the startup check deliberately does not validate (§5.5), because an unconfigured deploy must boot normally. **Unconfigured means the route still exists and still answers `204`** — it validates and scrubs the body as usual and forwards nothing. The client must not be able to tell, must not retry into a hole, and must not carry a branch for a state only the server can know; `204` is also the answer when PostHog itself rejects or times out, because a wedged client queue is a worse outcome than a lost analytics window. The honest name for the transport is therefore **at-most-once**.
+**Which environment an event came from is stated by the server, and it defaults to `dev`.**
+*(Added 2026-08-02, after the acceptance criteria gained AC A1.10 and AC-109; the paragraph
+below on configuration predates it.)* A free PostHog organisation is limited to **one project**,
+so development and production necessarily share one dataset, and analytics events cannot be
+selectively deleted afterwards — an evening of manual testing would sit inside the retention
+and funnel numbers permanently. Every forwarded event therefore carries `environment`, and a
+third backend variable, **`POSTHOG_ENVIRONMENT`**, supplies it.
+
+Three properties, each of which is the decision rather than a detail:
+
+- **The server stamps it, and the request body cannot.** `environment` is applied in the
+  forwarder, after the allowlist, and an `environment` arriving in the body is **dropped like
+  any other unlisted property**. A label the caller can set is not a separation: a development
+  build pointed at the production backend, or a switch nobody flipped, would each defeat it
+  silently. Only the process that knows where it is running may say so.
+- **Unset means `dev`, not `prod`.** The two failure modes are not symmetric. Production
+  mislabelled as `dev` is a **loud** failure — the production dashboards read zero and somebody
+  notices within a day, and the events are still there to relabel. Development mislabelled as
+  `prod` is a **silent** one: the noise is indistinguishable from real usage forever. Defaults
+  belong on the side where a mistake announces itself.
+- **Splitting into two PostHog projects later costs no code.** It is a different
+  `POSTHOG_API_KEY` on the production service and nothing else — which is what makes shipping
+  on one project a real decision rather than a corner cut.
+
+It is deliberately its own variable and not a general `APP_ENV`. This codebase has no notion of
+an application environment today (`env.ts` has neither `NODE_ENV` nor `APP_ENV`), and inventing
+one here would make every future reader ask what else it governs. `POSTHOG_ENVIRONMENT` governs
+exactly one field of one payload, and its name says so.
+
+**Configuration, and what happens when it is absent.** Two backend variables, `POSTHOG_API_KEY` and `POSTHOG_HOST` — three with `POSTHOG_ENVIRONMENT` above — and **nothing on the extension side** — the extension already knows `BACKEND_URL` and needs nothing else, which is a direct dividend of the proxy shape. Neither is added to `REQUIRED_VARS`: they follow the `GOOGLE_APPLICATION_CREDENTIALS` precedent of a variable the startup check deliberately does not validate (§5.5), because an unconfigured deploy must boot normally. **Unconfigured means the route still exists and still answers `204`** — it validates and scrubs the body as usual and forwards nothing. The client must not be able to tell, must not retry into a hole, and must not carry a branch for a state only the server can know; `204` is also the answer when PostHog itself rejects or times out, because a wedged client queue is a worse outcome than a lost analytics window. The honest name for the transport is therefore **at-most-once**.
 
 The one place this collides with a stated guarantee is worth being blunt about. "With no key configured the extension attempts **no network call**" cannot survive the proxy shape and also keep reason 2 above — the client would need a compiled-in switch, and then turning analytics on would be a store release again. What the shape does keep, and what the guarantee is actually for, is this: with no key configured **nothing reaches PostHog, no third party is contacted, and nothing user-visible changes** — the client talks only to the origin it already talks to for translation and sync.
 
@@ -748,7 +777,8 @@ All secrets and environment-specific values are injected as environment variable
 | `STRIPE_WEBHOOK_SECRET` | Verifies `POST /webhooks/stripe` signatures (§5.3). |
 | `STRIPE_PORTAL_RETURN_URL` | Where Stripe returns the user after the Customer Portal (DD-06, `POST /billing/portal`). |
 | `POSTHOG_API_KEY` | PostHog project API key for the analytics forwarder (DD-32). **Optional, not validated at startup**, following `GOOGLE_APPLICATION_CREDENTIALS`: absent means analytics is unconfigured, `POST /a/e` still answers `204`, and nothing is forwarded. It lives here and never in the extension bundle — that is the whole reason the events take a hop through us. |
-| `POSTHOG_HOST` | PostHog ingestion origin, e.g. `https://eu.i.posthog.com` (DD-32). Optional with the same meaning; the region is not a default we may pick for the user, because the privacy policy has to name where the data goes. |
+| `POSTHOG_HOST` | PostHog ingestion origin, e.g. `https://eu.i.posthog.com` (DD-32). Optional with the same meaning; the region is not a default we may pick for the user, because the privacy policy has to name where the data goes. **Settled 2026-08-02: the project is in the EU**, so the policy says the events are processed within the European Union and never transferred out of it. |
+| `POSTHOG_ENVIRONMENT` | `dev` or `prod` — stamped onto every forwarded event (DD-32, AC-109). Optional; **absent means `dev`**, because a production service mislabelled as development fails loudly (its dashboards read zero) while the reverse fails silently and permanently. Never read from the request body: a label the client can set is not a separation. |
 | `PORT` / `NODE_ENV` | Standard host / runtime config. |
 
 Google OAuth credentials (client id / secret) are **not** backend env vars — they live in **Supabase Auth's** provider config (DD-05). Supabase's redirect allowlist must include the extension's web-auth redirect URL (`https://<extension-id>.chromiumapp.org/`). Email confirmation and password reset use OTP **codes**, not redirect links (DD-05), so they need no auth-page URL in the allowlist — but the Supabase email templates for "Confirm signup" and "Reset password" must be switched to emit the code (`{{ .Token }}`).

@@ -204,7 +204,30 @@ On the batch branch, once for the whole batch (§13.2 duty 2):
   (the main worktree's id, which is what dev auth is keyed to — §4.7).
 - Card-limit atomicity probe **not run**: this batch does not touch the limit-enforcement path
   (`packages/backend/README.md`'s trigger list), and no backend file changed at all.
-- integration review (§13.9) — running.
+- integration review (§13.9) — **found a real defect the track review could not see**: the
+  landing fix was cancelling on the wrong object. Sent home, fixed, re-merged (`1aca0bb`). It
+  also fixed three documentation claims itself (`42f6872`): DD-21 still said the subtitle
+  stylesheet is injected once at content-script start, which this batch made false; the
+  journal's deferred table promised seven items and listed six, so `DW-86` — the one debt that
+  reads as a total failure rather than a nuisance — would not have reached Lev at all.
+
+### Second pass, after the returned fix
+
+- `pnpm -r typecheck` — green in all three packages.
+- `pnpm -r test` — shared **40**, backend **279**, extension **839** (63 files). Zero failures.
+- `pnpm --filter @say-again/extension e2e:build` on the track, watched: **233 passed, 0 failed**,
+  no `DW-89` teardown flake on that run. Re-run on the batch branch after the merge.
+- `e2e/live/` re-run — **mandatory this time**, because the fix changed landing ownership,
+  which is exactly the path the live suite's deck-jump check exercises. Three consecutive runs:
+  **0 failures in all three**; the deck-jump landing and the abandoned-jump check passed every
+  time. The two playback-dependent checks went `INCONCLUSIVE` ("playback never started" —
+  YouTube would not start the video inside the harness's window) — twice each in runs 2 and 3,
+  once in run 1. **That is not evidence against the fix, and here is why rather than a shrug:**
+  in run 1 the *second* check passed outright — the strip drew from a real timedtext body and a
+  drag on it opened the capture popup — which exercises the same mounting, sniffer and strip
+  path the inconclusive check does. So mounting and the strip are proven working after the fix;
+  what failed to happen is YouTube starting playback, which the harness correctly refuses to
+  call either way (`e2e/live/README.md`).
 
 Done on the batch branch itself (§13.2 duty 3, not a track):
 

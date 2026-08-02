@@ -50,13 +50,20 @@ function byteLength(text: string): number {
  * Answers whether a batch the backend has responded to should be REMOVED from the
  * queue.
  *
- * The rule is "drop what the server has seen, keep what it has not":
+ * No acceptance criterion states this rule, so it is written down here rather than left
+ * resting on care. It is "drop what the server has JUDGED, keep what it has not":
  *   * 2xx — taken. Drop. (`/a/e` answers 204 whether or not it is configured, so the
  *     client cannot tell and does not retry into a hole.)
- *   * 429 — throttled, not judged. Keep; the flush alarm retries.
- *   * other 4xx — a verdict on these exact bytes. Retrying them can only fail again,
- *     and a wedged queue is a worse outcome than a lost analytics window.
- *   * 5xx — our own side is unwell. Keep; this is the outage the queue exists for.
+ *   * **429 — throttled, not judged. KEEP.** It is the one temporary 4xx, and it is
+ *     temporary because we produce it ourselves: the per-IP fixed-window limiter in
+ *     front of `/a/e` (`ANALYTICS_RATE_LIMIT`, 60/min) rejects the request without ever
+ *     looking at the body, so the identical bytes are accepted a minute later. The
+ *     remainder keeps the flush alarm armed, so the retry costs nothing extra.
+ *   * other 4xx — a verdict on these exact bytes (a malformed body, a batch over the
+ *     shared 16 KB cap, a route an older backend does not have). Retrying can only fail
+ *     again, and a wedged queue is a worse outcome than a lost analytics window.
+ *   * 5xx — our own side is unwell and the body was never judged. Keep; this is the
+ *     outage the durable queue exists for.
  */
 export function shouldDropBatch(status: number): boolean {
   if (status >= 200 && status < 300) return true

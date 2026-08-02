@@ -9,6 +9,7 @@
 // floating promise that cannot reject into the caller (AC A1.7): a full queue, a dead
 // backend, a rejected payload and an absent key are all silent, and a save still saves.
 import {
+  isAnalyticsEventName,
   scrubProps,
   type AnalyticsErrorCode,
   type AnalyticsEvent,
@@ -38,7 +39,10 @@ export function setAnalyticsSurface(surface: AnalyticsSurface): void {
   declaredSurface = surface
 }
 
-/** Test/teardown hook: forget the declared surface. Not used in production code. */
+/** Test/teardown hook: forget the declared surface, returning this context to the
+ *  worker-like state where no session may be opened. Nothing in production calls it —
+ *  a real context declares once at mount and then ends. Not in any acceptance criterion
+ *  and not in the fixed interface; it exists so a test can reach the undeclared state. */
 export function resetAnalyticsSurface(): void {
   declaredSurface = null
 }
@@ -51,9 +55,21 @@ export function resetAnalyticsSurface(): void {
  * key is not on THIS event's allowlist, or whose value is outside the enum declared for
  * it, is DROPPED before the event leaves the calling context. Enforcement lives here,
  * not in the discipline of whoever adds the next event.
+ *
+ * The NAME is checked the same way, and at runtime, because `AnalyticsEventName` is a
+ * TypeScript union and TypeScript is not present when this runs. A typo in a future call
+ * site, or anything arriving from an untyped path, would otherwise be queued, sent, and
+ * dropped by the backend — silently correct on privacy (the scrub returns `{}` for a
+ * name with no row) and silently wrong on capacity: the queue is bounded at 200 and
+ * drops the OLDEST, so every junk event evicts a real one. That is precisely the failure
+ * the bound was chosen to make survivable, so the seam must not manufacture it.
+ * An unknown name returns silently — `track` never throws, for any reason.
  */
 export function track(name: AnalyticsEventName, props?: Record<string, unknown>): void {
   try {
+    // Before the scrub and before the session read: an event that does not exist is not
+    // a person doing something, so it must not stamp activity or open a session either.
+    if (!isAnalyticsEventName(name)) return
     void raise(name, props ?? {}).catch(() => {
       // Analytics can never break the product (AC A1.7). A storage failure here is a
       // lost event and nothing else — deliberately not even a console line, because
@@ -69,12 +85,28 @@ export function track(name: AnalyticsEventName, props?: Record<string, unknown>)
 /**
  * `error_occurred` with a per-code bound (DD-32 risk list).
  *
- * A YouTube layout change can make one code fire on every navigation for every user —
- * a self-inflicted flood arriving exactly when the backend is already stressed, and a
- * queue that then evicts every OTHER event to hold it. The bound is per context
- * lifetime and per code: the first few occurrences carry all the information (the code
- * is the whole payload — there is no message to differentiate the tenth from the
- * first), and rate is still visible in the count of contexts that reported it at all.
+ * NOT in any acceptance criterion and not in the batch's fixed interface — it is an
+ * implementation answer to a risk DD-32 names, so the number and the reset rule below
+ * are stated here rather than assumed, and both are open to being overruled.
+ *
+ * **What it bounds.** A YouTube layout change can make one code fire on every
+ * navigation for every user — a self-inflicted flood arriving exactly when the backend
+ * is already stressed, filling a 200-slot queue that drops the oldest and so evicting
+ * every OTHER event to hold copies of one. Three per code carries all the information
+ * there is: the code IS the whole payload, so the tenth occurrence is byte-identical to
+ * the first, and how widespread a failure is remains visible in the number of contexts
+ * that reported it at all.
+ *
+ * **When the budget resets: whenever this MODULE is newly evaluated, and never
+ * otherwise.** That is one lifetime per JavaScript context, which differs sharply by
+ * context and is the known limitation:
+ *   * the background worker — MV3 evicts it within seconds of going idle, so the budget
+ *     resets often and a recurring worker-side failure keeps being counted;
+ *   * a content script — one lifetime per document. A tab left open for hours stops
+ *     counting a recurring failure after its third occurrence, and the data cannot tell
+ *     that apart from "the failure stopped". Counting rate rather than occurrence would
+ *     need a stored window, which is a storage write per error on a path that is already
+ *     failing; the trade is recorded rather than made silently.
  */
 export const ERROR_EVENTS_PER_CODE = 3
 
@@ -87,7 +119,8 @@ export function trackError(code: AnalyticsErrorCode): void {
   track('error_occurred', { code })
 }
 
-/** Test hook: forget the per-code counters. Not used in production code. */
+/** Test hook: forget the per-code counters, i.e. simulate a fresh context. Nothing in
+ *  production calls it — the reset that matters is the module being evaluated again. */
 export function resetErrorBudget(): void {
   errorCounts.clear()
 }

@@ -38,6 +38,26 @@ function enqueueWrite<T>(op: () => Promise<T>): Promise<T> {
   return run
 }
 
+/**
+ * The ONE read of the stored value, and the one place its shape is trusted.
+ *
+ * `defineItem`'s `fallback` covers absent and `null`; it does NOT cover a value of the
+ * wrong TYPE, and this item is unusually exposed to one. It is unversioned, so its raw
+ * key on disk is a bare array with no `$` metadata companion — which is exactly what the
+ * e2e harness seeds by hand and what anyone debugging from `chrome://extensions` edits
+ * by hand. A string there is not hypothetical: our own test rig can produce it.
+ *
+ * Without this guard the damage is not the obvious one. Spreading a STRING in JavaScript
+ * yields its letters, so `'abc'` becomes `['a','b','c']` and the next real event is
+ * appended after them — three junk entries that travel to `POST /a/e`, fail the shared
+ * Zod schema, take a 400, and are correctly treated by the drain as a permanent verdict.
+ * The real event is discarded WITH the garbage. A value that is not an array is
+ * therefore read as an empty queue, and the next write replaces it with a real one.
+ */
+function readQueue(value: unknown): AnalyticsEvent[] {
+  return Array.isArray(value) ? (value as AnalyticsEvent[]) : []
+}
+
 /** Pure overflow reducer — exported so the drop-the-oldest rule is testable. */
 export function withinBound(events: AnalyticsEvent[]): AnalyticsEvent[] {
   if (events.length <= ANALYTICS_QUEUE_MAX) return events
@@ -56,24 +76,31 @@ export function withoutExpired(events: AnalyticsEvent[], now: number): Analytics
 
 export function append(event: AnalyticsEvent): Promise<void> {
   return enqueueWrite(async () => {
-    const events = await queueItem.getValue()
+    const events = readQueue(await queueItem.getValue())
     await queueItem.setValue(withinBound([...events, event]))
   })
 }
 
 export async function getAll(): Promise<AnalyticsEvent[]> {
   await writeChain.catch(() => {})
-  return queueItem.getValue()
+  return readQueue(await queueItem.getValue())
 }
 
 /**
- * One serialised operation that discards expired events (writing the pruned queue
- * back) and returns the OLDEST `limit` of what remains, without removing them: nothing
- * is dropped until the drain knows the backend actually took it.
+ * A PEEK, not a take, despite the name — the events it returns are still in the queue
+ * when it resolves, and only `dropSent` removes them. That is required rather than
+ * incidental: AC A1.6 says a raised event must survive, so nothing may leave the queue
+ * until the backend has actually taken it. A drain that dies mid-request loses nothing.
+ *
+ * The one thing it DOES write is the pruning: events older than `ANALYTICS_MAX_AGE_MS`
+ * are discarded here (at drain time, not at enqueue), and the pruned queue is written
+ * back before the batch is cut from it.
+ *
+ * @returns the OLDEST `limit` events that survived pruning.
  */
 export function takeBatch(opts: { now: number; limit: number }): Promise<AnalyticsEvent[]> {
   return enqueueWrite(async () => {
-    const events = await queueItem.getValue()
+    const events = readQueue(await queueItem.getValue())
     const live = withoutExpired(events, opts.now)
     if (live.length !== events.length) await queueItem.setValue(live)
     return live.slice(0, Math.max(0, opts.limit))
@@ -81,8 +108,14 @@ export function takeBatch(opts: { now: number; limit: number }): Promise<Analyti
 }
 
 /**
- * Removes the `count` oldest events after a drain the backend accepted, and answers
- * how many are left (which is what arms or clears the flush alarm).
+ * Removes the `count` oldest events after a drain the backend accepted.
+ *
+ * @param count how many events to REMOVE — the size of the batch that was accepted.
+ * @returns how many events are LEFT afterwards. **Not** how many were removed, which
+ * the name reads like. The distinction is load-bearing rather than pedantic: this value
+ * becomes `DrainResult.remaining`, and `remaining > 0` is what arms the one-minute flush
+ * alarm. Read backwards, an emptied queue would re-arm the alarm forever and a queue
+ * with work left in it would never be retried at all.
  *
  * Removing by POSITION rather than by identity is deliberate and its one residual is
  * named: a queued event has no id — it is exactly the wire shape — so an overflow drop
@@ -94,7 +127,7 @@ export function takeBatch(opts: { now: number; limit: number }): Promise<Analyti
  */
 export function dropSent(count: number): Promise<number> {
   return enqueueWrite(async () => {
-    const events = await queueItem.getValue()
+    const events = readQueue(await queueItem.getValue())
     const remaining = events.slice(Math.min(Math.max(0, count), events.length))
     await queueItem.setValue(remaining)
     return remaining.length
@@ -105,7 +138,7 @@ export function dropSent(count: number): Promise<number> {
  *  flush alarm should stay armed, so it must not write and must not fire a watch. */
 export async function size(): Promise<number> {
   await writeChain.catch(() => {})
-  return (await queueItem.getValue()).length
+  return readQueue(await queueItem.getValue()).length
 }
 
 export function clear(): Promise<void> {

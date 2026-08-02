@@ -247,6 +247,16 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
   test('a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC T1.3)', async ({
     context,
   }) => {
+    // The slowest test in this file by construction: it has to wait past DD-20's 5 s
+    // hard-timeout backstop before "nothing appeared" means anything, so six of the
+    // default thirty seconds are gone before the first assertion. What is left is shared
+    // with the browser-context teardown, which this harness is already slow enough at to
+    // time out tests of its own — intermittently, in deck-replay, player-banner and
+    // review-player, on the batch base just as much as here. The wait is load-bearing and
+    // must not be shortened, so the ceiling is raised instead. Assertion timeouts are
+    // untouched, so a real hang still fails this test.
+    test.setTimeout(60_000)
+
     await seedExtensionEnabled(context, false)
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     await seedCards(context, makeCards(3))

@@ -67,10 +67,14 @@ export function resetAnalyticsWriter(): void {
  * Declares which surface this context is. Called once by each content-script container
  * at mount.
  *
- * ONLY a context that has declared a surface may start a session. The worker has none,
- * which is what structurally prevents a background sync failure — a machine syncing
- * while nobody is at the keyboard — from opening a "session" and inflating the one
- * number this whole feature exists to measure honestly.
+ * ONLY a context that has declared a surface may start a session — and since the single
+ * writer landed, that rule lives in the SHAPE OF THE MESSAGE rather than in this variable
+ * alone: what a container declares here is simply what every message from this context
+ * then carries, and the worker opens a session only for a message that carries one. So
+ * the worker is structurally unable to start a session, having no surface to put in a
+ * message it never sends — which is what stops a background sync failure, a machine
+ * syncing while nobody is at the keyboard, from inflating the one number this feature
+ * exists to measure honestly.
  */
 export function setAnalyticsSurface(surface: AnalyticsSurface): void {
   declaredSurface = surface

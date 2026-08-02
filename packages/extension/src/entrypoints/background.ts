@@ -34,7 +34,7 @@ import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
 import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
-import { drainAnalytics } from '../lib/analytics/drain'
+import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { trackError } from '../lib/analytics/track'
 import { createActionProjection } from '../lib/toolbar/action-projection'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
@@ -90,27 +90,30 @@ async function clearAnalyticsAlarm() {
 
 // The ONE place the extension sends analytics and the ONE place the install id is read
 // (DD-32). Everything inside is best-effort and silent: analytics can never break the
-// product (AC A1.7), so this swallows every failure, including its own alarm bookkeeping.
-async function flushAnalytics(): Promise<void> {
-  try {
-    const { remaining } = await drainAnalytics({
-      fetch: globalThis.fetch.bind(globalThis),
-      baseUrl: BACKEND_URL,
-      getInstallId,
-      takeBatch: (opts) => analyticsQueueRepo.takeBatch(opts),
-      dropSent: (count) => analyticsQueueRepo.dropSent(count),
-      getQueueSize: () => analyticsQueueRepo.size(),
-    })
-    if (remaining > 0) {
-      await ensureAnalyticsAlarm()
-    } else {
-      await clearAnalyticsAlarm()
-    }
-  } catch {
-    // Deliberately not even a console line: a drain runs on every wake, so a persistent
-    // failure would print on every save the user makes.
-  }
-}
+// product (AC A1.7), so it swallows every failure, including its own alarm bookkeeping.
+//
+// SINGLE-FLIGHT, the same as `runSync`'s `syncInFlight` below and for the same reason.
+// Three triggers call this — worker start, the end of every sync pass, and the flush
+// alarm — and two of them overlap precisely on RECOVERY: a save wakes the worker at the
+// moment the retry alarm fires. Because `takeBatch` is a peek (nothing leaves the queue
+// until the backend has taken it, AC A1.6), two overlapping drains would read the SAME
+// head of the queue and both send it, and PostHog would not de-duplicate them. Measured
+// in the harness on 2026-08-02: two events, four forwarded.
+//
+// The guard itself lives in `lib/analytics/drain.ts`, behind the same injected seam the
+// drain takes, so the overlap it exists for is reachable by a unit test. Inside this
+// entrypoint nothing could test it — the same reason `projectActionState`'s chain lives
+// in `lib/toolbar/action-projection.ts`.
+const flushAnalytics = createAnalyticsFlusher({
+  fetch: globalThis.fetch.bind(globalThis),
+  baseUrl: BACKEND_URL,
+  getInstallId,
+  takeBatch: (opts) => analyticsQueueRepo.takeBatch(opts),
+  dropSent: (count) => analyticsQueueRepo.dropSent(count),
+  getQueueSize: () => analyticsQueueRepo.size(),
+  armRetry: ensureAnalyticsAlarm,
+  clearRetry: clearAnalyticsAlarm,
+})
 
 const apiDeps = {
   fetch: globalThis.fetch.bind(globalThis),

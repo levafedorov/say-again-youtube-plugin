@@ -122,3 +122,73 @@ export async function drainAnalytics(deps: DrainDeps): Promise<DrainResult> {
     return { sent: 0, remaining: 0 }
   }
 }
+
+export interface FlushDeps extends DrainDeps {
+  /** Arm the one-minute retry alarm — a drain left a remainder. */
+  armRetry(): Promise<void>
+  /** Disarm it — the queue is empty, so the alarm would be a poll, not a retry. */
+  clearRetry(): Promise<void>
+}
+
+/**
+ * The worker's flush: one drain plus its alarm bookkeeping, behind a SINGLE-FLIGHT
+ * guard — the same shape as `runSync`'s `syncInFlight`, and for the same reason.
+ *
+ * **The defect this exists to close** (measured in the e2e harness, 2026-08-02: two
+ * seeded events, an ingest endpoint recovering from a 503, and four events forwarded).
+ * `takeBatch` is deliberately a PEEK — events stay in the queue until `dropSent` — which
+ * is what AC A1.6 requires, because nothing may leave the queue before the backend has
+ * taken it. The cost of that choice is that two overlapping drains read the SAME head of
+ * the queue and neither can see the other, so both send it, both are answered 204, and
+ * both are forwarded. The provider mints a fresh `uuid` per forward, so PostHog does not
+ * de-duplicate them: it is a genuine double count.
+ *
+ * It is worse than an even sprinkling of duplicates, because the two triggers overlap
+ * precisely on RECOVERY — a save wakes the worker at the same moment the retry alarm
+ * fires — so the periods when the product was least healthy are the ones whose numbers
+ * are most inflated. DD-32 and SRS §4.19 both call this transport "deliberately
+ * at-most-once", and at-most-once was the one thing it was not.
+ *
+ * **A second caller returns immediately rather than awaiting the drain in flight.**
+ * `runSync` remembers a request that arrived during a pass and runs once more afterwards
+ * (a trailing coalesce), and that is right THERE: an outbox op that waits is the user's
+ * own card not reaching the cloud. Here it would be wrong twice. Nothing is lost by
+ * dropping the request — the events stay queued, and whatever the in-flight drain leaves
+ * behind arms the alarm on its own way out, including anything appended while it ran,
+ * because `dropSent` re-reads the queue when it computes the remainder. And a trailing
+ * re-run would fire a second request immediately after the first, which is the shape
+ * this guard exists to prevent.
+ *
+ * A suppressed call touches NOTHING — it does not arm and does not clear — so it can
+ * neither disarm an alarm the in-flight drain is about to need nor leave one armed after
+ * the queue empties. Both decisions belong to the drain that actually ran.
+ *
+ * The guard is per module instance, i.e. per worker lifetime. A `fetch` that never
+ * settles would hold it for as long as that worker lives; MV3 evicts an idle worker
+ * within seconds, so the wedge cannot outlive the request that caused it.
+ */
+export function createAnalyticsFlusher(deps: FlushDeps): () => Promise<void> {
+  let inFlight = false
+
+  return async function flush(): Promise<void> {
+    if (inFlight) return
+    inFlight = true
+    try {
+      const { remaining } = await drainAnalytics(deps)
+      if (remaining > 0) {
+        await deps.armRetry()
+      } else {
+        await deps.clearRetry()
+      }
+    } catch {
+      // `drainAnalytics` is written never to throw, and the alarm calls are the worker's
+      // own. Swallowed anyway: analytics can never break the product (AC A1.7), and
+      // deliberately without a console line, because a flush runs on every wake and a
+      // persistent failure would print on every save the user makes.
+    } finally {
+      // Always, on every path — a guard that leaks is analytics silently dead for the
+      // rest of this worker's life.
+      inFlight = false
+    }
+  }
+}

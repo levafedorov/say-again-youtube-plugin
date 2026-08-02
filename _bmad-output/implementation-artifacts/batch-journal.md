@@ -167,6 +167,18 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `story/toolbar-toggle` | 2026-08-02 — implementation (`story-dev`), cut from the batch at `8e5d203` | — | — |
 
+Track progress (`story/toolbar-toggle`, still open — not merged into the batch yet):
+
+- `a3fcb1f` — implementation. Typecheck green in all three packages; unit suites green
+  (shared 40, backend 279, extension 706); production build green with `action: {}` and no
+  `default_popup` in the built manifest; the pre-existing e2e suite still 225/0.
+- unit tests (`test-author`, wrote them without reading the implementation) — 118 new cases,
+  extension suite now 824/0. Its finding closed the last hole in the contract: `DD-31` said two
+  different things about a failed storage read, so the case could not be written at all. The
+  code was already right; the decision is now written down (`6bacdca` on the batch branch).
+- `3b9b6cc` — e2e (`e2e-author`). 8 new specs, suite 225 → **233 passed, 0 failed, 0 flaky**.
+- review (`story-reviewer`) — running.
+
 Done on the batch branch itself (§13.2 duty 3, not a track):
 
 - `c2d5639` — `DD-31` in `dd.md` (the architecture stage).

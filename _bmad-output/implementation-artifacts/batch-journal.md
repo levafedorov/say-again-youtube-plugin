@@ -12,24 +12,300 @@ to `decision-log.md`, a debt to `deferred-work.md`, a defect that shipped to
 Keep it current as work moves. This file is what survives a lost context — if it is stale, the
 batch's state exists nowhere.
 
+## Intake (§13.3)
+
+One source, one item list: Lev's message of 2026-08-02. `prod-reports/` holds nothing new and
+the extension has no public complaint channel yet.
+
+> Install PostHog, prepare the metrics and everything for my manual test.
+> Core: `phrase_selected` → `phrase_saved` → `phrase_replayed`.
+> Review: `review_session_started` (with `cards_overdue_count`, `days_overdue`) →
+> `review_card_rated` (easy/normal/hard) → `review_session_completed`.
+> Retention: `session_started`. Reliability: `subtitle_conflict_detected`,
+> `subtitles_unavailable`, `error_occurred`. Churn: uninstall URL with an anonymous UUID plus
+> one "why" question on the page. `autocapture: false`, `disable_session_recording: true`,
+> anonymous UUID on first run, no account data.
+
+**Answered by Lev at intake, before anything was distributed:** he will create the PostHog
+project and hand over the key; ratings go out as the **four** real values, not three; **no
+opt-out toggle** in this batch, disclosure only; the goodbye page is hosted **on our own
+backend**, beside the review relay.
+
+### Two things the request assumes that are not true of this codebase
+
+Both were found by the code survey and both change the work, so they are settled here rather
+than discovered inside a track.
+
+1. **There is no such thing as a "subtitle conflict" in this code.** Nothing detects a rival
+   extension or a caption clash. Two different real things could be meant, and both are worth
+   knowing about, so the event carries a `kind` discriminator instead of guessing — see AC A2.8.
+2. **The ratings are four, not three** (`again | hard | good | easy`,
+   `packages/shared/src/srs/types.ts:8`). Lev chose the four.
+
+### The decision that shapes everything else
+
+**A new `host_permissions` entry costs every existing user a disabled extension.** Adding
+`https://*.posthog.com/*` to the manifest of an already-published item makes Chrome
+**disable the extension for existing installs until each user re-accepts the new permission**,
+on top of a fresh review. That price is not worth paying for analytics, and it is avoidable:
+`api.say-again.app` is already in `host_permissions`, so the events can be posted to our own
+backend, which forwards them to PostHog server-side.
+
+Three things fall out of that, and they are why this is the recommended shape rather than a
+preference (the architecture stage decides on the merits, but must answer these):
+
+- **No permission change, so no forced re-accept and no re-review on that ground.**
+- **The PostHog key never ships in the extension bundle.** It lives in the backend
+  environment. A key inside a downloadable client is readable by anyone who unzips the store
+  package.
+- **`docs/store/listing.md`'s claim that our backend "is the only remote origin the extension
+  contacts" stays true.** One fewer contradiction to fix in a document the store's own review
+  cross-checks against the manifest.
+
 ## Items and acceptance
 
-| # | Item | Acceptance — the observable behaviour that decides it | Track |
+Acceptance is the observable behaviour that decides *done*, written before distribution
+(§13.4).
+
+| # | Item | Acceptance | Track |
 |---|---|---|---|
+| A1 | Transport, identity and the goodbye page | AC A1.1 – A1.9 | `story/analytics-transport` |
+| A2 | The events at their real call sites | AC A2.1 – A2.9 | `story/analytics-events` (cut **after** A1 merges) |
+| A3 | Disclosure — listing, privacy policy, docs | AC A3.1 – A3.4 | the batch branch (§13.2 duty 3) |
+
+The two tracks are **serialized, not parallel**: A2 calls the seam A1 creates, so it cannot
+compile until A1 has landed. This is a dependency, not a surface overlap, and §4.1's remedy is
+the same — serialize.
+
+---
+
+### Item A1 — transport, identity and the goodbye page
+
+**AC A1.1 — an anonymous install id, minted once and never derived from an account.** On first
+run the extension mints a random UUID and stores it. It is the same on every later run, it is
+**not** cleared by signing out, it is **not** part of the cloud-synced settings record, and it
+is not derivable from the email, the Supabase user id, or anything else about the person.
+
+**AC A1.2 — nothing about the account or the content ever leaves.** No email, no Supabase user
+id, no access token, no phrase text, no translation, no video title, no video URL, no
+transcript, no page URL, no referrer. This is the criterion with teeth: it must be enforced by
+the code, not by the discipline of whoever adds the next event, and it must hold **even for a
+caller that tries to send them** (see the interface below).
+
+**AC A1.3 — no autocapture, no session recording, no page views.** Nothing is collected that
+was not explicitly named in an event. In particular nothing reads the DOM: the extension's own
+shadow DOM contains the phrase text and the video title as rendered text, so a blanket capture
+would exfiltrate exactly what AC A1.2 forbids.
+
+**AC A1.4 — no new browser permission.** The built `manifest.json` asks for the same
+permissions and the same hosts as before this batch. A diff of the manifest against `main`
+shows no new entry.
+
+**AC A1.5 — with no key configured, the extension behaves exactly as it does today.** No
+network call is attempted, no error is logged, nothing is queued, and no user-visible
+behaviour changes. This is the state the store build is in until a key is set, and it is also
+what protects a developer running the stack without one.
+
+**AC A1.6 — events survive the worker being evicted.** MV3 kills an idle service worker within
+seconds. An event raised just before that must still arrive; losing events because the worker
+went away between raising and sending is not acceptable.
+
+**AC A1.7 — analytics can never break the product.** Every failure path — the backend down,
+the key wrong, PostHog rejecting the payload, the queue full — is silent to the user and
+changes nothing about what the extension does. A save still saves, a replay still replays.
+
+**AC A1.8 — uninstalling opens the goodbye page, carrying the anonymous id and nothing else.**
+Removing the extension from `chrome://extensions` opens a page on our backend whose URL carries
+the install id only. The page asks **one** question about why, records the answer against that
+id, and thanks the person. It renders on a phone and it does not ask for an email address or
+anything else identifying.
+
+**AC A1.9 — the goodbye page is safe on its own.** It carries its own Content-Security-Policy,
+not the review relay's — the relay's header is written for a page that is framed *by YouTube*
+and would be wrong for a page a person lands on directly.
+
+---
+
+### Item A2 — the events
+
+Every event carries the install id and nothing else identifying. **Property lists are
+exhaustive**: anything not named here is not sent.
+
+**AC A2.1 — `phrase_selected`** fires when a person selects subtitle text and the capture popup
+opens. It fires for a selection on YouTube's own caption line **and** on our rolling strip, and
+it does **not** fire when a saved card is reopened from the deck (that is a replay, not a
+selection). Properties: `source` (`native` | `strip`), `word_count`, `has_per_word_timing`,
+`native_language_set`.
+
+**AC A2.2 — `phrase_saved`** fires once per card that actually reaches storage — not once per
+attempt, not again when the card later syncs to the cloud, and not once per card during the
+bulk upload at first sign-in. Properties: `word_count`, `had_translation`, `translation_lang`,
+`precise_timing`, `deck_size_after`.
+
+**AC A2.3 — `phrase_replayed`** fires for each surface a person can replay from, and says
+which: `surface` ∈ `capture_popup` | `capture_loop` | `deck_same_video` | `deck_cross_video` |
+`strip_line` | `review_card`. Two rules decide whether this event is worth anything: the
+automatic first play of a review card is **not** a replay (it is not user-initiated), and
+`strip_line` replays the whole caption line rather than a saved phrase, so it must be
+distinguishable and must not silently inflate "people replay their saved phrases".
+
+**AC A2.4 — `review_session_started`** fires when a session actually begins — not when the
+start screen opens, and not when the sheet lands on "all caught up". Properties:
+`cards_overdue_count`, `days_overdue` (the most overdue card in the queue), `session_size`.
+
+**AC A2.5 — `review_card_rated`** fires once per rating with `rating` ∈ `again` | `hard` |
+`good` | `easy` — the four real values. Properties: `rating`, `reps`, `interval_days_after`,
+`position_in_session`. No card id, no phrase.
+
+**AC A2.6 — `review_session_completed`** fires when the summary is reached, with the four-way
+`tally` and `cards_rated`. A session **abandoned** raises a distinct `review_session_abandoned`
+with `cards_rated` — otherwise started ≫ completed with no way to tell why, which makes both
+numbers useless. A page reload aborts a session silently today; that shows up as an abandon
+with no event, and the check-list says so rather than pretending otherwise.
+
+**AC A2.7 — `session_started`** fires once per period of use, not once per page. The extension
+remounts on every video change, so a ten-video evening must produce **one** session, not ten: a
+new session starts only when the last activity was more than 30 minutes ago. Properties:
+`surface` (`watch` | `dashboard`), `days_since_install`.
+
+**AC A2.8 — `subtitles_unavailable`** fires when the extension has actually concluded a video
+has no usable subtitles — the settled state behind the "No subtitles here" notice, not the
+in-flight guess. Properties: `reason` (`no_tracks` | `attempts_exhausted`), `waited_ms`.
+**`subtitle_conflict_detected`** fires with `kind`: `asr_track_mismatch` (the captions being
+drawn are not in the language being spoken — the fall-through at
+`timedtext-sniffer.content.ts:318`) or `foreign_mutation` (something outside the extension
+removed or overrode our subtitle stylesheet or our strip host — the signature of a rival
+extension, which is what the cancelled `sniffer-spa-nav` batch turned out to be).
+
+**AC A2.9 — `error_occurred`** fires for real failures, carrying a `code` from a **fixed,
+enumerated list** and never a free-text message. The list covers at minimum: the UI failing to
+mount at all, YouTube no longer announcing navigation (the canary for the site changing under
+us), a save failing, a delete failing, an outbox enqueue failing, a sync pass failing, the
+sign-in merge failing, the review player dropping to text-only (with its existing reason
+string, which is already an enum), and a backend contract mismatch. Free-text and `Error.message`
+are forbidden precisely because they carry URLs and card ids today.
+
+---
+
+### Item A3 — disclosure (on the batch branch, not a track)
+
+**AC A3.1 — `docs/store/listing.md` no longer says anything untrue.** Three statements become
+false the moment this ships and are corrected at the source: *"No tracking"* and *"nothing
+about your browsing leaves your machine except the phrases you deliberately save and the text
+you ask us to translate"*; the data-disclosure row *"User activity — No — no analytics of any
+kind"*; and the permission table's *"the only remote origin the extension contacts"* — which
+stays **true** under the backend-proxy shape and must be checked rather than assumed.
+
+**AC A3.2 — the privacy-policy text is written and handed over.** The policy lives in a
+**different repository** (`say-again-privacy-policy`, GitHub Pages) that this batch cannot
+reach, so the exact paragraph to publish is written into `docs/store/` and named in the
+check-list as a step Lev must do **before** the next store submission. Shipping analytics
+without it is a store-policy violation, so this is not deferrable.
+
+**AC A3.3 — the requirement exists in `docs/`, not only in code.** A UN, an SRS section with
+its ACs, an FR, an A-xx for the transport shape, and a `DD-xx`: what is collected, what is
+never collected, and why the transport goes through our own backend.
+
+**AC A3.4 — `considerations.md` T-18 is corrected.** It records "no external error-reporting
+service" as a deliberate trade-off. `error_occurred` partially resolves it, so the entry must
+say what is now true instead of quietly contradicting the code.
+
+---
+
+## Public interface, fixed before distribution (§13.4)
+
+The test author writes against this and never reads the implementation (§13.6).
+
+```ts
+// packages/shared/src/analytics.ts — one definition site for both sides of the wire
+export type AnalyticsEventName =
+  | 'session_started'
+  | 'phrase_selected' | 'phrase_saved' | 'phrase_replayed'
+  | 'review_session_started' | 'review_card_rated'
+  | 'review_session_completed' | 'review_session_abandoned'
+  | 'subtitles_unavailable' | 'subtitle_conflict_detected'
+  | 'error_occurred'
+
+/** Only these may be a property value. No objects, no arrays of objects, no Error. */
+export type AnalyticsValue = string | number | boolean | null
+
+export interface AnalyticsEvent {
+  name: AnalyticsEventName
+  props: Record<string, AnalyticsValue>
+  /** Client clock, so an event queued before an eviction still lands at the right time. */
+  at: string // ISO
+}
+
+/** The install id: a v4 UUID and nothing else. */
+export const INSTALL_ID_RE: RegExp
+
+// packages/extension/src/lib/storage/install-id-repository.ts
+// Its own unversioned `local:` item, `local:installId`. NOT in `local:settings` (that record
+// syncs to the cloud profile) and NOT cleared by sign-out.
+export function getInstallId(): Promise<string>   // mints on first call, then stable
+
+// packages/extension/src/lib/analytics/track.ts — the ONE seam every call site uses
+/**
+ * Fire and forget. Never throws, never rejects, never awaits anything the caller needs.
+ * Safe from a content script and from the worker.
+ *
+ * The scrubber is not advisory: a property whose value is not an AnalyticsValue, or whose
+ * key is on the forbidden list, is DROPPED before the event leaves the calling context — so
+ * AC A1.2 holds even for a caller that tries to send a phrase. Enforcement lives here, not
+ * in the discipline of whoever adds the next event.
+ */
+export function track(name: AnalyticsEventName, props?: Record<string, unknown>): void
+
+// packages/extension/src/lib/analytics/scrub.ts — pure, therefore testable
+export const FORBIDDEN_PROP_KEYS: readonly string[]  // phrase_text, translation, video_title,
+                                                     // video_url, video_id, email, user_id, url…
+/** Returns only the safe pairs. Never throws. */
+export function scrubProps(props: Record<string, unknown>): Record<string, AnalyticsValue>
+
+// packages/extension/src/lib/analytics/session.ts — pure, therefore testable
+export const SESSION_IDLE_MS: number  // 30 minutes
+/** True when `lastActivityAt` is absent or older than SESSION_IDLE_MS before `now`. */
+export function isNewSession(lastActivityAt: number | null, now: number): boolean
+
+// packages/extension/src/lib/analytics/error-codes.ts
+export type AnalyticsErrorCode =
+  | 'ui_mount_failed' | 'navigation_watchdog_fired' | 'save_failed' | 'delete_failed'
+  | 'outbox_enqueue_failed' | 'sync_pass_failed' | 'merge_failed'
+  | 'review_player_unavailable' | 'backend_contract_mismatch' | 'enabled_flag_read_failed'
+export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[]
+
+// packages/backend — the ingest route, on the origin already in host_permissions
+// POST /a/e   body: { install_id: string, events: AnalyticsEvent[] }
+//   → 204 on success, and 204 ALSO when analytics is unconfigured: the client must not be
+//     able to tell, and must not retry into a hole. Never 4xx for an unknown event name —
+//     an older client must not start erroring because the server moved on.
+//   Unauthenticated by design: it carries no account data, so requiring a token would
+//   attach an identity to something meant not to have one.
+// GET  /goodbye.html?id=<install id>   the uninstall page, its own CSP
+// POST /a/uninstall  body: { install_id: string, reason: string }  → 204
+```
 
 ## Out and back
 
-Who holds what, and what came back. A returned item names the track it went home to and why.
-
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `story/analytics-transport` | — | — | — |
+| `story/analytics-events` | — | — | — |
 
 ## Questions for Lev (§13.7)
 
-Never a block. The option already taken is part of the entry.
+Never a block. The option already taken is part of the entry. The first four were answered by
+Lev at intake and are recorded so the record is complete.
 
 | Question | Option taken |
 |---|---|
+| The PostHog project key. | **Answered:** Lev creates the project and hands over the key. Under the backend-proxy shape it goes into the **backend** environment, not the extension — so it is never inside a bundle anyone can unzip. |
+| Three ratings as asked, or the four the code has? | **Answered:** four (`again`/`hard`/`good`/`easy`). |
+| An opt-out toggle in settings? | **Answered:** not in this batch; disclosure in the privacy policy instead. |
+| Where the goodbye page is hosted. | **Answered:** our own backend, beside the review relay. |
+| **What did "subtitle conflict" mean?** The code has no such concept, and two different real things could be meant. | Both, behind one event with a `kind`: `asr_track_mismatch` (the captions on screen are not the language being spoken) and `foreign_mutation` (something outside the extension removed or overrode our subtitle stylesheet — the fingerprint of a rival extension, which is what the cancelled `sniffer-spa-nav` batch turned out to be). Covering both costs little; guessing wrong costs the whole signal. |
+| **Should `error_occurred` carry the error message?** | No — a fixed list of codes only. Today's error text carries card ids and URLs (`retry-pending.ts:112` logs a card id; `fetch` errors carry URLs), so a free-text field is the most likely way user content leaks. The cost is real: a code says *what* broke, not *why*, so a new failure mode needs a new code and a release. |
+| **`session_started` had no definition.** The extension remounts on every video change, so the obvious place fires ten times an evening. | A rolling 30-minute idle window, the convention analytics tools use themselves: a new session only when the last activity was over 30 minutes ago. |
 
 ## Deferred (§13.8)
 
@@ -37,3 +313,4 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| — | — |

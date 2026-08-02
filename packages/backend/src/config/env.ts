@@ -19,6 +19,14 @@
 // credentials itself via ADC: from that env var when set (local dev, key file) or
 // from the attached service account on Cloud Run, where the var is absent.
 
+// DD-32: POSTHOG_API_KEY, POSTHOG_HOST and POSTHOG_ENVIRONMENT are deliberately NOT in
+// REQUIRED_VARS, on the GOOGLE_APPLICATION_CREDENTIALS precedent: an unconfigured
+// deploy must boot normally. Absent means analytics is unconfigured — `POST /a/e` still
+// answers 204 and nothing is forwarded — which is the state the store build is in until
+// Lev sets a key, and is also what protects a developer running the stack without one.
+
+import { ANALYTICS_ENVIRONMENTS, type AnalyticsEnvironment } from '@say-again/shared'
+
 export interface BackendConfig {
   supabaseUrl: string
   supabaseSecretKey: string
@@ -28,6 +36,34 @@ export interface BackendConfig {
   stripeWebhookSecret: string
   stripePortalReturnUrl: string
   port: number
+  /** PostHog project API key. Absent ⇒ analytics unconfigured (DD-32). */
+  posthogApiKey: string | undefined
+  /** PostHog ingestion origin, e.g. https://eu.i.posthog.com. Absent ⇒ unconfigured.
+   *  The region is not a default we may pick: the privacy policy has to name where the
+   *  data goes, so an unset host means "nowhere" rather than "somewhere sensible". */
+  posthogHost: string | undefined
+  /**
+   * Which environment every forwarded event is stamped with (AC A1.10, AC-109).
+   *
+   * From `POSTHOG_ENVIRONMENT` — its own variable, deliberately not a general
+   * `APP_ENV`: this codebase has no notion of an application environment, and
+   * inventing one here would make every later reader ask what else it governs. This
+   * governs exactly one field of one payload, and its name says so.
+   *
+   * **Absent, blank or unrecognised means `dev`, never `prod`**, and the asymmetry is
+   * the decision rather than a default. Production mislabelled as `dev` fails LOUDLY —
+   * the production dashboards read zero, somebody notices within a day, and the events
+   * are still there to relabel. Development mislabelled as `prod` fails SILENTLY and
+   * permanently: a free PostHog organisation has one project, so an evening of manual
+   * testing would sit inside the retention and funnel numbers forever, and analytics
+   * events cannot be selectively deleted. The default belongs on the side where a
+   * mistake announces itself.
+   *
+   * The client cannot influence it: it is read here, from this process's own
+   * configuration, and `environment` arriving in a request body is dropped like any
+   * other unlisted property.
+   */
+  analyticsEnvironment: AnalyticsEnvironment
 }
 
 const REQUIRED_VARS = [
@@ -64,6 +100,28 @@ function isHttpsUrl(raw: string): boolean {
   } catch {
     return false
   }
+}
+
+// A blank optional variable means "not set". Cloud Run and .env files both make it
+// easy to leave a key present and empty, and an empty PostHog key that read as
+// "configured" would send every event to a 401 forever.
+function blankToUndefined(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+// An unrecognised value resolves to `dev` rather than throwing, for the same reason the
+// absent case does: a typo that stops the whole service from booting is a worse outcome
+// than a mislabelled event that reads zero on a dashboard and gets noticed. Only the
+// exact string `prod` produces `prod` — there is no fuzzy matching, so "production",
+// "PROD " or "true" all land on the loud side.
+function resolveAnalyticsEnvironment(raw: string | undefined): AnalyticsEnvironment {
+  const value = raw?.trim()
+  return ANALYTICS_ENVIRONMENTS.includes(value as AnalyticsEnvironment) &&
+    value === 'prod'
+    ? 'prod'
+    : 'dev'
 }
 
 function resolvePort(raw: string | undefined): number {
@@ -106,5 +164,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     stripeWebhookSecret: source.STRIPE_WEBHOOK_SECRET!,
     stripePortalReturnUrl: portalReturnUrl,
     port: resolvePort(source.PORT),
+    posthogApiKey: blankToUndefined(source.POSTHOG_API_KEY),
+    posthogHost: blankToUndefined(source.POSTHOG_HOST),
+    analyticsEnvironment: resolveAnalyticsEnvironment(source.POSTHOG_ENVIRONMENT),
   }
 }

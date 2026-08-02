@@ -1,0 +1,193 @@
+// The uninstall page (AC A1.8, A1.9, DD-32).
+//
+// The browser opens `GET /goodbye.html?id=<install id>` when the extension is removed
+// (`browser.runtime.setUninstallURL`, re-applied at every worker start). The page asks
+// ONE question with a fixed set of answers, thanks the person, and stops. No email
+// field, no free-text box, no identifying question — and the fixed answer set is not
+// politeness, it is the enforcement: an endpoint that cannot receive prose cannot
+// receive a leak.
+//
+// ---------------------------------------------------------------------------
+// KNOWN AND DELIBERATE: the install id is in the URL, so it lands in Cloud Run's
+// ACCESS LOGS — a second store, with a different retention policy and a different
+// access story from PostHog. It is an anonymous per-install UUID and nothing else, so
+// what accumulates there is "this install visited the goodbye page at this time", but
+// it is a copy of the identity in a place nobody chose for it, and it is written on
+// every request including retries and crawls. Recorded here so it is a known property
+// of the design rather than a surprise found later.
+//
+// (A URL FRAGMENT — `#id=…` — would keep it out of the logs entirely, because a
+// fragment is never sent to the server and the page's own script can still read it.
+// That is a change to a URL fixed in DD-32 and in the batch's public interface, so it
+// is raised as a recommendation rather than made here.)
+// ---------------------------------------------------------------------------
+//
+// This page takes DD §5.1's static-asset exception exactly as the review relay does,
+// and it carries its OWN Content-Security-Policy. The relay's is wrong for it in both
+// directions: the relay exists to be framed by `https://www.youtube.com`, whereas a
+// page a person lands on directly must let NOBODY frame it, and the relay has no use
+// for the `form-action` / `connect-src` a page with an answer to submit needs.
+import { Hono } from 'hono'
+import { INSTALL_ID_RE, UNINSTALL_REASONS } from '@say-again/shared'
+
+// `script-src 'self'` and `style-src 'self'` mean the script and the stylesheet are
+// separate same-origin assets rather than inline blocks — the relay's one deliberate
+// `'unsafe-inline'` relaxation is not repeated here, because unlike the relay this page
+// takes user input.
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "connect-src 'self'",
+  "img-src 'self' data:",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+].join('; ')
+
+const GOODBYE_HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>SayAgain — thanks for trying it</title>
+<link rel="stylesheet" href="/goodbye.css">
+</head><body>
+<main class="card">
+  <section id="ask">
+    <h1>Sorry to see you go</h1>
+    <p class="lead">What made you remove SayAgain?</p>
+    <div class="answers">
+      <button type="button" class="answer" data-reason="not_used_enough">I didn't use it enough</button>
+      <button type="button" class="answer" data-reason="did_not_work">It didn't work properly</button>
+      <button type="button" class="answer" data-reason="found_better">I found something better</button>
+      <button type="button" class="answer" data-reason="too_expensive">It was too expensive</button>
+      <button type="button" class="answer" data-reason="other">Something else</button>
+    </div>
+    <p class="note">One tap, nothing else. We don't know who you are and we're not asking.</p>
+  </section>
+  <section id="thanks" hidden>
+    <h1>Thank you</h1>
+    <p class="lead">That's genuinely useful — it's how the next version gets better.</p>
+    <p class="note">You can close this tab now.</p>
+  </section>
+</main>
+<script src="/goodbye.js"></script>
+</body></html>
+`
+
+const GOODBYE_CSS = `:root{color-scheme:light dark}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:#f6f7f9;color:#1b1c1e;
+  display:flex;align-items:center;justify-content:center;padding:24px;
+}
+.card{width:100%;max-width:32rem}
+h1{font-size:1.5rem;line-height:1.25;margin:0 0 .5rem}
+.lead{margin:0 0 1.5rem;font-size:1.0625rem}
+.answers{display:flex;flex-direction:column;gap:.625rem}
+.answer{
+  width:100%;text-align:left;font:inherit;cursor:pointer;
+  padding:.875rem 1rem;border-radius:.625rem;
+  border:1px solid #d3d6db;background:#fff;color:inherit;
+  transition:border-color .12s ease, background-color .12s ease;
+}
+.answer:hover{border-color:#8b9099;background:#fbfbfc}
+.answer:focus-visible{outline:2px solid #3062d4;outline-offset:2px}
+.answer[disabled]{opacity:.5;cursor:default}
+.note{margin:1.5rem 0 0;font-size:.875rem;opacity:.7}
+@media (prefers-color-scheme:dark){
+  body{background:#161719;color:#e9eaec}
+  .answer{border-color:#3a3d42;background:#1f2124}
+  .answer:hover{border-color:#5c6169;background:#25272b}
+}
+@media (max-width:28rem){
+  body{padding:16px;align-items:flex-start;padding-top:32px}
+  h1{font-size:1.3125rem}
+}
+`
+
+// Built from the shared enum so the page can never offer an answer the endpoint would
+// reject, and vice versa.
+const GOODBYE_SCRIPT = `(function () {
+  'use strict'
+  var REASONS = ${JSON.stringify(UNINSTALL_REASONS)}
+  var INSTALL_ID_RE = ${INSTALL_ID_RE.toString()}
+
+  var params = new URLSearchParams(window.location.search)
+  var id = params.get('id') || ''
+  var canRecord = INSTALL_ID_RE.test(id)
+
+  var ask = document.getElementById('ask')
+  var thanks = document.getElementById('thanks')
+  var buttons = document.querySelectorAll('.answer')
+
+  function done() {
+    ask.hidden = true
+    thanks.hidden = false
+  }
+
+  function answer(reason) {
+    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true
+    // Thank them immediately and unconditionally. The answer is a courtesy to us, not
+    // a transaction for them: a spinner or an error on a page somebody reached by
+    // REMOVING our extension would be the last thing we ever showed them.
+    done()
+    if (!canRecord || REASONS.indexOf(reason) === -1) return
+    try {
+      fetch('/a/uninstall', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ install_id: id, reason: reason })
+      }).catch(function () {})
+    } catch (e) {}
+  }
+
+  for (var i = 0; i < buttons.length; i++) {
+    (function (button) {
+      button.addEventListener('click', function () {
+        answer(button.getAttribute('data-reason'))
+      })
+    })(buttons[i])
+  }
+})()
+`
+
+export function createGoodbyeRoute(): Hono {
+  const route = new Hono()
+
+  function staticHeaders(c: { header: (name: string, value: string) => void }): void {
+    c.header('Content-Security-Policy', CSP)
+    // The install id is in our own URL; `no-referrer` stops it being handed onward to
+    // anywhere the person navigates next.
+    c.header('Referrer-Policy', 'no-referrer')
+    c.header('X-Content-Type-Options', 'nosniff')
+  }
+
+  route.get('/goodbye.html', (c) => {
+    staticHeaders(c)
+    // Deliberately NOT cached: the page is served once per uninstall and its query
+    // string carries an id, so a cached copy would be a copy of the identity sitting in
+    // a shared cache for nothing.
+    c.header('Cache-Control', 'no-store')
+    return c.html(GOODBYE_HTML)
+  })
+
+  route.get('/goodbye.css', (c) => {
+    staticHeaders(c)
+    c.header('Content-Type', 'text/css; charset=utf-8')
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.body(GOODBYE_CSS)
+  })
+
+  route.get('/goodbye.js', (c) => {
+    staticHeaders(c)
+    c.header('Content-Type', 'application/javascript; charset=utf-8')
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.body(GOODBYE_SCRIPT)
+  })
+
+  return route
+}

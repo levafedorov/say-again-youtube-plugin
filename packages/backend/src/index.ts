@@ -19,6 +19,8 @@ import { createStripeWebhookVerifier } from './providers/stripe-webhook-verifier
 import { createStripeBillingPortal } from './providers/stripe-billing-portal.js'
 import { createSubscriptionService } from './services/subscription-service.js'
 import { createBillingService } from './services/billing-service.js'
+import { createPostHogProvider } from './providers/posthog-provider.js'
+import { createAnalyticsService } from './services/analytics-service.js'
 import { createRequireAuth } from './http/middleware/require-auth.js'
 import { createRateLimiter } from './http/middleware/rate-limit.js'
 
@@ -92,6 +94,32 @@ function main(): void {
       portal: billingPortal,
       repository: profilesRepository,
     })
+    // Analytics (DD-32). BOTH variables must be present for the provider to exist: a
+    // key with no host has nowhere to go and a host with no key would be rejected on
+    // every call. Either one missing means UNCONFIGURED — the routes still exist, still
+    // validate, still scrub and still answer 204, and nothing is forwarded. That is the
+    // state the store build is in until a key is set, and it is deliberately NOT a
+    // startup failure (the vars are not in REQUIRED_VARS, on the
+    // GOOGLE_APPLICATION_CREDENTIALS precedent): an unconfigured deploy must boot.
+    const posthogProvider =
+      config.posthogApiKey && config.posthogHost
+        ? createPostHogProvider({ apiKey: config.posthogApiKey, host: config.posthogHost })
+        : null
+    if (posthogProvider === null) {
+      console.log('[startup] analytics is unconfigured (POSTHOG_API_KEY / POSTHOG_HOST) — /a/e will accept and discard')
+    } else {
+      // Printed on purpose: a production service that forgot `POSTHOG_ENVIRONMENT` says
+      // so in its own first log line, which is the cheapest place to catch the mistake
+      // the `dev` default is designed to make loud. No secret is printed — the key is
+      // not named here and its value never is.
+      console.log(`[startup] analytics is configured; events will be stamped environment=${config.analyticsEnvironment}`)
+    }
+    const analyticsService = createAnalyticsService({
+      provider: posthogProvider,
+      // AC A1.10: the environment stamp comes from OUR configuration (POSTHOG_ENVIRONMENT)
+      // and never from a request. Unset means `dev`, deliberately — see config/env.ts.
+      environment: config.analyticsEnvironment,
+    })
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
@@ -104,6 +132,7 @@ function main(): void {
       billingService,
       stripeWebhookVerifier,
       subscriptionService,
+      analyticsService,
       requireAuth,
       rateLimit,
     })

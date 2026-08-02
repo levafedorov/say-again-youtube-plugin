@@ -7,6 +7,18 @@ import type { Card, SrsState } from '@say-again/shared'
 export interface CardApiDeps {
   fetch: typeof globalThis.fetch
   baseUrl: string
+  /**
+   * Raised when the backend answered 2xx with a body that does not match the contract
+   * — a non-array card list, an item that fails `CardSchema`, a profile body the shared
+   * schema rejects, a portal response with no usable url (AC A2.9's
+   * `backend_contract_mismatch`).
+   *
+   * INJECTED rather than imported so these modules stay pure: `track` reaches
+   * `chrome.storage`, and a client that imported it would drag the storage layer into
+   * every unit test of a fetch wrapper. The worker wires it in `background.ts`; a
+   * caller that does not care leaves it out and nothing is raised.
+   */
+  onContractMismatch?: () => void
 }
 
 export type CardApiErrorCode =
@@ -126,11 +138,17 @@ export async function listCards(
     const json: unknown = await res.json()
     // A malformed/non-array body or schema-invalid items drop hydration but are
     // NOT a session loss — map to a non-401 code so the wrapper leaves it alone.
-    if (!Array.isArray(json)) return { ok: false, code: 'internal' }
+    if (!Array.isArray(json)) {
+      deps.onContractMismatch?.()
+      return { ok: false, code: 'internal' }
+    }
     const results = json.map((item) => CardSchema.safeParse(item))
     const invalidCount = results.filter((r) => !r.success).length
     if (invalidCount > 0) {
       console.warn(`[SayAgain] listCards: ${invalidCount} item(s) failed schema — skipping hydration`)
+      // The count and the code only — never the offending items, which are cards and
+      // therefore carry phrase text (AC A1.2).
+      deps.onContractMismatch?.()
       return { ok: false, code: 'internal' }
     }
     return { ok: true, cards: results.map((r) => (r as { success: true; data: Card }).data) }

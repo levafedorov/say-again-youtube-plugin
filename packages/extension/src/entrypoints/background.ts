@@ -32,12 +32,17 @@ import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
 import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
 import * as enabledRepo from '../lib/storage/extension-enabled-repository'
+import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
+import { getInstallId } from '../lib/storage/install-id-repository'
+import { drainAnalytics } from '../lib/analytics/drain'
+import { trackError } from '../lib/analytics/track'
 import { createActionProjection } from '../lib/toolbar/action-projection'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
+const ANALYTICS_ALARM = 'analytics-flush'
 
 // Create a 1-min repeating alarm when there is pending work; clear it when done.
 // `create()` with the same name replaces any existing alarm (no duplicates).
@@ -66,7 +71,55 @@ async function clearSyncAlarm() {
   await browser.alarms.clear(SYNC_ALARM)
 }
 
-const apiDeps = { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL }
+// Analytics flush alarm: armed ONLY when a drain leaves the queue non-empty and cleared
+// when it empties — `ensureSyncAlarm`/`clearSyncAlarm`'s exact shape, so it is a retry
+// and not a poll. Nothing nudges the worker per event: the drain rides on the wakes the
+// product was going to make anyway (`outboxRepo.watch` and `cardsRepo.watch` already
+// wake it on every save, delete and rating), and this alarm exists only for the case
+// where the queue could not be emptied.
+async function ensureAnalyticsAlarm() {
+  const alarms = await browser.alarms.getAll()
+  if (!alarms.some((a) => a.name === ANALYTICS_ALARM)) {
+    await browser.alarms.create(ANALYTICS_ALARM, { periodInMinutes: 1 })
+  }
+}
+
+async function clearAnalyticsAlarm() {
+  await browser.alarms.clear(ANALYTICS_ALARM)
+}
+
+// The ONE place the extension sends analytics and the ONE place the install id is read
+// (DD-32). Everything inside is best-effort and silent: analytics can never break the
+// product (AC A1.7), so this swallows every failure, including its own alarm bookkeeping.
+async function flushAnalytics(): Promise<void> {
+  try {
+    const { remaining } = await drainAnalytics({
+      fetch: globalThis.fetch.bind(globalThis),
+      baseUrl: BACKEND_URL,
+      getInstallId,
+      takeBatch: (opts) => analyticsQueueRepo.takeBatch(opts),
+      dropSent: (count) => analyticsQueueRepo.dropSent(count),
+      getQueueSize: () => analyticsQueueRepo.size(),
+    })
+    if (remaining > 0) {
+      await ensureAnalyticsAlarm()
+    } else {
+      await clearAnalyticsAlarm()
+    }
+  } catch {
+    // Deliberately not even a console line: a drain runs on every wake, so a persistent
+    // failure would print on every save the user makes.
+  }
+}
+
+const apiDeps = {
+  fetch: globalThis.fetch.bind(globalThis),
+  baseUrl: BACKEND_URL,
+  // A 2xx whose body does not match the shared contract (AC A2.9). Bounded per worker
+  // lifetime per code inside `trackError`, so a backend that starts answering nonsense
+  // cannot turn every sync pass into an event.
+  onContractMismatch: () => trackError('backend_contract_mismatch'),
+}
 
 // Single-flight refresh state (AC6): one in-flight POST /auth/refresh shared
 // across concurrent authenticated calls. Owned here, in the worker module, and
@@ -151,6 +204,18 @@ async function runSync() {
     // Only a fully drained pass counts as "the network is healthy right now".
     passSucceeded = result.status === 'flushed'
 
+    // AC A2.9 — the ORDINARY failure, and the one instrumenting only the catch below
+    // would miss entirely: `runSyncPass` never throws for a card that failed to
+    // upload. It returns `status: 'partial'` with a `failedCount` and the pass ends
+    // quietly, so counting only the loud failures would report a sync path that looks
+    // far healthier than it is. Same code as the throw — from the user's side both are
+    // "my cards did not reach the cloud" — and the same per-code bound applies, so a
+    // permanently wedged outbox costs a handful of events per worker lifetime, not one
+    // per minute forever.
+    if (result.status === 'partial') {
+      trackError('sync_pass_failed')
+    }
+
     if (result.status === 'inactive') {
       await clearSyncAlarm()
     } else {
@@ -158,9 +223,19 @@ async function runSync() {
     }
   } catch (err) {
     console.error('[SayAgain] sync pass failed', err)
+    // The code only — never `err`. Today's error text carries card ids and URLs, which
+    // is exactly what a free-text analytics field would ship to a vendor (AC A2.9).
+    trackError('sync_pass_failed')
   } finally {
     syncInFlight = false
   }
+
+  // Drain at the end of every pass (DD-32). This is the wake the product was going to
+  // make anyway — a save, a delete or a rating woke the worker through `outboxRepo.watch`
+  // — so the events raised by that same action travel out on it, and the wait between
+  // raising an event and sending it is close to zero in practice. Floating and
+  // un-awaited: nothing about the user's sync may wait on telemetry.
+  void flushAnalytics()
   // An op enqueued WHILE a pass was running (rating a card mid-session is the common
   // case) would otherwise wait for the next alarm. Chase it — but only when the pass
   // that just finished actually drained, and only if something is still queued.
@@ -213,9 +288,14 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
     )
     if (result.status === 'failed') {
       console.warn('[SayAgain] sign-in merge failed; will retry on next sign-in')
+      // Same reasoning as the sync pass: `runMerge` reports a failed merge in its
+      // RESULT and only throws for the unexpected, so both are instrumented or the
+      // ordinary case is invisible (AC A2.9).
+      trackError('merge_failed')
     }
   } catch (err) {
     console.error('[SayAgain] sign-in merge threw', err)
+    trackError('merge_failed')
   }
 }
 
@@ -323,9 +403,13 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
 // The chain itself lives in `lib/toolbar/action-projection.ts`, behind the same
 // `ActionSurface` seam `applyActionState` takes, so the ordering it exists for is
 // reachable by a unit test. Inside this entrypoint nothing could test it.
-const projectActionState = createActionProjection(browser.action, (err) =>
-  console.error('[SayAgain] failed to project the toolbar state', err),
-)
+const projectActionState = createActionProjection(browser.action, (err) => {
+  console.error('[SayAgain] failed to project the toolbar state', err)
+  // The on/off flag could not be read, so the toolbar is showing yesterday's answer
+  // and the user's click may look like it did nothing (AC A2.9,
+  // `enabled_flag_read_failed`).
+  trackError('enabled_flag_read_failed')
+})
 
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
@@ -333,11 +417,13 @@ async function runPass() {
       const all = await cardsRepo.getAll()
       return all.filter((c) => c.translation_status === 'pending')
     },
+    // `apiDeps` already carries the same three fields the translation client takes, so
+    // the contract-mismatch signal is wired once rather than at each call site.
     requestTranslation: (req) =>
-      requestTranslation(
-        { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
-        { text: req.text, targetLang: req.targetLang as SupportedLanguageCode },
-      ),
+      requestTranslation(apiDeps, {
+        text: req.text,
+        targetLang: req.targetLang as SupportedLanguageCode,
+      }),
     updateCard: async (id, patch) => {
       await cardsRepo.update(id, patch)
       // When a translation completes, re-enqueue the updated card so the cloud
@@ -349,6 +435,10 @@ async function runPass() {
         if (card) {
           outboxRepo.enqueue({ kind: 'create', card }).catch((err) => {
               console.warn('[SayAgain] re-enqueue after translation failed', err)
+              // The card now has its translation locally but the cloud copy will keep
+              // the untranslated one until something else re-enqueues it — a silent
+              // divergence worth counting (AC A2.9, `outbox_enqueue_failed`).
+              trackError('outbox_enqueue_failed')
             })
         }
       }
@@ -387,10 +477,7 @@ export default defineBackground(() => {
       | BillingMessage
 
     if (msg?.type === 'translate') {
-      requestTranslation(
-        { fetch: globalThis.fetch.bind(globalThis), baseUrl: BACKEND_URL },
-        { text: msg.text, targetLang: msg.targetLang },
-      ).then(sendResponse)
+      requestTranslation(apiDeps, { text: msg.text, targetLang: msg.targetLang }).then(sendResponse)
     } else if (msg?.type === 'translate/retry') {
       // Manual retry (redesign): a card exhausted its automatic retries and is stuck
       // on "Translating…". Reset its backoff entry, then run an immediate pass — the
@@ -600,6 +687,12 @@ export default defineBackground(() => {
     if (alarm.name === SYNC_ALARM) {
       runSync()
     }
+    if (alarm.name === ANALYTICS_ALARM) {
+      // The retry path for a queue that could not be emptied — a backend outage, or
+      // events raised while nothing else was going to wake the worker. It disarms
+      // itself as soon as a drain leaves the queue empty.
+      void flushAnalytics()
+    }
   })
 
   // Opportunistic immediate retry: when the card list changes and any pending card
@@ -687,6 +780,31 @@ export default defineBackground(() => {
   runMergeOnce()
     .then(() => fetchAndCacheProfile())
     .then(() => runSync())
+
+  // The uninstall page (AC A1.8), applied at EVERY worker start rather than from an
+  // `onInstalled` listener — DD-31's argument, unchanged here: re-applying
+  // browser-process state at every start is correct whether or not it survived, and
+  // costs one storage read, while depending on knowing when it survives is a guess that
+  // fails silently. An install, an update, a browser restart and an eviction-plus-
+  // revival all ARE worker starts, so nothing else needs a hook.
+  //
+  // It is set unconditionally, even though the extension cannot know whether the
+  // backend has an analytics key: the page is a courtesy that thanks the person, and
+  // the alternative to setting it always is no page at all. When analytics is
+  // unconfigured the answer is accepted and discarded.
+  //
+  // This is also the first caller of `getInstallId` on a fresh profile, which is why
+  // lazy minting needs no `onInstalled` listener to back it up.
+  getInstallId()
+    .then((id) =>
+      browser.runtime.setUninstallURL(`${BACKEND_URL}/goodbye.html?id=${encodeURIComponent(id)}`),
+    )
+    .catch((err) => console.error('[SayAgain] failed to set the uninstall URL', err))
+
+  // Drain whatever survived the last eviction (AC A1.6). Floating, un-awaited and last
+  // among the async start-up work, so it cannot delay the synchronous listener
+  // registrations above — the MV3 rule this file obeys throughout.
+  void flushAnalytics()
 
   // Every worker start re-applies the toolbar indicator (DD-31): an install, an
   // update, a disable/enable, a browser restart and an eviction-plus-revival all ARE

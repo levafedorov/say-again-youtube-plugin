@@ -39,6 +39,9 @@ export async function getProfile(
     const parsed = GetProfileResponseSchema.safeParse(json)
     if (!parsed.success) {
       console.warn('[SayAgain] getProfile: malformed body — skipping profile hydration')
+      // A 200 whose body the shared schema rejects is the client and the server
+      // disagreeing about the contract — `backend_contract_mismatch` (AC A2.9).
+      deps.onContractMismatch?.()
       return { ok: false, code: 'internal' }
     }
     return { ok: true, profile: parsed.data }

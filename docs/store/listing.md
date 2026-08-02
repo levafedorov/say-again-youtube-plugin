@@ -265,7 +265,10 @@ change with it — and so does the backend's `POSTHOG_HOST`, or ingestion simply
 > an error occurred — the last identified by a code from a fixed list. Each event carries
 > a small number of properties chosen in advance, such as how many words a phrase had,
 > whether a translation was present, which of the four ratings was given, or how many
-> cards were due for review. Nothing that is not on that list is sent.
+> cards were due for review. Nothing that is not on that list is sent. Each event also
+> carries a random number of its own, made at the moment the event is created, so that an
+> event sent a second time after a network failure is not counted twice. It is a different
+> number for every event and says nothing about you.
 >
 > **What is never counted.** No phrase text and no translation. No video title, video
 > identifier, video address, page address, or referring page. No subtitle or transcript
@@ -290,11 +293,13 @@ change with it — and so does the backend's `POSTHOG_HOST`, or ingestion simply
 >
 > **Two things we would rather state than leave you to discover.** First, when you remove
 > SayAgain your browser opens a short page on our server that asks one optional question
-> about why you left. The address of that page contains the random install identifier
-> described above, which means — as with any request to any web server — it appears in our
-> server's ordinary access logs. Those logs are kept under our general logging policy,
-> which is separate from, and shorter-lived than, the analytics data described here.
-> Second, the contents of the analytics requests themselves are never written to our logs.
+> about why you left. The address of that page carries the random install identifier
+> described above — but in the part of a web address that your browser keeps to itself and
+> never sends to a server. So the identifier reaches us **only if you pick an answer**, and
+> only inside that answer. If you open the page and close it without answering, we are
+> never told which installation it was; our server records that the page was requested, as
+> any web server does, and that record contains no identifier of yours. Second, the
+> contents of the analytics requests themselves are never written to our logs.
 >
 > **This version has no switch to turn the counts off.** We chose to tell you exactly what
 > is collected rather than to offer a setting we would then have to be trusted about. If
@@ -306,11 +311,19 @@ whoever publishes it knows what they are agreeing to rather than discovering it 
 
 1. **"is hosted in the European Union"** must match the project Lev actually creates. It
    is the reason the region question was settled before the text was written.
-2. **The access-log paragraph** is a genuine disclosure and is easy to leave out by
-   accident, because no code writes it and no test can fail for its absence. The install
-   id really does reach the access log by way of the goodbye URL, under a different
-   retention rule from the analytics data, and a policy that describes the analytics data
-   carefully while omitting this would be misleading by construction.
+2. **The goodbye-page paragraph is now a promise about the product, not a confession about
+   our logs** *(rewritten 2026-08-02)*. Until the review of the analytics transport, the
+   uninstall URL carried the install id in its **query string** (`?id=…`), which a browser
+   does send to the server — so the id genuinely reached our access logs, under a different
+   retention rule from the analytics data, and the paragraph disclosed that. The architecture
+   stage moved the id into the **fragment** (`#id=…`, DD-32, AC-108), which no browser ever
+   sends. The disclosure is therefore replaced rather than deleted, and what replaces it is
+   stronger: opening the page and closing it identifies nobody. Two things must stay true of
+   any rewording. It must keep saying that the id **is** sent when the person answers —
+   that half is unchanged and is the part a reader cares about. And it must not be inflated
+   into "we log nothing": a request for the page is still a request, and our server records
+   it like any other, only without an identifier in it. If the URL is ever moved back to a
+   query string, this paragraph has to move back with it in the same sitting.
 3. **The closing paragraph about there being no opt-out** is honest and follows from the
    deliberate fence in `docs/mvp/srs.md` §4.19. It is also the sentence most likely to be
    reworded — and rewording it is fine, provided it stays true. What must not happen is

@@ -365,8 +365,24 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[]
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `story/analytics-transport` | — | — | — |
-| `story/analytics-events` | — | — | — |
+| `story/analytics-transport` | 2026-08-02 — implementation done; typecheck green, **1201 unit tests / 0 failed**, **233 e2e / 0 failed**, built manifest byte-identical to `main` on permissions and hosts. Test, e2e and review stages next. | — | — |
+| `story/analytics-events` | not cut yet — waits for A1 to merge | — | — |
+
+### Two things A1 settled that A2 must obey
+
+Both are consequences of the implementation, recorded here because A2's author will otherwise
+reach for the obvious thing and be wrong.
+
+1. **`review_session_completed` has no `tally` object.** `AnalyticsValue` admits no objects, so
+   the four-way breakdown is **flattened**: `tally_again`, `tally_hard`, `tally_good`,
+   `tally_easy`, alongside `cards_rated`. AC A2.6 says "the four-way `tally`" and an author
+   could reasonably send `{ tally: {...} }` — it would be dropped in full.
+2. **A value outside a declared enum is dropped even though its key is allowlisted.** The
+   allowlist is a per-property *spec*, not a name list: `scrubProps('phrase_selected',
+   { source: 'evil' })` returns `{}`, not `{ source: 'evil' }`. So `source`, `surface`,
+   `rating`, `reason`, `kind`, `code` and `translation_lang` must use exactly the vocabularies
+   the acceptance criteria name. The published `EVENT_PROPS` signature is unchanged — the spec
+   is the single definition site and `EVENT_PROPS` is derived from it.
 
 ## Questions for Lev (§13.7)
 

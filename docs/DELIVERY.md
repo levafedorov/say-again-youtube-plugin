@@ -178,6 +178,7 @@ the repo carries only names (`.env.example`), never values.
 | ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — the store zip is built by hand (§6) |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
+| `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
 
 Notes:
 
@@ -518,7 +519,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | **done 2026-07-29/30** — the prod extension ID is registered, both sign-in paths verified against prod (Google **and** email), and the full journey walked through: capture → translate → **review a card with audio**, the one leg no harness can reach (DD-27's relay, end to end, confirmed by ear). Defects found during the pass go through the §13 batch process, not into this table. |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
-| 12 | **PostHog project** (DD-32): create it **in the EU region**, set a **billing / event cap** on it, then add `POSTHOG_API_KEY` and `POSTHOG_HOST=https://eu.i.posthog.com` to the Cloud Run service. **In that order.** | **manual (Lev)**, console only | **pending** — see the three notes below |
+| 12 | **PostHog project** (DD-32): create it **in the EU region**, set a **billing / event cap** on it, then add `POSTHOG_API_KEY`, `POSTHOG_HOST=https://eu.i.posthog.com` **and `POSTHOG_ENVIRONMENT=prod`** to the Cloud Run service. **In that order.** Forgetting the third stamps every production event `dev` and the production dashboards read zero — recoverable, since the events are still there to relabel, but only once somebody notices. | **manual (Lev)**, console only | **pending** — see the three notes below |
 
 **Step 12, in the order the three parts have to happen — and why the order is not
 cosmetic.**

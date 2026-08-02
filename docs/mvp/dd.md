@@ -513,7 +513,7 @@ Two separate modules in the background worker sit on top of the storage reposito
 
 ### 4.8 UI reference
 
-**The minimalist redesign is the current visual reference.** The clickable mockups in `dd/minimal-design-*.html` and their map in `docs/mvp/ux.md` §3 are the source of truth for the redesigned surfaces; the UX Design Requirements (UX-DR-01…UX-DR-22, defined in `ux.md`) capture the locked decisions. Exact copy and styling may be refined during implementation.
+**The minimalist redesign is the current visual reference.** The clickable mockups in `dd/minimal-design-*.html` and their map in `docs/mvp/ux.md` §3 are the source of truth for the redesigned surfaces; the UX Design Requirements (UX-DR-01…UX-DR-23, defined in `ux.md`) capture the locked decisions. Exact copy and styling may be refined during implementation.
 
 The three earlier screenshots (`dd/ui-card.png`, `dd/ui-sidepanel-with-cards.png`, `dd/ui.png`) are **superseded** and no longer describe the design:
 - `dd/ui-card.png` ("Phrase card overlay") → superseded by the **capture popup** (`minimal-design-capture.html`).
@@ -548,7 +548,7 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
 
 ### 4.10 UX Design Requirements (redesign)
 
-The UX Design Requirements **UX-DR-01…UX-DR-22** are defined in `docs/mvp/ux.md` (one
+The UX Design Requirements **UX-DR-01…UX-DR-23** are defined in `docs/mvp/ux.md` (one
 definition site), together with the mockup inventory and the "what to look at" map that
 used to live in `dd/MOCKUPS-MAP.md`. They complement the technical decisions
 (DD-01…DD-31) and the system features (SRS §4).

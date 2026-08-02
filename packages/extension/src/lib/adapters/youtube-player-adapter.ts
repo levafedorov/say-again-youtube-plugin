@@ -143,6 +143,24 @@ export class YouTubePlayerAdapter implements VideoPlayerAdapter {
     return v ? v.paused : true
   }
 
+  /**
+   * Retire a landing armed by an earlier deck jump, if one is still pending.
+   *
+   * The landing watcher deliberately outlives the Vue app — it has to sit out a
+   * pre-roll ad, so it polls for up to five minutes and survives the SPA remount the
+   * jump itself causes (DD-23). Until the toolbar switch existed, the only thing that
+   * ever retired it was the NEXT deck jump, which was enough: nothing else could end a
+   * jump early. Switching SayAgain off (DD-31) is exactly that — the user has told us
+   * to stop touching the page, and a watcher that then seeks the video and pauses it
+   * would be the extension acting after it was switched off. So the gate cancels it.
+   *
+   * A no-op when nothing is pending, and safe to call any number of times.
+   */
+  cancelPendingLanding(): void {
+    this.cancelLanding?.()
+    this.cancelLanding = null
+  }
+
   getCurrentVideoInfo(): VideoInfo {
     const id = new URL(location.href).searchParams.get('v') ?? ''
     const titleEl = document.querySelector('h1.ytd-video-primary-info-renderer yt-formatted-string')

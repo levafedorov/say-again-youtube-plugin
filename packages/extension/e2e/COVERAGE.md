@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-01
+**Updated:** 2026-08-02
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -34,6 +34,9 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
 | `selectCaption` | `dragSelectCaption` + wait for the capture popup ("Play again"). Needs a native language set (else the first no-language selection opens the first-run window instead). |
+| `seedExtensionEnabled` | Write the raw `extensionEnabled` key (a **bare boolean, no `$` companion** — the item is deliberately unversioned, DD-31) through the service worker. It is both the "seed the state before the page opens" helper and the way a spec **presses the toolbar button**: the flag is the only thing a click is specified to do, and driving it is the honest substitute for chrome Playwright cannot click (see the toolbar-toggle section). |
+| `readExtensionEnabled` | Read the raw flag back. `undefined` = nothing has ever written it, which is the fresh-install state and the only one in which "on by default" is genuinely under test. |
+| `readActionState` | Read the toolbar indicator out of the browser via the service worker: `{ badge, title }` from `chrome.action.getBadgeText({})` / `getTitle({})` — real extension APIs, so AC T1.5's state is machine-checked even though its pixels are not. Called with `{}` (no tabId) on purpose: one switch for the whole profile means the GLOBAL indicator has to move. |
 | `simulateYtNavigate` | Drive a real in-page (SPA) navigation: `history.pushState` + a `yt-navigate-finish` `CustomEvent` dispatched from the page's main world — what YouTube itself does (DD-22). |
 | `simulateUrlChangeOnly` | Change the URL **without** announcing it: YouTube's same-video hydration churn, and the shape of a YouTube that stopped firing the event. Routed by the URL watchdog only. |
 | `WATCHDOG_ROUTE_TIMEOUT_MS` / `WATCHDOG_ELAPSED_MS` | Ceiling for asserting the watchdog *did* route (8 s), and a fixed wait after which it definitely *would have* (3.8 s = 1 s poll + 2 s grace + margin) for proving a non-event. |
@@ -587,6 +590,61 @@ frame an `http://localhost` origin — mixed content is blocked before the reque
 and the relay must remain a separate origin from both youtube.com and the extension, which
 is the only reason it exists (A-21). The e2e build points `WXT_REVIEW_RELAY_URL` there.
 
+### The toolbar on/off switch — `toolbar-toggle.spec.ts` (DD-31, AC T1.1 – T1.9)
+One stored boolean, `local:extensionEnabled` (raw key `extensionEnabled`, a bare boolean with
+no `$` metadata, default `true` when absent), is the whole feature. Everything else — the
+toolbar badge and tooltip, and what is present in every open YouTube tab — is a **projection**
+of it, delivered by `storage.onChanged`. **This feature touches no backend**, so nothing was
+added to `fake-backend/server.mjs` for it.
+
+**How the click is driven, stated rather than blurred.** Playwright cannot click real browser
+chrome, and `chrome.action.onClicked.dispatch` is an **internal test binding, not the extension
+API** — a spec built on it could go on passing long after a physical click had stopped reaching
+the handler. So every test here flips the **flag** (`seedExtensionEnabled`, written through the
+service worker) and owns everything downstream of it. The one-line binding between the physical
+click and `toggleEnabled` is covered by **nothing automated**; it is a declared manual gate,
+`DW-84`, not a coverage claim this file makes.
+
+The watch surface is the `youtube-watch-player-cards` snapshot (control bar for the Cards
+button, caption line for the strip); the no-video surface is the home feed via `openHome`.
+| Test | Verifies |
+|---|---|
+| toolbar-toggle › installing it and never touching the toolbar: YouTube looks exactly as it does today (AC T1.1) | **Nothing seeds the flag.** A watch page comes up with the shadow host, the control-bar Cards button, the strip and the page stylesheet; the home feed comes up with the right-edge tab — and `extensionEnabled` is still **absent from storage**, so it really was the default that decided it. The one test in the file that can fail if the install default flips; a spec that always seeds `true` proves only that the seeder works. |
+| toolbar-toggle › switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC T1.2) | **Two tabs open at once.** With the strip live and the Cards button present on the watch page and the deck tab on the (never-focused) home feed, one flip removes the shadow host, the strip, the Cards button and the deck tab from **both**, each first assertion budgeted at **1 s** from the write. Both pages keep the `__saSameDocument` marker (no reload) and the video's `currentTime` is still where it was. An implementation that only cleans the active tab passes without the second page. |
+| toolbar-toggle › switched off, the page is YouTube's own again: our stylesheet is gone and YouTube's captions are back (AC T1.3) | The page-level styles are asserted **present first** (`say-again-subtitle-styles`, and `sayagain-hide-native-captions` dimming the native line to `opacity: 0`), then both are `document.getElementById` → `null` after the flip, the native caption window computes back to `opacity: 1`, and YouTube's own line ("Hello there general Kenobi") is visible. This is the criterion with teeth: a surviving native-caption hide leaves the user with **no subtitles at all** while SayAgain is off. A sweep for anything of ours left in the page's own DOM (`say-again-ui`, `[id^=say-again]`, `[id^=sayagain]`, `[data-sayagain-strip]`, `[data-sayagain-ctrl-host]`) must come back empty. |
+| toolbar-toggle › a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC T1.3) | Flag seeded `false`, then the page is opened **by hand** (not via `openWatch`) so an `addInitScript` recorder is installed before the document exists. It records **insertions** from the MutationObserver's own records — not the DOM at callback time, which would already be clean again after an add-and-remove inside one task — so a mount that appeared and retracted is caught, which a check made only after a long wait cannot distinguish from "never appeared". Asserted after **6 s**, past the DD-20 hard-timeout backstop. The recorder then **proves itself in the same page**: switching on must fill it, or the emptiness meant "the detector is blind" rather than "nothing appeared". |
+| toolbar-toggle › turned back on after browsing while off, it lands on the page the user is on NOW (AC T1.4) | Off on `?v=VIDEO_A`, then two in-page navigations while off (another video, then the home feed), then on → the **home feed's** right-edge tab appears and the watch page's Cards button does **not**, in the same document. The trap is remembered state: an implementation that restores the surface the tab had when it was switched off passes every other test in this file. |
+| toolbar-toggle › switching it off destroys nothing: the cards and the open deck come back untouched (AC T1.8) | Three seeded cards and `deck_open: true` before the flip; while off, `local:cards` and `local:ui` are unchanged on disk; after flipping back on the deck is open again **with no click** and both cards are on screen. Off decides what is *shown*, never what is *kept*. |
+| toolbar-toggle › the toolbar icon says which state it is in: an OFF badge and a matching tooltip, both ways (AC T1.5) | Read back through the real APIs from the service worker (`readActionState`): on → badge `''` + `SayAgain is on — click to turn it off on YouTube`; off → badge `OFF` + `SayAgain is off — click to turn it on`; and back. Both directions, because an indicator that only ever turns on is half an indicator. The expected strings are taken from the batch journal, not from the source, so a change to the user-facing copy has to be a decision. |
+| toolbar-toggle › the built extension declares a clickable toolbar action — an action key, and no popup on it | Reads `.output/chrome-mv3-e2e/manifest.json` and asserts an `action` key exists carrying **no** `default_popup`. That is exactly the condition Chrome uses to decide whether `onClicked` fires at all, so this one cheap check catches the configuration regression that would silently kill the whole feature with nothing else failing. |
+
+**Not automatable here (DEV_RULES §10).** Four things this spec deliberately does not claim:
+- **The physical click reaching `onClicked`** (`DW-84`). Playwright cannot click browser chrome
+  and the only synthetic route is an internal binding, so the hop from the icon to
+  `toggleEnabled` is covered by a **manual step** — click the icon, watch an open YouTube tab
+  empty — plus the manifest assertion above, which guards the configuration half of it. Every
+  "within one second" here is therefore measured from the storage **write**, not from the click.
+- **AC T1.6, surviving a full browser quit** — the harness launches a fresh persistent context
+  on an empty profile directory for every test, so there is no profile to quit and reopen. What
+  *is* proved here is that the flag lives in `chrome.storage.local` (the specs read it back
+  through the service worker); that this storage area survives a restart is Chrome's contract,
+  not ours. Manual step: switch off, quit Chrome completely, reopen.
+- **AC T1.5 after a restart or a service-worker eviction** — nothing in Playwright can suspend
+  and revive an MV3 worker on demand, so the re-projection at every worker start is not
+  drivable here. Covered by a unit test over `applyActionState` against a fake `ActionSurface`,
+  and by a manual step (leave the browser idle, reopen it, look at the icon).
+- **Badge legibility** — a pixel judgement, manual by nature.
+
+AC T1.7's *click origin* (a click made from a non-YouTube tab) is likewise part of `DW-84` — but
+its consequence is covered above rather than missing: every flip in this file is written with no
+tab involved at all, and the second tab in the AC T1.2 test is never focused, so a flip that only
+reaches the active YouTube tab fails here.
+
+Also covered elsewhere, on purpose: `toggleEnabled`'s serialization under two concurrent clicks,
+the `true` default, `applyActionState` against a fake `ActionSurface`, and `targetSurface`'s
+truth table are **unit tests** — none of them is observable from a browser, and the first is not
+reproducible here at all.
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -631,6 +689,13 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   which fires synchronously on `session-established` — is covered by `merge.spec.ts`.)
 - **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
   over minutes; unit-tested (`retry-pending`).
+- **A physical click on the toolbar icon** (DD-31, `DW-84`) — Playwright cannot click browser
+  chrome, and `chrome.action.onClicked.dispatch` is an internal binding rather than the
+  extension API, so a spec built on it would one day stop matching the real click without
+  failing. `toolbar-toggle.spec.ts` drives the flag instead and owns everything downstream;
+  the icon→handler hop is a manual step plus the built-manifest assertion. The same section
+  lists the other three toolbar cases that stay manual (a full browser restart, a
+  service-worker eviction, badge legibility).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

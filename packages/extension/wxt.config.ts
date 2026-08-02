@@ -52,6 +52,18 @@ export default defineConfig({
       description:
         'Save any phrase from YouTube subtitles, get the translation, replay the exact moment, and review it later as a flashcard.',
       permissions: ['storage', 'alarms', 'identity'],
+      // The toolbar icon is SayAgain's on/off switch (DD-31). `browser.action.onClicked`
+      // fires only when an `action` key is declared AND it has no `default_popup`
+      // ("This event will not fire if the action has a popup"), so this key is what
+      // makes the click reach the worker at all — and an empty object is deliberately
+      // all of it. `default_icon` is left out because WXT already derives `icons` from
+      // src/public/icon/{16,32,48,128}.png and the browser falls back to `icons` for
+      // the action, so naming them here would be a second definition site for the same
+      // four files. `default_title` is left out because the tooltip is one of the two
+      // things the state indicator says (lib/toolbar/action-state.ts) and a
+      // user-facing string with two homes drifts. No permission is added: `action`
+      // requires none.
+      action: {},
       // Backend origin added in Story 2.2 (T-31): host_permissions grant lets the
       // background service-worker fetch the backend without a CORS preflight. Scoped to
       // the backend origin only (NFR16); never <all_urls>.

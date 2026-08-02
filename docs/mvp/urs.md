@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-07-31 | **Status:** Approved
+**Updated:** 2026-08-02 | **Status:** Approved
 
 ---
 
@@ -64,6 +64,7 @@ Tiers:
 | UN-63 | While an ad is playing, I need the extension to leave the subtitles alone — I must not be able to select or save a "phrase" from ad text, and hovering must not pause the ad — so I never capture ad wording or fight the ad. |
 | UN-64 | When I review, I need each card to play its own moment right where I am — without jumping me from video to video or reloading the page — so one session can mix cards from different videos. |
 | UN-65 | I need subtitles to be there when I open a video that has them, without me hunting for the CC button and picking a track every time — and in the language actually being spoken, not a translation. If I do turn subtitles off myself, I need them to stay off. And while the extension is still fetching them, I need it to show me that it is working on it rather than telling me this video has no subtitles when it plainly does. |
+| UN-66 | I need to switch the extension off and back on from the browser toolbar, without going to the extensions page — so that when I just want to watch YouTube, SayAgain is out of my way in one click, and one click brings it back exactly as I left it. Installing it should still start it working by itself, without a first click. |
 
 ---
 
@@ -160,6 +161,16 @@ Tiers:
 - As a learner, I can subscribe to remove the card limit and save an unlimited number of phrases.
 - As a learner, I can open a billing page from the extension to manage or cancel my subscription myself.
 - As a learner, when my subscription ends, my account returns to the free tier; my existing cards stay viewable, but I cannot save new ones while I am over the 100-card limit.
+
+**Switching the extension off and on**
+
+- As a learner, I install the extension and it starts working on YouTube by itself — I never have to switch it on first.
+- As a learner, I can turn SayAgain off from the browser toolbar and every open YouTube tab goes clean at once, without reloading and without losing my place in the video.
+- As a learner, while it is off, the YouTube pages I open afterwards are plain YouTube — their own subtitles are there and behave normally.
+- As a learner, I can turn it back on from the same place and the extension comes back on whatever page I am now on, with my cards panel as I left it.
+- As a learner, I can see from the toolbar icon whether SayAgain is on or off.
+- As a learner, my choice survives closing and reopening the browser.
+- As a learner, turning SayAgain off does not sign me out and does not delete anything — turning it back on shows the same account and the same cards.
 
 ---
 

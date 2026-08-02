@@ -179,7 +179,11 @@ start screen opens, and not when the sheet lands on "all caught up". Properties:
 `position_in_session`. No card id, no phrase.
 
 **AC A2.6 — `review_session_completed`** fires when the summary is reached, with the four-way
-`tally` and `cards_rated`. A session **abandoned** raises a distinct `review_session_abandoned`
+breakdown as **four flat properties** — `tally_again`, `tally_hard`, `tally_good`,
+`tally_easy` — and `cards_rated`. *(Corrected 2026-08-02: this criterion said "the four-way
+`tally`", and `AnalyticsValue` admits no objects, so a nested `tally` is dropped in full. The
+blind test author holds a test that proves it is dropped, so the wording had to move rather
+than the code.)* A session **abandoned** raises a distinct `review_session_abandoned`
 with `cards_rated` — otherwise started ≫ completed with no way to tell why, which makes both
 numbers useless. A page reload aborts a session silently today; that shows up as an abandon
 with no event, and the check-list says so rather than pretending otherwise.
@@ -365,8 +369,27 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[]
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `story/analytics-transport` | 2026-08-02 — implementation done; typecheck green, **1201 unit tests / 0 failed**, **233 e2e / 0 failed**, built manifest byte-identical to `main` on permissions and hosts. Test, e2e and review stages next. | — | — |
+| `story/analytics-transport` | 2026-08-02 — implementation done; typecheck green, **1201 unit tests / 0 failed**, **233 e2e / 0 failed**, built manifest byte-identical to `main` on permissions and hosts. | 2026-08-02, from the blind test stage | **Two defects, each with a failing test already on the branch.** (1) `track` never calls `isAnalyticsEventName`, although `shared` exports it — the closed union is enforced only by TypeScript, which is gone at runtime, so a typo'd event name is queued, occupies one of the 200 slots and **evicts a real event** when the queue is full. DD-32 promises the seam "takes nothing else"; the code did not. (2) `analytics-queue-repository.append` spreads the stored value without checking it is an array, and spreading a **string** yields its letters — a corrupt record becomes `['a','b','c',{event}]`, the backend rejects the whole batch as a permanent 4xx, and the real event is dropped with the garbage. No criterion demanded (2); ruled in anyway, because the e2e harness seeds raw keys and a defect our own rig can trigger is not hypothetical. |
 | `story/analytics-events` | not cut yet — waits for A1 to merge | — | — |
+
+### A process finding, recorded because it is about this batch's own method
+
+**The §13.4 interface was fixed incompletely, and the blind test stage is what proved it.**
+Six modules had to be covered; only three had a published signature. `analytics-queue-repository`,
+`analytics-session-repository` and `drain` were never written into the interface block — yet
+they are where "bounded at 200" and "batches of 50" actually live. The test author could not
+write against nothing, and resorted to extracting export *declarations* with `grep` (no bodies),
+then said so plainly rather than quietly reading the code. That is the right behaviour and the
+wrong situation: §13.4 exists so this cannot happen, and the orchestrator — me — published an
+interface that stopped at the seam the *callers* use instead of covering every module the test
+stage was told to cover.
+
+Two names inside those modules also read backwards, which cost real time: **`dropSent(count)`
+resolves to how many are LEFT, not how many went** (and that value arms the retry alarm, so
+reading it the obvious way would re-arm forever on an empty queue), and **`takeBatch` is a peek,
+not a take** — events stay until `dropSent`, which is what AC A1.6 requires but is unguessable
+from the name. Both are getting comments rather than renames, because the tests are already
+written against them.
 
 ### Two things A1 settled that A2 must obey
 

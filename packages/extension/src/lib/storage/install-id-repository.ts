@@ -14,11 +14,12 @@
 //     only job is to write a value a getter would write anyway is a second definition
 //     site for when the value appears.
 //
-// The id is READ in exactly one place — the worker's drain, which attaches it once per
-// request — and is never stored on a queued event, so a content script never reads it.
-// `getInstalledAt` is the exception a content script does call (it needs
-// `days_since_install`), and it deliberately returns only the date: the id never
-// leaves this module in a page context.
+// BOTH are read by the background worker and by no other context (AC A1.11, DD §4.5).
+// The id is read in exactly one place — the worker's drain, which attaches it once per
+// request — and is never stored on a queued event. `getInstalledAt` used to be an
+// exception a content script called for `days_since_install`; it is not any more, because
+// the session decision moved into the worker with the queue, and `session_started` is now
+// built there. So no page context reaches this module at all.
 import { storage } from 'wxt/storage'
 import { INSTALL_ID_RE } from '@say-again/shared'
 

@@ -5,8 +5,11 @@
 // wrong twice over: a content script on youtube.com is bound by the PAGE's CORS rules
 // despite our host permission (measured — it is why `warm-backend.ts` uses
 // `mode: 'no-cors'`), and a page can be closed mid-flight, which is exactly the
-// durability AC A1.6 asks for. So the content script writes storage and the worker
-// sends.
+// durability AC A1.6 asks for.
+//
+// So a content script's whole part in analytics is to scrub, stamp and send ONE message
+// (AC A1.11); the worker owns everything after that — the queue, the session window, the
+// install id and this fetch.
 //
 // Pure and injectable in the house style, so every branch below is reachable by a unit
 // test with no real network and no real storage.

@@ -1,11 +1,16 @@
 // The durable analytics queue (AC A1.6, DD-32).
 //
 // Its own unversioned array item, `local:analyticsQueue`, written through the same
-// module-level serialising chain `local:cards-outbox` uses. The handoff between the
-// context that raises an event and the worker that sends it is STORAGE, not a message:
-// the event is durable the moment the write resolves, so MV3 evicting the worker
-// between raising and sending cannot cost an event. A `runtime.sendMessage` would put
-// the event in flight and in nobody's storage for exactly the window AC A1.6 names.
+// module-level serialising chain `local:cards-outbox` uses.
+//
+// EXACTLY ONE CONTEXT CALLS ANYTHING IN THIS MODULE: the background worker (AC A1.11).
+// Every other context reaches the queue by sending it one message. That is what makes the
+// per-context chain above sufficient — a promise chain only serialises the context it
+// lives in, and there is now only one. With two, `chrome.storage`'s lack of a
+// compare-and-set plus `dropSent`'s delete-by-position meant a page's stale whole-array
+// write could put up to fifty already-sent events back on disk, or the worker's
+// truncating write could erase a fresh one. AC A1.6 still holds across eviction, because
+// MV3 wakes the worker to deliver the message that carries the event.
 //
 // Three deliberate departures from the card outbox:
 //   * It is BOUNDED and drops the OLDEST. The outbox is uncapped on purpose — it holds

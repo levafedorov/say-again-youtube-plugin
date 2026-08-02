@@ -101,6 +101,9 @@ export function resetAnalyticsSurface(): void {
  * drops the OLDEST, so every junk event evicts a real one. That is precisely the failure
  * the bound was chosen to make survivable, so the seam must not manufacture it.
  * An unknown name returns silently — `track` never throws, for any reason.
+ *
+ * WHERE the event goes is decided by `isWriterContext()` above: the worker appends, every
+ * other context sends one message and writes no storage at all (AC A1.11).
  */
 export function track(name: AnalyticsEventName, props?: Record<string, unknown>): void {
   try {

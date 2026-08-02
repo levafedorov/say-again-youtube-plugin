@@ -103,6 +103,11 @@ function defaultState() {
       analyticsForwarded: [],
       // POST /a/uninstall bodies, verbatim.
       uninstall: [],
+      // The REQUEST LINE of every `GET /goodbye.html` — path and query exactly as the
+      // browser sent it. This is the only place the fragment rule is observable: a
+      // fragment never leaves the browser, so "the id is in the fragment" is the claim
+      // that this list never contains one (DD-32, AC-108).
+      goodbyeRequests: [],
     },
   }
 }
@@ -160,13 +165,37 @@ function authorized(req) {
 const GOODBYE_SOURCE = path.resolve(HERE, '../../../backend/src/http/routes/goodbye.ts')
 const INSTALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
+// THE ONE INVARIANT THIS EXTRACTION RESTS ON: none of the three templates may contain a
+// backtick, because the slice runs from the FIRST backtick after the name to the next
+// one. A backtick inside `GOODBYE_SCRIPT` truncates the script mid-function, and a
+// truncated script is still a perfectly valid template literal — so nothing here noticed,
+// the browser said `Unexpected end of input`, and it cost a whole e2e run to trace back
+// to this file (found 2026-08-02 by the implementation stage). The invariant is now
+// CHECKED rather than commented: `verify()` below refuses to serve a truncated asset and
+// names the cause. The source carries the matching note beside the template.
+const TRUNCATION_HINT =
+  'The harness slices this template out of the source between its FIRST and SECOND ' +
+  'backtick, so a backtick anywhere INSIDE it truncates what is served. Remove it, or ' +
+  'teach templateLiteral() to skip escaped ones.'
+
 function templateLiteral(src, name) {
   const at = src.indexOf(`const ${name} = \``)
   if (at === -1) throw new Error(`could not find \`const ${name} = \`…\`\` in ${GOODBYE_SOURCE}`)
   const from = src.indexOf('`', at) + 1
-  const to = src.indexOf('`', from) // none of the three templates contains a backtick
+  const to = src.indexOf('`', from)
   if (to === -1) throw new Error(`unterminated template for ${name} in ${GOODBYE_SOURCE}`)
   return src.slice(from, to)
+}
+
+/** Refuse to serve an asset that was cut short, and say why it was cut short. */
+function verify(name, text, endsWith) {
+  if (!text.trimEnd().endsWith(endsWith)) {
+    throw new Error(
+      `${name} extracted from ${GOODBYE_SOURCE} does not end with ${JSON.stringify(endsWith)} — ` +
+        `it was TRUNCATED. ${TRUNCATION_HINT}`,
+    )
+  }
+  return text
 }
 
 function loadGoodbye() {
@@ -181,8 +210,8 @@ function loadGoodbye() {
     .map((s) => JSON.parse(s))
     .join('; ')
 
-  const html = templateLiteral(src, 'GOODBYE_HTML')
-  const css = templateLiteral(src, 'GOODBYE_CSS')
+  const html = verify('GOODBYE_HTML', templateLiteral(src, 'GOODBYE_HTML'), '</html>')
+  const css = verify('GOODBYE_CSS', templateLiteral(src, 'GOODBYE_CSS'), '}')
   const reasons = [...html.matchAll(/data-reason="([a-z_]+)"/g)].map((m) => m[1])
   if (reasons.length === 0) throw new Error(`no data-reason answers found in GOODBYE_HTML`)
   // Re-evaluate the real script template with the two bindings it interpolates.
@@ -191,6 +220,14 @@ function loadGoodbye() {
     'INSTALL_ID_RE',
     'return `' + templateLiteral(src, 'GOODBYE_SCRIPT') + '`',
   )(reasons, INSTALL_ID_RE)
+  // The check with teeth: a truncated script is still a valid TEMPLATE, so only actually
+  // parsing it catches the cut. The browser's own `Unexpected end of input` arrives far
+  // too late and points at the wrong file.
+  try {
+    new Function(script)
+  } catch (err) {
+    throw new Error(`GOODBYE_SCRIPT does not parse (${err.message}). ${TRUNCATION_HINT}`)
+  }
 
   return { csp, html, css, script }
 }
@@ -346,8 +383,10 @@ const server = createServer(async (req, res) => {
   // Served on the backend origin, beside the relay, and opened by the browser on
   // uninstall as `/goodbye.html?id=<install id>`. The bytes are the real page's — see
   // the loader above.
-  if (pathname === '/goodbye.html' && method === 'GET')
+  if (pathname === '/goodbye.html' && method === 'GET') {
+    state.received.goodbyeRequests.push(req.url)
     return serveGoodbye(res, (a) => a.html, 'text/html; charset=utf-8')
+  }
   if (pathname === '/goodbye.css' && method === 'GET')
     return serveGoodbye(res, (a) => a.css, 'text/css; charset=utf-8')
   if (pathname === '/goodbye.js' && method === 'GET')

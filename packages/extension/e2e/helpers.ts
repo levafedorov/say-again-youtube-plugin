@@ -28,6 +28,7 @@ export async function backendState(
     analytics?: AnalyticsRequestBody[]
     analyticsForwarded?: ForwardedAnalyticsEvent[]
     uninstall?: Array<Record<string, unknown>>
+    goodbyeRequests?: string[]
   }
   cardIds: string[]
   cards?: Array<Record<string, unknown>>
@@ -77,6 +78,16 @@ export async function forwardedAnalytics(request: APIRequestContext): Promise<Fo
 /** Every `POST /a/uninstall` body the goodbye page has sent, verbatim. */
 export async function uninstallAnswers(request: APIRequestContext): Promise<Array<Record<string, unknown>>> {
   return (await backendState(request)).received.uninstall ?? []
+}
+
+/**
+ * The REQUEST LINE of every `GET /goodbye.html` — path and query, exactly as the browser
+ * sent it. The install id lives in the URL **fragment**, and a fragment never leaves the
+ * browser, so this list is the only place that claim is observable: it must never contain
+ * an id, no matter what the address bar says (DD-32, AC-108).
+ */
+export async function goodbyeRequestLines(request: APIRequestContext): Promise<string[]> {
+  return (await backendState(request)).received.goodbyeRequests ?? []
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   BACKEND_ORIGIN,
   configureBackend,
   forwardedAnalytics,
+  goodbyeRequestLines,
   INSTALL_ID_RE,
   makeAnalyticsEvent,
   makeCard,
@@ -372,14 +373,33 @@ test.describe('the goodbye page on uninstall (AC-108, AC A1.9)', () => {
   // here, so these assertions are about the real page and not about a look-alike. What
   // they do NOT cover is the real route attaching those headers, or Chrome actually
   // opening this URL on an uninstall — see COVERAGE.md and DW-90.
-  const goodbyeUrl = (id: string) => `${BACKEND_ORIGIN}/goodbye.html?id=${encodeURIComponent(id)}`
+  //
+  // **The id is in the FRAGMENT** (`#id=…`, not `?id=…`), which is not a formatting
+  // choice: a fragment is never sent to the server, so the id reaches us only in the body
+  // of `POST /a/uninstall`, and only if the person chooses to answer. Somebody who opens
+  // this page and closes the tab is never known to us at all. That is checkable rather
+  // than promised, and the third test below is what checks it.
+  const goodbyeUrl = (id: string) => `${BACKEND_ORIGIN}/goodbye.html#id=${encodeURIComponent(id)}`
+
+  /**
+   * Open the page and insist on a 200 before anything reads the DOM. The harness serves
+   * the backend's real bytes by slicing them out of its source, and a slice that came
+   * back wrong answers 500 with the reason (see `verify()` in the fake backend) — so
+   * without this a broken extraction shows up as "heading not found", which points at
+   * the wrong file. It cost a whole e2e run once already.
+   */
+  async function openGoodbye(context: BrowserContext, url: string): Promise<Page> {
+    const page = await context.newPage()
+    const res = await page.goto(url)
+    expect(res?.status(), 'the goodbye page did not come back 200 — check the fake backend log').toBe(200)
+    return page
+  }
 
   test('it asks one question, offers a fixed set of answers, and gives nobody anywhere to type', async ({
     context,
   }) => {
     const id = await installId(context)
-    const page = await context.newPage()
-    await page.goto(goodbyeUrl(id))
+    const page = await openGoodbye(context, goodbyeUrl(id))
 
     await expect(page.getByRole('heading', { name: 'Sorry to see you go' })).toBeVisible()
     await expect(page.getByText('What made you remove SayAgain?')).toBeVisible()
@@ -410,8 +430,7 @@ test.describe('the goodbye page on uninstall (AC-108, AC A1.9)', () => {
     request,
   }) => {
     const id = await installId(context)
-    const page = await context.newPage()
-    await page.goto(goodbyeUrl(id))
+    const page = await openGoodbye(context, goodbyeUrl(id))
 
     await page.locator('button.answer').first().click()
 
@@ -424,15 +443,58 @@ test.describe('the goodbye page on uninstall (AC-108, AC A1.9)', () => {
     const [answer] = await uninstallAnswers(request)
     // The whole body: the anonymous id and one enum value. Nothing else has a way in.
     expect(Object.keys(answer).sort()).toEqual(['install_id', 'reason'])
+    // The id got here in the BODY of the answer, having never been in a request line —
+    // which is the whole point of putting it in the fragment (see the test below).
     expect(answer.install_id).toBe(id)
     expect(answer.reason).toBe('not_used_enough')
+  })
+
+  test('opening the page tells us nothing: the id is in the fragment, so only an answer sends it', async ({
+    context,
+    request,
+  }) => {
+    // The property the fragment buys, stated as a person would meet it. Somebody removes
+    // SayAgain, reads the question, and closes the tab. Under `?id=` we would have their
+    // install id anyway — in the request line, and therefore in the server's access logs,
+    // a store with its own retention that no policy text describes. Under `#id=` we have
+    // nothing at all, because a fragment never leaves the browser.
+    const id = await installId(context)
+    const page = await openGoodbye(context, goodbyeUrl(id))
+    await expect(page.getByRole('heading', { name: 'Sorry to see you go' })).toBeVisible()
+    // The page itself can read it — the id really is present, in the address bar.
+    expect(page.url()).toContain(`#id=${id}`)
+
+    // …and the server saw a bare path. Not "no `id=`" — no query string whatsoever, so a
+    // future parameter cannot creep back in beside it unnoticed.
+    const [line] = await goodbyeRequestLines(request)
+    expect(line).toBe('/goodbye.html')
+    expect(line).not.toContain(id)
+    // Then they close the tab. Nothing was ever recorded against them.
+    await page.close()
+    expect(await uninstallAnswers(request)).toEqual([])
+
+    // And the page still works for somebody who arrives with NO fragment at all — a
+    // bookmark, a shared link, a browser that dropped it. It renders the question rather
+    // than an error, offers the same five answers, and thanks them for tapping one …
+    const bare = await openGoodbye(context, `${BACKEND_ORIGIN}/goodbye.html`)
+    await expect(bare.getByRole('heading', { name: 'Sorry to see you go' })).toBeVisible()
+    await expect(bare.locator('button.answer')).toHaveCount(5)
+    await bare.locator('button.answer').first().click()
+    await expect(bare.getByRole('heading', { name: 'Thank you' })).toBeVisible()
+    // … but records nothing, because an answer we cannot attach to an install is not an
+    // answer, and sending it would be inventing a row about a person we cannot name.
+    await bare.waitForTimeout(1000)
+    expect(await uninstallAnswers(request)).toEqual([])
+    expect(await goodbyeRequestLines(request)).toEqual(['/goodbye.html', '/goodbye.html'])
   })
 
   test('it lets nobody frame it — its own policy, not the review relay’s YouTube one', async ({ request }) => {
     // AC A1.9. The relay's header exists so `https://www.youtube.com` MAY frame it; this
     // page is one a person lands on directly, and inheriting the relay's header would
     // quietly make it framable by the one origin it has no business being inside.
-    const res = await request.get(`${BACKEND_ORIGIN}/goodbye.html?id=11111111-1111-4111-8111-111111111111`)
+    // A bare path: there is nothing to put in a query any more, and a fragment would
+    // never reach the server to begin with.
+    const res = await request.get(`${BACKEND_ORIGIN}/goodbye.html`)
     expect(res.status()).toBe(200)
     const csp = res.headers()['content-security-policy'] ?? ''
 

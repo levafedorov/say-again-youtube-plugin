@@ -135,12 +135,15 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **Full / target approach:** Per-account quotas, edge/gateway-level throttling (see DW-7), or requiring an account for translation.
 - **Revisit when:** Abuse or translation spend becomes a real problem.
 
-### T-18 — No external error-reporting service
+### T-18 — No external error-reporting service *(narrowed 2026-08-02 by DD-32 — counting exists, diagnosis does not)*
 
-- **MVP choice:** No external error-reporting service — the content-script and background global error nets log locally only (DD §4.9).
-- **What we give up:** We won't automatically learn when a YouTube DOM change breaks capture in the field; we rely on manual testing (DD-11) and user reports.
-- **Full / target approach:** Wire a reporting service (e.g. Sentry) into the global error handlers, with breadcrumbs for adapter failures.
-- **Revisit when:** Field breakage from YouTube changes becomes hard to catch by manual testing alone.
+- **MVP choice:** No external error-reporting service. Since DD-32 the global error nets do more than log locally: the failures that matter also raise an `error_occurred` analytics event carrying a **code from a closed, enumerated list** (`ui_mount_failed`, `navigation_watchdog_fired`, `save_failed`, `sync_pass_failed`, `merge_failed`, `review_player_unavailable`, `backend_contract_mismatch` and the rest — SRS §4.19, `error-codes.ts`). What still does not exist is a reporting service: no stack trace, no breadcrumbs, no `Error.message`, and no per-incident record to open and read.
+- **Why this is a narrowing and not a resolution.** The two halves of the original row have come apart, and only one of them is closed:
+  - **Counting is closed.** A YouTube change that breaks capture in the field now shows up as a **rate change** — the UI failing to mount, the navigation watchdog firing, the settled "no subtitles" verdict — instead of waiting for somebody to run the manual pass or for a user to write in. That was the whole complaint of the original entry.
+  - **Diagnosis is not, and by construction.** A code says **what** broke, never **why**. `Error.message` is forbidden on the wire deliberately, because today's error text carries card ids (`retry-pending.ts`) and URLs (`fetch` failures) — free text is the single most likely route by which user content would reach a vendor (DD-32, AC-102). So the count tells us that saves started failing this week and nothing whatever about the cause.
+- **What we still give up:** an **unanticipated** failure mode cannot even be counted until somebody anticipates it: it needs a new member of the closed list, a code change and a release before the first data point exists. So the mechanism is good at watching known failures and blind to new ones — precisely the opposite of what a reporting service is good at. Nothing correlates a spike to a version, a locale or a YouTube experiment, and there is still no stack to read.
+- **Full / target approach:** Wire a reporting service (e.g. Sentry) into the global error handlers, with breadcrumbs for adapter failures — and, because of the reason above, with a scrubbing boundary of its own rather than raw messages. The analytics counts stay: they answer "how often", which a reporting service answers badly.
+- **Revisit when:** an `error_occurred` rate change is ever actually observed and cannot be explained from the code alone — that is the moment the missing half costs something real, and it is a better trigger than any date.
 
 ### T-19 — Involuntary sign-out clears the cache like an explicit one
 
@@ -477,6 +480,26 @@ Trade-offs and decisions from the post-Epic-4 QA pass over the redesign and the 
 - **Revisit when:** Enough of the collection predates the field that review feels loose, or a transcript-backed backfill becomes cheap for another reason.
 
 *(Recorded first as "the end is a fallback span" on 2026-07-24 and narrowed on 2026-07-25 after Lev reported in live review that the card replayed the entire line — the stored end is that row's "full approach", now shipped.)*
+
+---
+
+## Batch `posthog-analytics` trade-offs (2026-08-02)
+
+### T-67 — `foreign_mutation` counts the subtitle stylesheet only; the strip-host half is not built
+
+- **Choice:** `subtitle_conflict_detected` with `kind = foreign_mutation` (SRS §4.19, DD-32) watches **one** thing: our own subtitle stylesheet, `say-again-subtitle-styles`, an element we put in `document.head`. DD-31 made its presence a pure function of the on/off flag, so *"the flag reads on and the element is absent"* is a clean signal with an obvious answer to the "did we remove it ourselves?" objection, and it is sampled at a checkpoint that already exists — the routed navigation (DD-22) — rather than by a permanent `MutationObserver` or a poll. The **strip-host half is deliberately not built**: the original intent was to notice when something outside the extension tears out our caption-layer host, the fingerprint of a rival extension (which is what the cancelled `sniffer-spa-nav` batch turned out to be).
+- **Why the second half is refused rather than merely postponed.** Our caption-layer host already re-attaches itself under its own `MutationObserver` (DD-16), and YouTube tears that subtree down on **every ad and every navigation**. So "our host went missing" is overwhelmingly YouTube being YouTube, and the metric would fire constantly and mean nothing. A metric that cries wolf is worse than a missing one, because somebody eventually acts on it — and the false-positive surface here is exactly the churn that DD-20, DD-21 and DD-22 each spent a live failure learning.
+- **What we give up:** a rival extension that removes or overrides our strip host — as distinct from our stylesheet — is invisible. If the next `sniffer-spa-nav`-shaped report arrives, the counted signal will not contain it, and it will be diagnosed the same way that one was: by hand.
+- **Full / target approach:** the discriminator that might work is written down rather than reasoned into existence — *the host vanished while `getPlayerRoot()` stayed the same object and no ad was showing*. Build it against evidence from the live-YouTube suite (`e2e/live/`), which is the only place the real ad-and-navigation churn can be observed, and only after measuring how often that predicate fires on a healthy session.
+- **Revisit when:** the live suite is next run for another reason and can carry the measurement for free, or a second field report points at a rival extension mutating our host.
+
+### T-68 — Analytics is at-most-once, and a long outage shortens the record silently
+
+- **Choice:** The event queue is bounded (200 events, ~50 KB) and **drops the oldest** when full; events older than seven days are discarded at drain time; the ingest route answers success even when the vendor rejects or times out, so the client never retries into a hole (DD-32, SRS §4.19, AC-106). Nothing reports the drop count anywhere. Telemetry must never grow into the user's storage quota in order to preserve itself — that is what makes the cap non-negotiable — and a wedged client queue is a worse outcome than a lost analytics window, which is what makes the swallow deliberate.
+- **This is a real trade-off and not noise, for one reason:** the loss is **invisible in the data it damages**. A truncated queue does not look truncated; it looks like a quiet week. Someone reading a funnel has no way to tell "few people saved a phrase" from "our backend was down for nine hours and the oldest half of everyone's evening was discarded", and the sharp edge is that this is worst exactly during an incident — `error_occurred` for a backend failure is itself queued behind that backend, so the signal you would most want is the one least likely to arrive. Dropping the **newest** instead was considered and rejected: it preserves funnel prefixes but freezes the window at the moment the outage began, and a frozen window answers a question nobody asked while looking perfectly current.
+- **What we give up:** any claim that an analytics number is a count rather than a floor. Every number this system produces is "at least this many", and no number anywhere says by how much it might be short.
+- **Full / target approach:** the cheap half is a `dropped_count` on the next event that leaves after a truncation, plus the queue's age at drain — one allowlisted integer each, no new event, no new privacy surface, and enough to turn a silent shortfall into a visible one. The expensive half — at-least-once delivery with acknowledgement and de-duplication — is not worth it for telemetry and is not proposed.
+- **Revisit when:** a number out of this system is first used to make a decision (a feature kept or cut on its funnel), or the first real backend outage lasts long enough to matter — whichever comes first. Until then the floor is honest enough, provided it is read as a floor, which is why it is written down here.
 
 ---
 

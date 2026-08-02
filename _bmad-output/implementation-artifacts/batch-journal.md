@@ -101,10 +101,20 @@ would exfiltrate exactly what AC A1.2 forbids.
 permissions and the same hosts as before this batch. A diff of the manifest against `main`
 shows no new entry.
 
-**AC A1.5 — with no key configured, the extension behaves exactly as it does today.** No
-network call is attempted, no error is logged, nothing is queued, and no user-visible
-behaviour changes. This is the state the store build is in until a key is set, and it is also
-what protects a developer running the stack without one.
+**AC A1.5 — with no key configured, nothing reaches PostHog and nothing user-visible
+changes.** *(Amended by the architecture stage, 2026-08-02 — DD-32.)* The extension always
+posts to **our own origin**, which it already contacts for translation and sync; whether
+analytics is configured is a **backend-only** state, and `POST /a/e` answers `204` either
+way so the client cannot tell and does not retry into a hole. **No third party is contacted,
+no error is logged, and no user-visible behaviour changes.** This is the state the store
+build is in until a key is set, and it is also what protects a developer running the stack
+without one.
+
+The original clause — "no network call is attempted" — was dropped deliberately, not
+overlooked. Keeping it would require a compiled-in client switch, and then turning analytics
+on becomes a store submission and a review cycle instead of an environment variable and a
+redeploy, which is one of the main reasons the transport goes through our backend at all.
+Two guarantees cannot both hold; this is the one worth keeping.
 
 **AC A1.6 — events survive the worker being evicted.** MV3 kills an idle service worker within
 seconds. An event raised just before that must still arrive; losing events because the worker
@@ -177,6 +187,18 @@ drawn are not in the language being spoken — the fall-through at
 removed or overrode our subtitle stylesheet or our strip host — the signature of a rival
 extension, which is what the cancelled `sniffer-spa-nav` batch turned out to be).
 
+*(**Narrowed by the architecture stage, 2026-08-02 — DD-32.** Two corrections. First,
+`asr_track_mismatch` lives in the **`world:MAIN`** sniffer, which has no `browser.*`
+messaging and therefore cannot call `track` — it `window.postMessage`s over the existing
+transcript channel and the isolated side raises the event. Second, **`foreign_mutation` is
+narrowed to the subtitle stylesheet; the strip-host half is not built.** The stylesheet is an
+element we own in `document.head` whose presence DD-31 made a pure function of the on/off
+flag, so "flag on, element absent" is a clean signal sampled at an existing checkpoint. The
+strip host is not: our own re-attach observer already repairs it, and YouTube tears that
+subtree down on every ad and every navigation, so the metric would fire constantly and mean
+nothing. The discriminator that might work is written down in DD-32 and recorded as deferred
+work, to be built against live-suite evidence rather than reasoned into existence.)*
+
 **AC A2.9 — `error_occurred`** fires for real failures, carrying a `code` from a **fixed,
 enumerated list** and never a free-text message. The list covers at minimum: the UI failing to
 mount at all, YouTube no longer announcing navigation (the canary for the site changing under
@@ -215,6 +237,26 @@ say what is now true instead of quietly contradicting the code.
 ## Public interface, fixed before distribution (§13.4)
 
 The test author writes against this and never reads the implementation (§13.6).
+
+> **CHANGED BY THE ARCHITECTURE STAGE, 2026-08-02 (DD-32). Four changes, three of them
+> to the signatures below — read them before writing a test.**
+>
+> 1. **`scrubProps` takes the event name and enforces an ALLOWLIST, not a blacklist.**
+>    `scrubProps(name, props)`, driven by a new `EVENT_PROPS` table in `shared/` that
+>    names every property of every event. A key blacklist catches `phrase_text` and does
+>    not catch `phrase`, `text` or `snippet`; AC A1.2 is the criterion "with teeth", and a
+>    blacklist is a speed bump. `FORBIDDEN_PROP_KEYS` **stays exported** as a second net
+>    over the same ground, plus a `MAX_PROP_CHARS` length cap so a phrase pasted into an
+>    allowlisted enum field (`reason`, `translation_lang`) does not survive either.
+> 2. **`getInstalledAt()` is added** beside `getInstallId()`, its own bare `local:installedAt`
+>    item, minted in the same serialised operation. `days_since_install` (AC A2.7) needs a
+>    date and `getInstallId(): Promise<string>` had nowhere to put one. `getInstallId`'s
+>    own signature is unchanged.
+> 3. **`setAnalyticsSurface(surface)` is added**, and it is load-bearing rather than
+>    cosmetic: only a context that has declared a surface may start a session, which is
+>    what structurally prevents a background sync failure from opening one (DD-32).
+> 4. **AC A1.5 is amended** — see the note under item A1 below. The client always posts to
+>    our own origin; "unconfigured" is a backend-only state.
 
 ```ts
 // packages/shared/src/analytics.ts — one definition site for both sides of the wire
@@ -256,16 +298,39 @@ export function getInstallId(): Promise<string>   // mints on first call, then s
  */
 export function track(name: AnalyticsEventName, props?: Record<string, unknown>): void
 
+// packages/shared/src/analytics.ts — the ALLOWLIST, one home for both sides of the wire.
+// Exhaustive: a key not listed for THAT event is dropped, in the client and again on the
+// backend. This table is what makes AC A1.2 checkable by reading one file.
+export const EVENT_PROPS: Readonly<Record<AnalyticsEventName, readonly string[]>>
+export const MAX_PROP_CHARS: number   // 64 — a string value longer than this is dropped
+                                      // whatever its key, so a phrase in `reason` dies too
+
 // packages/extension/src/lib/analytics/scrub.ts — pure, therefore testable
 export const FORBIDDEN_PROP_KEYS: readonly string[]  // phrase_text, translation, video_title,
                                                      // video_url, video_id, email, user_id, url…
-/** Returns only the safe pairs. Never throws. */
-export function scrubProps(props: Record<string, unknown>): Record<string, AnalyticsValue>
+                                                     // the SECOND net, not the first
+/** Returns only the safe pairs for THIS event. Never throws. */
+export function scrubProps(
+  name: AnalyticsEventName,
+  props: Record<string, unknown>,
+): Record<string, AnalyticsValue>
 
 // packages/extension/src/lib/analytics/session.ts — pure, therefore testable
 export const SESSION_IDLE_MS: number  // 30 minutes
 /** True when `lastActivityAt` is absent or older than SESSION_IDLE_MS before `now`. */
 export function isNewSession(lastActivityAt: number | null, now: number): boolean
+
+// packages/extension/src/lib/analytics/track.ts (same module as `track`)
+/**
+ * Declares which surface this context is. Called once by each content-script container
+ * at mount. ONLY a context that has declared a surface may start a session — a worker
+ * has none, which is what stops a background sync failure opening one.
+ */
+export function setAnalyticsSurface(surface: 'watch' | 'dashboard'): void
+
+// packages/extension/src/lib/storage/install-id-repository.ts (same module)
+// Its own bare `local:installedAt`, minted in the same serialised operation as the id.
+export function getInstalledAt(): Promise<number>  // epoch ms
 
 // packages/extension/src/lib/analytics/error-codes.ts
 export type AnalyticsErrorCode =
@@ -306,6 +371,11 @@ Lev at intake and are recorded so the record is complete.
 | **What did "subtitle conflict" mean?** The code has no such concept, and two different real things could be meant. | Both, behind one event with a `kind`: `asr_track_mismatch` (the captions on screen are not the language being spoken) and `foreign_mutation` (something outside the extension removed or overrode our subtitle stylesheet — the fingerprint of a rival extension, which is what the cancelled `sniffer-spa-nav` batch turned out to be). Covering both costs little; guessing wrong costs the whole signal. |
 | **Should `error_occurred` carry the error message?** | No — a fixed list of codes only. Today's error text carries card ids and URLs (`retry-pending.ts:112` logs a card id; `fetch` errors carry URLs), so a free-text field is the most likely way user content leaks. The cost is real: a code says *what* broke, not *why*, so a new failure mode needs a new code and a release. |
 | **`session_started` had no definition.** The extension remounts on every video change, so the obvious place fires ten times an evening. | A rolling 30-minute idle window, the convention analytics tools use themselves: a new session only when the last activity was over 30 minutes ago. |
+| **Which PostHog region — EU or US?** (architecture stage, DD-32.) This is not a technical preference: the privacy policy has to name the country the data goes to, so the answer is published text. | **EU** (`POSTHOG_HOST=https://eu.i.posthog.com`). It must match the project Lev actually creates — a project in the US region with an EU host in our env simply fails to ingest. The privacy-policy paragraph (AC A3.2) is written against EU and needs one word changed if he picks US. |
+| **A billing / event cap on the PostHog project.** (Money.) `POST /a/e` and `POST /a/uninstall` are public and unauthenticated by design, so a determined caller can forge install ids and burn our event quota. Code cannot set a cap. | The design assumes one exists and says so in DD-32's risk list. Lev sets it in the PostHog project settings; nothing here blocks on it, but without it the endpoint's worst case is a bill rather than a shrug. |
+| **The goodbye page opens on uninstall even when analytics is unconfigured.** (User-visible.) The extension cannot know whether the backend has a key, so it either always sets the uninstall URL or never does. | **Always.** It is a courtesy page that thanks the person, not an analytics surface; when analytics is unconfigured the answer is accepted and discarded. The alternative is no page at all. |
+| **The wording of the one uninstall question and its answers.** (User-visible.) It is a closed list on purpose — there is no free-text box anywhere on that route, which is what makes it structurally unable to receive user content. | Drafted as: *"Sorry to see you go — what made you remove SayAgain?"* with **five** answers: didn't use it enough · it didn't work properly · found something better · too expensive · something else. Lev may reword freely; adding a text box is the one change that would break AC A1.2 and must not be made without revisiting DD-32. |
+| **`docs/store/listing.md`'s "User activity" row must flip from No to Yes.** (Store-facing text, and the store re-reviews it.) | **Yes**, with the explanation *"anonymous product analytics: which features are used and when, tied to a random per-install id, never to an account and never carrying page content."* Over-disclosing is never a violation; under-disclosing is grounds for takedown. |
 
 ## Deferred (§13.8)
 

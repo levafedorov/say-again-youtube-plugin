@@ -147,7 +147,18 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `story/toolbar-toggle` | — | — | — |
+| `story/toolbar-toggle` | 2026-08-02 — implementation (`story-dev`), cut from the batch at `8e5d203` | — | — |
+
+Done on the batch branch itself (§13.2 duty 3, not a track):
+
+- `c2d5639` — `DD-31` in `dd.md` (the architecture stage).
+- `33b8d5f` — `UN-66` + user stories, SRS §4.18 / `AC-97`–`AC-100` / `FR41` / `A-22`, `UX-DR-23`,
+  the two stale claims that the toolbar icon does nothing (`UX-DR5`, `T-45`), `DW-83`–`DW-85`.
+- `5fa9628` — three id-range statements the additions left behind (`README.md` doc map,
+  `dd.md` §4.8 and §4.10).
+- `ff76786` — `DD-31` had cited `AC T1.4/T1.5/T1.7`, which live in **this journal** and die at
+  close-out; they now cite `AC-98`/`AC-99`, and `T1.7`'s content ("clickable from any tab")
+  was written into SRS §4.18 and AC-98, which it was missing.
 
 ## Questions for Lev (§13.7)
 
@@ -159,6 +170,8 @@ Never a block. The option already taken is part of the entry.
 | The tooltip wording (it is user-facing text, so it is yours). | On: `SayAgain is on — click to turn it off on YouTube`. Off: `SayAgain is off — click to turn it on`. |
 | Should turning it off also stop the background sync of already-saved cards? | No. Off means the page is clean; the sync keeps protecting work the user already did. Stopping it risks losing an unsent card. |
 | When it is turned off with the cards panel open, should the panel be open again when it is turned back on? | Yes — the panel's open/closed state is left untouched, so turning it back on restores exactly the view the user left. |
+| Should the Chrome Web Store listing mention the off switch? `docs/store/listing.md` describes a product with no way to switch it off, and the store review compares the listing, the privacy policy and the manifest against each other. Nothing is *wrong* today — no permission changed — but a sentence would be honest and costs nothing at review. | Left as it is. Store copy is yours to write, and a listing edit is a release with a review cycle attached (the `name`/`description` note in `wxt.config.ts` makes that explicit), so it is not something to slip in as a side effect of a code batch. |
+| Should the production manual runbook get a ninth pass for the switch? `docs/delivery/prod-manual-check.md` has eight numbered passes and none touches the toolbar, so the first production build carrying the switch would ship with the switch itself never checked against prod. | Left as it is, and raised here instead. Adding a runbook pass is a decision about what you personally verify before a release, not a repair — and the batch's own manual check-list already walks the switch end to end on the dev build. |
 
 ## Deferred (§13.8)
 

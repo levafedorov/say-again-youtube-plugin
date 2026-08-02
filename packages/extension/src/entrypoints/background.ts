@@ -31,6 +31,8 @@ import * as authSessionRepo from '../lib/storage/auth-session-repository'
 import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
 import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
+import * as enabledRepo from '../lib/storage/extension-enabled-repository'
+import { applyActionState } from '../lib/toolbar/action-state'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
@@ -291,6 +293,42 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
   } catch (err) {
     console.error('[SayAgain] failed to broadcast session change', err)
   }
+}
+
+// Put the toolbar icon in step with the stored flag (DD-31, AC-99). Called at every
+// worker start and on every change of the flag — never from the click handler, which
+// does nothing but flip the value: the badge learns about the flip through the same
+// watch the YouTube pages do, from the same source, which is what stops them from
+// ever disagreeing.
+//
+// Badge text and tooltip are BROWSER-process state, not worker state, so a suspended
+// and revived service worker does not lose them, while a browser restart does clear
+// them. Re-applying at every start is correct under either behaviour and costs one
+// storage read.
+//
+// A read that fails logs and changes nothing, rather than asserting a state it does
+// not know: leaving yesterday's correct badge alone beats painting a wrong one, and
+// the next trigger (a click, a change, the next worker start) corrects it.
+//
+// Every projection runs on ONE chain, in the order its trigger arrived, because the
+// COMMON case is two of them at once: MV3 evicts an idle worker within seconds, so a
+// click on a cold worker starts the worker (which projects the value it reads at
+// start) at the same instant as it flips the flag (which projects the new value
+// through the watch). Un-serialized, those two are three browser calls each with no
+// ordering between them — the worst outcome is not a stale badge but a MIXED one,
+// e.g. no badge with the "SayAgain is off" tooltip, which would then sit there until
+// the next flip. On one chain the later trigger simply paints last, and since the
+// watch fires after the write, the later trigger is always the newer truth.
+let actionStateChain: Promise<unknown> = Promise.resolve()
+
+function projectActionState(resolveEnabled: () => boolean | Promise<boolean>): void {
+  actionStateChain = actionStateChain
+    .then(async () => {
+      await applyActionState(browser.action, await resolveEnabled())
+    })
+    // The stored tail is the CAUGHT promise, so one unreadable projection logs and is
+    // forgotten instead of wedging every later one behind a rejection.
+    .catch((err) => console.error('[SayAgain] failed to project the toolbar state', err))
 }
 
 async function runPass() {
@@ -591,6 +629,40 @@ export default defineBackground(() => {
     }
   })
 
+  // The toolbar icon IS the on/off switch (DD-31). The click handler does exactly one
+  // thing — flip the one flag — and deliberately does not touch the badge: everything
+  // visible, here and in every open YouTube tab, is a projection of the stored value,
+  // delivered by the watch below and by the content script's own watch. Two ways of
+  // saying the same thing is how a badge and a page end up disagreeing.
+  //
+  // It never looks at tabs, which is exactly why AC-98's last clause holds: clicking
+  // from a non-YouTube tab (or with no YouTube tab open at all) flips the state just
+  // the same, and the open YouTube tabs react to that flip like any other.
+  // Registered synchronously at the top level so a revived worker re-binds it before
+  // the click that woke it is delivered (MV3 lifecycle, as with the listeners above).
+  browser.action.onClicked.addListener(() => {
+    enabledRepo
+      .toggleEnabled()
+      .catch((err) => console.error('[SayAgain] toolbar toggle failed', err))
+  })
+
+  // Registered mainly for its REGISTRATION side effect: a profile start fires
+  // onStartup and therefore starts this worker, which is what makes the badge correct
+  // after a browser restart at all (a restart clears badge text and tooltip). The
+  // handler itself is the same idempotent projection every other trigger runs.
+  browser.runtime.onStartup.addListener(() => {
+    projectActionState(() => enabledRepo.getEnabled())
+  })
+
+  // The worker's own projection of the flag: this is what updates the badge after a
+  // click, in the very context that wrote the value (an item watch fires everywhere,
+  // including the writer — the outbox watch above already relies on that). The value
+  // the watch carries is used as it is: it comes from the change event itself, so it
+  // is newer than anything a read started earlier could return.
+  enabledRepo.watch((enabled) => {
+    projectActionState(() => enabled)
+  })
+
   // On startup (worker revival, AC 5 — rebuild from storage): if pending work
   // exists, run a pass IMMEDIATELY rather than only arming the alarm. `alarms.create`
   // does not fire right away, so arming alone makes the user wait up to a full
@@ -619,4 +691,11 @@ export default defineBackground(() => {
   runMergeOnce()
     .then(() => fetchAndCacheProfile())
     .then(() => runSync())
+
+  // Every worker start re-applies the toolbar indicator (DD-31): an install, an
+  // update, a disable/enable, a browser restart and an eviction-plus-revival all ARE
+  // worker starts, so nothing else needs its own hook. Floating and un-awaited, and
+  // last in the body, so it cannot delay the synchronous listener registrations above
+  // — the MV3 rule this file obeys throughout.
+  projectActionState(() => enabledRepo.getEnabled())
 })

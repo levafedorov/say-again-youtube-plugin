@@ -10,21 +10,24 @@
 // first sign-in uploads a whole deck at once. Each of those is a way to make the number
 // look healthy while measuring something else.
 //
-// WHERE THIS FILE STOPS, AND WHY IT SAYS SO INSTEAD OF PRETENDING. `phrase_saved`,
-// `save_failed` and `delete_failed` are raised one layer above this store, in the watch
-// and dashboard containers — Vue single-file components, which this project does not
-// unit-test. So the *positive* half of AC A2.2 is not asserted anywhere below, and this
-// file does not claim it: it asserts the two things that are testable here and that the
-// half above depends on.
+// WHERE THIS FILE STOPS. `phrase_saved` is raised HERE, in the store, precisely so that
+// this file can assert it — that was settled after this file was first written, on the
+// grounds it made: raised in a container it would have been provable by nothing, because
+// Vue single-file components are not unit-tested in this project (A-08). So the positive
+// half of AC A2.2 is asserted below, alongside the two halves that were already here:
 //
-//   1. The store itself never counts a save. Every path that puts cards into memory
-//      without a person pressing Save — hydration, the first sign-in's whole-deck
-//      replacement, a deletion — must stay silent, and they are exercised here.
-//   2. A save that did not happen must FAIL LOUDLY. A container that raises
-//      `phrase_saved` after `await save()` is only honest if the store rejects on a
-//      refused or broken write. If it resolved quietly, the number would count cards
-//      that are not on disk, and no test of the container could tell.
+//   1. Only a save counts. Every path that puts cards into memory without a person
+//      pressing Save — hydration, the first sign-in's whole-deck replacement, a
+//      deletion — must stay silent, and they are exercised here.
+//   2. A save that did not happen must FAIL LOUDLY, and must count nothing.
+//
+// `save_failed` and `delete_failed` are still raised one layer above, in the watch and
+// dashboard containers, and are still provable nowhere: they are error codes rather than
+// the funnel, and moving them down would make the stores answer for what a container
+// chose to show the person. What this file asserts about them is the reverse — that the
+// store never manufactures a reliability event of its own.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { EVENT_PROPS } from '@say-again/shared'
 import type { StoredCard, TranslationSnapshot } from '../lib/storage/card'
 import type { SelectedPhrase } from '../lib/capture/use-subtitle-capture'
 import type { VideoInfo } from '../lib/adapters/video-player-adapter'
@@ -33,6 +36,7 @@ vi.mock('../lib/storage/cards-repository', () => ({
   getAll: vi.fn(async () => [] as StoredCard[]),
   add: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
+  stampLanguageOnPending: vi.fn(async () => [] as StoredCard[]),
 }))
 
 vi.mock('../lib/storage/outbox-repository', () => ({
@@ -141,13 +145,79 @@ describe('phrase_saved — once per card that reaches storage (AC A2.2)', () => 
     expect(raised('phrase_saved')).toHaveLength(0)
   })
 
-  it('the store raises no analytics event of its own on a successful save', async () => {
-    // The count lives in the container above (see the header). What must hold HERE is
-    // that the store adds nothing of its own — two layers each counting the same save is
-    // the failure a container-only test cannot see.
+  it('counts exactly one save when one card reaches storage', async () => {
     const store = await hydrateWith(0)
     await store.save(phrase, info, doneSnapshot, 7.5)
-    expect(vi.mocked(track)).not.toHaveBeenCalled()
+    expect(raised('phrase_saved')).toHaveLength(1)
+  })
+
+  it('counts a second save once more, never twice', async () => {
+    const store = await hydrateWith(0)
+    await store.save(phrase, info, pendingSnapshot)
+    await store.save({ ...phrase, text: 'another phrase' }, info, pendingSnapshot)
+    expect(raised('phrase_saved')).toHaveLength(2)
+  })
+
+  it('carries a word COUNT and never the phrase, the translation or the video', async () => {
+    // AC-102's half of this event: the allowlist has no key that could hold any of them,
+    // but the call site must not be reaching for one either.
+    const store = await hydrateWith(0)
+    await store.save(phrase, info, doneSnapshot, 7.5)
+
+    const props = raised('phrase_saved')[0]!
+    expect(props.word_count).toBe(5) // 'the sound of the eighties'
+    const sent = JSON.stringify(props)
+    expect(sent).not.toContain(phrase.text)
+    expect(sent).not.toContain('привет')
+    expect(sent).not.toContain(info.videoTitle)
+    expect(sent).not.toContain(info.videoUrl)
+    expect(sent).not.toContain(info.videoId)
+  })
+
+  it('says whether a translation was there, in which language, and how the deck grew', async () => {
+    const store = await hydrateWith(3)
+    await store.save(phrase, info, doneSnapshot, 7.5)
+
+    expect(raised('phrase_saved')[0]).toEqual({
+      word_count: 5,
+      had_translation: true,
+      translation_lang: 'ru',
+      precise_timing: true,
+      deck_size_after: 4,
+    })
+  })
+
+  it('a card saved with no translation and no per-word timing says exactly that', async () => {
+    const store = await hydrateWith(0)
+    await store.save(phrase, info, pendingSnapshot)
+
+    expect(raised('phrase_saved')[0]).toEqual({
+      word_count: 5,
+      had_translation: false,
+      // No native language was set — `null` is the honest encoding, not an omission.
+      translation_lang: null,
+      precise_timing: false,
+      deck_size_after: 1,
+    })
+  })
+
+  it('carries only the five properties the criterion names', async () => {
+    const store = await hydrateWith(0)
+    await store.save(phrase, info, doneSnapshot, 7.5)
+
+    const props = raised('phrase_saved')[0]!
+    expect(Object.keys(props).sort()).toEqual([...EVENT_PROPS.phrase_saved].sort())
+  })
+
+  it('adopting a language onto old cards is not a save', async () => {
+    // AC-67 stamps a language onto cards saved before one was chosen. They were saved
+    // long ago; counting them again would make choosing a language look like a burst of
+    // saving, and it happens exactly once per person, at the start.
+    vi.mocked(repo.stampLanguageOnPending).mockResolvedValueOnce([makeCard('old')])
+    const store = await hydrateWith(1)
+    await store.adoptLanguageForNolangCards('ru')
+
+    expect(raised('phrase_saved')).toHaveLength(0)
   })
 })
 

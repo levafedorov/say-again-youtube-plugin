@@ -290,6 +290,9 @@ import { useAccountActions } from '../../lib/cards/use-account-actions'
 // never writes storage and never reaches a network. It cannot throw, cannot reject and
 // cannot delay anything below, so no call site here needs to guard it.
 import { track, trackError } from '../../lib/analytics/track'
+// One definition site for "how many words", shared with the phrases store so
+// `phrase_selected` and `phrase_saved` can never report the same phrase differently.
+import { wordCount } from '../../lib/capture/word-count'
 
 const degraded = ref(false)
 // Story 6.3: whether the redesign first-run language window is open (replaces the MVP
@@ -486,13 +489,6 @@ const stripCaptureOpen = ref(false)
 // one. This mark is set by the strip path only, read once, and reset to `native`, so it
 // describes the capture that just happened rather than the surface's lingering state.
 let nextCaptureSource: 'native' | 'strip' = 'native'
-
-// How many words a captured phrase has (AC A2.1, AC A2.2). A COUNT, never the text —
-// the allowlist has no key that could carry the words themselves, and this is the whole
-// of what analytics is told about what somebody selected.
-function wordCount(text: string): number {
-  return text.trim().split(/\s+/).filter(Boolean).length
-}
 
 function onStripCapture(phrase: SelectedPhrase) {
   nextCaptureSource = 'strip'
@@ -1451,32 +1447,13 @@ async function onSave() {
     const endMs = findSelectionEndMs(transcriptStore.words, target.text, target.timestamp * 1000)
     const phraseEnd = endMs !== undefined && endMs / 1000 > target.timestamp ? endMs / 1000 : null
     await phrasesStore.save(target, adapter.getCurrentVideoInfo(), snapshot, phraseEnd)
-    // AC A2.2 — ONE event per card that actually reached storage.
+    // NO `phrase_saved` here, deliberately (AC A2.2) — the store raises it, on the line
+    // after its own storage write. This container is not unit-tested (A-08), so a count
+    // living here would leave the one number the whole feature is judged on with no test
+    // beneath it, and every later edit to this function a chance to double it or drop it
+    // in silence. The store is also already the single funnel a saved card passes
+    // through: the first sign-in's bulk upload never comes this way.
     //
-    // Placed on the line after the await and BEFORE the moved-selection guard below.
-    // The await is what decides: it either threw (nothing was written, nothing is
-    // counted) or the card is on disk. The guard beneath is about which popup gets the
-    // green check when the person captured something else mid-save; a card that reached
-    // storage while their attention moved is still a saved card, and skipping it would
-    // undercount exactly the busiest users.
-    //
-    // Not once per attempt (the `saving` / `cardSaved` guards above make a second press
-    // a no-op), not again when the card later syncs (the outbox and the sync engine
-    // raise nothing), and not once per card during the bulk upload at first sign-in —
-    // that runs in the background worker's merge service, which never reaches this
-    // function. Instrumenting the outbox instead would have counted all three.
-    track('phrase_saved', {
-      word_count: wordCount(target.text),
-      had_translation: snapshot.translation !== null,
-      // The language, never the translated text. `null` when no native language was
-      // set — the honest encoding of "this card was saved without one" (AC-66/AC-67).
-      translation_lang: snapshot.lang,
-      // Whether per-word timing placed the phrase's spoken END. That is what lets a
-      // replay cut to the phrase instead of the caption line around it, here and in
-      // review (T-66), so it is the difference the person actually hears.
-      precise_timing: phraseEnd !== null,
-      deck_size_after: phrasesStore.count,
-    })
     // The selection moved on during the await → the saved card is gone; don't touch the new
     // card's feedback (it would wrongly show the green check / banner for an unsaved phrase).
     if (selectedPhrase.value !== target) return

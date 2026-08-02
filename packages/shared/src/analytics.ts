@@ -84,6 +84,16 @@ export type AnalyticsErrorCode =
   | 'ui_mount_failed' | 'navigation_watchdog_fired' | 'save_failed' | 'delete_failed'
   | 'outbox_enqueue_failed' | 'sync_pass_failed' | 'merge_failed'
   | 'review_player_unavailable' | 'backend_contract_mismatch' | 'enabled_flag_read_failed'
+  // The review player's distinct ways of failing (added 2026-08-02 by item A2).
+  // AC A2.9 asked for the player's failure to be counted "with its existing reason
+  // string, which is already an enum", and that was impossible twice over: this event
+  // admits exactly one property, and the string is not an enum — `player-error-${code}`
+  // is built by concatenation. Splitting the reason into codes is how the distinction
+  // survives with no free text anywhere near the wire, and the distinction earns its
+  // keep: a video whose owner forbids embedding is a fact about that video with nothing
+  // wrong on our side, whereas a timeout or an unreachable relay is ours to fix.
+  | 'review_player_embed_refused' | 'review_player_timeout'
+  | 'review_player_relay_unreachable' | 'review_player_offline' | 'review_player_error'
 
 export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[] = Object.freeze([
   'ui_mount_failed',
@@ -93,9 +103,18 @@ export const ANALYTICS_ERROR_CODES: readonly AnalyticsErrorCode[] = Object.freez
   'outbox_enqueue_failed',
   'sync_pass_failed',
   'merge_failed',
+  // Kept, and NOT made redundant by the five below: it is now the FLOOR of the closed
+  // list — a reason the mapping has never seen. A new failure mode arriving in the
+  // field then shows up as its own rate change instead of being quietly filed under one
+  // of the named codes, which is what a closed list needs a floor for.
   'review_player_unavailable',
   'backend_contract_mismatch',
   'enabled_flag_read_failed',
+  'review_player_embed_refused',
+  'review_player_timeout',
+  'review_player_relay_unreachable',
+  'review_player_offline',
+  'review_player_error',
 ])
 
 // ---------------------------------------------------------------------------

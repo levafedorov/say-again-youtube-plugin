@@ -27,8 +27,14 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 /**
  * How many days late the MOST overdue card in the queue is (AC A2.4). `dueCards` returns
- * oldest-due first, so that is simply the head. Floored at zero: a card that came due
- * seconds ago is "0 days overdue", never a negative number.
+ * oldest-due first, so that is simply the head.
+ *
+ * WHOLE DAYS, FLOORED — a card twelve hours late is `0`, not `1`. Settled rather than
+ * left to the arithmetic, because it decides what the commonest value in the whole
+ * dataset is: cards come due on a schedule most people meet within the day, so rounding
+ * up would put a floor of `1` under the entire distribution and erase the difference
+ * between "came back the same day" and "came back a day late". Also floored at zero, so
+ * a card that came due seconds ago reads `0` rather than a negative number.
  */
 function daysOverdue(due: StoredCard[], now: Date): number {
   const head = due[0]
@@ -41,17 +47,20 @@ function daysOverdue(due: StoredCard[], now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - dueAt) / MS_PER_DAY))
 }
 
-/**
- * Ratings given so far — the sum of the four-way tally, NOT the number of distinct cards
- * finished. A card sent back by "Again" is answered more than once, and both
- * `review_session_completed` and `review_session_abandoned` carry this alongside the four
- * flat tallies (AC A2.5, AC A2.6), so the five numbers have to add up. `reviewedCount`
- * remains what the sheet shows the learner, which is distinct cards, and is a different
- * question.
- */
-function ratingsGiven(t: Record<Rating, number>): number {
-  return t.again + t.hard + t.good + t.easy
-}
+// `cards_rated` on both session-end events is DISTINCT CARDS FINISHED, not ratings
+// given (AC A2.6, settled 2026-08-02). Rating one card `Again` and then `Good` is one
+// card and two ratings, so the two readings genuinely diverge and the name had to be
+// pinned to one of them.
+//
+// Ratings given is the reading it is NOT, and the reason is that ratings given is
+// already on the wire: it is the sum of the four `tally_*` numbers, which travel on the
+// same event. Distinct cards is the number nothing else can supply — `session_size`
+// lives on `review_session_started` and these events carry no session identifier, so
+// there is no way to join the two per session and recover it afterwards.
+//
+// The store's own `reviewedCount` is the same quantity under the name the sheet shows
+// the learner; this reads `doneIds` directly rather than through it, because a computed
+// meant for the UI is not a thing a number in a dataset should depend on.
 
 /**
  * The review session (SRS §4.17). Deliberately EPHEMERAL — nothing here is persisted
@@ -208,7 +217,10 @@ export const useReviewStore = defineStore('review', () => {
       // or null, so `{ tally: {…} }` would be dropped in full and the four-way split —
       // the only reason this event is interesting — would arrive empty.
       track('review_session_completed', {
-        cards_rated: ratingsGiven(tally.value),
+        // Distinct cards finished — see the note beside `daysOverdue`. On a completed
+        // session this always equals the session's size, and that is exactly why it is
+        // worth sending: `session_size` is on a different event with nothing to join on.
+        cards_rated: doneIds.value.length,
         tally_again: tally.value.again,
         tally_hard: tally.value.hard,
         tally_good: tally.value.good,
@@ -229,7 +241,13 @@ export const useReviewStore = defineStore('review', () => {
     // as a session started and never ended, with no event at all. Recording it would
     // need the session persisted, which SRS §4.17 deliberately does not do.
     if (phase.value === 'card') {
-      track('review_session_abandoned', { cards_rated: ratingsGiven(tally.value) })
+      // The SAME reading as the completed event above — one name, one meaning, or the
+      // two numbers cannot be compared and the pair is worthless. Here it says how far
+      // the person got before walking away. Its one blind spot is named rather than
+      // hidden: a card answered `Again` and then abandoned was rated but not finished,
+      // so somebody who failed three cards and quit reports `0`. Telling those apart
+      // wants its own property, not a second meaning for this one.
+      track('review_session_abandoned', { cards_rated: doneIds.value.length })
     }
     phase.value = 'closed'
     queue.value = []

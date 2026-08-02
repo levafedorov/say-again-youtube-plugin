@@ -6,7 +6,8 @@ import { buildCard, type StoredCard, type TranslationSnapshot } from '../lib/sto
 import * as repo from '../lib/storage/cards-repository'
 import * as outbox from '../lib/storage/outbox-repository'
 import { useAuthStore } from './auth'
-import { trackError } from '../lib/analytics/track'
+import { track, trackError } from '../lib/analytics/track'
+import { wordCount } from '../lib/capture/word-count'
 
 // The free/anon card limit lives in the shared package (ONE source across backend +
 // extension). Re-exported here so existing importers (e.g. Sidebar.vue) keep working.
@@ -72,8 +73,9 @@ export const usePhrasesStore = defineStore('phrases', () => {
       // AC A2.9. The card is safe on this machine and the person is told nothing is
       // wrong — correctly, because from where they sit nothing is. What has failed
       // silently is the card ever reaching their other devices, and only a count can
-      // tell us it is happening. NOT the place `phrase_saved` belongs: that event says
-      // a card reached storage, which by this line it already has.
+      // tell us it is happening. Deliberately NOT where `phrase_saved` is raised: this
+      // callback runs later, may not run at all, and describes the cloud rather than
+      // the save.
       trackError('outbox_enqueue_failed')
     })
     // storage.watch in App.vue may have already prepended the card; only update
@@ -82,6 +84,43 @@ export const usePhrasesStore = defineStore('phrases', () => {
     if (!cards.value.some((c) => c.id === card.id)) {
       cards.value = [card, ...cards.value]
     }
+    // AC A2.2 — ONE event per card that actually reaches storage, raised HERE rather
+    // than by the container that called us.
+    //
+    // The `await repo.add(card)` above is what decides, and it is the only thing that
+    // could: it either threw — the free limit refused, or the write broke, and nothing
+    // is counted — or the card is on disk. Nothing between here and there can fire
+    // twice, and no caller can forget.
+    //
+    // WHY THE STORE AND NOT THE CONTAINER. Raised in `App.vue` this was provable by
+    // nothing: Vue single-file components are not unit-tested in this project (A-08), so
+    // the one number the whole feature is judged on had no test at any layer, and an
+    // edit to the container could have doubled it or lost it in silence. That is not a
+    // hypothetical — the double `phrase_selected` found during this item was exactly
+    // that failure, and it took a full e2e run to see. Here it is a property of the
+    // module instead of the discipline of its callers.
+    //
+    // The three things the criterion excludes hold by construction from this line:
+    // not once per attempt, because a second press cannot reach a second `repo.add`;
+    // not again when the card later syncs, because the outbox and the sync engine raise
+    // nothing; and not once per card during the first sign-in's bulk upload, because
+    // that lands through the worker's merge service and `setCards`, neither of which
+    // passes through here.
+    //
+    // Read AFTER the de-duplicating insert above so `deck_size_after` is the size the
+    // person now has, whether the storage watch got here first or we did.
+    track('phrase_saved', {
+      word_count: wordCount(card.phrase_text),
+      had_translation: card.translation !== null,
+      // The language, never the translated text. `null` when no native language was set
+      // — the honest encoding of a card saved without one (AC-66/AC-67).
+      translation_lang: card.translation_lang,
+      // Whether per-word timing placed the phrase's spoken END. That is what lets a
+      // replay cut to the phrase instead of the caption line around it, here and in
+      // review (T-66), so it is a difference the person actually hears.
+      precise_timing: card.phrase_end_seconds != null,
+      deck_size_after: cards.value.length,
+    })
   }
 
   async function remove(id: string) {

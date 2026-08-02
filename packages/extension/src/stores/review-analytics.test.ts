@@ -122,6 +122,44 @@ describe('review analytics — a session that starts (AC A2.4)', () => {
     const props = raised('review_session_started')[0]!
     expect(Object.keys(props).sort()).toEqual([...EVENT_PROPS.review_session_started].sort())
   })
+
+  // Added by the review of this branch. The criterion was amended on 2026-08-02 to settle
+  // exactly this — "whole days, FLOORED: a card twelve hours late is 0, not 1" — and the
+  // case above cannot see it, because a card three days late reads 3 under flooring,
+  // rounding AND ceiling alike. It is the case that decides what the commonest value in
+  // the whole dataset is: most people come back within the day, so under rounding-up the
+  // entire distribution would sit on a floor of 1 and "came back the same day" would be
+  // indistinguishable from "came back a day late".
+  it('counts a card half a day late as NOT yet a day late', () => {
+    const store = useReviewStore()
+    const halfADayLate = [card('h', '2026-07-24T00:00:00.000Z')] // NOW is 12:00 the same day
+    store.openReview(halfADayLate, NOW)
+    store.start(halfADayLate, NOW)
+
+    expect(raised('review_session_started')[0]!.days_overdue).toBe(0)
+  })
+
+  it('counts a card that came due seconds ago as zero, never a negative number', () => {
+    const store = useReviewStore()
+    const justDue = [card('j', '2026-07-24T11:59:30.000Z')]
+    store.openReview(justDue, NOW)
+    store.start(justDue, NOW)
+
+    expect(raised('review_session_started')[0]!.days_overdue).toBe(0)
+  })
+
+  it('measures the MOST overdue card, not the one at the front of the list', () => {
+    // The queue is sorted oldest-due first, so the head is the answer — but only because
+    // it is sorted. Handed the same three cards in the reverse order, the number must not
+    // move: a `days_overdue` that reported whichever card happened to be first would be
+    // wrong on most real decks and right on the fixture above.
+    const store = useReviewStore()
+    const reversed = [...threeDue].reverse()
+    store.openReview(reversed, NOW)
+    store.start(reversed, NOW)
+
+    expect(raised('review_session_started')[0]!.days_overdue).toBe(3)
+  })
 })
 
 describe('review analytics — each rating (AC A2.5)', () => {

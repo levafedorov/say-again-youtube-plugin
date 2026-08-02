@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-08-02 | **Status:** Approved
+**Updated:** 2026-08-03 | **Status:** Approved
 
 ---
 
@@ -349,6 +349,7 @@ The system shall count how the product is used and how often it fails, in a form
 - **There is no opt-out toggle in this stage.** What the user gets instead is complete disclosure — the store listing's data-disclosure answers and the privacy policy, both of which must name the event list, the random id and the recipient before this ships (`docs/store/listing.md`). A toggle is not obstructed by this design: one flag consulted inside the single client seam would switch every call site at once.
 - **A code says what broke, never why.** Counting exists; diagnosis does not. An unanticipated failure mode needs a new code and a release before it can even be counted (`considerations.md` T-18).
 - **The transport is lossy, and every number it produces is a floor.** A sustained outage silently shortens the record rather than delaying it, and nothing reports how much was dropped (T-68). It is **not** at-most-once: an accepted batch whose success answer was lost is sent again, and what keeps that from double-counting is the vendor matching the stable per-event identifier — not any receipt of our own.
+- **A review session's end cannot be joined back to its own start.** No event carries a session identifier, so `review_session_completed` and `review_session_abandoned` stand alone: nothing joins them to the `review_session_started` that opened the same sitting, and `session_size` lives only on that start event. This is why the count on both end events is **distinct cards finished** rather than ratings given — it is the number nothing else can supply, whereas ratings given is already the sum of the four per-rating tallies on the same event (DD-32).
 - **CON-06 is satisfied by carrying no user data at all**, not by asking for consent: no phrase, no page, no account attribute and no identifier derived from the person is transmitted. Whether a purely random per-install identifier nonetheless requires a consent step in some jurisdiction is a legal call outside this document's scope, and is flagged for that decision in `docs/store/listing.md`.
 
 ---

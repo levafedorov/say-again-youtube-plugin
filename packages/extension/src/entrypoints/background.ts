@@ -32,7 +32,7 @@ import * as mergedAccountsRepo from '../lib/storage/merged-accounts-repository'
 import * as settingsRepo from '../lib/storage/settings-repository'
 import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
 import * as enabledRepo from '../lib/storage/extension-enabled-repository'
-import { applyActionState } from '../lib/toolbar/action-state'
+import { createActionProjection } from '../lib/toolbar/action-projection'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
@@ -319,17 +319,13 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
 // e.g. no badge with the "SayAgain is off" tooltip, which would then sit there until
 // the next flip. On one chain the later trigger simply paints last, and since the
 // watch fires after the write, the later trigger is always the newer truth.
-let actionStateChain: Promise<unknown> = Promise.resolve()
-
-function projectActionState(resolveEnabled: () => boolean | Promise<boolean>): void {
-  actionStateChain = actionStateChain
-    .then(async () => {
-      await applyActionState(browser.action, await resolveEnabled())
-    })
-    // The stored tail is the CAUGHT promise, so one unreadable projection logs and is
-    // forgotten instead of wedging every later one behind a rejection.
-    .catch((err) => console.error('[SayAgain] failed to project the toolbar state', err))
-}
+//
+// The chain itself lives in `lib/toolbar/action-projection.ts`, behind the same
+// `ActionSurface` seam `applyActionState` takes, so the ordering it exists for is
+// reachable by a unit test. Inside this entrypoint nothing could test it.
+const projectActionState = createActionProjection(browser.action, (err) =>
+  console.error('[SayAgain] failed to project the toolbar state', err),
+)
 
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({

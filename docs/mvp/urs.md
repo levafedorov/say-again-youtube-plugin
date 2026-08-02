@@ -180,7 +180,7 @@ Tiers:
 - As a learner, the counting is not tied to my account: it is labelled with a random number made once on this computer, which is not derived from my email or my account and cannot be traced back to them. Signing out does not clear it, because there is nothing about me in it to clear.
 - As a learner, an update that adds this counting never asks me to accept a new browser permission for it — the extension keeps talking to the one address of ours it already talked to for translation and sync, and to nowhere else.
 - As a learner, if the counting fails for any reason — our server is down, our server refuses it, the queue is full — I am never shown an error and nothing about the extension behaves differently: a save still saves and a replay still replays.
-- As a learner, when I remove the extension a page opens that thanks me and asks one question about why I left, offering a short list of answers to click. It has no place to type and does not ask for my email, and I can close the tab without answering.
+- As a learner, when I remove the extension a page opens that thanks me and asks one question about why I left, offering a short list of answers to click. It has no place to type and does not ask for my email, and I can close the tab without answering — and if I close it without answering, the random number that labels my counts never reaches them at all: it rides in the part of the address a browser keeps to itself and never sends to a server, so it travels only inside the answer, only if I choose to give one.
 - As a learner, this version gives me no switch to turn the counting off, so what I get instead is a plain, complete statement of what is counted and where it goes — and I can decide on that basis whether to install it at all.
 
 ---

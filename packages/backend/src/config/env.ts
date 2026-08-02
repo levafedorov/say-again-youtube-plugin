@@ -25,7 +25,7 @@
 // answers 204 and nothing is forwarded — which is the state the store build is in until
 // Lev sets a key, and is also what protects a developer running the stack without one.
 
-import { ANALYTICS_ENVIRONMENTS, type AnalyticsEnvironment } from '@say-again/shared'
+import type { AnalyticsEnvironment } from '@say-again/shared'
 
 export interface BackendConfig {
   supabaseUrl: string
@@ -117,11 +117,7 @@ function blankToUndefined(raw: string | undefined): string | undefined {
 // exact string `prod` produces `prod` — there is no fuzzy matching, so "production",
 // "PROD " or "true" all land on the loud side.
 function resolveAnalyticsEnvironment(raw: string | undefined): AnalyticsEnvironment {
-  const value = raw?.trim()
-  return ANALYTICS_ENVIRONMENTS.includes(value as AnalyticsEnvironment) &&
-    value === 'prod'
-    ? 'prod'
-    : 'dev'
+  return raw?.trim() === 'prod' ? 'prod' : 'dev'
 }
 
 function resolvePort(raw: string | undefined): number {

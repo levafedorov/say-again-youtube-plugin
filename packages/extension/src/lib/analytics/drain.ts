@@ -47,6 +47,21 @@ function byteLength(text: string): number {
 }
 
 /**
+ * How many events are queued, or `0` when even asking fails.
+ *
+ * Used on the paths where the drain has already lost. `remaining` is not a report — it
+ * is the decision that arms or clears the one-minute retry alarm — so on a failure the
+ * honest answer is to go and look, not to assume the queue is empty.
+ */
+async function safeQueueSize(deps: DrainDeps): Promise<number> {
+  try {
+    return await deps.getQueueSize()
+  } catch {
+    return 0
+  }
+}
+
+/**
  * Answers whether a batch the backend has responded to should be REMOVED from the
  * queue.
  *
@@ -118,8 +133,18 @@ export async function drainAnalytics(deps: DrainDeps): Promise<DrainResult> {
     const remaining = await deps.dropSent(events.length)
     return { sent: events.length, remaining }
   } catch {
-    // Storage failure, a malformed queue, anything. Silent by contract.
-    return { sent: 0, remaining: 0 }
+    // Storage failure, a malformed queue, anything. Silent by contract — but NOT
+    // silently "the queue is empty".
+    //
+    // The most likely thing to throw here is `dropSent`'s WRITE, after the backend has
+    // already answered 204: a storage quota that is full blocks writes while reads keep
+    // working. Reporting `remaining: 0` there tells the flusher to CLEAR the retry
+    // alarm, so a queue that still has every one of those events in it is left with
+    // nothing scheduled to come back for it — it waits for some unrelated save to wake
+    // the worker, and if none comes the events sit until the seven-day prune deletes
+    // them. Ask the queue instead of assuming; if even that fails, 0 is the old
+    // behaviour and no worse.
+    return { sent: 0, remaining: await safeQueueSize(deps) }
   }
 }
 

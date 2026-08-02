@@ -207,18 +207,20 @@ async function runSync() {
     // Only a fully drained pass counts as "the network is healthy right now".
     passSucceeded = result.status === 'flushed'
 
-    // AC A2.9 — the ORDINARY failure, and the one instrumenting only the catch below
-    // would miss entirely: `runSyncPass` never throws for a card that failed to
-    // upload. It returns `status: 'partial'` with a `failedCount` and the pass ends
-    // quietly, so counting only the loud failures would report a sync path that looks
-    // far healthier than it is. Same code as the throw — from the user's side both are
-    // "my cards did not reach the cloud" — and the same per-code bound applies, so a
-    // permanently wedged outbox costs a handful of events per worker lifetime, not one
-    // per minute forever.
-    if (result.status === 'partial') {
-      trackError('sync_pass_failed')
-    }
-
+    // NOT instrumented here, and the reason is worth keeping (review finding,
+    // 2026-08-02). `status: 'partial'` means only `failedCount > 0`, and the ordinary
+    // way to reach it is being OFFLINE with something in the outbox — every op takes a
+    // `network_error` and the pass ends partial. A signed-in user on a train would then
+    // raise one `error_occurred` per minute for as long as they are offline: the sync
+    // alarm re-arms on a partial pass and wakes the worker every minute, and a fresh
+    // worker is a fresh module, so `ERROR_EVENTS_PER_CODE` resets with it and never
+    // bounds anything. Within a few hours the 200-slot queue holds nothing but
+    // `sync_pass_failed`, having dropped every real event to make room — the exact
+    // failure the bound was invented to prevent.
+    //
+    // Counting the ordinary partial pass IS worth doing; it needs a reason from
+    // `runSyncPass` (offline / server refused / auth) that `SyncPassResult` does not
+    // carry today, so it belongs with item A2, which owns AC A2.9's call sites.
     if (result.status === 'inactive') {
       await clearSyncAlarm()
     } else {

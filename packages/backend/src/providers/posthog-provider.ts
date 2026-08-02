@@ -76,12 +76,28 @@ export function createPostHogProvider(deps: PostHogProviderDeps): PostHogProvide
             // install id that grew a person profile would be a durable per-person
             // record of exactly the kind AC A1.1 exists to avoid.
             $process_person_profile: false,
+            // No GeoIP either, and this one is a direct consequence of not using
+            // `posthog-node` (review finding, 2026-08-02). PostHog resolves a location
+            // from the IP of whoever posted the batch — and that is OUR Cloud Run
+            // instance, never the user's browser, because the whole design routes
+            // events through us. Left on, every event would carry the country, region
+            // and city of a Google data centre, and a "where are our users" chart would
+            // read 100% of one place that is not where anybody is. `posthog-node` v3
+            // turns this off by default for exactly this reason; posting the raw batch
+            // ourselves means we have to say so ourselves.
+            $geoip_disable: true,
           },
           timestamp: event.timestamp,
-          // PostHog deduplicates on `uuid`. Minted server-side, per forward, so a
-          // client retry of the same batch after an ambiguous response cannot be
-          // silently double-counted by a second uuid — and so the client never has to
-          // carry an id field that exists for nothing else.
+          // PostHog deduplicates on `uuid`, and this one is FRESH on every forward —
+          // which means it deduplicates nothing here. Stated plainly because the
+          // opposite is the natural reading and it is wrong: if the same batch is
+          // forwarded twice (the client resent it after an ambiguous response, or the
+          // browser died between our 204 and the client's own `dropSent`), PostHog sees
+          // two different uuids and counts two events. A uuid DERIVED from the event —
+          // install id, name, `at`, properties — would make the retry idempotent, at
+          // the cost of collapsing two genuinely identical events raised in the same
+          // millisecond. That is a decision about the transport's "at-most-once" claim
+          // (DD-32, SRS §4.19) and is raised as a finding rather than made here.
           uuid: randomUUID(),
         })),
         sent_at: new Date().toISOString(),

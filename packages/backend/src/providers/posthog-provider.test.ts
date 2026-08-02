@@ -63,6 +63,25 @@ describe('PostHog provider', () => {
     for (const item of batch) expect(item.properties.$process_person_profile).toBe(false)
   })
 
+  it('sets $geoip_disable:true — the only IP PostHog can see is our own server\'s', async () => {
+    // Review finding, 2026-08-02. Every event is posted by the backend, so PostHog would
+    // resolve the location of a Google data centre and stamp it on all of them. A
+    // country chart reading 100% of one wrong place is worse than no country chart, and
+    // `posthog-node` disables this by default for the same reason — a default we do not
+    // inherit, because DD-32 deliberately posts the raw batch instead of using the SDK.
+    const fetchMock = okFetch()
+    const provider = createPostHogProvider({
+      apiKey: 'phc_test',
+      host: 'https://eu.i.posthog.com',
+      fetch: fetchMock as unknown as typeof globalThis.fetch,
+    })
+
+    await provider.send([EVENT, { ...EVENT, event: 'phrase_saved' }])
+
+    const batch = bodyOf(fetchMock).batch as Array<{ properties: Record<string, unknown> }>
+    for (const item of batch) expect(item.properties.$geoip_disable).toBe(true)
+  })
+
   it('maps our fields onto PostHog\'s: distinct_id, timestamp, and a server-minted uuid', async () => {
     const fetchMock = okFetch()
     const provider = createPostHogProvider({

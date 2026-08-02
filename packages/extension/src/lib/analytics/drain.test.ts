@@ -280,6 +280,27 @@ describe('the drain can never break the worker or the product (AC A1.7, AC-107)'
     await expect(drainAnalytics(deps)).resolves.toEqual(expect.any(Object))
   })
 
+  it('a failed drop still reports the events that are STILL queued, so the retry stays armed', async () => {
+    // Review finding, 2026-08-02. `dropSent` is a WRITE and the backend has already
+    // answered 204 by the time it runs, so the realistic failure is a full storage quota
+    // — writes refused, reads fine. `remaining` is not a report, it is what arms or
+    // clears the one-minute flush alarm: answering 0 here CLEARS it, and the three
+    // events still sitting in the queue then wait for some unrelated save to wake the
+    // worker. If none comes they are deleted by the seven-day prune, having been sent
+    // once and counted never.
+    const { deps } = rig({ queueSizeAfter: 3 })
+    deps.dropSent = vi.fn(async () => Promise.reject(new Error('quota exceeded')))
+    const result = await drainAnalytics(deps)
+    expect(result.remaining, 'the retry alarm would have been cleared over a full queue').toBe(3)
+  })
+
+  it('still answers when the queue cannot even be counted', async () => {
+    const { deps } = rig()
+    deps.dropSent = vi.fn(async () => Promise.reject(new Error('storage gone')))
+    deps.getQueueSize = vi.fn(async () => Promise.reject(new Error('storage gone')))
+    await expect(drainAnalytics(deps)).resolves.toEqual({ sent: 0, remaining: 0 })
+  })
+
   it('does not reject when the response body is unreadable', async () => {
     const { deps } = rig({
       respond: () =>

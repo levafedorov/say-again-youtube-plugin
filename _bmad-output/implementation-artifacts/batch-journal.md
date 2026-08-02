@@ -107,10 +107,20 @@ export const EXTENSION_ENABLED_DEFAULT = true
 // The ONLY module that imports `wxt/storage` for this item (DD §4.5). Storage item
 // `local:extensionEnabled` — so the raw key a test or the e2e harness seeds is
 // `extensionEnabled`, a bare boolean with no `$` metadata (the item is unversioned).
+/**
+ * Resolves to the stored flag, or to EXTENSION_ENABLED_DEFAULT when nothing is stored.
+ * A genuine storage FAILURE is propagated, not swallowed: the two callers want
+ * opposite things (the page assumes on, the badge changes nothing), so the repository
+ * does not pick for them. See DD-31.
+ */
 export function getEnabled(): Promise<boolean>
 /** Flips the flag under a serialized read-modify-write and resolves to the NEW value. */
 export function toggleEnabled(): Promise<boolean>
-/** Fires on every change, in every extension context. Returns an unsubscribe. */
+/**
+ * Fires on every change, in every extension context — including the one that wrote it.
+ * Does NOT fire on subscribe, and does not fire when a value is written to what it
+ * already was. Returns an unsubscribe.
+ */
 export function watch(cb: (enabled: boolean) => void): () => void
 // NOTE: there is deliberately no `setEnabled`. `toggleEnabled` is the only writer the
 // product has, and DD-28 rules that a member with no caller is dead code, not a spare.
@@ -119,6 +129,7 @@ export function watch(cb: (enabled: boolean) => void): () => void
 
 // packages/extension/src/lib/toolbar/action-state.ts
 export const ACTION_BADGE_OFF = 'OFF'
+/** `#rrggbb`. Chrome also accepts colour names and RGBA arrays; we use hex, one form only. */
 export const ACTION_BADGE_OFF_COLOR: string
 export const ACTION_TITLE_ON: string
 export const ACTION_TITLE_OFF: string
@@ -128,12 +139,19 @@ export interface ActionSurface {
   setBadgeBackgroundColor(details: { color: string }): Promise<void>
   setTitle(details: { title: string }): Promise<void>
 }
+/**
+ * Off: badge text ACTION_BADGE_OFF, background ACTION_BADGE_OFF_COLOR, title
+ * ACTION_TITLE_OFF. On: badge cleared by setting the text to `''` (Chrome has no
+ * "remove badge" call), title ACTION_TITLE_ON. Resolves only once all the calls it
+ * makes have settled. Idempotent — it is re-applied at every worker start, which is
+ * far more often than a user clicks.
+ */
 export function applyActionState(action: ActionSurface, enabled: boolean): Promise<void>
 
 // packages/extension/src/lib/toolbar/enabled-gate.ts
-import type { Surface } from '../youtube/surface-router'
-/** What the content script should have mounted: the page's surface, or nothing when off. */
-export function targetSurface(url: string, enabled: boolean): Surface | null
+import { type Surface } from '../youtube/surface-router'   // Surface ALREADY includes null
+/** What the content script should have mounted: the page's surface, or `null` when off. */
+export function targetSurface(url: string, enabled: boolean): Surface
 ```
 
 Manifest (`packages/extension/wxt.config.ts`): an `action` key with **no** `default_popup`, so

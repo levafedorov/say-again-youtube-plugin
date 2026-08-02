@@ -20,9 +20,10 @@ export type AnalyticsSurface = 'watch' | 'dashboard'
 
 export interface AnalyticsTrackMessage {
   type: 'analytics/track'
-  /** Already scrubbed, already stamped, already carrying its uuid. The worker appends it
-   *  as it stands — it re-applies nothing, because the sender ran the same allowlist from
-   *  the same file and the backend runs it again after that. */
+  /** Already scrubbed, already stamped, already carrying its uuid — the sender ran the
+   *  same allowlist from the same file. The worker re-runs it anyway at the door, which
+   *  for our own senders is a no-op and is the point: what may be in the queue is then
+   *  enforced by the single WRITER, not by every sender having remembered. */
   event: AnalyticsEvent
   /**
    * Present only when the sending context declared one (`setAnalyticsSurface`).

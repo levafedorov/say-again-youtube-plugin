@@ -31,21 +31,26 @@ import {
 // What this file is about, stated before anything else, because it decides what every
 // test below is allowed to claim:
 //
-// **The events themselves do not exist yet.** The eleven named events are the batch's
-// second item and are wired at their real call sites there, so today there is nothing on
-// screen a person can press to raise a `phrase_saved`. What A1 built is the pipe: one
-// seam, a durable queue, a drain in the worker, an install id, and the goodbye page. So
-// the specs split in two, and the split is deliberate rather than convenient:
+// **This file is about the PIPE, not about how many events a capture raises.** Item A2
+// has since wired the eleven named events at their real call sites, so one
+// capture-and-save now legitimately raises `session_started`, `phrase_selected` and
+// `phrase_saved` of its own. None of the transport tests has an opinion about that — a
+// test here that asserted the whole array would go red the next time a call site is
+// added, which teaches people to edit assertions rather than read them. So:
 //
 //   - **The loop test drives no seam at all.** Item A1 wires one call site itself —
 //     `trackError` — so the first test makes our own backend answer a translation with a
 //     body that breaks the contract, and follows the resulting `error_occurred` from the
-//     queue on disk all the way to `POST /a/e`. Nothing is seeded and nothing is faked.
-//   - **The transport tests seed the queue** (`seedAnalyticsQueue`) because batching, the
-//     install id and an outage need more events than one wired call site can raise (and
-//     `trackError` is bounded per code per worker lifetime, so it cannot be pressed
-//     twice). The call sites those events will one day come from are the LATER track's
-//     coverage, not this file's — COVERAGE.md says so rather than implying otherwise.
+//     queue on disk all the way to `POST /a/e`. Nothing is planted and nothing is faked.
+//   - **The transport tests PLANT their own events** (`seedAnalyticsQueue`) because
+//     batching and an outage need events under the test's control (and `trackError` is
+//     bounded per code per worker lifetime, so it cannot be pressed twice). A planted
+//     event carries a value no real capture produces — the `SEED_MARK` below — and each
+//     test picks exactly those back out. What the call sites themselves raise is the
+//     events track's coverage, not this file's; COVERAGE.md says which is which.
+//   - **One exception, and it is about an event rather than the transport:** the
+//     selection-counting test, which is here because it is a counting trap of the same
+//     family — invisible on screen, visible only in the numbers, months later.
 //
 // **What drains the queue, and why a Save is the trigger.** DD-32 drains at every worker
 // start, at the end of every sync pass, and on a retry alarm armed only when a drain left

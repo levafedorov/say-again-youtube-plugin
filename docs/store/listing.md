@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-02
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -104,12 +104,34 @@ described the mechanism rather than the reason to want it.
 >
 > **What it does not do**
 >
-> No ads. No tracking. We do not sell your data, and nothing about your browsing
-> leaves your machine except the phrases you deliberately save and the text you ask us
-> to translate.
+> No ads. We do not sell your data, and we do not build a profile of you or of what
+> you watch. What leaves your machine is the phrase you deliberately save, the text
+> you ask us to translate, and — separately from both — an anonymous count of which
+> features are used and how often something fails.
+>
+> That count is deliberately thin, and it is worth being exact about. It is labelled
+> with a random number made on your computer when you install, never with your
+> account, and it carries no phrase, no translation, no video, no title, no web
+> address and no record of the pages you visit. It cannot be traced back to you, and
+> signing out changes nothing about it, because there was nothing about you in it to
+> begin with. The complete list of what is counted is in our privacy policy.
 >
 > SayAgain works on youtube.com and nowhere else. It reads the subtitles YouTube
 > already provides; it does not modify videos, and it does not interfere with playback.
+
+**This section is a dashboard field, not a repo artifact.** Changing the text above
+is a **listing update** in the Chrome Web Store dashboard — no rebuild, no new
+version, no code change. It must be pasted in **before or together with** the build
+that ships analytics; a live listing still promising "No tracking" while the shipped
+extension counts anything is the precise disagreement between listing, policy and
+manifest that the store's own review looks for.
+
+*(Changed 2026-08-02 by the `posthog-analytics` batch. The previous copy read "No ads.
+No tracking. We do not sell your data, and nothing about your browsing leaves your
+machine except the phrases you deliberately save and the text you ask us to
+translate." Both the flat "No tracking" and the "nothing … except" clause became false
+the moment analytics shipped, so they were corrected at the source rather than argued
+about — `docs/mvp/srs.md` §4.19, AC-101…AC-109.)*
 
 ## 4. Privacy tab
 
@@ -129,7 +151,7 @@ described the mechanism rather than the reason to want it.
 | `alarms` | The background service worker is evicted by Chrome when idle. An alarm wakes it on a schedule to (a) sync saved cards with the user's account and (b) retry a translation that failed while the user was offline. Without alarms both would silently stop the moment the worker is unloaded. |
 | `identity` | Used only for the optional "Sign in with Google" flow, via `launchWebAuthFlow`. It opens Google's own consent page and returns an authorization code to the extension's `chromiumapp.org` redirect. The extension does not read the Chrome profile, the signed-in Chrome user, or any Google account data beyond the email address the user consents to share. |
 | `*://*.youtube.com/*` (host) | The extension's entire function is on YouTube watch pages: it reads the subtitle track the page already loads, draws the subtitle strip inside the player, and controls playback position to replay a phrase. It runs on no other site. |
-| `https://api.say-again.app/*` (host) | Our own backend. It performs the translation the user asks for, holds the account and the synced card deck, and serves the small relay page the review card frames to replay a clip. It is the only remote origin the extension contacts. |
+| `https://api.say-again.app/*` (host) | Our own backend. It performs the translation the user asks for, holds the account and the synced card deck, serves the small relay page the review card frames to replay a clip, and receives the anonymous usage counts described in our privacy policy — which it forwards on to our analytics provider from the server, so that no third party is ever contacted by the extension itself. It is the only remote origin the extension contacts. |
 
 ### Remote code
 
@@ -141,11 +163,21 @@ described the mechanism rather than the reason to want it.
 > in turn embeds YouTube's standard video player. That framed page is content, not
 > extension code — it runs in its own origin and has no access to the extension.
 
+**Re-checked 2026-08-02 against DD-32, and the answer stays No.** Analytics ships **no
+vendor SDK on the client side** and loads nothing at runtime: the whole client half is
+three small modules of our own, bundled in the package like everything else, and the
+events go to our own backend as ordinary data. The vendor's library runs nowhere in this
+product — not in the extension, not on the page. The goodbye page opened on uninstall is
+served from our own domain and is a page the browser navigates to, not code the extension
+fetches or evaluates, so it does not change this answer either.
+
 ### Data collection disclosure
 
 The dashboard's checkbox wording changes from time to time; match by meaning, not by
 string. Answers as shipped in `1.0.1`, which carries **live** billing — Stripe went live
-on 2026-07-29, before the first store build (`docs/DELIVERY.md` §8, steps 9 and 11):
+on 2026-07-29, before the first store build (`docs/DELIVERY.md` §8, steps 9 and 11) —
+**with one row changed on 2026-08-02** for the analytics build, marked below and not yet
+submitted:
 
 | Category | Answer | Why |
 |---|---|---|
@@ -157,11 +189,34 @@ on 2026-07-29, before the first store build (`docs/DELIVERY.md` §8, steps 9 and
 | Health information | **No** | |
 | Location | **No** | |
 | Personal communications | **No** | |
-| User activity (clicks, keystrokes, mouse position) | **No** | No analytics of any kind. |
+| User activity (clicks, keystrokes, mouse position) | **Yes** *(changed 2026-08-02)* | Anonymous product analytics: which features are used and when, and a closed list of error codes when something fails. Tied to a random per-install identifier generated on the device, never to an account, and never carrying page content — no phrase, no translation, no video id, title or URL, no page address. No keystrokes, no mouse position, no autocapture, no session recording and no page views are collected. The events are sent to our own backend, which forwards them to our analytics provider. |
 
-**Certifications** — all three can be affirmed truthfully: the data is not sold to
-third parties, it is not used or transferred for any purpose unrelated to the single
-purpose above, and it is not used to determine creditworthiness or for lending.
+**Why "Yes" and not an argument about the definition.** The category names clicks and
+keystrokes, and we collect neither — every event is one named action with a fixed set of
+properties (`docs/mvp/srs.md` §4.19). It is still **Yes**, because "which features a user
+used and when" is user activity in the sense the store means, and because the asymmetry is
+brutal: over-disclosing has never cost anyone a listing, while under-disclosing is grounds
+for takedown. Answer Yes and describe it precisely.
+
+**Certifications — two of the three are unchanged; the middle one needs Lev's judgement
+before the next submission.**
+
+- *Not sold to third parties* — **unaffected.** Nothing is sold, and analytics does not
+  change that.
+- *Not used or transferred for any purpose unrelated to the single purpose* — **this is
+  the one to decide.** The honest reading is that product analytics serves the single
+  purpose rather than something unrelated to it: the events measure whether the
+  capture-and-review loop is working (are phrases saved, are reviews finished, are
+  subtitles failing), they carry nothing about the person, and Google's own limited-use
+  policy treats operating and improving the item as a use *related* to its purpose. On
+  that reading the certification still holds and nothing needs to change. What makes it
+  Lev's call rather than the agent's is that the certification is a **legal
+  representation he signs**, not a description an agent may quietly re-interpret, and the
+  transfer clause has an edge that is worth seeing plainly: the events **do leave our
+  systems** — our backend forwards them to a third-party analytics provider that stores
+  them. That is a transfer to a processor, which the policy contemplates, but it is a
+  transfer nonetheless, and the previous submission had none.
+- *Not used to determine creditworthiness or for lending* — **unaffected.**
 
 ### Privacy policy URL
 
@@ -177,7 +232,95 @@ so the old URL redirects rather than dies.
 
 ---
 
-## 5. Known gaps in this first submission
+## 5. Privacy-policy text to publish before the analytics build ships
+
+**This is a hand-over, not a repo artifact.** The privacy policy lives in a **different
+repository** — `say-again-privacy-policy`, published via GitHub Pages at
+`https://levafedorov.github.io/say-again-privacy-policy/` — which the `posthog-analytics`
+batch cannot reach. The section below is written to be pasted into that policy as a new
+top-level section, alongside the existing translation disclosure.
+
+**It is not optional and not deferrable.** Shipping analytics with a policy that does not
+mention it is a store-policy violation on its own, and it is also the disagreement the
+store's own review is built to find (the listing now says user activity is collected; the
+policy would say nothing). **Publish it before, or in the same sitting as, the store
+submission that carries analytics** — the policy needs no submission of its own, so there
+is no reason for it to lag.
+
+Written against **PostHog in the EU** (`https://eu.i.posthog.com`). If the project is
+created in the US region instead, the one paragraph naming the European Union has to
+change with it — and so does the backend's `POSTHOG_HOST`, or ingestion simply fails
+(`docs/DELIVERY.md` §3).
+
+> ### Anonymous usage statistics
+>
+> SayAgain counts how the extension is used, so that we can tell which parts help people
+> learn and which parts are failing. These counts are deliberately anonymous. This
+> section describes them completely.
+>
+> **What is counted.** Only a fixed list of events. That a period of use began; that a
+> phrase was selected, saved, or replayed; that a review session was started, that a card
+> was rated, and that the session was finished or abandoned; and, when something goes
+> wrong, that subtitles were unavailable, that a subtitle conflict was detected, or that
+> an error occurred — the last identified by a code from a fixed list. Each event carries
+> a small number of properties chosen in advance, such as how many words a phrase had,
+> whether a translation was present, which of the four ratings was given, or how many
+> cards were due for review. Nothing that is not on that list is sent.
+>
+> **What is never counted.** No phrase text and no translation. No video title, video
+> identifier, video address, page address, or referring page. No subtitle or transcript
+> text. No email address, account identifier, password, or access token. No free-text
+> message of any kind — when something fails we record a code, never a message, precisely
+> so that a message cannot carry your content out with it. No clicks, keystrokes, or
+> mouse positions; no screen or session recording; and no automatic capture of anything
+> on the pages you visit.
+>
+> **How the counts are labelled.** The first time SayAgain runs, it generates a random
+> identifier on your device. That identifier is not derived from your email address, your
+> account, or anything else about you, and it is not linked to any account you may create.
+> It is stored only on your device; it is not part of the settings that sync to your
+> account; and it is **not** cleared when you sign out, because it contains nothing about
+> you to clear. Removing the extension removes it.
+>
+> **Where the data goes.** The extension sends these events to our own server at
+> `api.say-again.app`, and our server passes them on to PostHog, the analytics provider we
+> use. The extension never contacts PostHog, or any other third party, directly. **Our
+> PostHog project is hosted in the European Union** (`eu.i.posthog.com`), so these events
+> are processed within the EU and are not transferred outside it.
+>
+> **Two things we would rather state than leave you to discover.** First, when you remove
+> SayAgain your browser opens a short page on our server that asks one optional question
+> about why you left. The address of that page contains the random install identifier
+> described above, which means — as with any request to any web server — it appears in our
+> server's ordinary access logs. Those logs are kept under our general logging policy,
+> which is separate from, and shorter-lived than, the analytics data described here.
+> Second, the contents of the analytics requests themselves are never written to our logs.
+>
+> **This version has no switch to turn the counts off.** We chose to tell you exactly what
+> is collected rather than to offer a setting we would then have to be trusted about. If
+> you would rather send nothing at all, the only reliable answer today is not to install
+> SayAgain, or to remove it.
+
+**Three points in that text are decisions, not descriptions**, and are listed here so
+whoever publishes it knows what they are agreeing to rather than discovering it later:
+
+1. **"is hosted in the European Union"** must match the project Lev actually creates. It
+   is the reason the region question was settled before the text was written.
+2. **The access-log paragraph** is a genuine disclosure and is easy to leave out by
+   accident, because no code writes it and no test can fail for its absence. The install
+   id really does reach the access log by way of the goodbye URL, under a different
+   retention rule from the analytics data, and a policy that describes the analytics data
+   carefully while omitting this would be misleading by construction.
+3. **The closing paragraph about there being no opt-out** is honest and follows from the
+   deliberate fence in `docs/mvp/srs.md` §4.19. It is also the sentence most likely to be
+   reworded — and rewording it is fine, provided it stays true. What must not happen is
+   its quiet deletion: a policy that describes collection and says nothing about control
+   reads as an oversight, and once an opt-out ships, this paragraph is what gets replaced
+   by a description of it.
+
+---
+
+## 6. Known gaps in this first submission
 
 Recorded so nobody has to rediscover them mid-review.
 

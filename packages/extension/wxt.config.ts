@@ -55,9 +55,16 @@ export default defineConfig({
       // narrow store surface truncates first. What it buys is that the title now names
       // the method the product is built around rather than the mechanism, which is the
       // same correction the summary got. `on` was dropped to keep the title short.
+      //
+      // 2026-08-03: the summary was rewritten too (Lev), because it had stopped agreeing
+      // with the line directly above it on the store page: the title says shadowing, the
+      // detailed description is entirely about saying phrases out loud, and the summary
+      // still listed the mechanism — save, translate, replay, review — with no mention of
+      // speaking at all. It now names what the product IS ("a minimalist shadowing tool")
+      // and who it is for, which is the same move the title made.
       name: 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
-        'Save any phrase from YouTube subtitles, get the translation, replay the exact moment, and review it later as a flashcard.',
+        'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
       permissions: ['storage', 'alarms', 'identity'],
       // The toolbar icon is SayAgain's on/off switch (DD-31). `browser.action.onClicked`
       // fires only when an `action` key is declared AND it has no `default_popup`

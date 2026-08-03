@@ -47,7 +47,7 @@ inside the limits, which are 75 for the name and 132 for the summary):
 
 ```
 name:        SayAgain — Learn Languages by Shadowing YouTube
-description: Save any phrase from YouTube subtitles, get the translation, replay the exact moment, and review it later as a flashcard.
+description: A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.
 ```
 
 These replaced a bare `SayAgain` and `Capture and replay phrases from YouTube subtitles`
@@ -65,12 +65,21 @@ received. `on` was dropped to keep the title short. Written down because the tra
 invisible in the result: a title that lost search reach looks exactly like a title that
 never had it.
 
-**The summary still describes the mechanism, and now disagrees with the title.** It says
-"save… translate… replay… review", with no mention of speaking, while the name and the
-whole detailed description are about shadowing. Not wrong, and not a blocker — but the
-two lines sit one under the other on the store page, and they no longer tell the same
-story. Worth a rewrite the next time a release is being cut anyway, since changing it
-costs a review cycle on its own.
+**The summary was rewritten the same day (Lev), and the reason is worth keeping.** It had
+stopped agreeing with the line directly above it: the title said shadowing, the detailed
+description was entirely about saying phrases out loud, and the summary still listed the
+mechanism — save, translate, replay, review — with no mention of speaking at all. Two lines
+sit one under the other on the store page, and they were telling different stories. It now
+names what the product **is** and who it is for, which is the same move the title made.
+
+One word was changed from Lev's draft: `practice language` → `practice **a** language`.
+Small, and worth stating rather than doing silently — this is the storefront of a product
+for people learning English, and a missing article there is read by exactly the audience
+most likely to notice it.
+
+Both were changed **before** the `1.1.0` zip was uploaded, which is the only moment either
+is free: the name and the summary live in the manifest, so after a submission each of them
+costs its own review cycle.
 
 ## 2. Category and language
 

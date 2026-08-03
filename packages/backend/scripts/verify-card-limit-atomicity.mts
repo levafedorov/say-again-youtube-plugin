@@ -1,5 +1,5 @@
 /**
- * B3 / DW-50 / DD-28 — the concurrency proof for the card limit.
+ * DW-50 / DD-28 — the concurrency proof for the card limit.
  *
  * ===========================================================================
  * HOW TO RUN
@@ -21,8 +21,8 @@
  *
  * WHY THIS FILE EXISTS AT ALL.
  *
- * AC-B3.1 and AC-B3.2 are claims about SIMULTANEITY: that N callers arriving at the same
- * instant cannot all pass the same check. A mocked repository cannot prove that — it can
+ * DD-28's per-user transaction lock is a claim about SIMULTANEITY: that N callers
+ * arriving at the same instant cannot all pass the same check. A mocked repository cannot prove that — it can
  * only prove that the service calls a member. The old count-then-insert code would pass
  * every mock-level test in the suite and still let ten parallel saves through, which is
  * precisely how DW-50 came to be written. So this runs N genuinely parallel HTTP calls,
@@ -260,13 +260,13 @@ async function scenarioSingleCreateRace(limit: number, label: string) {
   const final = await countCards()
   check(
     `exactly one of ${PARALLEL} simultaneous saves is stored, the rest are refused`,
-    'AC-B3.1',
+    'DD-28',
     stored === 1 && refused === PARALLEL - 1,
     `stored=${stored} limit_reached=${refused} (max ${maxInFlight} calls in flight at once)`,
   )
   check(
     `the account never exceeds its limit of ${limit}`,
-    'AC-B3.1',
+    'DD-28',
     final === limit,
     `cards in the database afterwards = ${final} (limit ${limit})`,
   )
@@ -283,17 +283,17 @@ async function scenarioRefusalWritesNothing(limit: number) {
   const answer = await repos[0].createWithinLimit(userId, doomed, limit)
   const cardWritten = await cardExists(doomed.id)
   const videoWritten = await videoExists(freshVideo)
-  check('a save at the cap is refused', 'AC-B3.1', answer === 'limit_reached', `answer = ${answer}`)
-  check('the refused card is not in the database', 'AC-B3.1', !cardWritten, `card row present = ${cardWritten}`)
+  check('a save at the cap is refused', 'DD-28', answer === 'limit_reached', `answer = ${answer}`)
+  check('the refused card is not in the database', 'DD-28', !cardWritten, `card row present = ${cardWritten}`)
   check(
     'the refused card left no videos row behind either (one transaction, DD-28)',
-    'AC-B3.1',
+    'DD-28',
     !videoWritten,
     `videos row for ${freshVideo} present = ${videoWritten}`,
   )
   check(
     'the stored count is untouched by the refusal',
-    'AC-B3.1',
+    'DD-28',
     (await countCards()) === limit,
     `cards = ${await countCards()}`,
   )
@@ -321,13 +321,13 @@ async function scenarioIdempotentResave(limit: number) {
   const after = await countCards()
   check(
     'a re-save of an already-owned card at the cap is stored, not refused',
-    'AC-B3.3',
+    'DD-28',
     answer === 'stored',
     `answer = ${answer}`,
   )
   check(
     'the re-save updated the card rather than adding one',
-    'AC-B3.3',
+    'DD-28',
     after === limit && data?.translation === 'the translation arrived later' && data?.translation_status === 'done',
     `cards = ${after} (limit ${limit}), translation = ${JSON.stringify(data?.translation)}, status = ${data?.translation_status}`,
   )
@@ -345,11 +345,11 @@ async function scenarioDw5GapUnchanged(limit: number) {
   const written = await cardExists(sameKeyNewId.id)
   check(
     'same phrase under a DIFFERENT id, at the cap, is still refused (DW-5, deliberately unchanged)',
-    'AC-B3.3',
+    'DD-28',
     answer === 'limit_reached',
     `answer = ${answer} — DW-5 says this stays a 403; a "stored" here means the gap was CLOSED (report it, do not celebrate it)`,
   )
-  check('and that refusal wrote nothing', 'AC-B3.3', !written, `card row present = ${written}`)
+  check('and that refusal wrote nothing', 'DD-28', !written, `card row present = ${written}`)
 }
 
 async function scenarioBulkAtCap(limit: number) {
@@ -363,11 +363,11 @@ async function scenarioBulkAtCap(limit: number) {
   const final = await countCards()
   check(
     'concurrent bulk uploads into a full account store nothing',
-    'AC-B3.2',
+    'DD-28',
     results.every((n) => n === 0),
     `stored per upload = [${results.join(', ')}] (max ${maxInFlight} in flight)`,
   )
-  check('the account is still at the cap', 'AC-B3.2', final === limit, `cards = ${final} (limit ${limit})`)
+  check('the account is still at the cap', 'DD-28', final === limit, `cards = ${final} (limit ${limit})`)
 }
 
 async function scenarioBulkRace(limit: number, freeSlots: number) {
@@ -382,11 +382,11 @@ async function scenarioBulkRace(limit: number, freeSlots: number) {
   const final = await countCards()
   check(
     'concurrent bulk uploads together store no more than the remaining slots',
-    'AC-B3.2',
+    'DD-28',
     total === freeSlots,
     `15 cards offered across 3 uploads, ${freeSlots} slot(s) free → stored [${results.join(', ')}] = ${total} (max ${maxInFlight} in flight)`,
   )
-  check('the account never exceeds its limit', 'AC-B3.2', final === limit, `cards = ${final} (limit ${limit})`)
+  check('the account never exceeds its limit', 'DD-28', final === limit, `cards = ${final} (limit ${limit})`)
 }
 
 async function scenarioBulkKeepsThePrefix(limit: number, freeSlots: number) {
@@ -398,7 +398,7 @@ async function scenarioBulkKeepsThePrefix(limit: number, freeSlots: number) {
   const expected = cards.map((_, i) => i < freeSlots)
   check(
     'the surviving cards are the first ones in the array the caller ordered',
-    'AC-B3.2',
+    'DD-28',
     stored === freeSlots && JSON.stringify(kept) === JSON.stringify(expected),
     `returned ${stored}; kept flags = [${kept.join(', ')}], expected [${expected.join(', ')}]`,
   )
@@ -415,13 +415,13 @@ async function scenarioProUnlimited(limit: number) {
   const final = await countCards()
   check(
     'all simultaneous pro saves are stored, none refused',
-    'AC-B3.4',
+    'DD-28',
     results.every((r) => r === 'stored'),
     `answers = ${results.filter((r) => r === 'stored').length} stored / ${results.filter((r) => r === 'limit_reached').length} refused (max ${maxInFlight} in flight)`,
   )
   check(
     'a pro account passes the old free cap without being stopped',
-    'AC-B3.4',
+    'DD-28',
     final === limit + PARALLEL,
     `cards = ${final}, above the free limit of ${limit}`,
   )

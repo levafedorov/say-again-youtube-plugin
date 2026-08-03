@@ -20,13 +20,149 @@ export async function backendState(
   request: APIRequestContext,
 ): Promise<{
   counts: Record<string, number>
-  received: { cards: unknown[]; bulk: unknown[]; profilePatch: unknown[]; reviews?: unknown[] }
+  received: {
+    cards: unknown[]
+    bulk: unknown[]
+    profilePatch: unknown[]
+    reviews?: unknown[]
+    analytics?: AnalyticsRequestBody[]
+    analyticsForwarded?: ForwardedAnalyticsEvent[]
+    uninstall?: Array<Record<string, unknown>>
+    goodbyeRequests?: string[]
+  }
   cardIds: string[]
   cards?: Array<Record<string, unknown>>
 }> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
   return res.json()
 }
+
+// ── Anonymous analytics (DD-32) ──────────────────────────────────────────────
+// Shapes kept local to the harness for the same reason SeedCard is: the e2e side
+// never imports app code, so a change to the wire contract has to be a decision
+// rather than something the tests silently follow.
+
+/** One queued event, exactly as it sits in `local:analyticsQueue` and on the wire. */
+export interface AnalyticsEventRecord {
+  name: string
+  props: Record<string, unknown>
+  /** Client clock (ISO), so an event queued before an eviction lands at the right time. */
+  at: string
+  /**
+   * The event's own id, minted where it was raised — a DEDUP key, not an identity, and
+   * the thing that lets a spec count "how many distinct raises" without double-counting a
+   * drain that has a copy in flight and a copy still on disk. Optional here because a
+   * PLANTED event (`seedAnalyticsQueue`) has no reason to carry one.
+   */
+  uuid?: string
+}
+
+/** One `POST /a/e` body: the install id ONCE, and the batch of events. */
+export interface AnalyticsRequestBody {
+  install_id?: unknown
+  events?: AnalyticsEventRecord[]
+  [key: string]: unknown
+}
+
+/** What a configured backend would hand the vendor: the event plus the SERVER's stamp. */
+export interface ForwardedAnalyticsEvent {
+  name?: string
+  props: Record<string, unknown>
+  at?: string
+  distinct_id?: unknown
+}
+
+/** Every `POST /a/e` body the extension has sent, verbatim and in order. */
+export async function analyticsRequests(request: APIRequestContext): Promise<AnalyticsRequestBody[]> {
+  return (await backendState(request)).received.analytics ?? []
+}
+
+/** Every event a CONFIGURED backend forwarded on, with its own `environment` stamped. */
+export async function forwardedAnalytics(request: APIRequestContext): Promise<ForwardedAnalyticsEvent[]> {
+  return (await backendState(request)).received.analyticsForwarded ?? []
+}
+
+/** Every `POST /a/uninstall` body the goodbye page has sent, verbatim. */
+export async function uninstallAnswers(request: APIRequestContext): Promise<Array<Record<string, unknown>>> {
+  return (await backendState(request)).received.uninstall ?? []
+}
+
+/**
+ * The REQUEST LINE of every `GET /goodbye.html` — path and query, exactly as the browser
+ * sent it. The install id lives in the URL **fragment**, and a fragment never leaves the
+ * browser, so this list is the only place that claim is observable: it must never contain
+ * an id, no matter what the address bar says (DD-32, AC-108).
+ */
+export async function goodbyeRequestLines(request: APIRequestContext): Promise<string[]> {
+  return (await backendState(request)).received.goodbyeRequests ?? []
+}
+
+/**
+ * The durable queue, read straight off disk (`local:analyticsQueue` — its own bare,
+ * UNVERSIONED array item, so there is no `$` companion to keep in step, DD-32).
+ * Reading it is how a spec proves an event was persisted BEFORE anything was sent,
+ * which is the whole of AC-106, and how it proves an outage kept events rather than
+ * losing them.
+ */
+export async function readAnalyticsQueue(context: BrowserContext): Promise<AnalyticsEventRecord[]> {
+  const all = await storageGetAll(context)
+  return (all.analyticsQueue as AnalyticsEventRecord[] | undefined) ?? []
+}
+
+/**
+ * Put events into the queue directly — the harness's stand-in for a call site.
+ *
+ * The eleven events of the batch's second item are not built yet, so there is nothing
+ * on screen a person could press to raise (say) a `session_started`. Rather than
+ * pretend, the specs that are about the TRANSPORT (batching, the install id, an
+ * outage) seed the queue and drive the drain; the specs that are about the LOOP use
+ * the transport's own single call site (`trackError`) and never seed at all.
+ */
+export async function seedAnalyticsQueue(
+  context: BrowserContext,
+  events: AnalyticsEventRecord[],
+): Promise<void> {
+  await storageSet(context, { analyticsQueue: events })
+}
+
+/** Build one queue-shaped event with an allowlisted property set. */
+export function makeAnalyticsEvent(
+  name = 'session_started',
+  props: Record<string, unknown> = { surface: 'watch', days_since_install: 0 },
+): AnalyticsEventRecord {
+  return { name, props, at: new Date().toISOString() }
+}
+
+/**
+ * The anonymous install id as stored (`local:installId`, a bare unversioned scalar).
+ * `undefined` means it has not been minted yet — it is minted lazily on first read,
+ * and the worker's own start-up is the first reader, so a spec polls rather than
+ * assuming it is already there.
+ */
+export async function readInstallId(context: BrowserContext): Promise<string | undefined> {
+  const all = await storageGetAll(context)
+  return all.installId as string | undefined
+}
+
+/** The install id is "a v4 UUID and nothing else" — the batch's public interface. */
+export const INSTALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+/**
+ * POST a body straight at the ingest route, with no extension involved. For the two
+ * cases that are about what the ENDPOINT does with a body rather than about what the
+ * extension sends. Returns the status code.
+ */
+export async function postAnalyticsBatch(request: APIRequestContext, body: unknown): Promise<number> {
+  const res = await request.post(`${FAKE_BACKEND}/a/e`, { data: body })
+  return res.status()
+}
+
+/**
+ * The fake backend's own origin. The goodbye page is a real page served from it — the
+ * browser opens it on uninstall — so a spec has to navigate a genuine tab there, which
+ * means the origin has to leave this module.
+ */
+export const BACKEND_ORIGIN = FAKE_BACKEND
 
 // The extension's background service worker — our handle for reading/seeding
 // chrome.storage.local from tests (it has the extension's chrome.* APIs).
@@ -250,7 +386,7 @@ export async function seedUiState(context: BrowserContext, over: Partial<SeedUiS
 // Seed a PRE-UPGRADE (v5) record — the shape an installed extension carries before
 // DD-30 — and leave the version metadata at 5 so the real WXT migration chain runs
 // on the first read. This is the only place in the harness that deliberately seeds a
-// stale version; do NOT "fix it forward", the staleness is the point (AC-S1.4).
+// stale version; do NOT "fix it forward", the staleness is the point (DD-30).
 export async function seedLegacyUiStateV5(
   context: BrowserContext,
   over: Partial<{

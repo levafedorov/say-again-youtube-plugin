@@ -8,8 +8,8 @@ import {
   type ActionSurface,
 } from './action-state'
 
-// What the toolbar icon says about the state it is in — AC T1.5, projected onto the narrow
-// `ActionSurface` seam the journal fixed. Written from the acceptance criteria and that
+// What the toolbar icon says about the state it is in — AC-99 and UX-DR-23, projected onto
+// the narrow `ActionSurface` seam. Written from the acceptance criteria and that
 // interface alone; the module's body has not been read.
 //
 // The fake below records the exact DETAILS object each call was given, not merely that the
@@ -49,11 +49,11 @@ function makeAction() {
   return { action, calls, only }
 }
 
-describe('the wording and the badge the toolbar shows (AC T1.5)', () => {
+describe('the wording and the badge the toolbar shows (AC-99, UX-DR-23)', () => {
   // These four constants are the entire user-facing vocabulary of the switch, and they are
   // the only place a swap can hide: a test that checks "setTitle was given ACTION_TITLE_OFF"
   // still passes when the two titles are defined the wrong way round. So the strings fixed
-  // in the batch journal are pinned literally here. Changing the wording is allowed — it is
+  // in UX-DR-23 are pinned literally here. Changing the wording is allowed — it is
   // Lev's text — but it must be a deliberate edit of this line, not a silent drift.
 
   it('the off badge reads OFF', () => {
@@ -77,7 +77,7 @@ describe('the wording and the badge the toolbar shows (AC T1.5)', () => {
   })
 })
 
-describe('switched off: the icon carries the OFF badge and says so (AC T1.5)', () => {
+describe('switched off: the icon carries the OFF badge and says so (AC-99, UX-DR-23)', () => {
   it('sets the badge text, the badge colour and the tooltip, each with the off value', async () => {
     const { action, only } = makeAction()
 
@@ -114,7 +114,7 @@ describe('switched off: the icon carries the OFF badge and says so (AC T1.5)', (
   })
 })
 
-describe('switched on: the badge is cleared and the tooltip says it is on (AC T1.5)', () => {
+describe('switched on: the badge is cleared and the tooltip says it is on (AC-99, UX-DR-23)', () => {
   it('clears the badge with an empty string rather than leaving OFF behind', async () => {
     // Chrome has no "remove the badge" call: the documented way to clear it is an empty
     // text. Anything else — omitting the call, or passing the word "ON" — leaves the user
@@ -221,7 +221,7 @@ describe('the projection is idempotent, which is what makes re-applying it cheap
 //   harmless (there is no badge to colour), so demanding either behaviour would again be
 //   inventing a rule the criteria do not have.
 // * What happens when one of the three calls REJECTS. Chrome can fail these while the
-//   worker is being torn down. AC T1.5 says nothing about it and DD-31 places the recovery
+//   worker is being torn down. AC-99 says nothing about it and DD-31 places the recovery
 //   in the caller ("a projection whose storage read fails logs and changes nothing"), so
 //   the contract for a failing `ActionSurface` call is not fixed anywhere this spec could
 //   test it against. Flagged to the orchestrator rather than guessed at.

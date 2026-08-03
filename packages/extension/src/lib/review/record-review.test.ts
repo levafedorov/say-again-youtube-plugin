@@ -5,8 +5,14 @@ const outbox = vi.hoisted(() => ({ enqueue: vi.fn(async () => {}) }))
 
 vi.mock('../storage/cards-repository', () => repo)
 vi.mock('../storage/outbox-repository', () => outbox)
+// The analytics seam (DD-32). Mocked because the real module pulls in `wxt/storage`,
+// whose `defineItem` fires a floating read at module scope, and this suite runs in a
+// `node` environment with no `browser` global — so the rejection lands inside WXT, where
+// nothing in this file could catch it.
+vi.mock('../analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
 
 import { recordReview } from './record-review'
+import { track, trackError } from '../analytics/track'
 import type { StoredCard } from '../storage/card'
 
 const NOW = new Date('2026-07-24T12:00:00.000Z')
@@ -76,5 +82,59 @@ describe('recordReview (DD-26, FR40)', () => {
     const state = await recordReview(card, 'again', NOW)
     expect(state.reviewed_at).toBe(NOW.toISOString())
     expect(state.reps).toBe(0)
+  })
+})
+
+// Written from SRS §4.19's `error_occurred` row alone, without reading the instrumentation. A rating that cannot
+// be queued for the cloud is a real failure — the person's schedule is right on this
+// device and will silently never reach another one — and it is exactly the kind that
+// today leaves only a `console.warn` nobody reads.
+describe('what a failed rating reports (SRS §4.19, `error_occurred`)', () => {
+  beforeEach(() => {
+    repo.update.mockClear()
+    outbox.enqueue.mockClear()
+    vi.mocked(track).mockClear()
+    vi.mocked(trackError).mockClear()
+  })
+
+  it('reports nothing when the rating is written and queued normally', async () => {
+    await recordReview(card, 'good', NOW)
+    expect(vi.mocked(trackError)).not.toHaveBeenCalled()
+    expect(vi.mocked(track).mock.calls.map((c) => c[0])).not.toContain('error_occurred')
+  })
+
+  it('reports a code when the rating cannot be queued for the cloud', async () => {
+    outbox.enqueue.mockRejectedValueOnce(new Error('storage full'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await recordReview(card, 'again', NOW)
+    warn.mockRestore()
+
+    expect(vi.mocked(trackError)).toHaveBeenCalledWith('outbox_enqueue_failed')
+  })
+
+  it('never reports the failure as text — the message carries a card id today', async () => {
+    outbox.enqueue.mockRejectedValueOnce(new Error(`enqueue failed for card ${card.id}`))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await recordReview(card, 'again', NOW)
+    warn.mockRestore()
+
+    const sent = JSON.stringify(vi.mocked(track).mock.calls) + JSON.stringify(vi.mocked(trackError).mock.calls)
+    expect(sent).not.toContain(card.id)
+    expect(sent).not.toContain('enqueue failed for card')
+  })
+
+  it('reports the failure through the rate-bounded door, not the unbounded one', async () => {
+    // `error_occurred` has a per-code budget that lives behind `trackError`; a call site
+    // that reaches for `track('error_occurred', …)` directly escapes it, and a storage
+    // fault that repeats on every rating then fills the queue with copies of itself.
+    outbox.enqueue.mockRejectedValue(new Error('storage full'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (let i = 0; i < 10; i++) await recordReview(card, 'good', NOW)
+    warn.mockRestore()
+    outbox.enqueue.mockReset()
+    outbox.enqueue.mockImplementation(async () => {})
+
+    expect(vi.mocked(track).mock.calls.map((c) => c[0])).not.toContain('error_occurred')
+    expect(vi.mocked(trackError).mock.calls.every((c) => c[0] === 'outbox_enqueue_failed')).toBe(true)
   })
 })

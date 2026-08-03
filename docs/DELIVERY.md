@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-01
+**Updated:** 2026-08-02
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -177,6 +177,8 @@ the repo carries only names (`.env.example`), never values.
 | `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | `PROD_`-prefixed secrets, **used only by CI's canary zip** (§4) | — |
 | ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — the store zip is built by hand (§6) |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
+| `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
+| `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
 
 Notes:
 
@@ -184,6 +186,16 @@ Notes:
   public-by-nature extension build values. All backend runtime secrets are set
   **once** on the Cloud Run service; deploys swap the image and preserve env
   vars, so CD never handles runtime secrets.
+- **The two PostHog values follow that rule exactly and need no workflow
+  change — verified against `deploy-backend.yml`, not assumed.** The workflow
+  passes `--image`, `--region`, `--project`, `--service-account` and
+  `--allow-unauthenticated` and **no `--set-env-vars` at all** (its own comment
+  says so: "this workflow deliberately sets NO env vars"), so a value added to
+  the service by hand is preserved across every future deploy and GitHub never
+  sees it. **Nothing about the analytics feature touches CI or CD.** The
+  extension side needs no build variable either — it already knows
+  `WXT_BACKEND_URL` and posts to our own origin, which is the point of routing
+  events through our backend (DD-32).
 - **Why the two extension values sit in a committed file and not in a vault.**
   The store zip is not built in CI — a human builds it (§6), so "the prod values
   live in GitHub secrets" described a build that never happens; in practice they
@@ -328,6 +340,19 @@ Set once on the Cloud Run service, from the §2/§3 matrices:
 - **Min instances 0** (scale to zero — free at MVP traffic). Startup CPU boost is
   on by default for new services.
 - Attach the runtime service account — this is what makes ADC work.
+- **`POSTHOG_API_KEY` and `POSTHOG_HOST` absent is a valid booting state, and
+  deliberately so** (DD-32). Neither is in `REQUIRED_VARS`, so the startup check
+  does not validate them and the container boots normally without them — the
+  same precedent as `GOOGLE_APPLICATION_CREDENTIALS` (§5.5, prereq P3). Absent
+  means analytics is **unconfigured**, not broken: `POST /a/e` still exists,
+  still validates and scrubs the body, and still answers `204`, forwarding
+  nothing. That is on purpose in three directions at once — a developer running
+  the stack locally needs no key; the store build behaves identically until a
+  key exists; and the client cannot tell configured from unconfigured, so it
+  never branches on it and never retries into a hole. The failure mode to know:
+  **a wrong or expired key looks exactly the same from outside** — `204`, no
+  error, no user-visible change, and no events in PostHog. Nothing here will
+  ever alert; the only check is looking at the PostHog project.
 
 > **Cold start versus the review player's 6-second budget — measured, then closed
 > (DW-62).** The review card waits `PLAYER_READY_TIMEOUT_MS = 6000`
@@ -494,6 +519,35 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | **done 2026-07-29/30** — the prod extension ID is registered, both sign-in paths verified against prod (Google **and** email), and the full journey walked through: capture → translate → **review a card with audio**, the one leg no harness can reach (DD-27's relay, end to end, confirmed by ear). Defects found during the pass go through the §13 batch process, not into this table. |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
+| 12 | **PostHog project** (DD-32): create it **in the EU region**, set a **billing / event cap** on it, then add `POSTHOG_API_KEY`, `POSTHOG_HOST=https://eu.i.posthog.com` **and `POSTHOG_ENVIRONMENT=prod`** to the Cloud Run service. **In that order.** Forgetting the third stamps every production event `dev` and the production dashboards read zero — recoverable, since the events are still there to relabel, but only once somebody notices. | **manual (Lev)**, console only | **pending** — see the three notes below |
+
+**Step 12, in the order the three parts have to happen — and why the order is not
+cosmetic.**
+
+1. **Create the project in the EU region.** The region is fixed to a project at
+   creation and cannot be changed afterwards; a US-region project with
+   `https://eu.i.posthog.com` in our environment simply does not ingest, silently
+   (the route still answers `204` — §5.4). It is also **published text**: the
+   privacy policy names the European Union as where the data is processed
+   (`docs/store/listing.md` §5), so picking US means editing the policy, not just
+   an environment variable.
+2. **Set a billing / event cap before the key is live.** `POST /a/e` and
+   `POST /a/uninstall` are public and unauthenticated by design (DD-32), so a
+   determined caller can forge install ids and burn the event quota. Code cannot
+   set a cap and no guard in the backend can substitute for one — without it the
+   endpoint's worst case is a bill rather than a shrug. Setting it first means
+   there is never a window where the key works and the cap does not exist.
+3. **Then add the two variables to the Cloud Run service** — by hand, once,
+   exactly like the Supabase and Stripe values (§3). No redeploy is needed to
+   *keep* them, and the deploy button never touches them.
+
+**A free PostHog organisation is limited to one project, so dev and production
+share it** — which is why every event carries a backend-stamped `environment`
+(`dev` | `prod`) that no client can set (`docs/mvp/srs.md` AC-109). Hand testing
+is therefore filterable but not separable, and analytics events cannot be
+selectively deleted. **Splitting into two projects later is deliberately a
+no-code change:** a different `POSTHOG_API_KEY` on the production service, and
+nothing else.
 
 **What live Stripe looks like, for whoever comes to it next.** Product `Pro`
 (`prod_UyVMu7hJ89QoSh`) with one price (`price_1TyYLIHXP6NBvjItpSIirp0C`): **EUR 4.99

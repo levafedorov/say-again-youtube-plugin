@@ -7,6 +7,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { errorHandler } from './http/error-handler.js'
 import { createTranslateRoute } from './http/routes/translate.js'
 import { createReviewPlayerRoute } from './http/routes/review-player.js'
+import { createAnalyticsRoute } from './http/routes/analytics.js'
+import { createGoodbyeRoute } from './http/routes/goodbye.js'
 import { createAuthRoute } from './http/routes/auth.js'
 import { createCardsRoute } from './http/routes/cards.js'
 import { createProfileRoute } from './http/routes/profile.js'
@@ -21,6 +23,7 @@ import type { ProfilesService } from './services/profiles-service.js'
 import type { BillingService } from './services/billing-service.js'
 import type { SubscriptionService } from './services/subscription-service.js'
 import type { StripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
+import type { AnalyticsService } from './services/analytics-service.js'
 import type { MiddlewareHandler } from 'hono'
 import type { RateLimiter } from './http/middleware/rate-limit.js'
 
@@ -36,6 +39,13 @@ export interface AppDeps {
   // that verifies the raw body, and the service that maps event → status write.
   stripeWebhookVerifier: StripeWebhookVerifier
   subscriptionService: SubscriptionService
+  // DD-32 — the analytics ingest + uninstall answer. Injected like every other
+  // collaborator so the routes are drivable with a mock provider and no real network.
+  // Optional for the same reason `rateLimit` is (below): a unit test about cards or
+  // auth has no opinion about analytics. Omitted, the routes still exist and still
+  // answer 204 — they simply discard, which is exactly the unconfigured state a deploy
+  // without `POSTHOG_API_KEY` is in. index.ts always injects the real one.
+  analyticsService?: AnalyticsService
   requireAuth: MiddlewareHandler
   // Optional per-IP rate limiter for the public routes (auth + translate +
   // webhook). When omitted (unit tests), those routes run unthrottled exactly as
@@ -49,6 +59,13 @@ export interface AppDeps {
 // unauthenticated endpoint (DD §5.3, T-17 narrowed — see DD §5.4). 16 KB
 // comfortably covers a 1000-char multibyte `text` plus the JSON envelope.
 const MAX_BODY_BYTES = 16 * 1024
+
+// The "no analytics collaborator was injected" stand-in: accept and discard, which is
+// byte-for-byte what the real service does when no PostHog key is configured.
+const DISCARDING_ANALYTICS: AnalyticsService = {
+  async ingest() {},
+  async recordUninstall() {},
+}
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono()
@@ -80,6 +97,14 @@ export function createApp(deps: AppDeps): Hono {
   // the root so its URL is stable and cache-friendly. It exists only because YouTube
   // refuses its own embed inside youtube.com / chrome-extension:// documents (A-21).
   app.route('/', createReviewPlayerRoute())
+  // The uninstall page (DD-32): static, unauthenticated, mounted at the root beside the
+  // relay because `setUninstallURL` points a browser straight at it. It carries its OWN
+  // CSP — the relay's is written for a page framed BY YouTube and would be wrong here.
+  app.route('/', createGoodbyeRoute())
+  // Analytics ingest (DD-32): `POST /a/e` and `POST /a/uninstall`. Both public and
+  // unauthenticated by design — they carry no account data, and a token would attach an
+  // identity to the one thing built not to have one. The 16 KB body cap above applies.
+  app.route('/a', createAnalyticsRoute(deps.analyticsService ?? DISCARDING_ANALYTICS, deps.rateLimit))
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
   app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))

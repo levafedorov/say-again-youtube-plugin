@@ -11,6 +11,13 @@ vi.mock('../lib/review/record-review', () => ({
   ),
 }))
 
+// The analytics seam (DD-32) is mocked for the same reason the seam above is: importing
+// the real one pulls in `wxt/storage`, whose `defineItem` fires a floating read at module
+// scope, and this suite runs in a `node` environment with no `browser` global. That
+// rejection happens inside WXT and is not ours to catch, so the module must simply not
+// load. WHAT the store raises is another file's subject (SRS §4.19's review events).
+vi.mock('../lib/analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
+
 import { recordReview } from '../lib/review/record-review'
 import { useReviewStore, MAX_AGAIN_REPEATS } from './review'
 

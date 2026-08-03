@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-// The one stored flag behind the toolbar switch (DD-31). Written from AC T1.1, T1.2, T1.4,
-// T1.6 and the public interface fixed in the batch journal — never from the repository's
+// The one stored flag behind the toolbar switch (DD-31). Written from AC-97, AC-98, AC-99
+// and A-22, plus the published public interface — never from the repository's
 // code, which the author of this file has not read.
 //
 // In-memory fake for WXT's storage, plus a capture of the key and options the item is
@@ -117,9 +117,9 @@ beforeEach(() => {
   fake.watchers.clear()
 })
 
-describe('a fresh profile has SayAgain switched on (AC T1.1)', () => {
+describe('a fresh profile has SayAgain switched on (AC-97)', () => {
   it('reads as on when nothing has ever been stored', async () => {
-    // The whole of AC T1.1: install, enable, open YouTube, and the UI is there without a
+    // The whole of AC-97: install, enable, open YouTube, and the UI is there without a
     // single toolbar click. A test that only ever asserts after a write proves nothing
     // about the profile the user actually installs into, so this one never writes.
     expect(fake.store).toBeNull()
@@ -167,7 +167,7 @@ describe('the item on disk is what the e2e harness seeds (DD-31)', () => {
   })
 })
 
-describe('one click flips it, and says what it flipped to (AC T1.2, AC T1.4)', () => {
+describe('one click flips it, and says what it flipped to (AC-98)', () => {
   it('the first click switches SayAgain off', async () => {
     expect(await toggleEnabled()).toBe(false)
     expect(await getEnabled()).toBe(false)
@@ -190,7 +190,7 @@ describe('one click flips it, and says what it flipped to (AC T1.2, AC T1.4)', (
     expect(on).toBe(true)
   })
 
-  it('survives as whatever the user last chose, read after read (AC T1.6)', async () => {
+  it('survives as whatever the user last chose, read after read (AC-99, A-22)', async () => {
     await toggleEnabled()
     // Nothing else touches the store — this is the "quit Chrome and reopen" case as far as
     // a unit test can reach it: a later, unrelated read still sees the stored choice.
@@ -332,7 +332,7 @@ describe('every context hears about the flip (DD-31, the watch is the only deliv
     await settle()
 
     // The badge in the worker and the UI in each open tab are separate subscribers to the
-    // same fact (AC T1.2 with two tabs open, plus AC T1.5). A single-slot subscription would
+    // same fact (AC-98 with two tabs open, plus AC-99). A single-slot subscription would
     // leave one of them showing the old state for ever.
     expect(worker).toEqual([false])
     expect(tab).toEqual([false])

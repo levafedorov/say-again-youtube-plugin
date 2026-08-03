@@ -9,3 +9,8 @@ export * from './auth.js'
 export * from './cards.js'
 export * from './profile.js'
 export * from './srs/index.js'
+// Product analytics (DD-32): the event union, the EVENT_PROPS allowlist and the
+// scrubber that applies it. Exported from here because BOTH sides of the wire run it
+// — the extension inside `track()`, the backend again before forwarding — and two
+// copies of a privacy allowlist is exactly how one of them goes stale.
+export * from './analytics.js'

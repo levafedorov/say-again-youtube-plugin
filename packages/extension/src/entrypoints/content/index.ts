@@ -20,6 +20,7 @@ import type { Surface } from '../../lib/youtube/surface-router'
 import { targetSurface } from '../../lib/toolbar/enabled-gate'
 import * as enabledRepo from '../../lib/storage/extension-enabled-repository'
 import { EXTENSION_ENABLED_DEFAULT } from '../../lib/storage/extension-enabled'
+import { setAnalyticsSurface, track, trackError } from '../../lib/analytics/track'
 
 // The `?v=` video id of a watch URL ('' if absent/unparseable). Used to tell a real
 // video change from YouTube's hydration URL churn on the SAME video (DD-20).
@@ -84,6 +85,13 @@ export default defineContentScript({
     // this handler only decides what to do about one.
     const onNavigate = (url: string, source: NavTriggerSource) => {
       if (IS_DEV) console.debug(`[SayAgain] navigation via ${source}:`, url)
+      // `foreign_mutation` (SRS §4.19), sampled at the routed navigation and nowhere
+      // else. DD-32 chose this checkpoint deliberately over a MutationObserver or a
+      // poll: an analytics signal does not need to be instantaneous, and the routed
+      // navigation is a moment that already exists on this path. Sampled BEFORE the
+      // no-op guards below, because a same-video churn is still a moment at which the
+      // question "is our stylesheet still there?" has a real answer.
+      sampleSubtitleStylesheet()
       const surface = currentTarget(url)
       // Dashboard→dashboard navigation (home → search → a channel): leave the
       // mounted dashboard app in place so its right-edge tab doesn't blink off and
@@ -158,6 +166,12 @@ export default defineContentScript({
       .getEnabled()
       .catch((err) => {
         console.warn('[SayAgain] could not read the on/off flag; assuming on', err)
+        // SRS §4.19 (`error_occurred`). The page is about to mount on an ASSUMPTION rather than on the
+        // stored answer, so a user who switched SayAgain off may see it appear anyway.
+        // The worker raises the same code for its own read (`background.ts`); the two
+        // are different contexts and different reads, and the per-code budget in
+        // `trackError` is per context, so neither drowns the other.
+        trackError('enabled_flag_read_failed')
         return EXTENSION_ENABLED_DEFAULT
       })
       .then((enabled) => {
@@ -250,10 +264,54 @@ async function mountUi(ctx: ContentScriptContext, surface: 'watch' | 'dashboard'
     activeUi = ui
     mountedSurface = surface
     mountedVideoId = surface === 'watch' ? watchVideoId(window.location.href) : ''
+    // SRS §4.19 (`session_started`) — the ONE thing this context does about sessions,
+    // and it is a declaration, not an event. Every analytics message from this content script then
+    // carries the surface, and the WORKER decides whether the 30-minute window has
+    // lapsed (DD-32). Reimplementing the window here would produce one session per
+    // video, which is the exact number the criterion forbids.
+    //
+    // Set before `ui.mount()` deliberately: `onMount` runs the Vue app inside that
+    // call, so anything the app raises on its very first tick already carries the
+    // surface. Both containers are covered from this one place — declaring it a second
+    // time inside each app would be a second definition site for the same fact.
+    setAnalyticsSurface(surface)
     ui.mount()
   } catch (err) {
     console.error('[SayAgain] failed to mount UI', err)
+    // SRS §4.19 (`error_occurred`). Nothing of SayAgain is on the page at all — no strip, no popup, no deck
+    // — and the person has no way to tell that from "the extension is off". This is
+    // also the shape a YouTube layout change takes (`whenYouTubeSettled` never
+    // resolving, the shadow host failing to build), so it is one of the canaries.
+    trackError('ui_mount_failed')
   }
+}
+
+// Once per document, exactly like the console warning above and for the same reason:
+// a rival extension that strips our stylesheet strips it on every page, and one
+// occurrence carries everything the count can carry.
+let stylesheetConflictReported = false
+
+/**
+ * SRS §4.19 — `subtitle_conflict_detected` / `foreign_mutation`.
+ *
+ * DD-31 made the stylesheet's presence a pure function of the on/off flag: while the
+ * flag reads on, `applyEnabled` has injected it and only `applyEnabled` removes it. So
+ * "the flag is on and the element is absent" cannot be us — something outside the
+ * extension took it. That is the fingerprint of a rival extension, which is what the
+ * cancelled `sniffer-spa-nav` batch turned out to be.
+ *
+ * Narrow on purpose. `enabledFlag === null` (the read has not answered yet) is NOT a
+ * conflict — nothing has been injected, so nothing can have been removed. And the
+ * strip-host half of this signal is deliberately NOT built: YouTube tears that subtree
+ * down on every ad and every navigation, so it would fire constantly and mean nothing
+ * (DD-32, `considerations.md` T-67).
+ */
+function sampleSubtitleStylesheet() {
+  if (stylesheetConflictReported) return
+  if (enabledFlag !== true) return
+  if (document.getElementById(SUBTITLE_STYLE_ID)) return
+  stylesheetConflictReported = true
+  track('subtitle_conflict_detected', { kind: 'foreign_mutation' })
 }
 
 // Once per document: repeating it on every navigation would bury the page's own
@@ -266,6 +324,11 @@ function warnWatchdogOnce() {
     '[SayAgain] YouTube did not announce this navigation (yt-navigate-finish); ' +
       'falling back to URL polling — surfaces may appear a couple of seconds late (DD-22)',
   )
+  // SRS §4.19 (`error_occurred`) — the canary for YouTube moving under us (DD-22, DD-32). On the SAME
+  // once-per-document latch as the warning, and for the same reason: the console line
+  // only ever reaches us if a user happens to screenshot their own console, which is
+  // the detection hole this event closes.
+  trackError('navigation_watchdog_fired')
 }
 
 function removeUi() {

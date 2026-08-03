@@ -46,6 +46,12 @@
             "command": "node scripts/guard-git.mjs",
             "timeout": 15,
             "statusMessage": "Checking git rules"
+          },
+          {
+            "type": "command",
+            "command": "node scripts/guard-secrets.mjs",
+            "timeout": 10,
+            "statusMessage": "Checking for secret reads"
           }
         ]
       },

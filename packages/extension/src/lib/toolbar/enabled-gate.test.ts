@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { targetSurface } from './enabled-gate'
 import { surfaceFor, type Surface } from '../youtube/surface-router'
 
-// What should be present in a YouTube page right now — AC T1.2, T1.3, T1.4 and T1.7,
-// reduced to the one predicate the journal fixed: `targetSurface(url, enabled)`.
+// What should be present in a YouTube page right now — AC-98, reduced to the one predicate
+// the published interface fixed: `targetSurface(url, enabled)`.
 //
 // Written from those criteria and from `surface-router`'s own spec, not from the gate's
 // code. The gate has exactly two obligations and the file is split along them: while
@@ -40,10 +40,10 @@ const PAGES: Row[] = [
 ]
 
 // The pages that mount something. These are the rows where "off" is visible to a person,
-// so they carry the weight of AC T1.2 and T1.3.
+// so they carry the weight of AC-98's "clears every surface" and "leaves no stylesheet".
 const MOUNTING_PAGES = PAGES.filter(([, , surface]) => surface !== null)
 
-describe('while SayAgain is on, nothing about the page has changed (AC T1.4, AC T1.9)', () => {
+describe('while SayAgain is on, nothing about the page has changed (AC-97, FR41)', () => {
   it.each(PAGES)('%s still gets the surface it always got', (_what, url, surfaceWhenOn) => {
     expect(targetSurface(url, true)).toBe(surfaceWhenOn)
   })
@@ -56,7 +56,7 @@ describe('while SayAgain is on, nothing about the page has changed (AC T1.4, AC 
   })
 })
 
-describe('while SayAgain is off, every page gets nothing (AC T1.2, AC T1.3)', () => {
+describe('while SayAgain is off, every page gets nothing (AC-98)', () => {
   it.each(PAGES)('%s shows no SayAgain UI at all', (_what, url) => {
     expect(targetSurface(url, false)).toBeNull()
   })
@@ -72,14 +72,14 @@ describe('while SayAgain is off, every page gets nothing (AC T1.2, AC T1.3)', ()
   it('the answer is null, not undefined — "nothing" has one spelling', () => {
     // The caller compares this against what is currently mounted. `undefined` where `null`
     // is expected turns a strict comparison into a permanent "these differ", which is a
-    // remount on every navigation — the flicker AC T1.4 is trying to avoid.
+    // remount on every navigation — the flicker AC-98 is trying to avoid.
     expect(targetSurface('https://www.youtube.com/watch?v=dQw4w9WgXcQ', false)).toBe(null)
     expect(targetSurface('https://www.youtube.com/', false)).toBe(null)
   })
 })
 
-describe('the flag decides, whatever the page was doing before (AC T1.4, AC T1.7)', () => {
-  // AC T1.4's real content: a tab that was navigated several times while SayAgain was off
+describe('the flag decides, whatever the page was doing before (AC-98)', () => {
+  // AC-98's real content: a tab that was navigated several times while SayAgain was off
   // gets the surface its CURRENT address deserves when it comes back on. The predicate has
   // no memory to be stale, and the way to prove that is to ask it the same questions in a
   // different order and get the same answers.
@@ -92,7 +92,7 @@ describe('the flag decides, whatever the page was doing before (AC T1.4, AC T1.7
   })
 
   it('browsing while off and landing on the home page comes back as the deck tab, not the strip', () => {
-    // The exact journey in AC T1.4: off on a watch page, then home, a search, three
+    // The exact journey AC-98 describes: off on a watch page, then home, a search, three
     // channels, then on again.
     expect(targetSurface('https://www.youtube.com/watch?v=dQw4w9WgXcQ', false)).toBeNull()
     expect(targetSurface('https://www.youtube.com/', false)).toBeNull()
@@ -103,7 +103,7 @@ describe('the flag decides, whatever the page was doing before (AC T1.4, AC T1.7
   })
 
   it('coming back on inside a Short still shows nothing — the flip is invisible there', () => {
-    // AC T1.7's quiet half: on a page that never had a surface, both states look identical,
+    // AC-98's quiet half: on a page that never had a surface, both states look identical,
     // and that is correct rather than a missed mount.
     expect(targetSurface('https://www.youtube.com/shorts/abc123XYZ', false)).toBeNull()
     expect(targetSurface('https://www.youtube.com/shorts/abc123XYZ', true)).toBeNull()

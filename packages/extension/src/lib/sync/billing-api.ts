@@ -42,6 +42,9 @@ export async function createPortalSession(
       // it IS a string, so a bare typeof check would let it through and the worker
       // would open a blank tab (browser.tabs.create({ url: '' })).
       console.warn('[SayAgain] createPortalSession: malformed body — no usable url')
+      // Same class as the two above: a 200 that does not match the contract
+      // (`backend_contract_mismatch`, SRS §4.19). The url itself is never reported.
+      deps.onContractMismatch?.()
       return { ok: false, code: 'internal' }
     }
     return { ok: true, url: json.url }

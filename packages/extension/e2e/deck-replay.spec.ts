@@ -285,7 +285,7 @@ test.describe('deck replay opens the card replica (8.2)', () => {
   })
 })
 
-// B1 (batch/replay-parity-and-races, AC-B1.1…AC-B1.5) — the DASHBOARD deck, the one
+// AC-90 / FR34 / DD-17 — the DASHBOARD deck, the one
 // on no-video pages (home / search / channel), must end in exactly the same place as
 // the watch-page deck above: the card's video, the card reopened prefilled, the phrase
 // played once and then paused. The dashboard path is always a real page load (AC-90,
@@ -295,8 +295,8 @@ test.describe('deck replay opens the card replica (8.2)', () => {
 // where they diverge from them, the dashboard deck is the one that is wrong.
 const dashboardTab = (page: Page) => page.getByRole('button', { name: 'Open cards' })
 
-test.describe('dashboard deck replay — same arrival as the watch-page deck (B1)', () => {
-  test('from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-B1.1, AC-B1.3)', async ({
+test.describe('dashboard deck replay — same arrival as the watch-page deck (AC-90, FR34)', () => {
+  test('from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-90, AC-77)', async ({
     openHome,
     context,
     request,
@@ -337,7 +337,7 @@ test.describe('dashboard deck replay — same arrival as the watch-page deck (B1
     expect((await backendState(request)).counts.translate).toBe(0)
   })
 
-  test('from the home feed: the card that reopened does not come back on the next plain reload (AC-B1.4)', async ({
+  test('from the home feed: the card that reopened does not come back on the next plain reload (DD-17)', async ({
     openHome,
     context,
   }) => {
@@ -380,7 +380,7 @@ test.describe('dashboard deck replay — same arrival as the watch-page deck (B1
     await expect(popup(page)).toHaveCount(0)
   })
 
-  test('from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-B1.2)', async ({
+  test('from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-77)', async ({
     openHome,
     context,
   }) => {

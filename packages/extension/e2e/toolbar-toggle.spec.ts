@@ -15,7 +15,7 @@ import {
   simulateYtNavigate,
 } from './helpers'
 
-// The browser-toolbar on/off switch (DD-31, AC T1.1 – T1.9). One stored boolean —
+// The browser-toolbar on/off switch (DD-31, AC-97…AC-100). One stored boolean —
 // `local:extensionEnabled`, default `true` — is the whole feature. Everything else is a
 // PROJECTION of it: the toolbar badge and tooltip, and what is present in every open
 // YouTube tab, all delivered by `storage.onChanged`.
@@ -35,7 +35,7 @@ import {
 
 const FIXTURE = 'youtube-watch-player-cards'
 
-// AC T1.2 / T1.4: "within one second", measured on a tab that has finished loading.
+// AC-98: "within one second", measured on a tab that has finished loading.
 // Every timed assertion below starts its clock the moment the storage write resolves.
 const WITHIN_ONE_SECOND = 1000
 
@@ -134,7 +134,7 @@ async function switchOn(context: BrowserContext) {
 }
 
 test.describe('the toolbar on/off switch (DD-31)', () => {
-  test('installing it and never touching the toolbar: YouTube looks exactly as it does today (AC T1.1)', async ({
+  test('installing it and never touching the toolbar: YouTube looks exactly as it does today (AC-97)', async ({
     openWatch,
     openHome,
     context,
@@ -161,7 +161,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     expect(await readExtensionEnabled(context)).toBeUndefined()
   })
 
-  test('switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC T1.2)', async ({
+  test('switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC-98)', async ({
     openWatch,
     openHome,
     context,
@@ -185,7 +185,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
 
     await markDocument(watch)
     await markDocument(home)
-    // A playback position the flip must not disturb (AC T1.2: the video keeps playing
+    // A playback position the flip must not disturb (AC-98: the video keeps playing
     // and does not jump). The fixture's <video> holds an assigned currentTime with no
     // media attached — the same fact replay.spec.ts leans on.
     await watch.evaluate(() => ((document.querySelector('video') as HTMLVideoElement).currentTime = 12))
@@ -199,7 +199,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     await expect(cardsButton(watch)).toHaveCount(0)
 
     // The home feed, which was never touched and never focused — the second tab is the
-    // whole point of AC T1.2, and one that only cleans the active tab passes without it.
+    // whole point of AC-98, and one that only cleans the active tab passes without it.
     await expect(shadowHost(home)).toHaveCount(0, { timeout: WITHIN_ONE_SECOND })
     await expect(dashboardTab(home)).toHaveCount(0)
 
@@ -209,7 +209,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     expect(await watch.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime)).toBe(12)
   })
 
-  test('switched off, the page is YouTube’s own again: our stylesheet is gone and YouTube’s captions are back (AC T1.3)', async ({
+  test('switched off, the page is YouTube’s own again: our stylesheet is gone and YouTube’s captions are back (AC-98)', async ({
     openWatch,
     context,
   }) => {
@@ -244,7 +244,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     expect(await pageResidue(page)).toEqual([])
   })
 
-  test('a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC T1.3)', async ({
+  test('a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC-98)', async ({
     context,
   }) => {
     // The slowest test in this file by construction: it has to wait past DD-20's 5 s
@@ -322,7 +322,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
       .toEqual(expect.arrayContaining(['say-again-ui', 'subtitle stylesheet']))
   })
 
-  test('turned back on after browsing while off, it lands on the page the user is on NOW (AC T1.4)', async ({
+  test('turned back on after browsing while off, it lands on the page the user is on NOW (AC-98)', async ({
     openWatch,
     context,
   }) => {
@@ -357,7 +357,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     expect(await stillSameDocument(page)).toBe(true)
   })
 
-  test('switching it off destroys nothing: the cards and the open deck come back untouched (AC T1.8)', async ({
+  test('switching it off destroys nothing: the cards and the open deck come back untouched (AC-100)', async ({
     openWatch,
     context,
   }) => {
@@ -386,7 +386,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     expect(await stillSameDocument(page)).toBe(true)
   })
 
-  test('the toolbar icon says which state it is in: an OFF badge and a matching tooltip, both ways (AC T1.5)', async ({
+  test('the toolbar icon says which state it is in: an OFF badge and a matching tooltip, both ways (AC-99)', async ({
     context,
   }) => {
     // Read back through the real extension APIs from the service worker. The pixels are

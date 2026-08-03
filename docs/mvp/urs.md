@@ -65,6 +65,7 @@ Tiers:
 | UN-64 | When I review, I need each card to play its own moment right where I am — without jumping me from video to video or reloading the page — so one session can mix cards from different videos. |
 | UN-65 | I need subtitles to be there when I open a video that has them, without me hunting for the CC button and picking a track every time — and in the language actually being spoken, not a translation. If I do turn subtitles off myself, I need them to stay off. And while the extension is still fetching them, I need it to show me that it is working on it rather than telling me this video has no subtitles when it plainly does. |
 | UN-66 | I need to switch the extension off and back on from the browser toolbar, without going to the extensions page — so that when I just want to watch YouTube, SayAgain is out of my way in one click, and one click brings it back exactly as I left it. Installing it should still start it working by itself, without a first click. |
+| UN-67 | I need to know exactly what SayAgain reports back about my use of it, and I need that to be nothing about me and nothing about what I watch — no email, no video, no title, no address, no phrase — so that using it to learn a language does not also mean handing over a record of my viewing. And if I remove it and am asked why, that must be one optional question with a short list of answers to click, never a question about who I am. |
 
 ---
 
@@ -171,6 +172,16 @@ Tiers:
 - As a learner, I can see from the toolbar icon whether SayAgain is on or off.
 - As a learner, my choice survives closing and reopening the browser.
 - As a learner, turning SayAgain off does not sign me out and does not delete anything — turning it back on shows the same account and the same cards.
+
+**What the extension reports back about me**
+
+- As a learner, I can read the complete list of what SayAgain counts about my use of it — in the privacy policy and in the store listing, before I install it — and find nothing in that list about who I am or what I watched.
+- As a learner, nothing I select, save, translate or watch is ever part of that counting: not the phrase, not its translation, not the video's title, id or address, not the address of the page I was on, and not my email or anything else about my account.
+- As a learner, the counting is not tied to my account: it is labelled with a random number made once on this computer, which is not derived from my email or my account and cannot be traced back to them. Signing out does not clear it, because there is nothing about me in it to clear.
+- As a learner, an update that adds this counting never asks me to accept a new browser permission for it — the extension keeps talking to the one address of ours it already talked to for translation and sync, and to nowhere else.
+- As a learner, if the counting fails for any reason — our server is down, our server refuses it, the queue is full — I am never shown an error and nothing about the extension behaves differently: a save still saves and a replay still replays.
+- As a learner, when I remove the extension a page opens that thanks me and asks one question about why I left, offering a short list of answers to click. It has no place to type and does not ask for my email, and I can close the tab without answering — and if I close it without answering, the random number that labels my counts never reaches them at all: it rides in the part of the address a browser keeps to itself and never sends to a server, so it travels only inside the answer, only if I choose to give one.
+- As a learner, this version gives me no switch to turn the counting off, so what I get instead is a plain, complete statement of what is counted and where it goes — and I can decide on that basis whether to install it at all.
 
 ---
 

@@ -25,6 +25,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findJournalLocalIds } from './journal-local-ids.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ARTIFACTS = join(ROOT, '_bmad-output', 'implementation-artifacts');
@@ -135,6 +136,30 @@ if (cmd === 'list') {
   const b = branch();
   if (!b.startsWith('batch/')) fail(`run this on the batch branch before merging — you are on "${b}"`);
   if (!existsSync(JOURNAL)) fail(`${JOURNAL_REL} is already gone`);
+
+  // The journal is about to be deleted, so every journal-local acceptance id citing it
+  // becomes a pointer to nothing. Refuse while any survive — and print them HERE, while the
+  // journal is still on disk, because it is the only thing that can say what they meant.
+  //
+  // This FAILS OPEN, deliberately, and that is the opposite of `guard-secrets.mjs`. That
+  // one guards a secret, where the cost of one escaping is unbounded and permanent. This
+  // one guards a citation: blocking a close-out because a file walk threw would cost more
+  // than the rot it prevents, so an unexpected error warns and lets `finish` proceed.
+  let dangling = [];
+  try {
+    dangling = findJournalLocalIds(ROOT, { exclude: [JOURNAL_REL] });
+  } catch (err) {
+    console.error(`batches: WARNING — could not scan for journal-local ids (${err.message}); finishing anyway`);
+  }
+  if (dangling.length) {
+    for (const d of dangling) console.error(`  ${d.file}:${d.line}  ${d.id}`);
+    fail(
+      `${dangling.length} journal-local acceptance id(s) survive outside ${JOURNAL_REL}.\n` +
+      `  Dropping the journal now would leave every one of them pointing at nothing.\n` +
+      `  Repoint each to its permanent home in docs/ — the journal is still on disk to translate from — then run finish again.`,
+    );
+  }
+
   rmSync(JOURNAL);
   git(['add', '-A', JOURNAL_REL]);
   git(['commit', '-m', `chore(batches): drop the journal for ${b}`]);

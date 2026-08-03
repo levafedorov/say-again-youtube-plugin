@@ -2,15 +2,15 @@
 //
 // No call site anywhere reaches a network, a vendor or a queue except through here.
 // That is what makes the privacy promise structural instead of remembered: the scrub
-// is not advisory, it runs inside this function, so AC A1.2 holds even for a caller
+// is not advisory, it runs inside this function, so AC-102 holds even for a caller
 // that tries to send a phrase.
 //
 // `track` is synchronous and returns `void`. Everything after the scrub happens in a
-// floating promise that cannot reject into the caller (AC A1.7): a full queue, a dead
+// floating promise that cannot reject into the caller (AC-107): a full queue, a dead
 // backend, a rejected payload and an absent key are all silent, and a save still saves.
 //
 // WHERE THE EVENT GOES DEPENDS ON WHERE `track` IS RUNNING, and that is the whole of
-// AC A1.11. `local:analyticsQueue` has exactly ONE writer, the background worker:
+// AC-110. `local:analyticsQueue` has exactly ONE writer, the background worker:
 //   * in the worker, `track` appends to the queue directly — it IS the writer;
 //   * anywhere else, `track` scrubs, mints the uuid, stamps `at`, and sends ONE
 //     `runtime.sendMessage`; the worker appends.
@@ -107,7 +107,7 @@ export function resetAnalyticsSurface(): void {
  * An unknown name returns silently — `track` never throws, for any reason.
  *
  * WHERE the event goes is decided by `isWriterContext()` above: the worker appends, every
- * other context sends one message and writes no storage at all (AC A1.11).
+ * other context sends one message and writes no storage at all (AC-110).
  */
 export function track(name: AnalyticsEventName, props?: Record<string, unknown>): void {
   try {
@@ -115,7 +115,7 @@ export function track(name: AnalyticsEventName, props?: Record<string, unknown>)
     // a person doing something, so it must not stamp activity or open a session either.
     if (!isAnalyticsEventName(name)) return
     void raise(name, props ?? {}).catch(() => {
-      // Analytics can never break the product (AC A1.7). A storage failure here is a
+      // Analytics can never break the product (AC-107). A storage failure here is a
       // lost event and nothing else — deliberately not even a console line, because
       // the queue is drained on a timer and a transient failure would print on every
       // wake.
@@ -191,7 +191,7 @@ async function raise(name: AnalyticsEventName, props: Record<string, unknown>): 
   // and could not be woken, or the extension is being unloaded — and the event is simply
   // lost. That is the single named residual of the one-writer rule, and it is smaller
   // than what it replaced: MV3 WAKES the worker to deliver a message, so an evicted
-  // worker is not a lost event and AC A1.6 still holds.
+  // worker is not a lost event and AC-106 still holds.
   await browser.runtime.sendMessage(message)
 }
 

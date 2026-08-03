@@ -10,7 +10,7 @@ export interface CardApiDeps {
   /**
    * Raised when the backend answered 2xx with a body that does not match the contract
    * — a non-array card list, an item that fails `CardSchema`, a profile body the shared
-   * schema rejects, a portal response with no usable url (AC A2.9's
+   * schema rejects, a portal response with no usable url (SRS §4.19's
    * `backend_contract_mismatch`).
    *
    * INJECTED rather than imported so these modules stay pure: `track` reaches
@@ -147,7 +147,7 @@ export async function listCards(
     if (invalidCount > 0) {
       console.warn(`[SayAgain] listCards: ${invalidCount} item(s) failed schema — skipping hydration`)
       // The count and the code only — never the offending items, which are cards and
-      // therefore carry phrase text (AC A1.2).
+      // therefore carry phrase text (AC-102).
       deps.onContractMismatch?.()
       return { ok: false, code: 'internal' }
     }

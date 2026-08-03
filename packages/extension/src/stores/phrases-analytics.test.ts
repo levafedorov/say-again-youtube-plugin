@@ -1,5 +1,5 @@
-// What the phrases store TELLS THE WORLD a person did — AC A2.2, and the save/delete
-// half of AC A2.9.
+// What the phrases store TELLS THE WORLD a person did — SRS §4.19's `phrase_saved` row,
+// and the save/delete half of its `error_occurred` row.
 //
 // Written from the acceptance criteria and the published seam only; the instrumentation
 // itself was never read.
@@ -115,7 +115,7 @@ async function hydrateWith(n: number) {
   return store
 }
 
-describe('phrase_saved — once per card that reaches storage (AC A2.2)', () => {
+describe('phrase_saved — once per card that reaches storage (SRS §4.19, `phrase_saved`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -307,7 +307,7 @@ describe('phrase_saved — once per card that reaches storage (AC A2.2)', () => 
 
 // The precondition the container-level count rests on: a save or a delete that did not
 // happen must reject, so the container never counts a card that is not on disk.
-describe('a refused write is loud, not quiet (the ground AC A2.2 stands on)', () => {
+describe('a refused write is loud, not quiet (the ground `phrase_saved` stands on)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -341,7 +341,7 @@ describe('a refused write is loud, not quiet (the ground AC A2.2 stands on)', ()
 // `save_failed` and `delete_failed` are raised by the containers, alongside the count —
 // so what is left to assert here is the reverse: that the store never manufactures a
 // reliability event of its own, and never reports the product working as designed.
-describe('a failure that is real, and one that is not (AC A2.9)', () => {
+describe('a failure that is real, and one that is not (SRS §4.19, `error_occurred`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()

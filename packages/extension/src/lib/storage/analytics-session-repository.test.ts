@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // The one shared `lastActivityAt` that decides whether a `session_started` is owed
-// (AC A2.7, SRS §4.19, DD-32). It lives in storage rather than in each tab precisely so that a
+// (SRS §4.19, DD-32). It lives in storage rather than in each tab precisely so that a
 // second open tab reads the first tab's fresh stamp and starts no session of its own.
 //
-// Written from AC A2.7 and DD-32's description of the read-modify-write; the repository's code
+// Written from SRS §4.19 and DD-32's description of the read-modify-write; the repository's code
 // has not been read. `touch(now)` is read as "stamp activity at `now` and answer whether that
 // activity opened a new session" — the only reading that makes `Promise<boolean>` useful to
 // the single caller DD-32 names.
@@ -75,7 +75,7 @@ beforeEach(() => {
   fake.store.clear()
 })
 
-describe('a person who has not been here for half an hour opens a session (AC A2.7)', () => {
+describe('a person who has not been here for half an hour opens a session (SRS §4.19, `session_started`)', () => {
   it('the very first activity on a fresh profile opens one', async () => {
     expect(await touch(T0)).toBe(true)
   })
@@ -94,7 +94,7 @@ describe('a person who has not been here for half an hour opens a session (AC A2
     expect(await touch(T0 + 31 * MIN)).toBe(true)
   })
 
-  it('exactly thirty minutes later does not — the rule is "more than" (AC A2.7)', async () => {
+  it('exactly thirty minutes later does not — the rule is "more than" (SRS §4.19, `session_started`)', async () => {
     await touch(T0)
     expect(await touch(T0 + SESSION_IDLE_MS)).toBe(false)
   })
@@ -105,7 +105,7 @@ describe('a person who has not been here for half an hour opens a session (AC A2
   })
 })
 
-describe('a ten-video evening is one session, not ten (AC A2.7)', () => {
+describe('a ten-video evening is one session, not ten (SRS §4.19, `session_started`)', () => {
   it('ten remounts four minutes apart open one session', async () => {
     let now = T0
     let opened = 0

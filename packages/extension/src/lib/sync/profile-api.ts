@@ -40,7 +40,7 @@ export async function getProfile(
     if (!parsed.success) {
       console.warn('[SayAgain] getProfile: malformed body — skipping profile hydration')
       // A 200 whose body the shared schema rejects is the client and the server
-      // disagreeing about the contract — `backend_contract_mismatch` (AC A2.9).
+      // disagreeing about the contract — `backend_contract_mismatch` (SRS §4.19, `error_occurred`).
       deps.onContractMismatch?.()
       return { ok: false, code: 'internal' }
     }

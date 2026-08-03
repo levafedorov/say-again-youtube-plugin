@@ -9,12 +9,16 @@ import { describe, it, expect, vi } from 'vitest'
 // and goes with machine load teaches people to re-run instead of read. Here the clock is
 // a promise this file resolves by hand, so the overlap is not a race — it is the setup.
 //
-// What it protects is a sentence both DD-32 and SRS §4.19 print: the transport is
-// "deliberately at-most-once". `takeBatch` is a peek (AC A1.6 requires that — nothing may
-// leave the queue before the backend has taken it), so two overlapping drains read the
-// same head of the queue and neither can see the other. The provider mints a fresh uuid
-// per forward, so PostHog does not de-duplicate the result: it is a real double count,
-// concentrated on outage recoveries, which is the worst place for it.
+// What it protects is the second FORWARD, not a second counted event — and the note that
+// used to stand here had that backwards (corrected 2026-08-03). `takeBatch` is a peek
+// (AC-106 requires that — nothing may leave the queue before the backend has taken it), so
+// two overlapping drains read the same head of the queue, neither can see the other, and
+// both send it. Both carry the SAME stored `uuid`, minted once at `track()` time, so the
+// vendor discards the duplicate (AC-106, DD-32): delivery is lossy and at-least-once,
+// never at-most-once, and this is the case that uuid exists for. What the overlap really
+// costs is twice the requests to our own backend and to the vendor, concentrated on outage
+// recoveries, plus a reliance on the vendor's de-duplication that `T-70` says we should
+// not lean on harder than we must.
 import { createAnalyticsFlusher, type FlushDeps } from './drain'
 import type { AnalyticsEvent } from '@say-again/shared'
 
@@ -75,7 +79,7 @@ function rig(opts: { queue?: AnalyticsEvent[]; remainingAfterDrop?: number; batc
 /** Let every already-queued microtask run, so a suppressed call has genuinely returned. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-describe('the transport is at-most-once: two drains never send the same batch (DD-32, SRS §4.19)', () => {
+describe('the drain is single-flight: two overlapping flushes send one batch, not two (DD-32, SRS §4.19)', () => {
   it('a save and the retry alarm landing together produce ONE request, not two', async () => {
     const r = rig()
 
@@ -164,7 +168,7 @@ describe('a suppressed call touches no alarm — both decisions belong to the dr
   })
 })
 
-describe('the flush can never break the worker (AC A1.7)', () => {
+describe('the flush can never break the worker (AC-107)', () => {
   it('a storage failure inside the drain neither rejects nor wedges the guard', async () => {
     const boom = vi.fn(async () => { throw new Error('storage is gone') })
     const armRetry = vi.fn(async () => {})

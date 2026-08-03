@@ -1,4 +1,4 @@
-// What the review store TELLS THE WORLD a person did — AC A2.4, A2.5, A2.6.
+// What the review store TELLS THE WORLD a person did — SRS §4.19's four review events.
 //
 // Written from the acceptance criteria and the published seam only; the instrumentation
 // itself was never read. Every assertion below is a sentence from the criteria turned
@@ -71,7 +71,7 @@ function names(): string[] {
   return vi.mocked(track).mock.calls.map((call) => call[0] as string)
 }
 
-describe('review analytics — a session that starts (AC A2.4)', () => {
+describe('review analytics — a session that starts (SRS §4.19, `review_session_started`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -162,7 +162,7 @@ describe('review analytics — a session that starts (AC A2.4)', () => {
   })
 })
 
-describe('review analytics — each rating (AC A2.5)', () => {
+describe('review analytics — each rating (SRS §4.19, `review_card_rated`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -232,7 +232,7 @@ describe('review analytics — each rating (AC A2.5)', () => {
   })
 })
 
-describe('review analytics — a session that ends (AC A2.6)', () => {
+describe('review analytics — a session that ends (SRS §4.19, `review_session_completed`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -300,7 +300,7 @@ describe('review analytics — a session that ends (AC A2.6)', () => {
   })
 })
 
-describe('review analytics — finished is not abandoned (AC A2.6)', () => {
+describe('review analytics — finished is not abandoned (SRS §4.19, `review_session_abandoned`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()

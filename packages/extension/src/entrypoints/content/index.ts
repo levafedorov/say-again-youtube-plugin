@@ -85,7 +85,7 @@ export default defineContentScript({
     // this handler only decides what to do about one.
     const onNavigate = (url: string, source: NavTriggerSource) => {
       if (IS_DEV) console.debug(`[SayAgain] navigation via ${source}:`, url)
-      // AC A2.8 (`foreign_mutation`), sampled at the routed navigation and nowhere
+      // `foreign_mutation` (SRS §4.19), sampled at the routed navigation and nowhere
       // else. DD-32 chose this checkpoint deliberately over a MutationObserver or a
       // poll: an analytics signal does not need to be instantaneous, and the routed
       // navigation is a moment that already exists on this path. Sampled BEFORE the
@@ -166,7 +166,7 @@ export default defineContentScript({
       .getEnabled()
       .catch((err) => {
         console.warn('[SayAgain] could not read the on/off flag; assuming on', err)
-        // AC A2.9. The page is about to mount on an ASSUMPTION rather than on the
+        // SRS §4.19 (`error_occurred`). The page is about to mount on an ASSUMPTION rather than on the
         // stored answer, so a user who switched SayAgain off may see it appear anyway.
         // The worker raises the same code for its own read (`background.ts`); the two
         // are different contexts and different reads, and the per-code budget in
@@ -264,8 +264,8 @@ async function mountUi(ctx: ContentScriptContext, surface: 'watch' | 'dashboard'
     activeUi = ui
     mountedSurface = surface
     mountedVideoId = surface === 'watch' ? watchVideoId(window.location.href) : ''
-    // AC A2.7 — the ONE thing this context does about sessions, and it is a
-    // declaration, not an event. Every analytics message from this content script then
+    // SRS §4.19 (`session_started`) — the ONE thing this context does about sessions,
+    // and it is a declaration, not an event. Every analytics message from this content script then
     // carries the surface, and the WORKER decides whether the 30-minute window has
     // lapsed (DD-32). Reimplementing the window here would produce one session per
     // video, which is the exact number the criterion forbids.
@@ -278,7 +278,7 @@ async function mountUi(ctx: ContentScriptContext, surface: 'watch' | 'dashboard'
     ui.mount()
   } catch (err) {
     console.error('[SayAgain] failed to mount UI', err)
-    // AC A2.9. Nothing of SayAgain is on the page at all — no strip, no popup, no deck
+    // SRS §4.19 (`error_occurred`). Nothing of SayAgain is on the page at all — no strip, no popup, no deck
     // — and the person has no way to tell that from "the extension is off". This is
     // also the shape a YouTube layout change takes (`whenYouTubeSettled` never
     // resolving, the shadow host failing to build), so it is one of the canaries.
@@ -292,7 +292,7 @@ async function mountUi(ctx: ContentScriptContext, surface: 'watch' | 'dashboard'
 let stylesheetConflictReported = false
 
 /**
- * AC A2.8, `subtitle_conflict_detected` / `foreign_mutation`.
+ * SRS §4.19 — `subtitle_conflict_detected` / `foreign_mutation`.
  *
  * DD-31 made the stylesheet's presence a pure function of the on/off flag: while the
  * flag reads on, `applyEnabled` has injected it and only `applyEnabled` removes it. So
@@ -324,7 +324,7 @@ function warnWatchdogOnce() {
     '[SayAgain] YouTube did not announce this navigation (yt-navigate-finish); ' +
       'falling back to URL polling — surfaces may appear a couple of seconds late (DD-22)',
   )
-  // AC A2.9 — the canary for YouTube moving under us (DD-22, DD-32). On the SAME
+  // SRS §4.19 (`error_occurred`) — the canary for YouTube moving under us (DD-22, DD-32). On the SAME
   // once-per-document latch as the warning, and for the same reason: the console line
   // only ever reaches us if a user happens to screenshot their own console, which is
   // the detection hole this event closes.

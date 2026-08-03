@@ -54,12 +54,12 @@ describe('loadEnv', () => {
       expect(config.posthogHost).toBeUndefined()
     })
 
-    it('AC A1.10: POSTHOG_ENVIRONMENT=prod is the ONLY way to get the prod stamp', () => {
+    it('AC-109: POSTHOG_ENVIRONMENT=prod is the ONLY way to get the prod stamp', () => {
       expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: 'prod' }).analyticsEnvironment).toBe('prod')
       expect(loadEnv({ ...FULL_ENV, POSTHOG_ENVIRONMENT: ' prod ' }).analyticsEnvironment).toBe('prod')
     })
 
-    it('AC A1.10: absent, blank or misspelt means `dev` — the failure that announces itself', () => {
+    it('AC-109: absent, blank or misspelt means `dev` — the failure that announces itself', () => {
       // Production mislabelled as dev reads zero on a dashboard and somebody notices;
       // development mislabelled as prod is indistinguishable from real usage forever.
       expect(loadEnv({ ...FULL_ENV }).analyticsEnvironment).toBe('dev')

@@ -13,7 +13,7 @@ export interface TranslationDeps {
   fetch: typeof globalThis.fetch
   baseUrl: string
   /** Raised when the backend answered 200 with a body that does not match the
-   *  contract (AC A2.9's `backend_contract_mismatch`). Injected, not imported, for the
+   *  contract (SRS §4.19's `backend_contract_mismatch`). Injected, not imported, for the
    *  same reason as in `cards-api.ts`: this module must stay free of the storage layer
    *  so it unit-tests with nothing but a fake `fetch`. */
   onContractMismatch?: () => void
@@ -49,8 +49,8 @@ export async function requestTranslation(
       }
       // A 200 with a missing or empty `translation` is the contract broken, not the
       // vendor being unavailable — the user still gets the retryable outcome below,
-      // but it is counted as `backend_contract_mismatch` (AC A2.9). The body itself is
-      // never reported: it is a translation, i.e. exactly what AC A1.2 forbids.
+      // but it is counted as `backend_contract_mismatch` (SRS §4.19, `error_occurred`). The body itself is
+      // never reported: it is a translation, i.e. exactly what AC-102 forbids.
       deps.onContractMismatch?.()
       return { ok: false, code: 'translation_unavailable' }
     }

@@ -27,7 +27,7 @@ function event(name: string, props: Record<string, unknown> = {}): unknown {
 }
 
 describe('POST /a/e', () => {
-  it('AC A1.5: answers 204 on a valid batch and hands it to the service', async () => {
+  it('AC-105: answers 204 on a valid batch and hands it to the service', async () => {
     const { service, ingest } = stubService()
     const res = await post(createAnalyticsRoute(service), '/e', {
       install_id: INSTALL_ID,
@@ -40,7 +40,7 @@ describe('POST /a/e', () => {
     expect(ingest.mock.calls[0]![1]).toHaveLength(1)
   })
 
-  it('AC A1.5: answers 204 for an event name the server has never heard of — an older or newer client must never start erroring', async () => {
+  it('AC-105, DD-32: answers 204 for an event name the server has never heard of — an older or newer client must never start erroring', async () => {
     const { service, ingest } = stubService()
     const res = await post(createAnalyticsRoute(service), '/e', {
       install_id: INSTALL_ID,
@@ -125,7 +125,7 @@ describe('POST /a/uninstall', () => {
     expect(recordUninstall).toHaveBeenCalledWith(INSTALL_ID, 'too_expensive')
   })
 
-  it('AC A1.2: refuses free text in `reason` — the route cannot receive prose', async () => {
+  it('AC-102: refuses free text in `reason` — the route cannot receive prose', async () => {
     const { service, recordUninstall } = stubService()
     const res = await post(createAnalyticsRoute(service), '/uninstall', {
       install_id: INSTALL_ID,

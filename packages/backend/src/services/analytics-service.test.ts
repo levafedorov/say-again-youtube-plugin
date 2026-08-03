@@ -29,7 +29,7 @@ function build(overrides: Partial<Parameters<typeof createAnalyticsService>[0]> 
 }
 
 describe('analytics service — the SECOND enforcement of the allowlist', () => {
-  it('AC A1.2: drops a property no allowlist names, even though the event is known', async () => {
+  it('AC-102: drops a property no allowlist names, even though the event is known', async () => {
     const { service, fake } = build()
     await service.ingest(INSTALL_ID, [
       { name: 'phrase_saved', props: { word_count: 3, phrase_text: 'guten Tag' }, at: AT },
@@ -40,7 +40,7 @@ describe('analytics service — the SECOND enforcement of the allowlist', () => 
     expect(fake.last[0]!.properties).not.toHaveProperty('phrase_text')
   })
 
-  it('AC A1.2: a phrase pasted into an allowlisted ENUM field does not survive', async () => {
+  it('AC-102: a phrase pasted into an allowlisted ENUM field does not survive', async () => {
     const { service, fake } = build()
     await service.ingest(INSTALL_ID, [
       { name: 'subtitles_unavailable', props: { reason: 'the video was Ein schöner Tag' }, at: AT },
@@ -49,7 +49,7 @@ describe('analytics service — the SECOND enforcement of the allowlist', () => 
     expect(fake.last[0]!.properties).not.toHaveProperty('reason')
   })
 
-  it('AC A1.2: `error_occurred` accepts only a member of the closed code list', async () => {
+  it('AC-102: `error_occurred` accepts only a member of the closed code list', async () => {
     const { service, fake } = build()
     await service.ingest(INSTALL_ID, [
       { name: 'error_occurred', props: { code: 'TypeError: cannot read x of undefined' }, at: AT },
@@ -83,7 +83,7 @@ describe('analytics service — the SECOND enforcement of the allowlist', () => 
   })
 })
 
-describe('analytics service — the environment stamp (AC A1.10)', () => {
+describe('analytics service — the environment stamp (AC-109)', () => {
   it('stamps every event from OUR configuration', async () => {
     const { service, fake } = build({ environment: 'prod' })
     await service.ingest(INSTALL_ID, [{ name: 'session_started', props: {}, at: AT }])
@@ -109,7 +109,7 @@ describe('analytics service — the environment stamp (AC A1.10)', () => {
   })
 })
 
-describe('analytics service — unconfigured and failing (AC A1.5, AC A1.7)', () => {
+describe('analytics service — unconfigured and failing (AC-105, AC-107)', () => {
   it('with no provider it forwards nothing and does not throw', async () => {
     const service = createAnalyticsService({ provider: null, environment: 'dev', logger: silentLogger })
 

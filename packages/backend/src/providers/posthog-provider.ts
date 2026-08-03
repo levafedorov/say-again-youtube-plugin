@@ -88,7 +88,7 @@ export function createPostHogProvider(deps: PostHogProviderDeps): PostHogProvide
             // No person profiles accumulate in PostHog (DD-32). Set in ONE place —
             // here — so it cannot be forgotten on a future event type: an anonymous
             // install id that grew a person profile would be a durable per-person
-            // record of exactly the kind AC A1.1 exists to avoid.
+            // record of exactly the kind AC-103 exists to avoid.
             $process_person_profile: false,
             // No GeoIP either, and this one is a direct consequence of not using
             // `posthog-node` (review finding, 2026-08-02). PostHog resolves a location

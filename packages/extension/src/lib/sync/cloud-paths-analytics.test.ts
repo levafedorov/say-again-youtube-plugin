@@ -1,4 +1,4 @@
-// The two "not again" clauses of AC A2.2, at the seams that actually own them.
+// The two "not again" clauses of SRS §4.19's `phrase_saved` row, at the seams that own them.
 //
 // `phrase_saved` fires once per card that reaches storage — "not again when the card
 // later syncs to the cloud, and not once per card during the bulk upload at first
@@ -88,7 +88,7 @@ function analyticsCalls(): unknown[] {
   return [...vi.mocked(track).mock.calls, ...vi.mocked(trackError).mock.calls]
 }
 
-describe('the first sign-in uploads a deck and counts no saves (AC A2.2)', () => {
+describe('the first sign-in uploads a deck and counts no saves (SRS §4.19, `phrase_saved`)', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('ninety cards going up to the cloud at once raise nothing', async () => {
@@ -112,7 +112,7 @@ describe('the first sign-in uploads a deck and counts no saves (AC A2.2)', () =>
   })
 })
 
-describe('a card reaching the cloud later is not a second save (AC A2.2)', () => {
+describe('a card reaching the cloud later is not a second save (SRS §4.19, `phrase_saved`)', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('delivering a queued card to the cloud raises nothing', async () => {

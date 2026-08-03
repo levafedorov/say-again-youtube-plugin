@@ -1,4 +1,4 @@
-// One whole review session, end to end, counted once — AC A2.4, A2.5, A2.6.
+// One whole review session, end to end, counted once — SRS §4.19's four review events.
 //
 // The store's own analytics are pinned in `stores/review-analytics.test.ts`. This file
 // asks a different and larger question: when the review sheet's real wiring runs — the
@@ -78,7 +78,7 @@ function names(): string[] {
   return vi.mocked(track).mock.calls.map((call) => call[0] as string)
 }
 
-describe('a review session as the sheet actually runs it (AC A2.4 – A2.6)', () => {
+describe('a review session as the sheet actually runs it (SRS §4.19)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.useFakeTimers()
@@ -172,10 +172,10 @@ describe('a review session as the sheet actually runs it (AC A2.4 – A2.6)', ()
   })
 })
 
-// AC A2.9 names "the review player dropping to text-only" as one of the failures that
+// SRS §4.19 names "the review player dropping to text-only" as one of the failures that
 // must be counted. This is the one place in the review wiring where a failure is visible
 // to a unit test at all.
-describe('the review player dropping to text only (AC A2.9)', () => {
+describe('the review player dropping to text only (SRS §4.19, `error_occurred`)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.useFakeTimers()

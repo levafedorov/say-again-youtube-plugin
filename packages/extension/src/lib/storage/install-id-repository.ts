@@ -1,11 +1,11 @@
-// The anonymous install identity (AC A1.1, DD-32).
+// The anonymous install identity (AC-103, DD-32).
 //
 // Two bare, unversioned scalars, minted TOGETHER in one serialised read-modify-write
 // on first read: `local:installId` (a v4 UUID) and `local:installedAt` (epoch ms).
 //
 // Where they are NOT, and why each absence is load-bearing:
 //   * NOT in `local:settings` — that record syncs to the cloud profile, which would
-//     tie the id to an account and make it the very join AC A1.1 forbids.
+//     tie the id to an account and make it the very join AC-103 forbids.
 //   * NOT on `performSignOut`'s clear list — signing out is a statement about an
 //     account, and this is not about an account. The clear list is where a future
 //     change breaks this quietly, so the test for it belongs beside sign-out.
@@ -14,7 +14,7 @@
 //     only job is to write a value a getter would write anyway is a second definition
 //     site for when the value appears.
 //
-// BOTH are read by the background worker and by no other context (AC A1.11, DD §4.5).
+// BOTH are read by the background worker and by no other context (AC-110, DD §4.5).
 // The id is read in exactly one place — the worker's drain, which attaches it once per
 // request — and is never stored on a queued event. `getInstalledAt` used to be an
 // exception a content script called for `days_since_install`; it is not any more, because

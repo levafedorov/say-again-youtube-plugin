@@ -29,7 +29,7 @@ export async function recordReview(
     await outbox.enqueue({ kind: 'review', id: card.id, state: next })
   } catch (err) {
     console.warn('[SayAgain] outbox enqueue (review) failed', err)
-    // AC A2.9. The rating is already durable locally, so the learner sees nothing wrong
+    // SRS §4.19 (`error_occurred`). The rating is already durable locally, so the learner sees nothing wrong
     // — and that is exactly why this needs counting: their schedule will silently fail
     // to follow them to another device, and nobody will report it.
     trackError('outbox_enqueue_failed')

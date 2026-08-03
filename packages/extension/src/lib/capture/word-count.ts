@@ -1,6 +1,6 @@
 /**
  * How many words a captured phrase has — the ONLY thing analytics is ever told about
- * what somebody selected or saved (AC A2.1, AC A2.2, AC-102).
+ * what somebody selected or saved (SRS §4.19, AC-102).
  *
  * A count, never the text. It lives in one module because two events carry it from two
  * different layers — `phrase_selected` from the watch container and `phrase_saved` from

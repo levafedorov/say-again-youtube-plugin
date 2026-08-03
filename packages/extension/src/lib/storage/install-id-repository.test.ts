@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-// The anonymous install id (AC A1.1, AC-103) and the install date beside it (journal amendment 2).
+// The anonymous install id (AC-103) and the install date beside it (DD-32).
 // Written from the acceptance criteria, SRS §4.19 and DD-32's two stated properties of the mint
 // — "read back after writing and return what is stored", and "its own bare unversioned items,
 // not part of `local:settings`". The repository's code has not been read.
@@ -82,7 +82,7 @@ beforeEach(() => {
   fake.writes = 0
 })
 
-describe('the id is a random v4 UUID and nothing else (AC A1.1, AC-103)', () => {
+describe('the id is a random v4 UUID and nothing else (AC-103)', () => {
   it('mints one on the very first read', async () => {
     const id = await getInstallId()
     expect(typeof id).toBe('string')
@@ -124,7 +124,7 @@ describe('the id is a random v4 UUID and nothing else (AC A1.1, AC-103)', () => 
   })
 })
 
-describe('it is the same on every later run (AC A1.1)', () => {
+describe('it is the same on every later run (AC-103)', () => {
   it('a second call returns the first call’s id', async () => {
     const first = await getInstallId()
     expect(await getInstallId()).toBe(first)
@@ -247,7 +247,7 @@ describe('the install date is minted beside it and is stable (journal amendment 
   })
 })
 
-describe('they live in their own bare items, away from anything that syncs (AC A1.1, DD-32)', () => {
+describe('they live in their own bare items, away from anything that syncs (AC-103, DD-32)', () => {
   it('the id is `local:installId`', async () => {
     await getInstallId()
     expect(fake.keys, `keys touched: ${fake.keys.join(', ')}`).toContain('local:installId')
@@ -280,7 +280,7 @@ describe('they live in their own bare items, away from anything that syncs (AC A
   })
 
   it('the id is hex and dashes only — there is no room in it for anything about the person', async () => {
-    // AC A1.1 says the id must not be derivable from the email, the Supabase user id or
+    // AC-103 says the id must not be derivable from the email, the Supabase user id or
     // anything else about the person. A unit test cannot prove a negative about derivation,
     // but it can pin the shape: 32 hex digits with the v4 marks fixed leaves 122 random bits
     // and nowhere to hide an encoded address.

@@ -1,4 +1,4 @@
-// Why the review card lost its player, as one code from the closed list (AC A2.9).
+// Why the review card lost its player, as one code from the closed list (SRS §4.19, `error_occurred`).
 //
 // The mapping exists as a pure function precisely so it can be tested, and it was the one
 // piece of A2 that shipped without a test. It deserves one for two reasons that are not
@@ -19,7 +19,7 @@ import { playerFailureCode } from './player-failure-code'
 // The exact strings `ReviewPlayer.vue` emits: `giveUp('timeout')`,
 // `emit('unavailable', 'offline')`, `emit('unavailable', 'relay-misconfigured')` and
 // `giveUp(`player-error-${event.code}`)`.
-describe('playerFailureCode — one code per reason (AC A2.9)', () => {
+describe('playerFailureCode — one code per reason (SRS §4.19, `error_occurred`)', () => {
   it('tells the three named failures apart', () => {
     expect(playerFailureCode('offline')).toBe('review_player_offline')
     expect(playerFailureCode('timeout')).toBe('review_player_timeout')

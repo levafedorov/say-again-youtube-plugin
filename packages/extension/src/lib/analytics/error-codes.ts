@@ -1,4 +1,4 @@
-// The closed list of codes `error_occurred` may carry (AC A2.9, DD-32).
+// The closed list of codes `error_occurred` may carry (SRS §4.19, DD-32).
 //
 // Defined in `@say-again/shared` and re-exported here for the same reason `scrub.ts`
 // is a re-export: the backend re-applies the allowlist, and `code`'s legal values ARE

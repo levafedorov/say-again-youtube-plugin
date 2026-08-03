@@ -516,7 +516,7 @@ test.describe('anonymous analytics transport (DD-32)', () => {
   })
 })
 
-test.describe('the goodbye page on uninstall (AC-108, AC A1.9)', () => {
+test.describe('the goodbye page on uninstall (AC-108)', () => {
   // The page is served by the harness from the BACKEND's own bytes (see the loader in
   // fake-backend/server.mjs) — the HTML, the stylesheet, the script and the CSP value are
   // lifted out of `packages/backend/src/http/routes/goodbye.ts` rather than re-written
@@ -639,7 +639,7 @@ test.describe('the goodbye page on uninstall (AC-108, AC A1.9)', () => {
   })
 
   test('it lets nobody frame it — its own policy, not the review relay’s YouTube one', async ({ request }) => {
-    // AC A1.9. The relay's header exists so `https://www.youtube.com` MAY frame it; this
+    // AC-108. The relay's header exists so `https://www.youtube.com` MAY frame it; this
     // page is one a person lands on directly, and inheriting the relay's header would
     // quietly make it framable by the one origin it has no business being inside.
     // A bare path: there is nothing to put in a query any more, and a fragment would

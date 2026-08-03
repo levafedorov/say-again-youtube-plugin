@@ -5,7 +5,7 @@ import { UNINSTALL_REASONS } from '@say-again/shared'
 const route = createGoodbyeRoute()
 
 describe('GET /goodbye.html', () => {
-  it('AC A1.9: carries its OWN CSP — nobody may frame it, unlike the review relay', async () => {
+  it('AC-108: carries its OWN CSP — nobody may frame it, unlike the review relay', async () => {
     const res = await route.request('/goodbye.html')
     const csp = res.headers.get('content-security-policy') ?? ''
 
@@ -38,7 +38,7 @@ describe('GET /goodbye.html', () => {
     expect(js, 'the page still reads the query string').not.toContain('location.search')
   })
 
-  it('AC A1.8: asks ONE question and offers no way to type anything', async () => {
+  it('AC-108: asks ONE question and offers no way to type anything', async () => {
     const html = await (await route.request('/goodbye.html')).text()
 
     expect(html).not.toMatch(/<input/i)
@@ -48,7 +48,7 @@ describe('GET /goodbye.html', () => {
     expect(html.match(/<h1/g) ?? []).toHaveLength(2) // the question, and the thank-you
   })
 
-  it('AC A1.8: never interpolates the id into the page — the script reads the URL itself', async () => {
+  it('AC-108: never interpolates the id into the page — the script reads the URL itself', async () => {
     // Belt and braces now that the id rides in the fragment: even a caller who puts one in
     // the query string must not see it echoed back into the document.
     const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'

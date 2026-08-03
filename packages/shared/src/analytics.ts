@@ -1,6 +1,6 @@
 // Product analytics: the ONE definition site for both sides of the wire (DD-32).
 //
-// Everything here exists to make AC A1.2 — "nothing about the account or the content
+// Everything here exists to make AC-102 — "nothing about the account or the content
 // ever leaves" — a property of the code rather than of whoever adds the next event.
 // The mechanism is an ALLOWLIST, `EVENT_PROP_SPEC`, which names every property every
 // event may carry AND what a legal value for it looks like. It is applied twice from
@@ -18,7 +18,7 @@
 //      membership check. The 64-char cap (`MAX_PROP_CHARS`) stops a long phrase; it
 //      would not stop a two-word one, which is why the enums carry the real weight.
 //   3. `environment` is NOT in this table and must never be. It is stamped by the
-//      backend from its own configuration (AC A1.10); a stamp a caller can set is not
+//      backend from its own configuration (AC-109); a stamp a caller can set is not
 //      a separation, so the client has no way to express it and the backend drops it
 //      from the body if it appears.
 import * as z from 'zod/mini'
@@ -84,14 +84,16 @@ export type AnalyticsErrorCode =
   | 'ui_mount_failed' | 'navigation_watchdog_fired' | 'save_failed' | 'delete_failed'
   | 'outbox_enqueue_failed' | 'sync_pass_failed' | 'merge_failed'
   | 'review_player_unavailable' | 'backend_contract_mismatch' | 'enabled_flag_read_failed'
-  // The review player's distinct ways of failing (added 2026-08-02 by item A2).
-  // AC A2.9 asked for the player's failure to be counted "with its existing reason
-  // string, which is already an enum", and that was impossible twice over: this event
-  // admits exactly one property, and the string is not an enum — `player-error-${code}`
-  // is built by concatenation. Splitting the reason into codes is how the distinction
-  // survives with no free text anywhere near the wire, and the distinction earns its
-  // keep: a video whose owner forbids embedding is a fact about that video with nothing
-  // wrong on our side, whereas a timeout or an unreachable relay is ours to fix.
+  // The review player's distinct ways of failing (added 2026-08-02).
+  // SRS §4.19 (`error_occurred`) requires ONE CODE PER REASON. The first specification
+  // of this asked instead for the player's failure to be counted "with its existing
+  // reason string, which is already an enum", and that was impossible twice over: this
+  // event admits exactly one property, and the string is not an enum —
+  // `player-error-${code}` is built by concatenation. Splitting the reason into codes is
+  // how the distinction survives with no free text anywhere near the wire, and the
+  // distinction earns its keep: a video whose owner forbids embedding is a fact about
+  // that video with nothing wrong on our side, whereas a timeout or an unreachable relay
+  // is ours to fix.
   | 'review_player_embed_refused' | 'review_player_timeout'
   | 'review_player_relay_unreachable' | 'review_player_offline' | 'review_player_error'
 
@@ -153,7 +155,7 @@ export const ANALYTICS_MAX_BATCH = 50
 export const ANALYTICS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 // ---------------------------------------------------------------------------
-// Environment — stamped by the SERVER, never by the client (AC A1.10)
+// Environment — stamped by the SERVER, never by the client (AC-109)
 // ---------------------------------------------------------------------------
 
 export type AnalyticsEnvironment = 'dev' | 'prod'
@@ -170,7 +172,7 @@ export const ENVIRONMENT_PROP = 'environment'
 /**
  * An endpoint that cannot receive prose cannot receive a leak. There is no free-text
  * box anywhere on the goodbye route, and adding one is the single change that would
- * break AC A1.2 (DD-32).
+ * break AC-102 (DD-32).
  */
 export type UninstallReason =
   | 'not_used_enough' | 'did_not_work' | 'found_better' | 'too_expensive' | 'other'
@@ -213,19 +215,19 @@ const enumOf = (values: readonly string[]): AnalyticsPropSpec => ({ kind: 'enum'
 export const EVENT_PROP_SPEC: Readonly<
   Record<AnalyticsEventName, Readonly<Record<string, AnalyticsPropSpec>>>
 > = Object.freeze({
-  // AC A2.7 — one session per period of use, not one per page.
+  // SRS §4.19 (`session_started`) — one session per period of use, not one per page.
   session_started: Object.freeze({
     surface: enumOf(['watch', 'dashboard']),
     days_since_install: NUMBER,
   }),
-  // AC A2.1
+  // SRS §4.19 (`phrase_selected`)
   phrase_selected: Object.freeze({
     source: enumOf(['native', 'strip']),
     word_count: NUMBER,
     has_per_word_timing: BOOLEAN,
     native_language_set: BOOLEAN,
   }),
-  // AC A2.2 — `translation_lang` is an enum over the supported list, not a free
+  // SRS §4.19 (`phrase_saved`) — `translation_lang` is an enum over the supported list, not a free
   // string: a language code has a closed set, so nothing else may be spelled there.
   phrase_saved: Object.freeze({
     word_count: NUMBER,
@@ -234,7 +236,7 @@ export const EVENT_PROP_SPEC: Readonly<
     precise_timing: BOOLEAN,
     deck_size_after: NUMBER,
   }),
-  // AC A2.3 — `strip_line` replays a caption line rather than a saved phrase, so it
+  // SRS §4.19 (`phrase_replayed`) — `strip_line` replays a caption line rather than a saved phrase, so it
   // must stay distinguishable and must not inflate "people replay their saved phrases".
   phrase_replayed: Object.freeze({
     surface: enumOf([
@@ -246,20 +248,20 @@ export const EVENT_PROP_SPEC: Readonly<
       'review_card',
     ]),
   }),
-  // AC A2.4
+  // SRS §4.19 (`review_session_started`)
   review_session_started: Object.freeze({
     cards_overdue_count: NUMBER,
     days_overdue: NUMBER,
     session_size: NUMBER,
   }),
-  // AC A2.5 — the FOUR real ratings (shared/srs/types.ts), not three.
+  // SRS §4.19 (`review_card_rated`) — the FOUR real ratings (shared/srs/types.ts), not three.
   review_card_rated: Object.freeze({
     rating: enumOf(['again', 'hard', 'good', 'easy']),
     reps: NUMBER,
     interval_days_after: NUMBER,
     position_in_session: NUMBER,
   }),
-  // AC A2.6 — the four-way tally is FLATTENED into four numbers because
+  // SRS §4.19 (`review_session_completed`) — the four-way tally is FLATTENED into four numbers because
   // `AnalyticsValue` admits no objects; `tally: {…}` has no legal representation.
   review_session_completed: Object.freeze({
     cards_rated: NUMBER,
@@ -271,7 +273,7 @@ export const EVENT_PROP_SPEC: Readonly<
   review_session_abandoned: Object.freeze({
     cards_rated: NUMBER,
   }),
-  // AC A2.8
+  // SRS §4.19 — `subtitles_unavailable` and `subtitle_conflict_detected`
   subtitles_unavailable: Object.freeze({
     reason: enumOf(['no_tracks', 'attempts_exhausted']),
     waited_ms: NUMBER,
@@ -279,7 +281,7 @@ export const EVENT_PROP_SPEC: Readonly<
   subtitle_conflict_detected: Object.freeze({
     kind: enumOf(['asr_track_mismatch', 'foreign_mutation']),
   }),
-  // AC A2.9 — exactly one property, and its value must be a member of the closed
+  // SRS §4.19 (`error_occurred`) — exactly one property, and its value must be a member of the closed
   // list. `Error.message` has no route to the wire.
   error_occurred: Object.freeze({
     code: enumOf(ANALYTICS_ERROR_CODES),
@@ -289,7 +291,7 @@ export const EVENT_PROP_SPEC: Readonly<
 /**
  * The key allowlist, derived from the spec above so there is exactly one place a
  * property is declared. Exhaustive: a key not listed for THAT event is dropped, in
- * the client and again on the backend. This is the table that makes AC A1.2 checkable
+ * the client and again on the backend. This is the table that makes AC-102 checkable
  * by reading one file.
  */
 export const EVENT_PROPS: Readonly<Record<AnalyticsEventName, readonly string[]>> =
@@ -372,7 +374,7 @@ export function scrubProps(
       if (coerced !== undefined) out[key] = coerced
     }
   } catch {
-    // A scrubber that throws would take the caller's own code down with it (AC A1.7).
+    // A scrubber that throws would take the caller's own code down with it (AC-107).
     return {}
   }
   return out

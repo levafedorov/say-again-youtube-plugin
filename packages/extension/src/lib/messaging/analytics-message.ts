@@ -1,4 +1,4 @@
-// The one message analytics sends (AC A1.11, DD-32).
+// The one message analytics sends (AC-110, DD-32).
 //
 // `local:analyticsQueue` has exactly ONE writer — the background worker. Every other
 // context (a content script, `auth.html`) scrubs the event, mints its `uuid`, stamps `at`
@@ -13,7 +13,7 @@
 // erase the page's fresh one. What a message costs instead is one event, in the
 // milliseconds between the send and the worker's write, and only if the page is destroyed
 // inside that window — MV3 *wakes* the worker to deliver a message, so eviction cannot
-// lose it and AC A1.6 still holds.
+// lose it and AC-106 still holds.
 import type { AnalyticsEvent } from '@say-again/shared'
 
 export type AnalyticsSurface = 'watch' | 'dashboard'

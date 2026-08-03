@@ -63,7 +63,7 @@ import {
   type PlayerEvent,
 } from '../../lib/review/embedded-player'
 // Analytics (DD-32). Only the learner's OWN presses are replays here — see the note on
-// `armFirstPass` below, which is the card playing itself and is not one (AC A2.3).
+// `armFirstPass` below, which is the card playing itself and is not one (SRS §4.19).
 import { track } from '../../lib/analytics/track'
 
 const props = defineProps<{
@@ -152,7 +152,7 @@ function armFirstPass() {
   clock.reset(props.startSeconds)
   // The moment plays ONCE on open, then the video stops and waits for the learner.
   //
-  // NO `phrase_replayed` here, deliberately (AC A2.3). This pass is the card playing
+  // NO `phrase_replayed` here, deliberately (SRS §4.19). This pass is the card playing
   // itself the instant the player is ready — the learner has pressed nothing. Counting
   // it would add exactly one replay per card shown, so every review session would look
   // as though its cards were replayed at least once and the number would say nothing
@@ -196,7 +196,7 @@ function onFrameLoad() {
 }
 
 function onReplay() {
-  // AC A2.3 — the learner pressed "play it again" on a review card. Counted only when
+  // SRS §4.19 (`phrase_replayed`) — the learner pressed "play it again" on a review card. Counted only when
   // the embedded player actually started: `replay` returns false when there is nothing
   // to seek, and the card is about to drop to text only.
   if (replay(props.startSeconds, segmentEnd())) track('phrase_replayed', { surface: 'review_card' })
@@ -204,7 +204,7 @@ function onReplay() {
 
 function onLoop() {
   toggleLoop(props.startSeconds, segmentEnd())
-  // AC A2.3 — only the press that STARTS the loop; the second press stops it.
+  // SRS §4.19 (`phrase_replayed`) — only the press that STARTS the loop; the second press stops it.
   if (looping.value) track('phrase_replayed', { surface: 'review_card' })
 }
 

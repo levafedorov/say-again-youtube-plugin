@@ -1,10 +1,10 @@
-// Why the review card lost its player, as one code from the closed list (AC A2.9, DD-32).
+// Why the review card lost its player, as one code from the closed list (SRS §4.19, DD-32).
 //
 // A pure function on purpose, and in its own module on purpose: this is the one part of
 // the review player's failure path a unit test can reach, and putting it inside the
 // composable would have buried it behind a Vue effect scope.
 //
-// WHAT THIS REPLACES, AND WHY IT HAD TO. AC A2.9 asked for the failure to be counted
+// WHAT THIS REPLACES, AND WHY IT HAD TO. This was first specified as counting the failure
 // "with its existing reason string, which is already an enum". Neither half of that was
 // true. `error_occurred` admits exactly one property — `code` — so a reason could not
 // travel beside it; and the reason is not an enum, because `player-error-${event.code}`

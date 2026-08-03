@@ -37,7 +37,7 @@ function defaultState() {
     // POST /translate: 'ok' → { translation }; 'unavailable' → 503; 'delay' → wait then ok;
     // 'malformed' → 200 with NO `translation` field. The last one is the backend keeping
     // its promise to answer and breaking the contract in the body — the condition behind
-    // `error_occurred` / `backend_contract_mismatch` (DD-32, AC A2.9).
+    // `error_occurred` / `backend_contract_mismatch` (DD-32, SRS §4.19).
     translate: { mode: 'ok', delayMs: 0 },
     // The profile GET /profile returns (PATCH merges into it → down-sync tests).
     profile: { native_language: null, hover_to_pause: false, subscription_status: 'free', card_limit: 100 },

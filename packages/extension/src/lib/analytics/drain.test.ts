@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 // only place the install id is read (DD-32). What it must never do is lose an event that the
 // backend did not accept, and what it must never do to the user is anything at all.
 //
-// Written from AC A1.5, A1.6, A1.7, AC-105, AC-106, AC-107, SRS §4.19, DD-32 and the
+// Written from AC-105, AC-106, AC-107, SRS §4.19, DD-32 and the
 // `DrainDeps` / `DrainResult` shapes fixed in the module's own exported interface. The body of
 // `drain.ts` has not been read; every dependency is injected, so nothing here needs it.
 
@@ -67,7 +67,7 @@ function rig(opts: {
 const bodyOf = (calls: Array<{ init: RequestInit | undefined }>) =>
   JSON.parse(String(calls[0]?.init?.body ?? '{}')) as { install_id?: string; events?: AnalyticsEvent[] }
 
-describe('an empty queue is not a request (AC A1.5, AC-105)', () => {
+describe('an empty queue is not a request (AC-105)', () => {
   it('does not call the backend at all', async () => {
     const { deps, calls } = rig({ batch: [] })
     const result = await drainAnalytics(deps)
@@ -143,7 +143,7 @@ describe('the body fits the backend’s 16 KB cap, or the queue jams for ever', 
     // The failure this closes: fifty events whose JSON runs past the shared body cap are
     // rejected by our own backend on every single attempt. Under "a 4xx means drop" the
     // events vanish; under "a 4xx means retry" the queue never moves again. Either way the
-    // dataset silently stops, and nobody is told — AC A1.7 guarantees the user is not.
+    // dataset silently stops, and nobody is told — AC-107 guarantees the user is not.
     const fat = Array.from({ length: ANALYTICS_MAX_BATCH }, (_, i) => ({
       name: 'phrase_saved' as const,
       props: {
@@ -182,7 +182,7 @@ describe('the body fits the backend’s 16 KB cap, or the queue jams for ever', 
   })
 })
 
-describe('an accepted batch leaves the queue; a rejected one does not (AC A1.6)', () => {
+describe('an accepted batch leaves the queue; a rejected one does not (AC-106)', () => {
   it('204 — the events are dropped and reported as sent', async () => {
     const { deps, dropped } = rig({ queueSizeAfter: 0 })
     const result = await drainAnalytics(deps)
@@ -237,7 +237,7 @@ describe('shouldDropBatch — which answers mean "never try this again"', () => 
   })
 
   it('a permanent refusal means drop: retrying cannot change the answer', () => {
-    // AC A1.5 / AC-105: the client "must not retry into a hole". A 400/404/413/422 from our
+    // AC-105: the client "must not retry into a hole". A 400/404/413/422 from our
     // own backend is a hole — the same body will be refused for ever, and a queue that never
     // empties both blocks every later event and never clears its own storage.
     for (const status of [400, 404, 413, 422]) expect(shouldDropBatch(status), `${status}`).toBe(true)
@@ -262,7 +262,7 @@ describe('shouldDropBatch — which answers mean "never try this again"', () => 
   })
 })
 
-describe('the drain can never break the worker or the product (AC A1.7, AC-107)', () => {
+describe('the drain can never break the worker or the product (AC-107)', () => {
   it('does not reject when the network is gone', async () => {
     const { deps } = rig({ fetchRejects: true })
     await expect(drainAnalytics(deps)).resolves.toEqual({ sent: 0, remaining: expect.any(Number) })

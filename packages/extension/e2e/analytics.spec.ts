@@ -31,14 +31,14 @@ import {
 // What this file is about, stated before anything else, because it decides what every
 // test below is allowed to claim:
 //
-// **This file is about the PIPE, not about how many events a capture raises.** Item A2
+// **This file is about the PIPE, not about how many events a capture raises.** The events
 // has since wired the eleven named events at their real call sites, so one
 // capture-and-save now legitimately raises `session_started`, `phrase_selected` and
 // `phrase_saved` of its own. None of the transport tests has an opinion about that — a
 // test here that asserted the whole array would go red the next time a call site is
 // added, which teaches people to edit assertions rather than read them. So:
 //
-//   - **The loop test drives no seam at all.** Item A1 wires one call site itself —
+//   - **The loop test drives no seam at all.** The transport wires one call site itself —
 //     `trackError` — so the first test makes our own backend answer a translation with a
 //     body that breaks the contract, and follows the resulting `error_occurred` from the
 //     queue on disk all the way to `POST /a/e`. Nothing is planted and nothing is faked.
@@ -70,7 +70,7 @@ async function captureAndSave(page: Page): Promise<void> {
 }
 
 // ── Telling a planted event from a real one ─────────────────────────────────
-// Since item A2 wired the eleven events at their call sites, a capture-and-save
+// Since the eleven events were wired at their call sites, a capture-and-save
 // legitimately raises `session_started`, `phrase_selected` and `phrase_saved` of its own.
 // That is the product working, and it must not be something the TRANSPORT tests have an
 // opinion about: none of them is about how many events a capture raises. So the events
@@ -177,7 +177,7 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     request,
   }) => {
     // NOTHING is seeded into the queue in this test. The event is raised by the product,
-    // by the one call site item A1 wires for itself, from a condition a user can meet:
+    // by the transport's own single call site, from a condition a user can meet:
     // the backend answers 200 and the body has no translation in it.
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
     await configureBackend(request, { translate: { mode: 'malformed' } })
@@ -288,7 +288,7 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // all different, and none of them is the install id. A uuid that repeated across
     // events, or equalled the device's, would be an identity wearing another name.
     const real = (batchOne.events ?? []).filter((e) => !isSeeded(e))
-    expect(real.length, 'the capture raised no events of its own — has A2 regressed?').toBeGreaterThan(0)
+    expect(real.length, 'the capture raised no events of its own — have the call sites regressed?').toBeGreaterThan(0)
     for (const event of real) expect(event.uuid).toMatch(INSTALL_ID_RE)
     expect(new Set(real.map((e) => e.uuid)).size).toBe(real.length)
     expect(real.map((e) => e.uuid)).not.toContain(id)

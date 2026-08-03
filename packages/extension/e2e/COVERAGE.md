@@ -29,7 +29,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `seedUiState` | Seed `local:ui` (+ `ui$` **v6**) at the CURRENT shape — `deck_open` is the ONE shared open state for both surfaces (DD-30). Defaults put a RETURNING user on screen (hint retired, language prompt done) so no onboarding overlay sits on top of what the spec is looking at. The version MUST track `UI_STATE_SCHEMA_VERSION`, same trap as `seedCards`. |
-| `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (AC-S1.4). The only helper that seeds a stale version deliberately; do not fix it forward. |
+| `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (DD-30). The only helper that seeds a stale version deliberately; do not fix it forward. |
 | `readUiState` / `readUiStateVersion` | Read back the persisted `local:ui` record and its `ui$` version metadata — the latter is how a spec proves a migration ran to completion rather than being swallowed. |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
@@ -378,21 +378,21 @@ replayed and not the whole line. Story 8.1's plates and this file share the
 | deck-replay › cross video: the auto-replay covers the saved PHRASE and pauses, not the whole line | The auto-replay WAITS for the destination transcript, then plays from 0 and pauses past the phrase end (0.6s) — a whole-line replay would still be playing at 0.7s. |
 | deck-replay › a card with a pending translation falls back to the normal translate flow | With no stored translation the popup shows a LIVE pipeline result (`[ru] …`) and the API genuinely is called — the no-call rule applies only to stored translations. |
 
-#### B1 — the dashboard deck must land the same arrival (AC-B1.1…AC-B1.5)
+#### B1 — the dashboard deck must land the same arrival (AC-90, FR34, DD-17)
 Same file, second describe block. The deck on **no-video** pages (opened via `openHome`,
 the `youtube-home.html` snapshot) has to finish where the watch-page deck finishes: the
 card's video, the card reopened prefilled, the phrase played once and paused. That path is
 always a real page load (AC-90 / FR34 — only a genuine load makes YouTube honour `?t=`), so
 it must travel through the same one-shot `local:pendingCardReplay` handoff. These are the
-home-feed twins of the two cross-video cases above; AC-B1.5 ("the watch-page deck is
-unchanged") is carried by those cases continuing to pass, not by a near-duplicate of them.
+home-feed twins of the two cross-video cases above; "the watch-page deck is unchanged" is
+carried by those cases continuing to pass, not by a near-duplicate of them.
 | Test | Verifies |
 |---|---|
-| deck-replay › from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-B1.1, AC-B1.3) | From `youtube.com/`, opening the deck and clicking an other-video card loads `?v=OTHER_VID&t=30`, and the replica opens by itself with phrase + stored translation + the green "Saved" state; `counts.translate` is still 0. |
-| deck-replay › from the home feed: the card that reopened does not come back on the next plain reload (AC-B1.4) | After the dashboard arrival, `pendingCardReplay` is consumed (null in storage) and a plain reload of that same video does NOT reopen the popup — asserted only after `load` **plus** the full watchdog window has elapsed, because a bare count-of-zero straight after mount is satisfied by "not built yet" and would pass with one-shot-ness completely broken. |
-| deck-replay › from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-B1.2) | The arrival WAITS for the destination transcript, then plays from 0 and is paused at 0.7s — past the phrase end (0.6s), well before the line end (2.0s), which a whole-line replay would still be playing through. The same phrase-not-line rule is then checked as the user sees it: the reopened card reads `alpha bravo` and does **not** contain `charlie`. |
+| deck-replay › from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-90, AC-77) | From `youtube.com/`, opening the deck and clicking an other-video card loads `?v=OTHER_VID&t=30`, and the replica opens by itself with phrase + stored translation + the green "Saved" state; `counts.translate` is still 0. |
+| deck-replay › from the home feed: the card that reopened does not come back on the next plain reload (DD-17) | After the dashboard arrival, `pendingCardReplay` is consumed (null in storage) and a plain reload of that same video does NOT reopen the popup — asserted only after `load` **plus** the full watchdog window has elapsed, because a bare count-of-zero straight after mount is satisfied by "not built yet" and would pass with one-shot-ness completely broken. |
+| deck-replay › from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-77) | The arrival WAITS for the destination transcript, then plays from 0 and is paused at 0.7s — past the phrase end (0.6s), well before the line end (2.0s), which a whole-line replay would still be playing through. The same phrase-not-line rule is then checked as the user sees it: the reopened card reads `alpha bravo` and does **not** contain `charlie`. |
 
-**Not automatable here (DEV_RULES §10).** The second clause of AC-B1.4 — *a dashboard Play
+**Not automatable here (DEV_RULES §10).** The second clause of DD-17's handoff — *a dashboard Play
 whose handoff WRITE FAILS still navigates, only without the auto-opened card* — is not
 expressible in this harness: nothing here can make `chrome.storage.local.set` reject on
 demand (the storage seeding helpers write through the service worker, they cannot arm a
@@ -449,27 +449,27 @@ the home feed, clicks a video, and finds it already open" is only observable her
 shape, left at v5 **on purpose** so the real WXT migration chain runs on first read).
 | Test | Verifies |
 |---|---|
-| AC-S1.1 › open the deck on the home feed, then click into a video → it is already open there | Dashboard → watch crossing: one click on the right-edge tab, then a fresh watch page shows the deck open with no second click. |
-| AC-S1.1 › open the deck on a video, then go to the home feed → it is already open there | The mirror direction: watch → dashboard. Both are asserted because an implementation that only propagates one way passes either one alone. |
-| AC-S1.2 › close it on a video, then open the home feed → it is closed there | Closing crosses too. Without this, a deck that opens everywhere and never closes anywhere would pass AC-S1.1 in full. |
-| AC-S1.2 › close it on the home feed, then open a video → it is closed there | The mirror direction for closing. |
-| AC-S1.2 › the control-bar button still toggles shut on its own surface, and that shuts it everywhere | The entry point used as a toggle (not the panel's X) — the other way a user closes it on a watch page. |
-| AC-S1.3 › open on the home feed survives a reload of the home feed | Persistence of the shared state on the dashboard surface. |
-| AC-S1.3 › CLOSED also survives a reload — nothing opens by itself | The negative half: persistence that only ever restores "open" is indistinguishable from a deck that is always open. |
-| AC-S1.3 › an in-page jump to another video re-mounts the app with the deck still open | A different `?v=` does the load-bearing full rebuild (DD-19); the spec waits for a genuinely NEW `say-again-ui` host before asserting, so it cannot pass by reading the old one. |
-| AC-S1.3 › an in-page jump from a video to the home feed keeps the deck open across the surface swap | The crossing with no page load at all: the watch app is torn down, the dashboard app takes its place, and the deck stays open (watch opener gone, dashboard tab present). |
-| AC-S1.4 › a deck left open on watch pages before the update is open on the dashboard after it | The real migration chain, end to end: a v5 record with `cards_panel_open: true` → the surface that never had it open shows it open, `ui$` reaches v6, and both old keys are gone from disk. |
-| AC-S1.4 › a deck left open on the dashboard before the update is open on a watch page after it | The other side of "either open means open" (the case "take the watch page's value" would get wrong). |
-| AC-S1.4 › a user who had it closed on both surfaces still has it closed, and keeps every other setting | Both false → closed, and `sidebar_open` / `current_video_only` / `first_capture_hint_done` / `first_run_language_prompted` come through the upgrade with the values the user had set (AC-S1.5). |
-| AC-S1.4 › the migrated "current video only" filter is still applied to the deck it opens | The behavioural half of AC-S1.5: the filter did not merely survive as a stored value, it still filters. |
-| AC-S1.6 › with the deck open on both, each surface still shows only its own opener | Sharing the state did not merge the entry points: the control-bar Cards button exists only on watch, the right-edge tab only on no-video pages. |
-| AC-S1.6 › the "This video only" filter is on the watch deck and absent from the dashboard deck | What stays per-surface is *what the deck shows*, not *whether it is showing*. |
-| AC-S1.6 › the dashboard tab is still shown at 0 cards even though the shared state says open | AC-81 under the new regime: discoverability at zero does not depend on the deck state, and an open-but-empty deck does not swallow the tab. |
-| AC-S1.6 › the filter is per-surface state, not deck state — turning it on does not touch deck_open | The field-scoped write (DD-30): flipping the filter writes `current_video_only` alone and leaves `deck_open` where it was. |
+| shared-deck-state › open the deck on the home feed, then click into a video → it is already open there | Dashboard → watch crossing: one click on the right-edge tab, then a fresh watch page shows the deck open with no second click. |
+| shared-deck-state › open the deck on a video, then go to the home feed → it is already open there | The mirror direction: watch → dashboard. Both are asserted because an implementation that only propagates one way passes either one alone. |
+| shared-deck-state › close it on a video, then open the home feed → it is closed there | Closing crosses too. Without this, a deck that opens everywhere and never closes anywhere would pass DD-30 in full. |
+| shared-deck-state › close it on the home feed, then open a video → it is closed there | The mirror direction for closing. |
+| shared-deck-state › the control-bar button still toggles shut on its own surface, and that shuts it everywhere | The entry point used as a toggle (not the panel's X) — the other way a user closes it on a watch page. |
+| shared-deck-state › open on the home feed survives a reload of the home feed | Persistence of the shared state on the dashboard surface. |
+| shared-deck-state › CLOSED also survives a reload — nothing opens by itself | The negative half: persistence that only ever restores "open" is indistinguishable from a deck that is always open. |
+| shared-deck-state › an in-page jump to another video re-mounts the app with the deck still open | A different `?v=` does the load-bearing full rebuild (DD-19); the spec waits for a genuinely NEW `say-again-ui` host before asserting, so it cannot pass by reading the old one. |
+| shared-deck-state › an in-page jump from a video to the home feed keeps the deck open across the surface swap | The crossing with no page load at all: the watch app is torn down, the dashboard app takes its place, and the deck stays open (watch opener gone, dashboard tab present). |
+| shared-deck-state › a deck left open on watch pages before the update is open on the dashboard after it | The real migration chain, end to end: a v5 record with `cards_panel_open: true` → the surface that never had it open shows it open, `ui$` reaches v6, and both old keys are gone from disk. |
+| shared-deck-state › a deck left open on the dashboard before the update is open on a watch page after it | The other side of "either open means open" (the case "take the watch page's value" would get wrong). |
+| shared-deck-state › a user who had it closed on both surfaces still has it closed, and keeps every other setting | Both false → closed, and `sidebar_open` / `current_video_only` / `first_capture_hint_done` / `first_run_language_prompted` come through the upgrade with the values the user had set (DD-30). |
+| shared-deck-state › the migrated "current video only" filter is still applied to the deck it opens | The behavioural half of DD-30's migration: the filter did not merely survive as a stored value, it still filters. |
+| shared-deck-state › with the deck open on both, each surface still shows only its own opener | Sharing the state did not merge the entry points: the control-bar Cards button exists only on watch, the right-edge tab only on no-video pages. |
+| shared-deck-state › the "This video only" filter is on the watch deck and absent from the dashboard deck | What stays per-surface is *what the deck shows*, not *whether it is showing*. |
+| shared-deck-state › the dashboard tab is still shown at 0 cards even though the shared state says open | AC-81 under the new regime: discoverability at zero does not depend on the deck state, and an open-but-empty deck does not swallow the tab. |
+| shared-deck-state › the filter is per-surface state, not deck state — turning it on does not touch deck_open | The field-scoped write (DD-30): flipping the filter writes `current_video_only` alone and leaves `deck_open` where it was. |
 
 **Also covered elsewhere, on purpose:**
 - `first-capture-hint.spec.ts` seeds `ui$: { v: 4 }` and lets the whole chain run. That makes
-  every e2e pass a live **v4 → v5 → v6** migration — the cheapest real evidence AC-S1.4 holds.
+  every e2e pass a live **v4 → v5 → v6** migration — the cheapest real evidence DD-30's migration holds.
   Do **not** "fix" that seed forward.
 - The merge rule itself (all four combinations of the two old switches, the dropped keys, the
   surviving fields, and the ugly inputs — a missing key, a non-boolean) is unit-tested in
@@ -601,7 +601,7 @@ The criteria are **AC-97** (on by default), **AC-98** (one click clears and rest
 tab, with no reload, no playback jump, no stylesheet left in the page, the CURRENT url's surface
 on the way back, and the click working from any tab), **AC-99** (the indicator, whose copy is
 UX-DR-23) and **AC-100** (nothing is destroyed), all in `docs/mvp/srs.md` §4.18. The test names
-carried this batch's journal-local `AC T1.x` working ids until 2026-08-03; they were repointed
+carried that batch's journal-local working ids until 2026-08-03; they were repointed
 when the journal-id guard went into `scripts/batches.mjs`, which now refuses to close a batch
 while any such id survives outside the journal.
 
@@ -681,7 +681,7 @@ events a capture raises** — that is the events track's question, and a transpo
 asserted the whole array would go red the next time a call site is added, which teaches
 people to edit assertions rather than read them. So:
 
-- **The loop test seeds nothing.** Item A1 wires one call site for itself — `trackError` —
+- **The loop test seeds nothing.** The transport wires one call site for itself — `trackError` —
   so the first test makes our own backend answer a translation with a body that breaks the
   contract, and follows the resulting `error_occurred` from the queue on disk to the
   ingest route. It is a real condition, a real event and a real delivery, end to end.

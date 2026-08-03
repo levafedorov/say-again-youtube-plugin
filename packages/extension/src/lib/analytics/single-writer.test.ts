@@ -11,8 +11,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // inside that window — MV3 wakes the worker to deliver a message, so eviction cannot lose
 // it and AC-106 still holds.
 //
-// It was unreachable while A1's only caller was the worker. Item A2 wires eleven call
-// sites into content scripts, which is why it is proved here rather than assumed there.
+// It was unreachable while the transport's only caller was the worker. The eleven event
+// call sites live in content scripts, which is why it is proved here rather than assumed
+// there.
 
 const fake = vi.hoisted(() => ({
   store: new Map<string, unknown>(),

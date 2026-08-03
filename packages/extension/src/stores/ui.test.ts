@@ -53,10 +53,10 @@ describe('ui store', () => {
 
   // RE-AIMED (was: "setDashboardOpen()/toggleDashboard() … independent of cardsPanelOpen
   // (9.2)"). That case asserted DD-19's independence — it set the state open and then
-  // demanded it be closed — which is precisely what AC-S1.1/AC-S1.2 reverse. Its name,
+  // demanded it be closed — which is precisely what DD-30 reverses. Its name,
   // its body and its citation were all obsolete, so it is re-pointed at the requirement
   // as it now stands rather than patched into passing.
-  it('setDeckOpen()/toggleDeck() drive the ONE shared deck state (AC-S1.1/AC-S1.2)', () => {
+  it('setDeckOpen()/toggleDeck() drive the ONE shared deck state (DD-30)', () => {
     const store = useUiStore()
     // The deck starts closed — a fresh surface shows nothing until the user asks (AC-81).
     expect(store.deckOpen).toBe(false)
@@ -73,7 +73,7 @@ describe('ui store', () => {
     expect(repo.patchState).toHaveBeenLastCalledWith({ deck_open: false })
 
     // Closing is reachable from the toggle too — a toggle that only ever opened would
-    // still satisfy "opening crosses over" and be useless (AC-S1.2).
+    // still satisfy "opening crosses over" and be useless (DD-30).
     store.toggleDeck()
     expect(store.deckOpen).toBe(true)
     expect(repo.patchState).toHaveBeenLastCalledWith({ deck_open: true })
@@ -99,7 +99,7 @@ describe('ui store', () => {
     }
   })
 
-  it('hydrate() never hands the UI an undefined deck state (AC-S1.4)', async () => {
+  it('hydrate() never hands the UI an undefined deck state (DD-30)', async () => {
     // The shape a SWALLOWED migration leaves behind: WXT catches a throwing migration
     // and logs it, so the record can come back at its old shape with no `deck_open` at
     // all. Whatever else is wrong at that point, the store must still expose a real
@@ -118,7 +118,7 @@ describe('ui store', () => {
     expect(store.deckOpen).toBe(false)
   })
 
-  it('every setter patches exactly one field — none writes back a neighbour it never touched (DD-30, AC-S1.5)', () => {
+  it('every setter patches exactly one field — none writes back a neighbour it never touched (DD-30)', () => {
     const store = useUiStore()
     store.toggleSidebar()
     store.setCurrentVideoOnly(true)

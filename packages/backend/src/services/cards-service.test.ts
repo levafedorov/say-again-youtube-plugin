@@ -154,7 +154,7 @@ describe('CardsService.create — limit backstop (Story 4.2, AC5/AC13)', () => {
     // guessed the store's answer would break the carve-out from above — but on its own it
     // is the same shape as the "under-limit free user" test four lines below.
     //
-    // The REAL carve-out (AC-B3.3: an account at exactly the cap re-saving a card it
+    // The REAL carve-out (DD-28: an account at exactly the cap re-saving a card it
     // already owns is stored, not refused) is a property of the SQL function, invisible at
     // this seam because the mock is the one choosing the answer. It is proved against the
     // real database by the scenario "At exactly the cap, re-saving a card the account

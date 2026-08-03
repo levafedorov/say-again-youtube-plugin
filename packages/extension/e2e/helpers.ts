@@ -116,7 +116,7 @@ export async function readAnalyticsQueue(context: BrowserContext): Promise<Analy
  * on screen a person could press to raise (say) a `session_started`. Rather than
  * pretend, the specs that are about the TRANSPORT (batching, the install id, an
  * outage) seed the queue and drive the drain; the specs that are about the LOOP use
- * the one call site item A1 wires itself (`trackError`) and never seed at all.
+ * the transport's own single call site (`trackError`) and never seed at all.
  */
 export async function seedAnalyticsQueue(
   context: BrowserContext,
@@ -386,7 +386,7 @@ export async function seedUiState(context: BrowserContext, over: Partial<SeedUiS
 // Seed a PRE-UPGRADE (v5) record — the shape an installed extension carries before
 // DD-30 — and leave the version metadata at 5 so the real WXT migration chain runs
 // on the first read. This is the only place in the harness that deliberately seeds a
-// stale version; do NOT "fix it forward", the staleness is the point (AC-S1.4).
+// stale version; do NOT "fix it forward", the staleness is the point (DD-30).
 export async function seedLegacyUiStateV5(
   context: BrowserContext,
   over: Partial<{

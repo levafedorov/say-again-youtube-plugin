@@ -280,7 +280,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
 // Written from the acceptance criteria only, without reading the guard.
 // ---------------------------------------------------------------------------
 
-/** A second, unrelated account on the same machine (AC-B2.3). */
+/** A second, unrelated account on the same machine (DD-29). */
 const OTHER_SESSION: AuthSession = {
   accessToken: 'other-account-token',
   refreshToken: 'other-account-refresh',
@@ -288,7 +288,7 @@ const OTHER_SESSION: AuthSession = {
   user: { id: 'user-2', email: 'someone-else@example.com' },
 }
 
-describe('runSyncPass — a sign-out landing mid-pass (AC-B2.1)', () => {
+describe('runSyncPass — a sign-out landing mid-pass (DD-29)', () => {
   it('sign-out lands while the card list is downloading: nothing is written locally', async () => {
     let epoch = 0
     const deps = makeDeps({
@@ -361,7 +361,7 @@ describe('runSyncPass — a sign-out landing mid-pass (AC-B2.1)', () => {
   })
 })
 
-describe('runSyncPass — the guard keys on a sign-out HAVING HAPPENED (AC-B2.3)', () => {
+describe('runSyncPass — the guard keys on a sign-out HAVING HAPPENED (DD-29)', () => {
   it('signed out and immediately signed in as ANOTHER account: the departed account\'s cards are still dropped', async () => {
     let epoch = 0
     // First read (at the top of the pass) is the account that owns this pass.
@@ -406,7 +406,7 @@ describe('runSyncPass — the guard keys on a sign-out HAVING HAPPENED (AC-B2.3)
   })
 })
 
-describe('runSyncPass — no sign-out, no behaviour change (AC-B2.4)', () => {
+describe('runSyncPass — no sign-out, no behaviour change (DD-29)', () => {
   // Deliberately restates behaviour the suite already covers: these are the
   // negative control for the guard. If the guard ever fires when no sign-out
   // occurred, this block is what says so.
@@ -467,7 +467,7 @@ describe('runSyncPass — no sign-out, no behaviour change (AC-B2.4)', () => {
   })
 })
 
-describe('runSyncPass — a dropped write is silent (AC-B2.5)', () => {
+describe('runSyncPass — a dropped write is silent (DD-29)', () => {
   it('the pass resolves normally, reports the flush it really did, and counts no failure', async () => {
     let epoch = 0
     const createOp: OutboxOp = { kind: 'create', card: CARD }

@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-02
+**Updated:** 2026-08-03
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/posthog-analytics` | 2026-08-02 | PostHog product analytics: core/review/retention/reliability events, anonymous install id, no autocapture, no session recording, uninstall URL with a one-question page |

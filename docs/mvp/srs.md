@@ -497,7 +497,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 
 ## 7. Functional Requirement Register (FR)
 
-This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8, FR31–FR32 by Epic 10, FR35–FR40 by Epic 12, FR41 by the toolbar-toggle batch, FR42 by the posthog-analytics batch. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
+This register is the **definition site for the FR ids** cited across `epics.md` and the story files. The numbering (FR1–FR28) was established during epic planning and is preserved exactly; FR29–FR30 were added by Epic 8, FR31–FR32 by Epic 10, FR33–FR34 by Epic 11, FR35–FR40 by Epic 12, FR41 by the toolbar-toggle batch, FR42 by the posthog-analytics batch. Where an FR restates prose or an acceptance criterion above, the entry is a one-line summary with a pointer — the section/AC text is authoritative. Entries carry full detail only where this register is the richest statement.
 
 | ID | Requirement | Defined in / see |
 |---|---|---|

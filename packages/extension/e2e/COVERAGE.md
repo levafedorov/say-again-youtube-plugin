@@ -838,10 +838,20 @@ the one place that claim is observable at all.
 ### Anonymous product analytics — the eleven events at their call sites — unit tests + `analytics.spec.ts` (DD-32, SRS §4.19)
 The other half of the section above, and the half `analytics.spec.ts` points at when it says
 the transport tests have no opinion about what a capture raises. **Most of it is not e2e at
-all**, and the reason is structural rather than an oversight: eight of the eleven events are
-raised from Vue single-file components, which this project does not unit-test (`A-08`).
-So where an event is proved, the proof is usually a **store or a pure module one layer
-below the component**; where it is not proved, the row below says so.
+all**, and one structural fact explains nearly every gap below: **where an event is raised
+decides whether anything can prove it.**
+
+- `phrase_saved` and the four review events are raised from **Pinia stores**, which unit
+  tests reach directly. Those five are the best covered of the eleven, and that is not a
+  coincidence — `phrase_saved` was moved out of `App.vue` into `stores/phrases.ts` for
+  exactly this reason.
+- `phrase_selected`, `phrase_replayed` and `subtitles_unavailable` are raised from **Vue
+  single-file components**, which this project does not unit-test (`A-08`).
+- `subtitle_conflict_detected` is split between a component and the **content-script
+  entrypoint**, and `session_started`'s trigger — the surface declaration at the mount
+  commit — is in that entrypoint too. No entrypoint in this repo has a unit test.
+- `error_occurred` is raised from all four kinds of place at once, so it is covered
+  unevenly and its row is broken down by code.
 
 **Every row names the test that carries it, and nothing is inferred from a test's
 intent.** That discipline is not decorative here: this map once claimed a unit test for

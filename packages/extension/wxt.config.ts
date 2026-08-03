@@ -48,7 +48,14 @@ export default defineConfig({
       // the cost is a review cycle. The bare brand name carried neither "YouTube" nor
       // "languages", the two words a learner actually types into store search, and the
       // old summary described the mechanism rather than the reason to want it.
-      name: 'SayAgain — Learn Languages on YouTube',
+      //
+      // 2026-08-03: "by Shadowing" added (Lev). It trades reach for precision and the
+      // trade was made deliberately — `shadowing` is searched only by people who already
+      // know the term, and the two extra words push `YouTube` further right, where a
+      // narrow store surface truncates first. What it buys is that the title now names
+      // the method the product is built around rather than the mechanism, which is the
+      // same correction the summary got. `on` was dropped to keep the title short.
+      name: 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
         'Save any phrase from YouTube subtitles, get the translation, replay the exact moment, and review it later as a flashcard.',
       permissions: ['storage', 'alarms', 'identity'],

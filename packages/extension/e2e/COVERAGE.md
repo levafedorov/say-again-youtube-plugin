@@ -782,7 +782,7 @@ the one place that claim is observable at all.
 - **AC-110, the queue's single writer** — that raising an event outside the worker produces one
   message and **no storage write**, and that the worker is what appends, is
   `src/lib/analytics/single-writer.test.ts`. Nothing here can see it, and not for a harness
-  reason: item A1 wired no content-script call site, so in this suite every event is already the
+  reason: the transport track wired no content-script call site, so in this suite every event is already the
   worker's own, and a spec would be watching the one context that is *allowed* to write.
   `src/lib/analytics/one-writer-boundary.test.ts` covers the other half — that no future call site
   imports the queue, the session record or the install identity from outside the worker — by

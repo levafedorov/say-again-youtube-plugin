@@ -1,6 +1,6 @@
 # Development Rules
 
-Updated: 2026-08-01
+Updated: 2026-08-03
 Status: **Binding since 2026-07-23** — the reconstruction (`_bmad-output/planning-artifacts/reconstruction-plan-2026-07-15.md`) is executed in full: phases 0–6 are all merged to `main`. Phase 5's product is on the trunk too — `.github/workflows/ci.yml`, `.github/workflows/deploy-backend.yml` and `docs/DELIVERY.md`. What CI actually runs, and what is deliberately left outside it, is §10; do not read "phase 5 is merged" as "everything in §10 is machine-checked".
 
 Companion to `DOC_RULES.md`. That file governs what documents exist and how they are written.
@@ -315,7 +315,7 @@ The cause was not disagreement — it was that a file waits to be opened. These 
 | `PreToolUse`/Edit,Write hook → `scripts/guard-write.mjs` | Refuses edits to generated files — `sprint-status.yaml` (§6). |
 | `/batch` and `/fast-fix` commands | Run §13 and §13.11 as steps instead of leaving them to be remembered — and make the choice between the two roads an explicit act at the start of a task, rather than something that settles itself once a branch is already open. |
 | `scripts/wt.mjs` | Namespaces and worktree layout (§3); cuts tracks from the open batch branch, not from `main` (§13.1); refuses a worktree for `batch/`; refuses an unmerged or dirty close-out. |
-| `scripts/batches.mjs` | The two journals exist, are consistent with the branches, and are cleaned up (§13.12). `check` fails on a stale row, an unregistered branch, or a merged branch still present; `close` refuses out of order. |
+| `scripts/batches.mjs` | The two journals exist, are consistent with the branches, and are cleaned up (§13.12). `check` fails on a stale row, an unregistered branch, or a merged branch still present; `close` refuses out of order. **`finish` refuses to delete the journal while any of the batch's own acceptance ids — `AC` plus an item prefix and a number, the form a batch mints for itself — is still cited outside it**, and prints each with its file and line while the journal is still on disk to translate from. Without it a batch takes its criteria to the grave and every citation becomes a pointer to nothing: that had happened twice by 2026-08-03, 219 citations in one batch and 43 in another, and the second set was found only because the first was being repaired. The pattern deliberately ignores the permanent register ids (`AC-104`) and §5's story-local `AC <story>.<n>` — both are everywhere and neither dies with a journal. Tested in `scripts/journal-local-ids.test.mjs`. |
 | `scripts/prod-reports.mjs` | Screenshot retention — two versions, `check` fails on a third. |
 | `_bmad/custom/bmad-{create-story,dev-story,code-review}.toml` | Bends the three BMAD workflows we use to these rules from the inside: the track's base branch, the status contract, the diff base, the finding dispositions, and a close-out that merges into the batch and does **not** prune. |
 

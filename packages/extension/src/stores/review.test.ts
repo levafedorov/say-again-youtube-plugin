@@ -15,7 +15,7 @@ vi.mock('../lib/review/record-review', () => ({
 // the real one pulls in `wxt/storage`, whose `defineItem` fires a floating read at module
 // scope, and this suite runs in a `node` environment with no `browser` global. That
 // rejection happens inside WXT and is not ours to catch, so the module must simply not
-// load. WHAT the store raises is another file's subject (AC A2.4 - A2.6).
+// load. WHAT the store raises is another file's subject (SRS §4.19's review events).
 vi.mock('../lib/analytics/track', () => ({ track: vi.fn(), trackError: vi.fn() }))
 
 import { recordReview } from '../lib/review/record-review'

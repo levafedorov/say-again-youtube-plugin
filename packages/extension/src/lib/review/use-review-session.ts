@@ -150,7 +150,7 @@ export function useReviewSession(deps: {
   function onPlayerUnavailable(reason: string) {
     playerFailed.value = true
     console.info('[SayAgain] review player unavailable:', reason)
-    // AC A2.9 — the card has just dropped to text only: the learner sees the phrase and
+    // SRS §4.19 (`error_occurred`) — the card has just dropped to text only: the learner sees the phrase and
     // its translation but cannot hear it, which is most of what review is for.
     //
     // The reason is TRANSLATED into a code, never carried. `error_occurred` admits one

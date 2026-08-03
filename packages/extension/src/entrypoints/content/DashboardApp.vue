@@ -243,7 +243,7 @@ async function onCardsPlay(id: string) {
   // how the two surfaces drift apart again (App.vue asks the adapter too).
   const currentVideoId = adapter.getCurrentVideoId()
   if (currentVideoId && currentVideoId === card.video_id) {
-    // AC A2.3 — the same-video branch, which is defensive rather than reachable on
+    // SRS §4.19 (`phrase_replayed`) — the same-video branch, which is defensive rather than reachable on
     // today's routing (see the note above). Counted anyway, because if this surface ever
     // mounts on a page with a `v` again the replay is real and an uncounted one would be
     // a hole nobody would think to look for.
@@ -259,14 +259,14 @@ async function onCardsPlay(id: string) {
   // No `phrase_replayed` here. A jump from the dashboard is a full reload, and the watch
   // page raises `deck_cross_video` when the replica actually opens and plays there
   // (App.vue, `armPendingReplay`) — one call site for the whole cross-video path, on the
-  // side of the navigation that is not being torn down (AC A2.3, DD-32).
+  // side of the navigation that is not being torn down (SRS §4.19, DD-32).
   adapter.navigateTo(card.video_url, card.timestamp_seconds)
 }
 
 function onCardsDelete(id: string) {
   phrasesStore.remove(id).catch(() => {
     uiStore.flash("Couldn't delete — try again.")
-    // AC A2.9 — the same failure as the watch page's deck, on the surface where most
+    // SRS §4.19 (`error_occurred`) — the same failure as the watch page's deck, on the surface where most
     // tidying-up actually happens.
     trackError('delete_failed')
   })

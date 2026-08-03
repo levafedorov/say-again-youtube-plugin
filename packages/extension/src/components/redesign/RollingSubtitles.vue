@@ -510,7 +510,7 @@ function onLineSeek(index: number) {
   // successful start — a failed seek (no video) leaves nothing playing, so leave no pin.
   if (lineLoop.replay(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
     loopLineIndex.value = index
-    // AC A2.3 — clicking a line in the strip replays that whole line. Counted on the
+    // SRS §4.19 (`phrase_replayed`) — clicking a line in the strip replays that whole line. Counted on the
     // successful start only: a click that found no player replayed nothing.
     track('phrase_replayed', { surface: 'strip_line' })
   } else {
@@ -550,7 +550,7 @@ function onPlayAgainLine() {
   // watch); only on a successful start.
   if (lineLoop.replay(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
     loopLineIndex.value = idx
-    // AC A2.3 — the control-bar pill's "Play again", acting on the whole current line.
+    // SRS §4.19 (`phrase_replayed`) — the control-bar pill's "Play again", acting on the whole current line.
     track('phrase_replayed', { surface: 'strip_line' })
   } else {
     loopLineIndex.value = null
@@ -569,7 +569,7 @@ function onLoopLine() {
     // and rests on its last word during the gap — no jump to the next line.
     if (lineLoop.loop(s, resolveLoopEnd({ cueStartsMs: cueStarts.value, startSec: s }))) {
       loopLineIndex.value = idx
-      // AC A2.3 — only the press that STARTS a loop. The branch above turns one off and
+      // SRS §4.19 (`phrase_replayed`) — only the press that STARTS a loop. The branch above turns one off and
       // resumes the video, which is the opposite gesture; counting both would report
       // twice as many loops as happened.
       track('phrase_replayed', { surface: 'strip_line' })

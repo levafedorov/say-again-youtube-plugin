@@ -85,11 +85,11 @@ describe('recordReview (DD-26, FR40)', () => {
   })
 })
 
-// Written from AC A2.9 alone, without reading the instrumentation. A rating that cannot
+// Written from SRS §4.19's `error_occurred` row alone, without reading the instrumentation. A rating that cannot
 // be queued for the cloud is a real failure — the person's schedule is right on this
 // device and will silently never reach another one — and it is exactly the kind that
 // today leaves only a `console.warn` nobody reads.
-describe('what a failed rating reports (AC A2.9)', () => {
+describe('what a failed rating reports (SRS §4.19, `error_occurred`)', () => {
   beforeEach(() => {
     repo.update.mockClear()
     outbox.enqueue.mockClear()

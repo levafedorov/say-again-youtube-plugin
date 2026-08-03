@@ -2,14 +2,14 @@
 // only on the PostHogProvider interface, so it unit-tests with a mock and never imports
 // a vendor SDK.
 //
-// This is the SECOND of the two enforcement points for AC A1.2, and the reason the
+// This is the SECOND of the two enforcement points for AC-102, and the reason the
 // events take a hop through us at all. It re-applies `scrubProps` — the same function
 // the client ran, from the same file — so:
 //   * a property no allowlist names is dropped again, from a caller we do not control;
 //   * an event name this server does not know is DROPPED, never rejected, so an older
 //     or newer client never starts erroring because the other side moved on;
 //   * `environment` is stamped HERE, from this process's configuration, after the
-//     scrub — a caller cannot set it and cannot override it (AC A1.10).
+//     scrub — a caller cannot set it and cannot override it (AC-109).
 //
 // Nothing it does can fail the request. Every path returns; the route answers 204.
 import {
@@ -61,7 +61,7 @@ export interface AnalyticsServiceDeps {
    * The route still exists, still validates, still scrubs, and still answers 204; it
    * simply forwards nothing. The client must not be able to tell configured from
    * unconfigured, must not retry into a hole, and must not carry a branch for a state
-   * only the server can know (AC A1.5).
+   * only the server can know (AC-105).
    */
   provider: PostHogProvider | null
   environment: AnalyticsEnvironment

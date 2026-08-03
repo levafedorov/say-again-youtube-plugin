@@ -70,7 +70,7 @@ export const usePhrasesStore = defineStore('phrases', () => {
     // next sync pass re-derives the outbox from storage) instead of swallowing silently.
     outbox.enqueue({ kind: 'create', card }).catch((err) => {
       console.warn('[SayAgain] outbox enqueue (create) failed', err)
-      // AC A2.9. The card is safe on this machine and the person is told nothing is
+      // SRS §4.19 (`error_occurred`). The card is safe on this machine and the person is told nothing is
       // wrong — correctly, because from where they sit nothing is. What has failed
       // silently is the card ever reaching their other devices, and only a count can
       // tell us it is happening. Deliberately NOT where `phrase_saved` is raised: this
@@ -84,7 +84,7 @@ export const usePhrasesStore = defineStore('phrases', () => {
     if (!cards.value.some((c) => c.id === card.id)) {
       cards.value = [card, ...cards.value]
     }
-    // AC A2.2 — ONE event per card that actually reaches storage, raised HERE rather
+    // SRS §4.19 (`phrase_saved`) — ONE event per card that actually reaches storage, raised HERE rather
     // than by the container that called us.
     //
     // The `await repo.add(card)` above is what decides, and it is the only thing that

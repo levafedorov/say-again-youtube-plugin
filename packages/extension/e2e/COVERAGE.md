@@ -673,7 +673,7 @@ event goes to `POST /a/e` on the origin already in `host_permissions`, and the b
 re-applies the allowlist, stamps `environment` and forwards.
 
 **What this file is about, and what it deliberately leaves to the events track.** Since
-item A2 (`AC A2.1…A2.9`) wired the eleven events at their real call sites, one
+the eleven events were wired at their real call sites (SRS §4.19), one
 capture-and-save legitimately raises `session_started`, `phrase_selected` and
 `phrase_saved` of its own. **None of the transport tests has an opinion about how many
 events a capture raises** — that is the events track's question, and a transport test that
@@ -756,7 +756,7 @@ the one place that claim is observable at all.
 | goodbye › it asks one question, offers a fixed set of answers, and gives nobody anywhere to type | AC-108 on the real page's bytes, in a real browser, at `/goodbye.html#id=<the minted install id>`: the heading, the one question, exactly five answer **buttons** with their exact labels — and **zero** `input`, `textarea`, `select` or `contenteditable` anywhere. That absence is the enforcement, not the courtesy: a page with nothing to type into is a route that cannot receive prose and therefore cannot receive a leak. The visible text also contains no "email", no "@", and not the id itself. |
 | goodbye › one tap records the reason against the anonymous id and thanks the person | One click → the thank-you is shown and the question is hidden **immediately and unconditionally** (this is the last screen we ever show somebody, so it is never a spinner and never an error), and `POST /a/uninstall` receives a body whose keys are exactly `install_id` + `reason`, with the id — which got here in the answer's BODY, having never been in a request line — and one enum value. Nothing else has a way into that body. |
 | goodbye › opening the page tells us nothing: the id is in the fragment, so only an answer sends it | The property the fragment buys, as a person meets it. Somebody removes SayAgain, reads the question and closes the tab: the address bar really does carry `#id=<uuid>` (the page can read it), and the server's recorded request line is **`/goodbye.html`** — not "no `id=`" but no query string at all, so a future parameter cannot creep back in beside it unnoticed — and nothing is ever recorded against them. Then the other half of AC-108's new wording: a person who arrives with **no fragment at all** (a bookmark, a shared link, a browser that dropped it) still gets the question and the same five answers rather than an error, is still thanked for tapping one, and **nothing is recorded** — an answer we cannot attach to an install is not an answer. |
-| goodbye › it lets nobody frame it — its own policy, not the review relay's YouTube one | AC A1.9: the served `Content-Security-Policy` contains `frame-ancestors 'none'`, contains neither `youtube.com` nor `frame-src`, and does carry the `form-action 'self'` / `connect-src 'self'` a page that takes an answer needs and the relay has no use for. Plus `Referrer-Policy: no-referrer`, because the id is in our own URL and must not be handed onward. |
+| goodbye › it lets nobody frame it — its own policy, not the review relay's YouTube one | AC-108: the served `Content-Security-Policy` contains `frame-ancestors 'none'`, contains neither `youtube.com` nor `frame-src`, and does carry the `form-action 'self'` / `connect-src 'self'` a page that takes an answer needs and the relay has no use for. Plus `Referrer-Policy: no-referrer`, because the id is in our own URL and must not be handed onward. |
 
 **Also covered elsewhere, on purpose.** Three things this file deliberately does not duplicate:
 - **The allowlist as a rule** — that a caller passing a phrase, an `Error` or an unlisted key
@@ -795,12 +795,16 @@ the one place that claim is observable at all.
   it here would be a slow proxy for a pure function.
 - **`environment` reaching PostHog.** No third party is contacted by anything in this repo's test
   suites. The forwarder is `packages/backend/src/providers/posthog-provider.test.ts`.
-- **Exactly-once delivery.** DD-32 calls the transport "deliberately at-most-once", and this
-  harness observed the **same batch accepted twice** when the recovery drain and the queue's retry
-  alarm overlap (2026-08-02: two seeded events, four forwarded). It is not pinned by an assertion
-  because that assertion would pass or fail on timing; it is raised as a finding against the drain
-  instead. The outage test therefore asserts the criterion nobody disputes — after an outage, no
-  event was lost.
+- **Exactly-once delivery — which is deliberately not promised.** SRS §4.19 and DD-32 both call
+  the transport **lossy and at-least-once, de-duplicated at the vendor** on each event's `uuid`;
+  "at-most-once" was an earlier draft's name for it and both documents now say it was wrong. What
+  this harness observed on 2026-08-02 is the **same batch forwarded twice** when the recovery drain
+  and the queue's retry alarm overlap (two seeded events, four forwarded) — a duplicate *request*,
+  which the vendor then discards, because both forwards carry the same stored `uuid`. It is not
+  pinned here because the assertion would pass or fail on timing; it is pinned as a pure unit test
+  in `src/lib/analytics/drain-single-flight.test.ts`, where the overlap is the setup rather than a
+  race. The outage test therefore asserts the criterion nobody disputes — after an outage, no event
+  was lost.
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 

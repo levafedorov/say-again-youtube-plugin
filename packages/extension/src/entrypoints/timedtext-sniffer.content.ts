@@ -300,11 +300,11 @@ export default defineContentScript({
     // Videos for which the ASR fall-through below has already been announced. The fact
     // is "this video's captions may not match its audio" — one per video, however many
     // times App.vue re-asks for auto-captions across YouTube's hydration and ad
-    // remounts (AC A2.8).
+    // remounts (SRS §4.19, `subtitle_conflict_detected`).
     const asrMismatchAnnounced = new Set<string>()
 
     /**
-     * AC A2.8 — `subtitle_conflict_detected`, kind `asr_track_mismatch`.
+     * SRS §4.19 — `subtitle_conflict_detected`, kind `asr_track_mismatch`.
      *
      * This script runs in the MAIN world, which has no `browser.*` messaging and
      * therefore cannot call `track` (DD-32). It posts over the SAME window channel that
@@ -348,9 +348,9 @@ export default defineContentScript({
         if (base) return base
       }
       // Audio language unknown or no match → first ASR (previous behavior). This is
-      // the fall-through AC A2.8 counts: more than one ASR track exists and none could
-      // be tied to the audio actually playing, so the captions being drawn may not be
-      // the language being spoken. Naturally rare — a single-audio video never reaches
+      // the fall-through counted as `asr_track_mismatch` (SRS §4.19): more than one ASR
+      // track exists and none could be tied to the audio actually playing, so the captions
+      // being drawn may not be the language being spoken. Naturally rare — a single-audio video never reaches
       // here — which is what makes it worth counting rather than noise.
       onAmbiguous?.()
       return asr[0]

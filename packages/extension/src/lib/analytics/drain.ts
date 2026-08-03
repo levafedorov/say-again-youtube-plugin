@@ -5,10 +5,10 @@
 // wrong twice over: a content script on youtube.com is bound by the PAGE's CORS rules
 // despite our host permission (measured — it is why `warm-backend.ts` uses
 // `mode: 'no-cors'`), and a page can be closed mid-flight, which is exactly the
-// durability AC A1.6 asks for.
+// durability AC-106 asks for.
 //
 // So a content script's whole part in analytics is to scrub, stamp and send ONE message
-// (AC A1.11); the worker owns everything after that — the queue, the session window, the
+// (AC-110); the worker owns everything after that — the queue, the session window, the
 // install id and this fetch.
 //
 // Pure and injectable in the house style, so every branch below is reachable by a unit
@@ -91,7 +91,7 @@ export function shouldDropBatch(status: number): boolean {
 
 /**
  * Sends at most one request. Never throws: every failure path returns a result and
- * changes nothing about what the extension does (AC A1.7).
+ * changes nothing about what the extension does (AC-107).
  */
 export async function drainAnalytics(deps: DrainDeps): Promise<DrainResult> {
   const now = (deps.now ?? Date.now)()
@@ -165,17 +165,22 @@ export interface FlushDeps extends DrainDeps {
  * **The defect this exists to close** (measured in the e2e harness, 2026-08-02: two
  * seeded events, an ingest endpoint recovering from a 503, and four events forwarded).
  * `takeBatch` is deliberately a PEEK — events stay in the queue until `dropSent` — which
- * is what AC A1.6 requires, because nothing may leave the queue before the backend has
+ * is what AC-106 requires, because nothing may leave the queue before the backend has
  * taken it. The cost of that choice is that two overlapping drains read the SAME head of
  * the queue and neither can see the other, so both send it, both are answered 204, and
- * both are forwarded. The provider mints a fresh `uuid` per forward, so PostHog does not
- * de-duplicate them: it is a genuine double count.
+ * both are forwarded — twice the requests to our own backend and twice the events offered
+ * to the vendor. It is concentrated on RECOVERY, because the two triggers overlap
+ * precisely there: a save wakes the worker at the same moment the retry alarm fires, so
+ * the periods when the product was least healthy are the ones that cost the most.
  *
- * It is worse than an even sprinkling of duplicates, because the two triggers overlap
- * precisely on RECOVERY — a save wakes the worker at the same moment the retry alarm
- * fires — so the periods when the product was least healthy are the ones whose numbers
- * are most inflated. DD-32 and SRS §4.19 both call this transport "deliberately
- * at-most-once", and at-most-once was the one thing it was not.
+ * **What it is NOT is a double count in the dataset, and the note that used to stand here
+ * saying so was wrong** (corrected 2026-08-03). Both drains read the same STORED events,
+ * and each event's `uuid` was minted once at `track()` time and stored with it, so the two
+ * forwards carry identical uuids and the vendor discards the second (AC-106, DD-32).
+ * Delivery is lossy and **at-least-once, never at-most-once** — SRS §4.19 and DD-32 both
+ * say so in those words — and this overlap is precisely the case that uuid exists for.
+ * The guard still earns its place: it halves the requests, and the de-duplication is the
+ * vendor's and holds only as far as theirs does (`T-70`).
  *
  * **A second caller returns immediately rather than awaiting the drain in flight.**
  * `runSync` remembers a request that arrived during a pass and runs once more afterwards
@@ -210,7 +215,7 @@ export function createAnalyticsFlusher(deps: FlushDeps): () => Promise<void> {
       }
     } catch {
       // `drainAnalytics` is written never to throw, and the alarm calls are the worker's
-      // own. Swallowed anyway: analytics can never break the product (AC A1.7), and
+      // own. Swallowed anyway: analytics can never break the product (AC-107), and
       // deliberately without a console line, because a flush runs on every wake and a
       // persistent failure would print on every save the user makes.
     } finally {

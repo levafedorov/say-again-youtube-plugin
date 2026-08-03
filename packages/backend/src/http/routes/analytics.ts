@@ -62,10 +62,13 @@ export function createAnalyticsRoute(
    *
    * Two different clients depend on that. A client built before analytics was
    * configured must not learn that it is now configured; and an older client must not
-   * start erroring because the server moved on. So the transport is deliberately
-   * at-most-once, and the only non-204 a caller can provoke is a 429 from the limiter
-   * or the 400 from the shared body cap — both of which are abuse controls, not
-   * outcomes of the analytics decision.
+   * start erroring because the server moved on. So a 204 is a statement about THIS request
+   * having been taken, not a promise that it was forwarded, and the only non-204 a caller
+   * can provoke is a 429 from the limiter or the 400 from the shared body cap — both of
+   * which are abuse controls, not outcomes of the analytics decision. (Delivery itself is
+   * lossy and AT-LEAST-once, de-duplicated at the vendor on each event's uuid — SRS §4.19,
+   * DD-32. An earlier note here called it "at-most-once", which named the 204 contract and
+   * not the wire; corrected 2026-08-03.)
    */
   route.post('/e', ingestLimit, async (c) => {
     let raw: unknown

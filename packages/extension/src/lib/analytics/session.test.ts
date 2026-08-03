@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 
 // The 30-minute idle window that turns "the extension remounted" into "a person came back".
-// Written from AC A2.7 ("a ten-video evening must produce ONE session"), SRS §4.19 and DD-32's
-// `isNewSession(lastActivityAt, now)` contract, plus the signature fixed in the batch journal.
+// Written from SRS §4.19 ("a ten-video evening is ONE session and not ten") and DD-32's
+// `isNewSession(lastActivityAt, now)` contract, plus the published signature.
 // The implementation has not been read.
 
 import { isNewSession, SESSION_IDLE_MS } from './session'
@@ -15,7 +15,7 @@ describe('the window is thirty minutes, named in one place', () => {
   })
 })
 
-describe('a person who has never used SayAgain starts a session (AC A2.7)', () => {
+describe('a person who has never used SayAgain starts a session (SRS §4.19, `session_started`)', () => {
   it('no stored activity at all → a new session', () => {
     expect(isNewSession(null, Date.now())).toBe(true)
   })
@@ -33,7 +33,7 @@ describe('the boundary itself — thirty minutes exactly, and a millisecond eith
   })
 
   it('exactly thirty minutes ago is still the same session — the rule is "MORE than 30 minutes"', () => {
-    // AC A2.7 and SRS §4.19 both word it as "more than 30 minutes ago". At exactly the window
+    // SRS §4.19 words it as "more than 30 minutes ago". At exactly the window
     // the gap is not yet more than it, so no session starts. Pinning the boundary matters
     // because an off-by-one here is invisible in use and doubles or halves nothing measurable
     // — it just silently reclassifies the busiest moment of every evening.
@@ -45,7 +45,7 @@ describe('the boundary itself — thirty minutes exactly, and a millisecond eith
   })
 })
 
-describe('a ten-video evening is one session, not ten (AC A2.7)', () => {
+describe('a ten-video evening is one session, not ten (SRS §4.19, `session_started`)', () => {
   it('ten remounts a few minutes apart never start a second session', () => {
     let last = 1_700_000_000_000
     let starts = 0

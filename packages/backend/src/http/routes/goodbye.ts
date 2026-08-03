@@ -1,4 +1,4 @@
-// The uninstall page (AC A1.8, A1.9, DD-32).
+// The uninstall page (AC-108, SRS §4.19, DD-32).
 //
 // The browser opens `GET /goodbye.html#id=<install id>` when the extension is removed
 // (`browser.runtime.setUninstallURL`, re-applied at every worker start). The page asks

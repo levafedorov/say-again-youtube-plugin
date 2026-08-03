@@ -116,7 +116,7 @@ function main(): void {
     }
     const analyticsService = createAnalyticsService({
       provider: posthogProvider,
-      // AC A1.10: the environment stamp comes from OUR configuration (POSTHOG_ENVIRONMENT)
+      // AC-109: the environment stamp comes from OUR configuration (POSTHOG_ENVIRONMENT)
       // and never from a request. Unset means `dev`, deliberately — see config/env.ts.
       environment: config.analyticsEnvironment,
     })

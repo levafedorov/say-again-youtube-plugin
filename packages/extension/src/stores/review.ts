@@ -26,7 +26,7 @@ const emptyTally = (): Record<Rating, number> => ({ again: 0, hard: 0, good: 0, 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 /**
- * How many days late the MOST overdue card in the queue is (AC A2.4). `dueCards` returns
+ * How many days late the MOST overdue card in the queue is (SRS §4.19, `review_session_started`). `dueCards` returns
  * oldest-due first, so that is simply the head.
  *
  * WHOLE DAYS, FLOORED — a card twelve hours late is `0`, not `1`. Settled rather than
@@ -48,7 +48,7 @@ function daysOverdue(due: StoredCard[], now: Date): number {
 }
 
 // `cards_rated` on both session-end events is DISTINCT CARDS FINISHED, not ratings
-// given (AC A2.6, settled 2026-08-02). Rating one card `Again` and then `Good` is one
+// given (SRS §4.19, DD-32). Rating one card `Again` and then `Good` is one
 // card and two ratings, so the two readings genuinely diverge and the name had to be
 // pinned to one of them.
 //
@@ -143,7 +143,7 @@ export const useReviewStore = defineStore('review', () => {
     revealed.value = false
     tally.value = emptyTally()
     phase.value = 'card'
-    // AC A2.4 — the session has ACTUALLY begun: a first card is on screen. Not raised
+    // SRS §4.19 (`review_session_started`) — the session has ACTUALLY begun: a first card is on screen. Not raised
     // when the start screen merely opened (`openReview` above), and not on either
     // "caught up" branch, which never show a card at all. Placed after the phase flips
     // so the event and the state it describes cannot disagree.
@@ -176,7 +176,7 @@ export const useReviewStore = defineStore('review', () => {
     const nextState = await recordReview(card, rating, now)
     tally.value = { ...tally.value, [rating]: tally.value[rating] + 1 }
 
-    // AC A2.5 — one event per rating, with the FOUR real values. No card id and no
+    // SRS §4.19 (`review_card_rated`) — one event per rating, with the FOUR real values. No card id and no
     // phrase: the allowlist has no key for either, and `reps` plus the new interval say
     // everything about how the schedule moved without saying whose card it was.
     track('review_card_rated', {
@@ -211,7 +211,7 @@ export const useReviewStore = defineStore('review', () => {
     revealed.value = false
     if (queue.value.length === 0) {
       phase.value = 'summary'
-      // AC A2.6 — the session is COMPLETE, raised on the transition into the summary
+      // SRS §4.19 (`review_session_completed`) — the session is COMPLETE, raised on the transition into the summary
       // and nowhere else. The breakdown goes out as four FLAT numbers, not a nested
       // `tally` object: an analytics property may only be a string, a number, a boolean
       // or null, so `{ tally: {…} }` would be dropped in full and the four-way split —
@@ -231,7 +231,7 @@ export const useReviewStore = defineStore('review', () => {
 
   /** Abort: the session ends and every rating already given stays (AC-96). */
   function abort() {
-    // AC A2.6 — an ABANDONED session, and the guard is the whole of it. `close()` calls
+    // SRS §4.19 (`review_session_abandoned`) — and the guard is the whole of it. `close()` calls
     // this function, so pressing Done on the summary screen reaches here too; without
     // the check, every completed session would also be counted as abandoned and the two
     // numbers would say nothing. Only a session still on a card was abandoned — 'start'

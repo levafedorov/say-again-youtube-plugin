@@ -1,18 +1,18 @@
 import { describe, it, expect } from 'vitest'
 
-// `error_occurred` carries a code from a closed list and never a message (AC A2.9, AC-102,
-// SRS §4.19). The reason the list is the requirement rather than a preference is written down
-// in the journal: today's error text carries card ids and video URLs, so a free-text field is
-// the single most likely way user content leaks.
+// `error_occurred` carries a code from a closed list and never a message (AC-102,
+// SRS §4.19). The reason the list is the requirement rather than a preference: today's error
+// text carries card ids and video URLs, so a free-text field is the single most likely way
+// user content leaks.
 //
-// Written from the acceptance criteria and the union fixed in the batch journal; the module
-// itself has not been read.
+// Written from the acceptance criteria and the published union; the module itself has not
+// been read.
 
 import { ANALYTICS_ERROR_CODES } from './error-codes'
 import type { AnalyticsErrorCode } from './error-codes'
 import { scrubProps, MAX_PROP_CHARS } from './scrub'
 
-/** The failures AC A2.9 says the list must cover "at minimum", in the criterion's own order. */
+/** The failures SRS §4.19 says `error_occurred` must cover "at minimum", in its own order. */
 const REQUIRED: Array<[string, AnalyticsErrorCode]> = [
   ['the UI failing to mount at all', 'ui_mount_failed'],
   ['YouTube no longer announcing navigation', 'navigation_watchdog_fired'],
@@ -25,7 +25,7 @@ const REQUIRED: Array<[string, AnalyticsErrorCode]> = [
   ['a backend contract mismatch', 'backend_contract_mismatch'],
 ]
 
-describe('the list covers every failure AC A2.9 named', () => {
+describe('the list covers every failure SRS §4.19 names', () => {
   for (const [plain, code] of REQUIRED) {
     it(`counts ${plain}`, () => {
       expect(ANALYTICS_ERROR_CODES, `no code for: ${plain}`).toContain(code)

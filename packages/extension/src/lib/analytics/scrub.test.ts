@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 
-// The property allowlist — the mechanism AC A1.2 / AC-102 rests on, and the one thing in this
+// The property allowlist — the mechanism AC-102 rests on, and the one thing in this
 // batch that has to hold against a CALLER, not merely against a mistake.
 //
-// Written from the acceptance criteria (AC A1.2, AC A1.3, AC A2.1–A2.9, AC-101, AC-102), from
-// SRS §4.19 and from DD-32, plus the public interface fixed in the batch journal. The author of
+// Written from the acceptance criteria (AC-101, AC-102), from SRS §4.19 and from DD-32,
+// plus the published public interface. The author of
 // this file has not read `scrub.ts`, `shared/src/analytics.ts` or anything else the batch
 // implemented — that separation is the whole point of the stage (DEV_RULES §13.6).
 //
@@ -36,7 +36,7 @@ const ELEVEN: AnalyticsEventName[] = [
   'error_occurred',
 ]
 
-/** Property names per event, transcribed from AC A2.1–A2.9 and the journal's amendment. */
+/** Property names per event, transcribed from SRS §4.19's per-event table. */
 const CRITERIA_PROPS: Record<AnalyticsEventName, string[]> = {
   session_started: ['surface', 'days_since_install'],
   phrase_selected: ['source', 'word_count', 'has_per_word_timing', 'native_language_set'],
@@ -51,7 +51,7 @@ const CRITERIA_PROPS: Record<AnalyticsEventName, string[]> = {
   error_occurred: ['code'],
 }
 
-/** A phrase, a title and a stack trace — the three things AC A1.2 says must never leave. */
+/** A phrase, a title and a stack trace — the three things AC-102 says must never leave. */
 const PHRASE = 'the quick brown fox'
 const VIDEO_TITLE = 'Learn English with TED Talks'
 const STACK = 'TypeError: cannot read x\n    at https://youtube.com/watch?v=abc123:1:1'
@@ -113,7 +113,7 @@ describe('an event nobody declared carries no properties at all (fails closed, A
   })
 })
 
-describe('a call site that tries to send content gets nothing through (AC A1.2, AC-102)', () => {
+describe('a call site that tries to send content gets nothing through (AC-102)', () => {
   it('a phrase pasted into an allowlisted enum field is dropped, key and all', () => {
     // `source` IS on phrase_selected's list, so a key allowlist alone lets this through. The
     // per-property spec is what stops it.
@@ -160,7 +160,7 @@ describe('a call site that tries to send content gets nothing through (AC A1.2, 
         expect(scrubProps(name, { [key]: 'x' }), `${key} survived on ${name}`).toEqual({})
   })
 
-  it('the second net names the things AC A1.2 spells out', () => {
+  it('the second net names the things AC-102 spells out', () => {
     // FORBIDDEN_PROP_KEYS is the belt to the allowlist's braces; if it silently emptied, the
     // allowlist would still hold but the stated double cover would be gone.
     for (const key of ['phrase_text', 'translation', 'video_title', 'video_url', 'video_id', 'email', 'user_id', 'url'])
@@ -251,7 +251,7 @@ describe('only string, number, boolean and null may be a property value (Analyti
       expect(scrubProps('subtitle_conflict_detected', { kind }), `${kind} was dropped`).toEqual({ kind })
   })
 
-  it('keeps a null translation_lang — a card saved without a translation still counts (AC A2.2)', () => {
+  it('keeps a null translation_lang — a card saved without a translation still counts (SRS §4.19, `phrase_saved`)', () => {
     expect(scrubProps('phrase_saved', { had_translation: false, translation_lang: null })).toEqual({
       had_translation: false,
       translation_lang: null,
@@ -291,9 +291,9 @@ describe('only string, number, boolean and null may be a property value (Analyti
   })
 })
 
-describe('scrubProps never throws, whatever it is handed (AC A1.7)', () => {
+describe('scrubProps never throws, whatever it is handed (AC-107)', () => {
   // Analytics may not break the product. A throw here happens inside `track`, on the caller's
-  // stack — i.e. inside a save or a replay — which is exactly the failure AC A1.7 forbids.
+  // stack — i.e. inside a save or a replay — which is exactly the failure AC-107 forbids.
 
   it('an object with a null prototype', () => {
     const props = Object.create(null) as Record<string, unknown>

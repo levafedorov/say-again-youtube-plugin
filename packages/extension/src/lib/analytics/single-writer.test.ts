@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-// AC A1.11 — `local:analyticsQueue` has exactly ONE writer: the background worker.
+// AC-110 — `local:analyticsQueue` has exactly ONE writer: the background worker.
 //
 // This is the criterion the design was reversed to get. `chrome.storage` has no
 // compare-and-set, and the drain removes sent events BY POSITION, so two contexts each
@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // write can erase a fresh one. What a message costs instead is one event, in the
 // milliseconds between the send and the worker's write, and only if the page is destroyed
 // inside that window — MV3 wakes the worker to deliver a message, so eviction cannot lose
-// it and AC A1.6 still holds.
+// it and AC-106 still holds.
 //
 // It was unreachable while A1's only caller was the worker. Item A2 wires eleven call
 // sites into content scripts, which is why it is proved here rather than assumed there.
@@ -89,7 +89,7 @@ afterEach(() => {
   resetAnalyticsSurface()
 })
 
-describe('a page never writes the queue — it sends one message (AC A1.11)', () => {
+describe('a page never writes the queue — it sends one message (AC-110)', () => {
   beforeEach(() => declareAnalyticsWriter(false))
 
   it('produces a message and NO storage write at all', async () => {
@@ -133,7 +133,7 @@ describe('a page never writes the queue — it sends one message (AC A1.11)', ()
     expect(messages()[0]!.surface).toBeUndefined()
   })
 
-  it('a message with no receiver loses the event and nothing else (AC A1.7)', async () => {
+  it('a message with no receiver loses the event and nothing else (AC-107)', async () => {
     sendMessage.mockRejectedValueOnce(new Error('Could not establish connection'))
     setAnalyticsSurface('watch')
 
@@ -153,7 +153,7 @@ describe('a page never writes the queue — it sends one message (AC A1.11)', ()
   })
 })
 
-describe('the worker IS the writer — it appends (AC A1.11)', () => {
+describe('the worker IS the writer — it appends (AC-110)', () => {
   beforeEach(() => declareAnalyticsWriter(true))
 
   it('appends to the queue and sends no message', async () => {

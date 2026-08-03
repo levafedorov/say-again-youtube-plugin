@@ -41,7 +41,7 @@ import { createActionProjection } from '../lib/toolbar/action-projection'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
-// AC A1.11 — `local:analyticsQueue` has exactly one writer, and this is it. Declared at
+// AC-110 — `local:analyticsQueue` has exactly one writer, and this is it. Declared at
 // module scope, before any listener can fire, so a `trackError` raised by the very first
 // thing this worker does already appends instead of messaging a receiver that is itself.
 // `track` would auto-detect the same answer (a service worker has no `window`); saying it
@@ -98,15 +98,17 @@ async function clearAnalyticsAlarm() {
 
 // The ONE place the extension sends analytics and the ONE place the install id is read
 // (DD-32). Everything inside is best-effort and silent: analytics can never break the
-// product (AC A1.7), so it swallows every failure, including its own alarm bookkeeping.
+// product (AC-107), so it swallows every failure, including its own alarm bookkeeping.
 //
 // SINGLE-FLIGHT, the same as `runSync`'s `syncInFlight` below and for the same reason.
 // Three triggers call this — worker start, the end of every sync pass, and the flush
 // alarm — and two of them overlap precisely on RECOVERY: a save wakes the worker at the
 // moment the retry alarm fires. Because `takeBatch` is a peek (nothing leaves the queue
-// until the backend has taken it, AC A1.6), two overlapping drains would read the SAME
-// head of the queue and both send it, and PostHog would not de-duplicate them. Measured
-// in the harness on 2026-08-02: two events, four forwarded.
+// until the backend has taken it, AC-106), two overlapping drains would read the SAME head
+// of the queue and both send it. Measured in the harness on 2026-08-02: two events, four
+// FORWARDED — the vendor then discards the duplicate, because both forwards carry the same
+// stored `uuid` (AC-106, DD-32). What the overlap costs is the requests, not the counts; a
+// note here used to claim a genuine double count and was wrong (corrected 2026-08-03).
 //
 // The guard itself lives in `lib/analytics/drain.ts`, behind the same injected seam the
 // drain takes, so the overlap it exists for is reachable by a unit test. Inside this
@@ -126,7 +128,7 @@ const flushAnalytics = createAnalyticsFlusher({
 const apiDeps = {
   fetch: globalThis.fetch.bind(globalThis),
   baseUrl: BACKEND_URL,
-  // A 2xx whose body does not match the shared contract (AC A2.9). Bounded per worker
+  // A 2xx whose body does not match the shared contract (SRS §4.19, `error_occurred`). Bounded per worker
   // lifetime per code inside `trackError`, so a backend that starts answering nonsense
   // cannot turn every sync pass into an event.
   onContractMismatch: () => trackError('backend_contract_mismatch'),
@@ -226,9 +228,12 @@ async function runSync() {
     // `sync_pass_failed`, having dropped every real event to make room — the exact
     // failure the bound was invented to prevent.
     //
-    // Counting the ordinary partial pass IS worth doing; it needs a reason from
-    // `runSyncPass` (offline / server refused / auth) that `SyncPassResult` does not
-    // carry today, so it belongs with item A2, which owns AC A2.9's call sites.
+    // Counting the ordinary partial pass IS worth doing and is NOT done. It needs a reason
+    // from `runSyncPass` (offline / server refused / auth) that `SyncPassResult` does not
+    // carry today, and adding one is a change to the sync contract rather than to
+    // instrumentation. So `sync_pass_failed` counts the THROWN failure below and nothing
+    // else, and the ordinary partial pass is a declared gap in SRS §4.19's `error_occurred`
+    // coverage rather than an oversight.
     if (result.status === 'inactive') {
       await clearSyncAlarm()
     } else {
@@ -237,7 +242,7 @@ async function runSync() {
   } catch (err) {
     console.error('[SayAgain] sync pass failed', err)
     // The code only — never `err`. Today's error text carries card ids and URLs, which
-    // is exactly what a free-text analytics field would ship to a vendor (AC A2.9).
+    // is exactly what a free-text analytics field would ship to a vendor (SRS §4.19, `error_occurred`).
     trackError('sync_pass_failed')
   } finally {
     syncInFlight = false
@@ -303,7 +308,7 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
       console.warn('[SayAgain] sign-in merge failed; will retry on next sign-in')
       // Same reasoning as the sync pass: `runMerge` reports a failed merge in its
       // RESULT and only throws for the unexpected, so both are instrumented or the
-      // ordinary case is invisible (AC A2.9).
+      // ordinary case is invisible (SRS §4.19, `error_occurred`).
       trackError('merge_failed')
     }
   } catch (err) {
@@ -419,7 +424,7 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
 const projectActionState = createActionProjection(browser.action, (err) => {
   console.error('[SayAgain] failed to project the toolbar state', err)
   // The on/off flag could not be read, so the toolbar is showing yesterday's answer
-  // and the user's click may look like it did nothing (AC A2.9,
+  // and the user's click may look like it did nothing (SRS §4.19,
   // `enabled_flag_read_failed`).
   trackError('enabled_flag_read_failed')
 })
@@ -450,7 +455,7 @@ async function runPass() {
               console.warn('[SayAgain] re-enqueue after translation failed', err)
               // The card now has its translation locally but the cloud copy will keep
               // the untranslated one until something else re-enqueues it — a silent
-              // divergence worth counting (AC A2.9, `outbox_enqueue_failed`).
+              // divergence worth counting (SRS §4.19, `outbox_enqueue_failed`).
               trackError('outbox_enqueue_failed')
             })
         }
@@ -491,14 +496,14 @@ export default defineBackground(() => {
       | AnalyticsTrackMessage
 
     if (msg?.type === 'analytics/track') {
-      // AC A1.11 — the ONLY way an event from a content script or `auth.html` reaches
+      // AC-110 — the ONLY way an event from a content script or `auth.html` reaches
       // `local:analyticsQueue`. The sender scrubbed it, minted its uuid and stamped `at`;
       // this side appends it and, if the message carried a surface, decides the session
       // window on the same serialised chain.
       //
       // Answered immediately and unconditionally: the sender does not wait for a reply and
       // there is none worth waiting for. A failure here costs one analytics event and
-      // nothing else (AC A1.7) — deliberately without a console line, because a save
+      // nothing else (AC-107) — deliberately without a console line, because a save
       // raises several events and a persistent failure would print on every one.
       sendResponse(undefined)
       receiveAnalyticsEvent(msg.event, msg.surface ?? null).catch(() => {})
@@ -807,7 +812,7 @@ export default defineBackground(() => {
     .then(() => fetchAndCacheProfile())
     .then(() => runSync())
 
-  // The uninstall page (AC A1.8), applied at EVERY worker start rather than from an
+  // The uninstall page (AC-108), applied at EVERY worker start rather than from an
   // `onInstalled` listener — DD-31's argument, unchanged here: re-applying
   // browser-process state at every start is correct whether or not it survived, and
   // costs one storage read, while depending on knowing when it survives is a guess that
@@ -834,7 +839,7 @@ export default defineBackground(() => {
     )
     .catch((err) => console.error('[SayAgain] failed to set the uninstall URL', err))
 
-  // Drain whatever survived the last eviction (AC A1.6). Floating, un-awaited and last
+  // Drain whatever survived the last eviction (AC-106). Floating, un-awaited and last
   // among the async start-up work, so it cannot delay the synchronous listener
   // registrations above — the MV3 rule this file obeys throughout.
   void flushAnalytics()

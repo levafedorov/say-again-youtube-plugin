@@ -1,11 +1,11 @@
-// The one shared `lastActivityAt` behind `session_started` (AC A2.7, DD-32).
+// The one shared `lastActivityAt` behind `session_started` (SRS §4.19, DD-32).
 //
 // Its own bare, unversioned `local:analyticsSession` item, holding a single number, so
 // every tab of the profile shares one stamp: a second open tab starts no session of its
 // own. It is NOT on `performSignOut`'s clear list — a session window is not about an
 // account.
 //
-// READ AND WRITTEN ONLY BY THE BACKGROUND WORKER (AC A1.11). The decision moved here with
+// READ AND WRITTEN ONLY BY THE BACKGROUND WORKER (AC-110). The decision moved here with
 // the queue, and that removed the residual this file used to name: when two tabs each
 // evaluated the window themselves, both could conclude it had lapsed and both open a
 // session, and no API available to them could close the gap. Now neither of them decides

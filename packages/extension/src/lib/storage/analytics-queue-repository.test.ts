@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-// The durable analytics queue — what makes AC A1.6 / AC-106 true ("an event raised moments
-// before the worker is evicted still arrives") and what keeps AC A1.7 / AC-107 true when it
-// overflows ("the queue full is silent, and telemetry never grows into the user's quota").
+// The durable analytics queue — what makes AC-106 true ("an event raised moments before
+// the worker is evicted still arrives") and what keeps AC-107 true when it overflows ("the
+// queue full is silent, and telemetry never grows into the user's quota").
 //
-// Written from AC A1.6, AC A1.7, AC-106, SRS §4.19 and DD-32's three stated departures from
+// Written from AC-106, AC-107, SRS §4.19 and DD-32's three stated departures from
 // the outbox — bounded and lossy at the OLDEST end, drained in batches of at most
 // `ANALYTICS_MAX_BATCH`, and pruned of anything older than `ANALYTICS_MAX_AGE_MS` at drain
 // time rather than at enqueue time. The repository's code has not been read.
@@ -122,7 +122,7 @@ describe('the bound is 200 and the batch is 50, named in one place (DD-32)', () 
   })
 })
 
-describe('when the queue is full it drops the OLDEST (AC A1.6, AC-106)', () => {
+describe('when the queue is full it drops the OLDEST (AC-106)', () => {
   // The user-facing reason this direction and not the other: dropping the newest preserves
   // the funnel prefix but freezes the window at the moment the outage began, so the dataset
   // looks current while answering a question nobody asked. A truncated tail shows up as a
@@ -237,7 +237,7 @@ describe('a week-old queue is thrown away rather than sent (DD-32)', () => {
   })
 })
 
-describe('the queue is durable before anything is sent (AC A1.6, AC-106)', () => {
+describe('the queue is durable before anything is sent (AC-106)', () => {
   it('an appended event is on disk the moment the write resolves', async () => {
     await append(ev(1))
     expect(await getAll()).toHaveLength(1)
@@ -315,7 +315,7 @@ describe('a drain takes at most a batch, and takes the oldest first', () => {
     expect(await takeBatch({ now: T0, limit: ANALYTICS_MAX_BATCH })).toEqual([])
   })
 
-  it('does not remove what it took — a failed send must not cost the events (AC A1.6)', async () => {
+  it('does not remove what it took — a failed send must not cost the events (AC-106)', async () => {
     // This is the whole reason `dropSent` is a separate call. If taking removed, then the
     // backend being down for one request would lose fifty events, and the durable queue would
     // be protecting against eviction while losing to an outage.
@@ -366,7 +366,7 @@ describe('dropping what was sent removes the oldest and nothing else', () => {
     expect(await size()).toBe(6)
   })
 
-  it('an event raised while the batch was in flight survives (AC A1.6)', async () => {
+  it('an event raised while the batch was in flight survives (AC-106)', async () => {
     // The race: the worker takes two events, POSTs them, and while that request is open the
     // user saves a card and a third event is appended. Dropping "the two that were sent" must
     // not take the third with it.
@@ -403,7 +403,7 @@ describe('dropping what was sent removes the oldest and nothing else', () => {
   })
 })
 
-describe('a storage failure is silent and costs nothing but the event (AC A1.7, AC-107)', () => {
+describe('a storage failure is silent and costs nothing but the event (AC-107)', () => {
   it('an append that cannot write rejects rather than corrupting the queue — and track swallows it', async () => {
     // The contract that matters to the user is on `track`, which never throws (asserted in
     // track.test.ts). What is asserted here is the narrower thing: a failed write leaves the
@@ -426,7 +426,7 @@ describe('a storage failure is silent and costs nothing but the event (AC A1.7, 
     // the e2e harness and anyone debugging from chrome://extensions seed by hand. If a single
     // bad value permanently turned the queue into something that is not a list, analytics
     // would be silently dead on that profile until the extension was reinstalled — silent to
-    // the user, as AC A1.7 requires, but also silent to us, which is the part that costs.
+    // the user, as AC-107 requires, but also silent to us, which is the part that costs.
     fake.store.set('local:analyticsQueue', 'not an array')
     await append(ev(1)).catch(() => {})
     const after = await getAll()

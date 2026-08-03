@@ -1,7 +1,7 @@
 // The `window` channel the MAIN-world sniffer answers on, treated as what it is:
 // UNTRUSTED INPUT. Any script on youtube.com — YouTube's own, another extension's — can
 // post on it, so what this listener does with a message is a security question and not a
-// plumbing one (DD-32, AC A2.8).
+// plumbing one (DD-32, SRS §4.19).
 //
 // Two properties are asserted here and neither is visible from a happy-path test:
 //
@@ -56,7 +56,7 @@ function listen() {
   return { handlers, stop }
 }
 
-describe('the caption-availability channel is untrusted input (AC A2.8)', () => {
+describe('the caption-availability channel is untrusted input (SRS §4.19, `subtitle_conflict_detected`)', () => {
   beforeEach(installFakeWindow)
   afterEach(() => {
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window

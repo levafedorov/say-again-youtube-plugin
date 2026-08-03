@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-// AC A1.11 as a boundary, not as a habit.
+// AC-110 as a boundary, not as a habit.
 //
 // `single-writer.test.ts` proves that `track()` does the right thing in each context. It
 // cannot prove that nobody goes AROUND `track()` — and that is the failure this criterion
@@ -45,7 +45,7 @@ function importersOf(moduleName: string): string[] {
     .sort()
 }
 
-describe('only the worker reaches the analytics records (AC A1.11)', () => {
+describe('only the worker reaches the analytics records (AC-110)', () => {
   it('the QUEUE is imported by the seam and the worker, and by nothing else', () => {
     // `track.ts` is the seam — it appends when it is running IN the worker and sends a
     // message otherwise. `background.ts` is the worker itself, wiring the drain.

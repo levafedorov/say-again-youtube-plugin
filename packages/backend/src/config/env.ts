@@ -43,7 +43,7 @@ export interface BackendConfig {
    *  data goes, so an unset host means "nowhere" rather than "somewhere sensible". */
   posthogHost: string | undefined
   /**
-   * Which environment every forwarded event is stamped with (AC A1.10, AC-109).
+   * Which environment every forwarded event is stamped with (AC-109).
    *
    * From `POSTHOG_ENVIRONMENT` — its own variable, deliberately not a general
    * `APP_ENV`: this codebase has no notion of an application environment, and

@@ -63,7 +63,7 @@ export function requestCaptionTracks(videoId: string): void {
  *                               "No subtitles here" notice is true).
  *   `auto-captions-exhausted` — the sniffer has run out of attempts and nothing landed,
  *                               so the skeleton must stop shimmering and give way.
- *   `subtitle-conflict`       — the multi-audio ASR fall-through (AC A2.8). Analytics
+ *   `subtitle-conflict`       — the multi-audio ASR fall-through (SRS §4.19, `subtitle_conflict_detected`). Analytics
  *                               only: it changes nothing on screen.
  *
  * The first two carry the videoId they belong to; the caller matches it against the

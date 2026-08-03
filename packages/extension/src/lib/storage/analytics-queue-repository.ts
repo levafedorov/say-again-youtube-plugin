@@ -1,15 +1,15 @@
-// The durable analytics queue (AC A1.6, DD-32).
+// The durable analytics queue (AC-106, DD-32).
 //
 // Its own unversioned array item, `local:analyticsQueue`, written through the same
 // module-level serialising chain `local:cards-outbox` uses.
 //
-// EXACTLY ONE CONTEXT CALLS ANYTHING IN THIS MODULE: the background worker (AC A1.11).
+// EXACTLY ONE CONTEXT CALLS ANYTHING IN THIS MODULE: the background worker (AC-110).
 // Every other context reaches the queue by sending it one message. That is what makes the
 // per-context chain above sufficient — a promise chain only serialises the context it
 // lives in, and there is now only one. With two, `chrome.storage`'s lack of a
 // compare-and-set plus `dropSent`'s delete-by-position meant a page's stale whole-array
 // write could put up to fifty already-sent events back on disk, or the worker's
-// truncating write could erase a fresh one. AC A1.6 still holds across eviction, because
+// truncating write could erase a fresh one. AC-106 still holds across eviction, because
 // MV3 wakes the worker to deliver the message that carries the event.
 //
 // Three deliberate departures from the card outbox:
@@ -94,7 +94,7 @@ export async function getAll(): Promise<AnalyticsEvent[]> {
 /**
  * A PEEK, not a take, despite the name — the events it returns are still in the queue
  * when it resolves, and only `dropSent` removes them. That is required rather than
- * incidental: AC A1.6 says a raised event must survive, so nothing may leave the queue
+ * incidental: AC-106 says a raised event must survive, so nothing may leave the queue
  * until the backend has actually taken it. A drain that dies mid-request loses nothing.
  *
  * The one thing it DOES write is the pruning: events older than `ANALYTICS_MAX_AGE_MS`

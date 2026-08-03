@@ -1,4 +1,4 @@
-// `session_started` is a property of the PERSON, not of the page (AC A2.7, DD-32).
+// `session_started` is a property of the PERSON, not of the page (SRS §4.19, DD-32).
 //
 // The extension remounts on every video change (DD-19), so the obvious placement — a
 // mount hook — fires ten times on a ten-video evening and the retention number it

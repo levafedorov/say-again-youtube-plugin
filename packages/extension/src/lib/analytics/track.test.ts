@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-// `track` — the one seam every call site uses (DD-32). Everything AC A1.2 promises has to hold
+// `track` — the one seam every call site uses (DD-32). Everything AC-102 promises has to hold
 // HERE, because this is the last place a call site's props exist before they become durable.
 //
-// Written from AC A1.2, A1.3, A1.6, A1.7, A2.7, AC-101, AC-102, AC-106, AC-107, SRS §4.19 and
-// the signature fixed in the batch journal. `track.ts` has not been read.
+// Written from AC-101, AC-102, AC-106, AC-107 and SRS §4.19, plus the published signature
+// of the seam. `track.ts` has not been read.
 //
 // Everything is driven through the real repositories against a fake `wxt/storage`, so what is
 // asserted is what actually reaches disk — not what `track` was seen to call.
@@ -101,7 +101,7 @@ afterEach(() => {
   process.off('unhandledRejection', onRejection)
 })
 
-describe('track is fire and forget — it returns nothing and waits for nothing (AC A1.7)', () => {
+describe('track is fire and forget — it returns nothing and waits for nothing (AC-107)', () => {
   it('returns undefined, synchronously', () => {
     setAnalyticsSurface('watch')
     expect(track('phrase_saved', { word_count: 3 })).toBeUndefined()
@@ -123,7 +123,7 @@ describe('track is fire and forget — it returns nothing and waits for nothing 
   })
 })
 
-describe('what lands is the scrubbed event and nothing more (AC A1.2, AC-102)', () => {
+describe('what lands is the scrubbed event and nothing more (AC-102)', () => {
   beforeEach(() => setAnalyticsSurface('watch'))
 
   it('keeps the allowlisted props of the event', async () => {
@@ -221,7 +221,7 @@ describe('what lands is the scrubbed event and nothing more (AC A1.2, AC-102)', 
   })
 })
 
-describe('only a context that declared a surface may open a session (DD-32, AC A2.7)', () => {
+describe('only a context that declared a surface may open a session (DD-32, SRS §4.19)', () => {
   it('a watch page’s first event opens a session ahead of it', async () => {
     setAnalyticsSurface('watch')
     track('phrase_selected', { source: 'native' })
@@ -247,7 +247,7 @@ describe('only a context that declared a surface may open a session (DD-32, AC A
     expect(names().filter((n) => n === 'session_started')).toHaveLength(1)
   })
 
-  it('ten events from one evening open one session, not ten (AC A2.7)', async () => {
+  it('ten events from one evening open one session, not ten (SRS §4.19, `session_started`)', async () => {
     setAnalyticsSurface('watch')
     for (let i = 0; i < 10; i++) {
       track('phrase_replayed', { surface: 'capture_popup' })
@@ -291,7 +291,7 @@ describe('only a context that declared a surface may open a session (DD-32, AC A
   })
 })
 
-describe('analytics can never break the product (AC A1.7, AC-107)', () => {
+describe('analytics can never break the product (AC-107)', () => {
   it('does not throw when the queue cannot be written', () => {
     setAnalyticsSurface('watch')
     fake.failWrites = true
@@ -362,7 +362,7 @@ describe('analytics can never break the product (AC A1.7, AC-107)', () => {
   })
 })
 
-describe('trackError carries a code and nothing else (AC A2.9, AC-102)', () => {
+describe('trackError carries a code and nothing else (AC-102, SRS §4.19)', () => {
   it('raises error_occurred with just the code', async () => {
     trackError('ui_mount_failed')
     await flush()
@@ -377,7 +377,7 @@ describe('trackError carries a code and nothing else (AC A2.9, AC-102)', () => {
     expect(JSON.stringify(queue())).not.toContain('QuotaExceeded')
   })
 
-  it('the same failure repeating in a loop cannot fill the queue (AC A1.7)', async () => {
+  it('the same failure repeating in a loop cannot fill the queue (AC-107)', async () => {
     // The failure this closes: a broken build raises `ui_mount_failed` on every navigation,
     // and 200 copies of one code push every other event out of a bounded queue — so the one
     // dataset that would show what else broke contains nothing but the loop.

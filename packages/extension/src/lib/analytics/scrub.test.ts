@@ -70,7 +70,7 @@ describe('the allowlist covers exactly the eleven events, and nothing else (AC-1
 
   it('lists exactly the properties the acceptance criteria named for each event', () => {
     for (const name of ELEVEN) {
-      expect([...EVENT_PROPS[name]].sort(), `allowlist for ${name} does not match AC A2.x`).toEqual(
+      expect([...EVENT_PROPS[name]].sort(), `allowlist for ${name} does not match SRS §4.19's per-event table`).toEqual(
         [...CRITERIA_PROPS[name]].sort(),
       )
     }

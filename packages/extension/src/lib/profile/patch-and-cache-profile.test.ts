@@ -53,7 +53,7 @@ function makeDeps(overrides: Partial<PatchAndCacheProfileDeps> = {}): PatchAndCa
   }
 }
 
-describe('patchAndCacheProfile — a sign-out landing mid-up-sync (AC-B2.2)', () => {
+describe('patchAndCacheProfile — a sign-out landing mid-up-sync (DD-29)', () => {
   it('sign-out lands while the settings change is being sent: nothing is cached', async () => {
     let epoch = 0
     const deps = makeDeps({
@@ -117,7 +117,7 @@ describe('patchAndCacheProfile — a sign-out landing mid-up-sync (AC-B2.2)', ()
   })
 })
 
-describe('patchAndCacheProfile — the guard keys on a sign-out HAVING HAPPENED (AC-B2.3)', () => {
+describe('patchAndCacheProfile — the guard keys on a sign-out HAVING HAPPENED (DD-29)', () => {
   it('Anya signs out and Boris signs in before the answer lands: the merge is still dropped', async () => {
     // Boris is signed in by the time the write would happen, so a "is anyone
     // signed in right now?" re-check would wave this through and stamp Anya's

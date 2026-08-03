@@ -115,7 +115,7 @@ describe('ui-state item definition (DD-30)', () => {
   })
 })
 
-describe('v5 → v6 migration: either open means open (AC-S1.4, DD-30)', () => {
+describe('v5 → v6 migration: either open means open (DD-30)', () => {
   // The whole truth table. Three of the four rows are the ones a rejected merge rule
   // would get wrong: "both → open" fails rows 2 and 3, "take the watch page's value"
   // fails row 3.
@@ -133,7 +133,7 @@ describe('v5 → v6 migration: either open means open (AC-S1.4, DD-30)', () => {
         v5Record({ cards_panel_open: c.cards_panel_open, dashboard_open: c.dashboard_open }),
       )
       expect(migrated.deck_open).toBe(c.deck_open)
-      // A real boolean, never an undefined riding into the record (AC-S1.4).
+      // A real boolean, never an undefined riding into the record (DD-30).
       expect(typeof migrated.deck_open).toBe('boolean')
     })
   }
@@ -151,7 +151,7 @@ describe('v5 → v6 migration: either open means open (AC-S1.4, DD-30)', () => {
     ])
   })
 
-  it('leaves the four unrelated fields with the values the user had set (AC-S1.5)', () => {
+  it('leaves the four unrelated fields with the values the user had set (DD-30)', () => {
     const migrated = runMigrationChain(5, v5Record({ cards_panel_open: true }))
     expect(migrated).toMatchObject({
       sidebar_open: true,
@@ -180,7 +180,7 @@ describe('v5 → v6 migration: either open means open (AC-S1.4, DD-30)', () => {
   })
 })
 
-describe('v5 → v6 migration: the ugly records (AC-S1.4)', () => {
+describe('v5 → v6 migration: the ugly records (DD-30)', () => {
   // These matter more than the happy path, because WXT SWALLOWS a throwing migration —
   // it catches, logs to a console nobody has open, and leaves the record at its old
   // shape with the version metadata unbumped. Nothing appears on screen to say the
@@ -228,7 +228,7 @@ describe('v5 → v6 migration: the ugly records (AC-S1.4)', () => {
   })
 })
 
-describe('getState / patchState (AC-S1.3, AC-S1.5)', () => {
+describe('getState / patchState (DD-30)', () => {
   it('an empty store reads back the defaults, deck closed', async () => {
     expect(await getState()).toEqual(UI_STATE_DEFAULT)
   })
@@ -241,7 +241,7 @@ describe('getState / patchState (AC-S1.3, AC-S1.5)', () => {
     expect((await getState()).deck_open).toBe(false)
   })
 
-  it('each of the four unrelated fields still round-trips on its own (AC-S1.5)', async () => {
+  it('each of the four unrelated fields still round-trips on its own (DD-30)', async () => {
     await patchState({ sidebar_open: true })
     await patchState({ current_video_only: true })
     await patchState({ first_capture_hint_done: true })

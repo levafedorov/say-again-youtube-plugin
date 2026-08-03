@@ -11,7 +11,7 @@ import {
   storageGetAll,
 } from './helpers'
 
-// DD-30 / batch item S1 — the cards deck's open state is ONE state, shared by the
+// DD-30 — the cards deck's open state is ONE state, shared by the
 // watch page and the dashboard. Opened on either surface means opened on the other.
 //
 // This has to be e2e and it has to open TWO pages: the two surfaces are two separately
@@ -45,7 +45,7 @@ async function deckStateSettled(context: BrowserContext, open: boolean) {
     .toBe(open)
 }
 
-test.describe('one shared deck state — opening crosses surfaces (AC-S1.1)', () => {
+test.describe('one shared deck state — opening crosses surfaces (DD-30)', () => {
   test('open the deck on the home feed, then click into a video → it is already open there', async ({
     openHome,
     openWatch,
@@ -86,10 +86,10 @@ test.describe('one shared deck state — opening crosses surfaces (AC-S1.1)', ()
   })
 })
 
-test.describe('one shared deck state — closing crosses surfaces too (AC-S1.2)', () => {
+test.describe('one shared deck state — closing crosses surfaces too (DD-30)', () => {
   // The mirror half, and the half that catches the implementation which can only ever
   // travel one way: a deck that opens across surfaces but never closes across them
-  // would satisfy AC-S1.1 completely and still be broken.
+  // would satisfy DD-30 completely and still be broken.
 
   test('close it on a video, then open the home feed → it is closed there', async ({
     openHome,
@@ -160,7 +160,7 @@ test.describe('one shared deck state — closing crosses surfaces too (AC-S1.2)'
   })
 })
 
-test.describe('the shared state survives a reload and an in-page navigation (AC-S1.3)', () => {
+test.describe('the shared state survives a reload and an in-page navigation (DD-30)', () => {
   test('open on the home feed survives a reload of the home feed', async ({ openHome, context }) => {
     await seedCards(context, makeCards(3))
     await seedUiState(context)
@@ -243,7 +243,7 @@ test.describe('the shared state survives a reload and an in-page navigation (AC-
   })
 })
 
-test.describe('upgrading an existing install (AC-S1.4)', () => {
+test.describe('upgrading an existing install (DD-30)', () => {
   // These run the REAL migration chain: the seed leaves the version metadata at v5, so
   // WXT migrates on the extension's first read exactly as it would on a user's machine.
   // Nothing here calls the migration directly — the unit tests in
@@ -303,7 +303,7 @@ test.describe('upgrading an existing install (AC-S1.4)', () => {
     await expect(cardsButton(page)).toBeVisible()
     await expect(deckContent(page)).toHaveCount(0)
 
-    // AC-S1.5 through the upgrade: the four unrelated fields come out the other side
+    // DD-30 through the upgrade: the four unrelated fields come out the other side
     // with the values the user had set, not with defaults.
     await expect.poll(() => readUiStateVersion(context)).toBe(6)
     expect(await readUiState(context)).toMatchObject({
@@ -319,7 +319,7 @@ test.describe('upgrading an existing install (AC-S1.4)', () => {
     openWatch,
     context,
   }) => {
-    // The behavioural half of AC-S1.5: the filter did not merely survive as a stored
+    // The behavioural half of DD-30: the filter did not merely survive as a stored
     // value, it still does its job on the surface that has one.
     await seedCards(context, [
       ...makeCards(1),
@@ -340,7 +340,7 @@ test.describe('upgrading an existing install (AC-S1.4)', () => {
   })
 })
 
-test.describe('the two surfaces keep their own entry points and their own filter (AC-S1.6)', () => {
+test.describe('the two surfaces keep their own entry points and their own filter (DD-30)', () => {
   test('with the deck open on both, each surface still shows only its own opener', async ({
     openHome,
     openWatch,

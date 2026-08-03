@@ -1,20 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import { surfaceFor, type Surface } from './surface-router'
 
-// Item L1 of batch `shared-deck-state` (DW-76). The question this file answers is the only
+// DW-76, the routing rule as a class. The question this file answers is the only
 // one the router is asked at runtime: given the address of the document the content script
 // woke up in, which of our surfaces — if any — is allowed to paint there.
 //
-// It is written from AC-L1.1/AC-L1.2, DD-19 (which pages get which surface) and AC-81
+// It is written from DD-19 (which pages get which surface) and AC-81
 // (where the dashboard tab may appear), not from the router's code. Each row is a real
 // address a user's browser can be sitting on, and the expectation is what they should see.
 //
-// AC-L1.3 — "the file's comment agrees with the code" — is deliberately NOT tested here:
-// a comment is not observable behaviour and no assertion can reach it. It is left to review.
+// One clause of the original criteria — "the file's comment agrees with the code" — was
+// deliberately NOT tested here: a comment is not observable behaviour and no assertion can
+// reach it. It is left to review.
 
 type Case = [what: string, url: string]
 
-// ── AC-L1.1 ────────────────────────────────────────────────────────────────────
+// ── The popped-out live chat (DD-19) ──────────────────────────────────────────
 // The popped-out live chat. The user clicks "Popout chat" on a live stream and gets a
 // separate browser window whose entire purpose is a narrow column of chat messages. Nothing
 // of ours belongs there: no right-edge tab, no deck, nothing.
@@ -34,7 +35,7 @@ const LIVE_CHAT_REPLAY: Case[] = [
   ['the archived chat with a trailing slash', 'https://www.youtube.com/live_chat_replay/'],
 ]
 
-// ── AC-L1.2, the negative control ──────────────────────────────────────────────
+// ── The negative control (DD-19) ──────────────────────────────────────────────
 // Silencing the chat window is worth nothing if it also silences the pages the product
 // lives on. These are the pages that must still get their surface.
 const WATCH: Case[] = [
@@ -102,7 +103,7 @@ function expectSurface(url: string, expected: Surface) {
   expect(surfaceFor(url)).toBe(expected)
 }
 
-describe('surfaceFor — the popped-out live chat gets nothing (AC-L1.1)', () => {
+describe('surfaceFor — the popped-out live chat gets nothing (DD-19)', () => {
   it.each(LIVE_CHAT)('paints nothing over %s', (_what, url) => {
     expectSurface(url, null)
   })
@@ -112,7 +113,7 @@ describe('surfaceFor — the popped-out live chat gets nothing (AC-L1.1)', () =>
   })
 })
 
-describe('surfaceFor — the pages that must still get their surface (AC-L1.2)', () => {
+describe('surfaceFor — the pages that must still get their surface (DD-19)', () => {
   it.each(WATCH)('mounts the watch app on %s', (_what, url) => {
     expectSurface(url, 'watch')
   })

@@ -6,7 +6,7 @@ import { join, relative, sep } from 'node:path'
 //
 // `single-writer.test.ts` proves that `track()` does the right thing in each context. It
 // cannot prove that nobody goes AROUND `track()` — and that is the failure this criterion
-// was written against, because item A2 wires eleven call sites into content scripts and
+// was written against, because eleven call sites live in content scripts and
 // `analytics-queue-repository` exports a perfectly inviting `append`. One import in one
 // Vue container and the queue has two writers again, with no test red anywhere: the
 // symptom is a page's stale whole-array write resurrecting up to fifty already-sent

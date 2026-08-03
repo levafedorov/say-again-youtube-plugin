@@ -4,7 +4,7 @@ import type { FetchAndCacheProfileDeps } from './fetch-and-cache-profile'
 import type { GetProfileResponse } from '@say-again/shared'
 
 // ---------------------------------------------------------------------------
-// B2 / DW-49, the profile half — AC-B2.2.
+// B2 / DW-49, the profile half — DD-29.
 //
 // Same race as the card side, one storage item over: the worker asks the server
 // for the profile (tariff + settings), and while that request is in flight the
@@ -37,7 +37,7 @@ function makeDeps(overrides: Partial<FetchAndCacheProfileDeps> = {}): FetchAndCa
   }
 }
 
-describe('fetchAndCacheProfile — a sign-out landing mid-request (AC-B2.2)', () => {
+describe('fetchAndCacheProfile — a sign-out landing mid-request (DD-29)', () => {
   it('sign-out lands while the profile is downloading: nothing is cached', async () => {
     let epoch = 0
     const deps = makeDeps({
@@ -80,7 +80,7 @@ describe('fetchAndCacheProfile — a sign-out landing mid-request (AC-B2.2)', ()
   })
 })
 
-describe('fetchAndCacheProfile — the guard keys on a sign-out HAVING HAPPENED (AC-B2.3)', () => {
+describe('fetchAndCacheProfile — the guard keys on a sign-out HAVING HAPPENED (DD-29)', () => {
   it('signed out and immediately signed in as ANOTHER account: the departed profile is still dropped', async () => {
     // A session exists again by the time the write would happen, so a plain
     // "is anyone signed in right now?" re-check would wave this through and

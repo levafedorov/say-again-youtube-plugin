@@ -29,7 +29,7 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `seedUiState` | Seed `local:ui` (+ `ui$` **v6**) at the CURRENT shape — `deck_open` is the ONE shared open state for both surfaces (DD-30). Defaults put a RETURNING user on screen (hint retired, language prompt done) so no onboarding overlay sits on top of what the spec is looking at. The version MUST track `UI_STATE_SCHEMA_VERSION`, same trap as `seedCards`. |
-| `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (AC-S1.4). The only helper that seeds a stale version deliberately; do not fix it forward. |
+| `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (DD-30). The only helper that seeds a stale version deliberately; do not fix it forward. |
 | `readUiState` / `readUiStateVersion` | Read back the persisted `local:ui` record and its `ui$` version metadata — the latter is how a spec proves a migration ran to completion rather than being swallowed. |
 | `readCards` | Read the persisted cards array. |
 | `dragSelectCaption` | Select the whole caption line via a real mouse **drag** (a native triple-click flakily selects one word). No readiness wait — used by the no-language first-run tests, where the selection opens the language window, not the popup. Waits for the `say-again-ui` host to be **attached** (the app-mounted signal — the host has no reliable visible box now that the sidebar is gone). |
@@ -323,7 +323,7 @@ something else. Only the three DW-71 fixtures leave that question open.
 | subtitle-skeleton › a video that genuinely has no caption tracks never shimmers — it gets the notice | `youtube-watch-player-nosubs` declares a player response with no `captions` key — a POSITIVE zero → no placeholder at any point, and the honest notice at its usual settle delay. |
 | subtitle-skeleton › a page whose caption list we cannot read shimmers rather than accusing (unknown ≠ none) | `youtube-watch-player-unknown-captions` carries no `ytInitialPlayerResponse` at all, so the count stays UNKNOWN → it shimmers with no notice, and still reaches the notice on exhaustion rather than shimmering forever. |
 | subtitle-skeleton › an ad takes the shimmer off screen, exactly as it takes the strip off screen | Stamping `ad-showing` on the player root hides the placeholder; clearing it brings it back; a second ad hides it again. The placeholder obeys the strip's suppression floor because both derive from the same one. |
-| subtitle-skeleton › turning subtitles off with YouTube's own button takes the shimmer away too | Adding a `.ytp-subtitles-button` with `aria-pressed="false"` removes the placeholder — "turn subtitles off" must actually turn everything off. |
+| subtitle-skeleton › turning subtitles off with YouTube’s own button takes the shimmer away too | Adding a `.ytp-subtitles-button` with `aria-pressed="false"` removes the placeholder — "turn subtitles off" must actually turn everything off. |
 
 ### Story 6.2 — first-capture coach hint — `first-capture-hint.spec.ts`
 A one-time "Select a phrase to save it" pill in the player's caption layer, shown only before the first save and only with a live transcript to point at; retires permanently on first save or dismiss (persisted).
@@ -378,21 +378,21 @@ replayed and not the whole line. Story 8.1's plates and this file share the
 | deck-replay › cross video: the auto-replay covers the saved PHRASE and pauses, not the whole line | The auto-replay WAITS for the destination transcript, then plays from 0 and pauses past the phrase end (0.6s) — a whole-line replay would still be playing at 0.7s. |
 | deck-replay › a card with a pending translation falls back to the normal translate flow | With no stored translation the popup shows a LIVE pipeline result (`[ru] …`) and the API genuinely is called — the no-call rule applies only to stored translations. |
 
-#### B1 — the dashboard deck must land the same arrival (AC-B1.1…AC-B1.5)
+#### B1 — the dashboard deck must land the same arrival (AC-90, FR34, DD-17)
 Same file, second describe block. The deck on **no-video** pages (opened via `openHome`,
 the `youtube-home.html` snapshot) has to finish where the watch-page deck finishes: the
 card's video, the card reopened prefilled, the phrase played once and paused. That path is
 always a real page load (AC-90 / FR34 — only a genuine load makes YouTube honour `?t=`), so
 it must travel through the same one-shot `local:pendingCardReplay` handoff. These are the
-home-feed twins of the two cross-video cases above; AC-B1.5 ("the watch-page deck is
-unchanged") is carried by those cases continuing to pass, not by a near-duplicate of them.
+home-feed twins of the two cross-video cases above; "the watch-page deck is unchanged" is
+carried by those cases continuing to pass, not by a near-duplicate of them.
 | Test | Verifies |
 |---|---|
-| deck-replay › from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-B1.1, AC-B1.3) | From `youtube.com/`, opening the deck and clicking an other-video card loads `?v=OTHER_VID&t=30`, and the replica opens by itself with phrase + stored translation + the green "Saved" state; `counts.translate` is still 0. |
-| deck-replay › from the home feed: the card that reopened does not come back on the next plain reload (AC-B1.4) | After the dashboard arrival, `pendingCardReplay` is consumed (null in storage) and a plain reload of that same video does NOT reopen the popup — asserted only after `load` **plus** the full watchdog window has elapsed, because a bare count-of-zero straight after mount is satisfied by "not built yet" and would pass with one-shot-ness completely broken. |
-| deck-replay › from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-B1.2) | The arrival WAITS for the destination transcript, then plays from 0 and is paused at 0.7s — past the phrase end (0.6s), well before the line end (2.0s), which a whole-line replay would still be playing through. The same phrase-not-line rule is then checked as the user sees it: the reopened card reads `alpha bravo` and does **not** contain `charlie`. |
+| deck-replay › from the home feed: pressing Play on a deck card loads that video with the card reopened, prefilled and saved, and no translate request (AC-90, AC-77) | From `youtube.com/`, opening the deck and clicking an other-video card loads `?v=OTHER_VID&t=30`, and the replica opens by itself with phrase + stored translation + the green "Saved" state; `counts.translate` is still 0. |
+| deck-replay › from the home feed: the card that reopened does not come back on the next plain reload (DD-17) | After the dashboard arrival, `pendingCardReplay` is consumed (null in storage) and a plain reload of that same video does NOT reopen the popup — asserted only after `load` **plus** the full watchdog window has elapsed, because a bare count-of-zero straight after mount is satisfied by "not built yet" and would pass with one-shot-ness completely broken. |
+| deck-replay › from the home feed: the arrival plays the saved PHRASE once and pauses at its end, not on into the next line (AC-77) | The arrival WAITS for the destination transcript, then plays from 0 and is paused at 0.7s — past the phrase end (0.6s), well before the line end (2.0s), which a whole-line replay would still be playing through. The same phrase-not-line rule is then checked as the user sees it: the reopened card reads `alpha bravo` and does **not** contain `charlie`. |
 
-**Not automatable here (DEV_RULES §10).** The second clause of AC-B1.4 — *a dashboard Play
+**Not automatable here (DEV_RULES §10).** The second clause of DD-17's handoff — *a dashboard Play
 whose handoff WRITE FAILS still navigates, only without the auto-opened card* — is not
 expressible in this harness: nothing here can make `chrome.storage.local.set` reject on
 demand (the storage seeding helpers write through the service worker, they cannot arm a
@@ -449,27 +449,27 @@ the home feed, clicks a video, and finds it already open" is only observable her
 shape, left at v5 **on purpose** so the real WXT migration chain runs on first read).
 | Test | Verifies |
 |---|---|
-| AC-S1.1 › open the deck on the home feed, then click into a video → it is already open there | Dashboard → watch crossing: one click on the right-edge tab, then a fresh watch page shows the deck open with no second click. |
-| AC-S1.1 › open the deck on a video, then go to the home feed → it is already open there | The mirror direction: watch → dashboard. Both are asserted because an implementation that only propagates one way passes either one alone. |
-| AC-S1.2 › close it on a video, then open the home feed → it is closed there | Closing crosses too. Without this, a deck that opens everywhere and never closes anywhere would pass AC-S1.1 in full. |
-| AC-S1.2 › close it on the home feed, then open a video → it is closed there | The mirror direction for closing. |
-| AC-S1.2 › the control-bar button still toggles shut on its own surface, and that shuts it everywhere | The entry point used as a toggle (not the panel's X) — the other way a user closes it on a watch page. |
-| AC-S1.3 › open on the home feed survives a reload of the home feed | Persistence of the shared state on the dashboard surface. |
-| AC-S1.3 › CLOSED also survives a reload — nothing opens by itself | The negative half: persistence that only ever restores "open" is indistinguishable from a deck that is always open. |
-| AC-S1.3 › an in-page jump to another video re-mounts the app with the deck still open | A different `?v=` does the load-bearing full rebuild (DD-19); the spec waits for a genuinely NEW `say-again-ui` host before asserting, so it cannot pass by reading the old one. |
-| AC-S1.3 › an in-page jump from a video to the home feed keeps the deck open across the surface swap | The crossing with no page load at all: the watch app is torn down, the dashboard app takes its place, and the deck stays open (watch opener gone, dashboard tab present). |
-| AC-S1.4 › a deck left open on watch pages before the update is open on the dashboard after it | The real migration chain, end to end: a v5 record with `cards_panel_open: true` → the surface that never had it open shows it open, `ui$` reaches v6, and both old keys are gone from disk. |
-| AC-S1.4 › a deck left open on the dashboard before the update is open on a watch page after it | The other side of "either open means open" (the case "take the watch page's value" would get wrong). |
-| AC-S1.4 › a user who had it closed on both surfaces still has it closed, and keeps every other setting | Both false → closed, and `sidebar_open` / `current_video_only` / `first_capture_hint_done` / `first_run_language_prompted` come through the upgrade with the values the user had set (AC-S1.5). |
-| AC-S1.4 › the migrated "current video only" filter is still applied to the deck it opens | The behavioural half of AC-S1.5: the filter did not merely survive as a stored value, it still filters. |
-| AC-S1.6 › with the deck open on both, each surface still shows only its own opener | Sharing the state did not merge the entry points: the control-bar Cards button exists only on watch, the right-edge tab only on no-video pages. |
-| AC-S1.6 › the "This video only" filter is on the watch deck and absent from the dashboard deck | What stays per-surface is *what the deck shows*, not *whether it is showing*. |
-| AC-S1.6 › the dashboard tab is still shown at 0 cards even though the shared state says open | AC-81 under the new regime: discoverability at zero does not depend on the deck state, and an open-but-empty deck does not swallow the tab. |
-| AC-S1.6 › the filter is per-surface state, not deck state — turning it on does not touch deck_open | The field-scoped write (DD-30): flipping the filter writes `current_video_only` alone and leaves `deck_open` where it was. |
+| shared-deck-state › open the deck on the home feed, then click into a video → it is already open there | Dashboard → watch crossing: one click on the right-edge tab, then a fresh watch page shows the deck open with no second click. |
+| shared-deck-state › open the deck on a video, then go to the home feed → it is already open there | The mirror direction: watch → dashboard. Both are asserted because an implementation that only propagates one way passes either one alone. |
+| shared-deck-state › close it on a video, then open the home feed → it is closed there | Closing crosses too. Without this, a deck that opens everywhere and never closes anywhere would pass DD-30 in full. |
+| shared-deck-state › close it on the home feed, then open a video → it is closed there | The mirror direction for closing. |
+| shared-deck-state › the control-bar button still toggles shut on its own surface, and that shuts it everywhere | The entry point used as a toggle (not the panel's X) — the other way a user closes it on a watch page. |
+| shared-deck-state › open on the home feed survives a reload of the home feed | Persistence of the shared state on the dashboard surface. |
+| shared-deck-state › CLOSED also survives a reload — nothing opens by itself | The negative half: persistence that only ever restores "open" is indistinguishable from a deck that is always open. |
+| shared-deck-state › an in-page jump to another video re-mounts the app with the deck still open | A different `?v=` does the load-bearing full rebuild (DD-19); the spec waits for a genuinely NEW `say-again-ui` host before asserting, so it cannot pass by reading the old one. |
+| shared-deck-state › an in-page jump from a video to the home feed keeps the deck open across the surface swap | The crossing with no page load at all: the watch app is torn down, the dashboard app takes its place, and the deck stays open (watch opener gone, dashboard tab present). |
+| shared-deck-state › a deck left open on watch pages before the update is open on the dashboard after it | The real migration chain, end to end: a v5 record with `cards_panel_open: true` → the surface that never had it open shows it open, `ui$` reaches v6, and both old keys are gone from disk. |
+| shared-deck-state › a deck left open on the dashboard before the update is open on a watch page after it | The other side of "either open means open" (the case "take the watch page's value" would get wrong). |
+| shared-deck-state › a user who had it closed on both surfaces still has it closed, and keeps every other setting | Both false → closed, and `sidebar_open` / `current_video_only` / `first_capture_hint_done` / `first_run_language_prompted` come through the upgrade with the values the user had set (DD-30). |
+| shared-deck-state › the migrated "current video only" filter is still applied to the deck it opens | The behavioural half of DD-30's migration: the filter did not merely survive as a stored value, it still filters. |
+| shared-deck-state › with the deck open on both, each surface still shows only its own opener | Sharing the state did not merge the entry points: the control-bar Cards button exists only on watch, the right-edge tab only on no-video pages. |
+| shared-deck-state › the "This video only" filter is on the watch deck and absent from the dashboard deck | What stays per-surface is *what the deck shows*, not *whether it is showing*. |
+| shared-deck-state › the dashboard tab is still shown at 0 cards even though the shared state says open | AC-81 under the new regime: discoverability at zero does not depend on the deck state, and an open-but-empty deck does not swallow the tab. |
+| shared-deck-state › the filter is per-surface state, not deck state — turning it on does not touch deck_open | The field-scoped write (DD-30): flipping the filter writes `current_video_only` alone and leaves `deck_open` where it was. |
 
 **Also covered elsewhere, on purpose:**
 - `first-capture-hint.spec.ts` seeds `ui$: { v: 4 }` and lets the whole chain run. That makes
-  every e2e pass a live **v4 → v5 → v6** migration — the cheapest real evidence AC-S1.4 holds.
+  every e2e pass a live **v4 → v5 → v6** migration — the cheapest real evidence DD-30's migration holds.
   Do **not** "fix" that seed forward.
 - The merge rule itself (all four combinations of the two old switches, the dropped keys, the
   surviving fields, and the ugly inputs — a missing key, a non-boolean) is unit-tested in
@@ -601,9 +601,12 @@ The criteria are **AC-97** (on by default), **AC-98** (one click clears and rest
 tab, with no reload, no playback jump, no stylesheet left in the page, the CURRENT url's surface
 on the way back, and the click working from any tab), **AC-99** (the indicator, whose copy is
 UX-DR-23) and **AC-100** (nothing is destroyed), all in `docs/mvp/srs.md` §4.18. The test names
-carried this batch's journal-local `AC T1.x` working ids until 2026-08-03; they were repointed
-when the journal-id guard went into `scripts/batches.mjs`, which now refuses to close a batch
-while any such id survives outside the journal.
+carried that batch's journal-local working ids until 2026-08-03; they were repointed when the
+journal-id guard went into `scripts/batches.mjs`, whose `finish` step now refuses to drop the
+journal while any such id survives outside it — the moment those ids would become pointers to
+nothing. (The ids themselves are not spelled out here on purpose: the guard scans this file,
+and a worked example inside the text it scans is a self-reference that refuses every close-out.
+That trap has now fired three times — on the guard's source, its test, and its documentation.)
 
 One stored boolean, `local:extensionEnabled` (raw key `extensionEnabled`, a bare boolean with
 no `$` metadata, default `true` when absent), is the whole feature. Everything else — the
@@ -625,7 +628,7 @@ button, caption line for the strip); the no-video surface is the home feed via `
 |---|---|
 | toolbar-toggle › installing it and never touching the toolbar: YouTube looks exactly as it does today (AC-97) | **Nothing seeds the flag.** A watch page comes up with the shadow host, the control-bar Cards button, the strip and the page stylesheet; the home feed comes up with the right-edge tab — and `extensionEnabled` is still **absent from storage**, so it really was the default that decided it. The one test in the file that can fail if the install default flips; a spec that always seeds `true` proves only that the seeder works. |
 | toolbar-toggle › switching it off empties every open YouTube tab at once — a video and the home feed — with no reload (AC-98) | **Two tabs open at once.** With the strip live and the Cards button present on the watch page and the deck tab on the home feed, one flip removes the shadow host, the strip, the Cards button and the deck tab from **both**, each first assertion budgeted at **1 s** from the write. Both pages keep the `__saSameDocument` marker (no reload) and the video's `currentTime` is still where it was. The home feed is opened **last**, so in Chromium it is the foreground tab and the watch page is the background one; what the pair proves is that one of the two is in the background at the moment of the flip and **both** are asserted afterwards — so an implementation that only cleans the active tab fails here. |
-| toolbar-toggle › switched off, the page is YouTube's own again: our stylesheet is gone and YouTube's captions are back (AC-98) | The page-level styles are asserted **present first** (`say-again-subtitle-styles`, and `sayagain-hide-native-captions` dimming the native line to `opacity: 0`), then both are `document.getElementById` → `null` after the flip, the native caption window computes back to `opacity: 1`, and YouTube's own line ("Hello there general Kenobi") is visible. This is the criterion with teeth: a surviving native-caption hide leaves the user with **no subtitles at all** while SayAgain is off. A sweep for anything of ours left in the page's own DOM (`say-again-ui`, `[id^=say-again]`, `[id^=sayagain]`, `[data-sayagain-strip]`, `[data-sayagain-ctrl-host]`) must come back empty. |
+| toolbar-toggle › switched off, the page is YouTube’s own again: our stylesheet is gone and YouTube’s captions are back (AC-98) | The page-level styles are asserted **present first** (`say-again-subtitle-styles`, and `sayagain-hide-native-captions` dimming the native line to `opacity: 0`), then both are `document.getElementById` → `null` after the flip, the native caption window computes back to `opacity: 1`, and YouTube's own line ("Hello there general Kenobi") is visible. This is the criterion with teeth: a surviving native-caption hide leaves the user with **no subtitles at all** while SayAgain is off. A sweep for anything of ours left in the page's own DOM (`say-again-ui`, `[id^=say-again]`, `[id^=sayagain]`, `[data-sayagain-strip]`, `[data-sayagain-ctrl-host]`) must come back empty. |
 | toolbar-toggle › a YouTube page opened while it is off shows nothing at all — and never flashes it first (AC-98) | Flag seeded `false`, then the page is opened **by hand** (not via `openWatch`) so an `addInitScript` recorder is installed before the document exists. It records **insertions** from the MutationObserver's own records — not the DOM at callback time, which would already be clean again after an add-and-remove inside one task — so a mount that appeared and retracted is caught, which a check made only after a long wait cannot distinguish from "never appeared". Asserted after **6 s**, past the DD-20 hard-timeout backstop. The recorder then **proves itself in the same page**: switching on must fill it, or the emptiness meant "the detector is blind" rather than "nothing appeared". |
 | toolbar-toggle › turned back on after browsing while off, it lands on the page the user is on NOW (AC-98) | Off on `?v=VIDEO_A`, then two in-page navigations while off (another video, then the home feed), then on → the **home feed's** right-edge tab appears and the watch page's Cards button does **not**, in the same document. The trap is remembered state: an implementation that restores the surface the tab had when it was switched off passes every other test in this file. |
 | toolbar-toggle › switching it off destroys nothing: the cards and the open deck come back untouched (AC-100) | Three seeded cards (`makeCards(3)`) and `deck_open: true` before the flip; while off, `local:cards` still holds all three ids and `local:ui` still says the deck is open; after flipping back on the deck is open again **with no click**, and two of the three cards ("seeded phrase 1" and "seeded phrase 3") are asserted on screen. Off decides what is *shown*, never what is *kept*. |
@@ -681,7 +684,7 @@ events a capture raises** — that is the events track's question, and a transpo
 asserted the whole array would go red the next time a call site is added, which teaches
 people to edit assertions rather than read them. So:
 
-- **The loop test seeds nothing.** Item A1 wires one call site for itself — `trackError` —
+- **The loop test seeds nothing.** The transport wires one call site for itself — `trackError` —
   so the first test makes our own backend answer a translation with a body that breaks the
   contract, and follows the resulting `error_occurred` from the queue on disk to the
   ingest route. It is a real condition, a real event and a real delivery, end to end.
@@ -730,7 +733,7 @@ input` and it cost a whole e2e run to trace back to the harness (2026-08-02, fou
 implementation stage). The loader now refuses to serve a cut asset and names the cause —
 the HTML must end in `</html>`, the CSS in `}`, and the script must actually **parse**
 (`new Function(script)`), which is the only check that catches the script case. A failure
-answers `500` with that message and logs it on the fake backend's piped stdout, and each
+answers `500` with that message and logs it on the fake backend's stderr, and each
 spec asserts the `200` before it reads the DOM, so the failure points at this file
 instead of at "heading not found". The source carries the matching note beside the
 template.
@@ -756,10 +759,10 @@ the one place that claim is observable at all.
 | analytics › no new browser permission: the built manifest asks for exactly what it asked for before | AC-104, and the acceptance test DD-32 names for its own central decision. Reads `.output/chrome-mv3-e2e/manifest.json`: `permissions` is exactly `alarms`/`identity`/`storage` and `host_permissions` exactly `*://*.youtube.com/*` + the backend origin — the values in `wxt.config.ts` as of the last commit that touched it (`a3fcb1f`, the DD-31 batch), i.e. before this batch existed. Plus a sweep for `posthog` anywhere in the manifest. A new host entry on a published item **disables the extension for every existing install until each user re-accepts it**, which is why this cheap read is worth a test of its own. |
 | goodbye › it asks one question, offers a fixed set of answers, and gives nobody anywhere to type | AC-108 on the real page's bytes, in a real browser, at `/goodbye.html#id=<the minted install id>`: the heading, the one question, exactly five answer **buttons** with their exact labels — and **zero** `input`, `textarea`, `select` or `contenteditable` anywhere. That absence is the enforcement, not the courtesy: a page with nothing to type into is a route that cannot receive prose and therefore cannot receive a leak. The visible text also contains no "email", no "@", and not the id itself. |
 | goodbye › one tap records the reason against the anonymous id and thanks the person | One click → the thank-you is shown and the question is hidden **immediately and unconditionally** (this is the last screen we ever show somebody, so it is never a spinner and never an error), and `POST /a/uninstall` receives a body whose keys are exactly `install_id` + `reason`, with the id — which got here in the answer's BODY, having never been in a request line — and one enum value. Nothing else has a way into that body. |
-| goodbye › opening the page tells us nothing: the id is in the fragment, so only an answer sends it | The property the fragment buys, as a person meets it. Somebody removes SayAgain, reads the question and closes the tab: the address bar really does carry `#id=<uuid>` (the page can read it), and the server's recorded request line is **`/goodbye.html`** — not "no `id=`" but no query string at all, so a future parameter cannot creep back in beside it unnoticed — and nothing is ever recorded against them. Then the other half of AC-108's new wording: a person who arrives with **no fragment at all** (a bookmark, a shared link, a browser that dropped it) still gets the question and the same five answers rather than an error, is still thanked for tapping one, and **nothing is recorded** — an answer we cannot attach to an install is not an answer. |
-| goodbye › it lets nobody frame it — its own policy, not the review relay's YouTube one | AC-108: the served `Content-Security-Policy` contains `frame-ancestors 'none'`, contains neither `youtube.com` nor `frame-src`, and does carry the `form-action 'self'` / `connect-src 'self'` a page that takes an answer needs and the relay has no use for. Plus `Referrer-Policy: no-referrer`, because the id is in our own URL and must not be handed onward. |
+| goodbye › opening the page tells us nothing: the id is in the fragment, so only an answer sends it | The property the fragment buys, as a person meets it. Somebody removes SayAgain, reads the question and closes the tab: the address bar really does carry `#id=<uuid>` (the page can read it), and the server's recorded request line is **`/goodbye.html`** — not "no `id=`" but no query string at all, so a future parameter cannot creep back in beside it unnoticed — and nothing is ever recorded against them. Then the case that follows from the fragment rather than from any clause of AC-108, which says nothing about it: a person who arrives with **no fragment at all** (a bookmark, a shared link, a browser that dropped it) still gets the question and the same five answers rather than an error, is still thanked for tapping one, and **nothing is recorded** — an answer we cannot attach to an install is not an answer. |
+| goodbye › it lets nobody frame it — its own policy, not the review relay’s YouTube one | AC-108: the served `Content-Security-Policy` contains `frame-ancestors 'none'`, contains neither `youtube.com` nor `frame-src`, and does carry the `form-action 'self'` / `connect-src 'self'` a page that takes an answer needs and the relay has no use for. Plus `Referrer-Policy: no-referrer`, because the id is in our own URL and must not be handed onward. |
 
-**Also covered elsewhere, on purpose.** Three things this file deliberately does not duplicate:
+**Also covered elsewhere, on purpose.** Four things this file deliberately does not duplicate:
 - **The allowlist as a rule** — that a caller passing a phrase, an `Error` or an unlisted key
   produces an event *without* it (AC-102's "even for a caller that tries") is a property of the
   pure `scrubProps` function and belongs to its unit test. It is not observable here for a
@@ -776,14 +779,26 @@ the one place that claim is observable at all.
   referrer policy and `no-store` is `packages/backend/src/http/routes/goodbye.test.ts`. What is
   proved here is the page's real bytes behaving in a real browser: the click, the post, the
   thank-you.
+- **AC-110, the queue's single writer** — that raising an event outside the worker produces one
+  message and **no storage write**, and that the worker is what appends, is
+  `src/lib/analytics/single-writer.test.ts`. Nothing here can see it, and not for a harness
+  reason: the transport track wired no content-script call site, so in this suite every event is already the
+  worker's own, and a spec would be watching the one context that is *allowed* to write.
+  `src/lib/analytics/one-writer-boundary.test.ts` covers the other half — that no future call site
+  imports the queue, the session record or the install identity from outside the worker — by
+  reading the source, which is the only way to assert a boundary rather than a behaviour.
 
 **Not automatable here (DEV_RULES §10).** Five gaps, each with where it is covered instead:
 - **The uninstall itself → `DW-90`.** Playwright cannot uninstall an extension and cannot click
   browser chrome, and `chrome.runtime` exposes **no getter** for the uninstall URL —
   `setUninstallURL` is write-only, so the registration cannot be read back from the service
-  worker either. That the worker *calls* it with a URL carrying the install id and nothing else is
-  a **unit test** over the worker's start-up; that the page at that address behaves is the three
-  specs above, which build the URL themselves from the stored `local:installId`. The link between
+  worker either. That the worker *registers* the right URL — `#id=<install id>` in the fragment,
+  escaped, with nothing beside it — is `src/lib/analytics/uninstall-url.test.ts`, over the
+  extracted `registerUninstallUrl` the entrypoint calls; that the page at that address behaves is
+  the three specs above, which build the URL themselves from the stored `local:installId`. The
+  fragment is why that unit test earns its keep: `#id=` → `?id=` is a one-character edit that
+  passes every other test in the repo and makes a **published** privacy-policy sentence untrue,
+  and no browser can be asked what we registered. The link between
   them — Chrome firing its uninstall path and opening what we registered — is covered by
   **nothing automated**, and is a manual gate in the same family as `DW-84`: remove the extension
   from `chrome://extensions`, watch the tab open, check the id in the address bar against storage.
@@ -798,14 +813,27 @@ the one place that claim is observable at all.
   suites. The forwarder is `packages/backend/src/providers/posthog-provider.test.ts`.
 - **Exactly-once delivery — which is deliberately not promised.** SRS §4.19 and DD-32 both call
   the transport **lossy and at-least-once, de-duplicated at the vendor** on each event's `uuid`;
-  "at-most-once" was an earlier draft's name for it and both documents now say it was wrong. What
-  this harness observed on 2026-08-02 is the **same batch forwarded twice** when the recovery drain
-  and the queue's retry alarm overlap (two seeded events, four forwarded) — a duplicate *request*,
-  which the vendor then discards, because both forwards carry the same stored `uuid`. It is not
-  pinned here because the assertion would pass or fail on timing; it is pinned as a pure unit test
-  in `src/lib/analytics/drain-single-flight.test.ts`, where the overlap is the setup rather than a
-  race. The outage test therefore asserts the criterion nobody disputes — after an outage, no event
-  was lost.
+  "at-most-once" was an earlier draft's name for it and both documents now say it was wrong. Two
+  separate things live under that heading and only one of them is still true of the code:
+  - **Overlapping drains no longer duplicate anything, and that is fixed rather than tolerated.**
+    This harness did observe the same batch forwarded twice on 2026-08-02 — two seeded events,
+    four forwarded — when the recovery drain and the queue's retry alarm overlapped. That was a
+    defect and it was fixed in this batch (`6506029`): the flush is single-flight, so a second
+    trigger during a drain returns instead of cutting the same head of the queue again. It is
+    pinned in `src/lib/analytics/drain-single-flight.test.ts`, whose subject is that two
+    overlapping flushes produce **one** request — not here, because an e2e assertion on it would
+    pass or fail on alarm timing, and a red that comes and goes teaches people to re-run instead
+    of read.
+  - **At-least-once remains, for a reason nothing in this repo can remove.** A `204` lost on the
+    way back, or a browser killed between that answer and the client's own dequeue, leaves an
+    already-accepted batch on disk and it is sent again. That is the correct behaviour — dropping
+    on an ambiguous answer would lose events in exactly the same window — and what removes the
+    double count is the stable per-event `uuid`, applied by **PostHog**. It is pinned nowhere on
+    purpose: we have nothing to test somebody else's idempotency with, and depending on it is
+    recorded as `T-70` rather than assumed.
+
+  The outage test therefore asserts the criterion nobody disputes — after an outage, no event was
+  lost.
 
 ### Anonymous product analytics — the eleven events at their call sites — unit tests + `analytics.spec.ts` (DD-32, SRS §4.19)
 The other half of the section above, and the half `analytics.spec.ts` points at when it says
@@ -915,11 +943,12 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
 - **A real uninstall opening the goodbye page** (DD-32, `DW-90`) — Playwright cannot uninstall an
   extension, cannot click browser chrome, and `chrome.runtime` exposes **no getter** for the
   uninstall URL, so `setUninstallURL` cannot even be read back from the service worker.
-  `analytics.spec.ts` builds the URL itself from the stored `local:installId` and owns everything
-  downstream of it; the hop from "the user removes SayAgain" to "that page opens with that id" is a
-  manual gate, exactly like `DW-84`. The same section lists the four other analytics cases that
-  stay unit-tested or backend-tested (the allowlist as a rule, the queue cap, the vendor forward,
-  and exactly-once delivery).
+  The URL we register is `src/lib/analytics/uninstall-url.test.ts`; the page at that address is
+  `analytics.spec.ts`, which builds the URL itself from the stored `local:installId`. The hop
+  between them — "the user removes SayAgain" to "that page opens with that id" — is a manual gate,
+  exactly like `DW-84`. The same section lists the four other analytics cases that stay
+  unit-tested or backend-tested (AC-106's actual eviction, the queue cap, the vendor forward, and
+  exactly-once delivery).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

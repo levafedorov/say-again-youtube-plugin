@@ -26,8 +26,13 @@ import { findJournalLocalIds } from './journal-local-ids.mjs';
 
 const JOURNAL_REL = '_bmad-output/implementation-artifacts/batch-journal.md';
 
-/** `id('A1.2')` → the journal-local citation, assembled so this file never contains one. */
+/** `id('A1.2')` → the SPACE form, assembled so this file never contains one literally. */
 const id = (s) => `AC ${s}`;
+/** `hid('B3.1')` → the HYPHEN form older batches minted, and the one the first version
+ *  of this guard walked straight past — 105 of them, in 15 files. */
+const hid = (s) => `AC-${s}`;
+/** `itm('A2')` → a journal ITEM name, the form that carries no `AC` anywhere. */
+const itm = (s) => `item ${s}`;
 
 /** Build a throwaway tree from a {relativePath: contents} map and scan it. */
 function scan(files, opts = { exclude: [JOURNAL_REL] }) {
@@ -55,6 +60,33 @@ const cases = [
     () => scan({ 'src/a.test.ts': `describe('the badge says which state it is in (${id('T1.5')})', () => {})\n` }),
     (h) => h.length === 1 && h[0].id === id('T1.5'),
   ],
+  // ---- the four forms the first version could not see, each from a real site ----
+  [
+    'the HYPHEN form is caught — the miss that let 105 through',
+    () => scan({ 'src/limit.test.ts': `// written from ${hid('B3.1')}, without reading the code\n` }),
+    (h) => h.length === 1 && h[0].id === hid('B3.1'),
+  ],
+  [
+    'a citation SPLIT across a wrapped comment is one citation, reported where it starts',
+    () => scan({ 'src/strip.vue': `// a phrase somebody chose to save. AC\n// A2.3 makes it a named surface\n` }),
+    (h) => h.length === 1 && h[0].line === 1 && h[0].split === true,
+  ],
+  [
+    'a PLACEHOLDER letter after the dot is still a citation',
+    () => scan({ 'src/scrub.test.ts': `throw new Error('${id('A2.x')} says this is dropped')\n` }),
+    (h) => h.length === 1 && h[0].id === id('A2.x'),
+  ],
+  [
+    'a journal ITEM name is caught even with no `AC` in the sentence',
+    () => scan({ 'e2e/a.spec.ts': `// the one call site ${itm('A1')} wires for itself\n` }),
+    (h) => h.length === 1 && h[0].id === itm('A1'),
+  ],
+  [
+    'an item name capitalised at the start of a sentence is caught too',
+    () => scan({ 'e2e/b.spec.ts': `// about the pipe, not the count. ${itm('A2').replace('i', 'I')} wired them.\n` }),
+    (h) => h.length === 1,
+  ],
+  // ---- and the forms that must never be caught ----
   [
     'permanent register ids alone are not a finding (AC-104)',
     () => scan({ 'docs/srs.md': '| AC-104 | The built manifest asks for no new permission. |\n| AC-97 | on by default |\n' }),
@@ -68,6 +100,16 @@ const cases = [
   [
     'both legitimate forms together are still not a finding',
     () => scan({ 'mixed.md': 'AC-104 and AC 10.1 and AC-97, all fine.\n' }),
+    (h) => h.length === 0,
+  ],
+  [
+    'the hyphen form does NOT swallow the permanent register — the letter is what tells them apart',
+    () => scan({ 'srs.md': '| AC-104 | … |\n| AC-97 | … |\n| AC-110 | … |\n' }),
+    (h) => h.length === 0,
+  ],
+  [
+    'a wrapped comment that merely ENDS in the word AC is not a citation',
+    () => scan({ 'x.ts': '// nothing here but the letters AC\n// and an ordinary next line\n' }),
     (h) => h.length === 0,
   ],
   [

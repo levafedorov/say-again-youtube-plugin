@@ -2,14 +2,14 @@
 // B3 / DW-50 / DD-28 — the free-tier card limit is decided and written in ONE
 // database call, under a per-user lock.
 //
-// Written from the acceptance criteria (batch-journal B3, AC-B3.1…AC-B3.6) and from
-// DD-28, WITHOUT reading the implementation (DEV_RULES §13.6). Everything asserted
+// Written from DD-28 — the decision this enforces — WITHOUT reading the
+// implementation (DEV_RULES §13.6). Everything asserted
 // here is asserted against the published contract:
 //
 //   createWithinLimit(userId, card, cardLimit)      -> 'stored' | 'limit_reached'
 //   bulkCreateWithinLimit(userId, candidates, cardLimit) -> number stored
 //
-// THIS FILE IS HERMETIC. No network, no database, no clock. It covers the half of B3
+// THIS FILE IS HERMETIC. No network, no database, no clock. It covers the half of DD-28
 // that a mock CAN honestly prove:
 //   * the 403-vs-503 mapping, all the way to the HTTP status the extension sees;
 //   * that the limit the profile derived is the limit the store is handed, untouched;
@@ -17,8 +17,9 @@
 //     reaches the store in the order that policy chose.
 //
 // The half a mock CANNOT prove — that two simultaneous callers cannot both pass the
-// check (AC-B3.1/AC-B3.2), that a refusal writes NOTHING at all (not the card and not
-// the `videos` row), and that a re-save at exactly the cap is stored (AC-B3.3) — is a
+// check (DD-28's per-user transaction lock), that a refusal writes NOTHING at all (not
+// the card and not the `videos` row), and that a re-save at exactly the cap is stored
+// (DD-28's idempotent-re-save carve-out, AC13) — is a
 // property of the SQL function, not of this service. It is proved against the real dev
 // database by `scripts/verify-card-limit-atomicity.mts`. A mocked repository could only
 // ever prove that the service calls a member; it cannot prove simultaneity.
@@ -91,7 +92,8 @@ function makeProfilesService(cardLimit: number | null): ProfilesService {
 const silentLogger = { error: vi.fn(), info: vi.fn() }
 
 // ---------------------------------------------------------------------------
-// AC-B3.5 — error mapping, seen from where the caller actually sees it: the wire.
+// DD-28 ("a refusal is a return value, never an exception") — error mapping, seen from
+// where the caller actually sees it: the wire.
 //
 // The service-level tests assert the DomainError code; these assert the HTTP status
 // the extension's outbox reads, because the two outcomes are handled completely
@@ -143,7 +145,7 @@ function postCard(app: ReturnType<typeof buildAppOverRepo>, card: Card = CARD) {
   })
 }
 
-describe('AC-B3.5 — a save refused for the cap reaches the client as 403, never as 503', () => {
+describe('DD-28 — a save refused for the cap reaches the client as 403, never as 503', () => {
   it('the store answering limit_reached becomes HTTP 403 limit_reached', async () => {
     const repo = makeRepo({ createWithinLimit: vi.fn(async () => 'limit_reached' as const) })
     const res = await postCard(buildAppOverRepo(repo))
@@ -158,7 +160,7 @@ describe('AC-B3.5 — a save refused for the cap reaches the client as 403, neve
   })
 })
 
-describe('AC-B3.5 — a store outage reaches the client as 503, never as 403', () => {
+describe('DD-28 — a store outage reaches the client as 503, never as 403', () => {
   it('a plain thrown error becomes HTTP 503, so the outbox retries instead of dropping', async () => {
     const repo = makeRepo({
       createWithinLimit: vi.fn(async () => {
@@ -171,7 +173,7 @@ describe('AC-B3.5 — a store outage reaches the client as 503, never as 403', (
   })
 
   it('the enforcement function not existing yet (migration not applied) is 503, not 403', async () => {
-    // AC-B3.6's deploy-order clause: a backend deployed AHEAD of its migration calls a
+    // The deploy-order consequence: a backend deployed AHEAD of its migration calls a
     // function PostgREST cannot find (PGRST202). That must be transient — the saves queue
     // and flush once the migration lands. A 403 here would silently discard real cards.
     const repo = makeRepo({
@@ -227,13 +229,13 @@ describe('AC-B3.5 — a store outage reaches the client as 503, never as 403', (
 })
 
 // ---------------------------------------------------------------------------
-// AC-B3.4 — the limit is DERIVED in one place and travels to the store untouched.
+// DD-28, T-57 — the limit is DERIVED in one place and travels to the store untouched.
 // `FREE_CARD_LIMIT` keeps its home in @say-again/shared and the active → unlimited
 // rule keeps its home in ProfilesService.getProfile (T-57). The service must not
 // re-derive, re-read or re-shape the number on the way down.
 // ---------------------------------------------------------------------------
 
-describe('AC-B3.4 — the derived limit is handed to the store verbatim', () => {
+describe('DD-28, T-57 — the derived limit is handed to the store verbatim', () => {
   it('a free account hands the store the profile\'s own card_limit', async () => {
     const repo = makeRepo()
     const service = createCardsService({ repository: repo, profilesService: makeProfilesService(100) })
@@ -290,14 +292,14 @@ describe('AC-B3.4 — the derived limit is handed to the store verbatim', () => 
 })
 
 // ---------------------------------------------------------------------------
-// AC-B3.2, the POLICY half. The database enforces the COUNT and nothing else; WHICH
+// DD-28, the POLICY half. The database enforces the COUNT and nothing else; WHICH
 // cards survive an over-cap bulk upload stays in `selectBulkCardsWithinLimit`, in one
 // place, in TypeScript. Which means two things must hold at this seam: the store gets
 // exactly what that function chose, and it gets it in that function's ORDER — DD-28
 // says the array order is the ONLY thing telling the database which cards matter most.
 // ---------------------------------------------------------------------------
 
-describe('AC-B3.2 — the bulk overflow policy keeps its single definition site', () => {
+describe('DD-28 — the bulk overflow policy keeps its single definition site', () => {
   const existing = Array.from({ length: 98 }, (_, i) => makeCard(1000 + i))
   const incoming = [
     makeCard(1, '2026-02-01T00:00:01.000Z'),
@@ -338,7 +340,7 @@ describe('AC-B3.2 — the bulk overflow policy keeps its single definition site'
   })
 })
 
-describe('AC-B3.2 — a bulk upload that the database trims further is silent, not an error', () => {
+describe('DD-28 — a bulk upload that the database trims further is silent, not an error', () => {
   it('the store storing FEWER than offered still resolves — there is no partial-success channel', async () => {
     // DD-28, consequences: "A bulk upload can be applied in part, silently." Another
     // instance may take the last slot between the service's trim and the store's write.
@@ -372,7 +374,7 @@ describe('AC-B3.2 — a bulk upload that the database trims further is silent, n
 })
 
 // ---------------------------------------------------------------------------
-// AC-B3.6 / AC-B3.4 — what the migration file itself must be true of.
+// DD-28, T-57 — what the migration file itself must be true of.
 //
 // These read the migration as TEXT and assert properties of it. They are here because
 // the criteria state them as requirements on the artefact, not on behaviour: a fresh
@@ -420,7 +422,7 @@ function readLimitMigration(): { name: string; text: string } {
  *
  * Known simplification: a `--` inside a SQL string literal would also be stripped. That
  * direction is the risky one for a "no literal 100" check, so it is guarded from the
- * other side — the AC-B3.6 test below asserts both function definitions still survive
+ * other side — the DD-28 test below asserts both function definitions still survive
  * stripping, which a stripper that ate real SQL could not satisfy.
  */
 function sqlWithoutComments(text: string): string {
@@ -462,7 +464,7 @@ describe('the comment stripper itself — it decides what every check below call
   })
 })
 
-describe('AC-B3.6 — a fresh environment can be built from supabase/migrations/ alone', () => {
+describe('DD-28 — a fresh environment can be built from supabase/migrations/ alone', () => {
   it('the enforcement functions ship as a committed migration file', () => {
     const { text } = readLimitMigration()
     const sql = sqlWithoutComments(text)
@@ -478,7 +480,7 @@ describe('AC-B3.6 — a fresh environment can be built from supabase/migrations/
   })
 })
 
-describe('AC-B3.4 — the database is not a second definition site for the limit', () => {
+describe('DD-28 — the database is not a second definition site for the limit', () => {
   it('no literal 100 appears in the executable SQL', () => {
     const sql = sqlWithoutComments(readLimitMigration().text)
     const hits = sql.match(/\b100\b/g) ?? []
@@ -502,7 +504,7 @@ describe('AC-B3.4 — the database is not a second definition site for the limit
 describe('The enforcement functions are the boundary for a PAID limit — posture is contract', () => {
   // Who may call these, and with whose privileges, is not a deployment detail: a function
   // left SECURITY DEFINER with an unpinned search_path, or callable by `anon`, is a write
-  // path into anyone's cards. `supabase/migrations/` is the source of truth (AC-B3.6), so
+  // path into anyone's cards. `supabase/migrations/` is the source of truth (DD-28), so
   // this is asserted against the file, not against whatever a live project happens to be.
   it('the functions run as the caller, not as their owner (SECURITY INVOKER)', () => {
     const sql = sqlWithoutComments(readLimitMigration().text)

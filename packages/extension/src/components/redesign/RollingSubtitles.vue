@@ -103,8 +103,8 @@ import { useLoop } from '../../lib/player-ui/use-loop'
 import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 import { warmForTranslation } from '../../lib/warm-backend'
 // Analytics (DD-32). Everything this file raises is `strip_line` — a whole CAPTION LINE
-// replayed, which is a different act from replaying a phrase somebody chose to save. AC
-// A2.3 makes it a named surface for exactly that reason: folded in with the others it
+// replayed, which is a different act from replaying a phrase somebody chose to save.
+// SRS §4.19 makes it a named surface for exactly that reason: folded in with the others it
 // would silently inflate "people replay their saved phrases" with replays of text nobody
 // saved. A drag-capture on the strip is NOT raised here — it travels to App.vue's
 // `selectedPhrase` watcher, the one place all three capture paths meet and the one place

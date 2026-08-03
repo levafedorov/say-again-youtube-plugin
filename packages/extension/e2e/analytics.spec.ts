@@ -92,26 +92,40 @@ const seedPair = () => [
 const WIRE_FIELDS = ['at', 'name', 'props', 'uuid']
 
 /**
- * Drag-select the caption ONCE — deliberately not `selectCaption`.
+ * Drag-select the caption ONE selection's worth — deliberately not `selectCaption`.
  *
- * `selectCaption` polls and re-drags until the selection matches the whole line, which is
+ * `selectCaption` polls and re-drags until the selection matches the WHOLE line, which is
  * right for a spec that needs the whole line and wrong for one that COUNTS selections: a
- * re-drag is a real second gesture and would be a real second event, so a count taken
- * after it could never tell the harness's doing from the product's. One drag, one
- * gesture. If that single drag under-selects, the popup still opens on fewer words and
- * the count still means what it says.
+ * re-drag over a partial-but-real selection is a second genuine gesture and raises a
+ * second genuine event, so a count taken after it could never tell the harness's doing
+ * from the product's.
+ *
+ * The one retry that stays is the one that cannot corrupt the count: a drag that selected
+ * **nothing at all** never opened the popup and therefore never raised anything, so
+ * repeating it is free. Headless mouse drags do miss occasionally, and without this the
+ * miss spent the dialog wait's full default 30 s and then failed — a harness flake
+ * wearing a product failure's clothes, which is worse than either.
  */
 async function dragCaptionOnce(page: Page): Promise<void> {
   await page.locator('say-again-ui').waitFor({ state: 'attached' })
   const segment = page.locator('.ytp-caption-segment')
-  const box = await segment.boundingBox()
-  if (!box) throw new Error('the caption line has no box to drag across')
-  const midY = box.y + box.height / 2
-  await page.mouse.move(box.x + 1, midY)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width - 1, midY, { steps: 20 })
-  await page.mouse.up()
-  await page.getByRole('dialog', { name: 'Saved phrase' }).waitFor()
+  await expect
+    .poll(
+      async () => {
+        const box = await segment.boundingBox()
+        if (box) {
+          const midY = box.y + box.height / 2
+          await page.mouse.move(box.x + 1, midY)
+          await page.mouse.down()
+          await page.mouse.move(box.x + box.width - 1, midY, { steps: 20 })
+          await page.mouse.up()
+        }
+        return page.evaluate(() => window.getSelection()?.toString().trim() ?? '')
+      },
+      { timeout: 10_000, intervals: [150, 300, 500] },
+    )
+    .not.toBe('')
+  await page.getByRole('dialog', { name: 'Saved phrase' }).waitFor({ timeout: 10_000 })
 }
 
 async function savedCardCount(context: BrowserContext): Promise<number> {

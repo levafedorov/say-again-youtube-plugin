@@ -1,5 +1,11 @@
-// The drain: the ONE place the extension sends analytics, and the one place the
-// install id is read (DD-32).
+// The drain: the ONE place the extension SENDS analytics (DD-32).
+//
+// It is where the install id is ATTACHED — read once per request and never stored on a
+// queued event, which is what keeps a queue of events from being a queue of identities.
+// It is not the only place the id is read, and an earlier draft of this line said it was:
+// the worker's start-up reads it a second time to build the uninstall URL
+// (`uninstall-url.ts`), which DD-32 names. Both readers are the worker; no page context
+// reads it at all.
 //
 // It runs in the background worker only. A content script POSTing this itself would be
 // wrong twice over: a content script on youtube.com is bound by the PAGE's CORS rules

@@ -122,13 +122,18 @@ export function takeBatch(opts: { now: number; limit: number }): Promise<Analyti
  * alarm. Read backwards, an emptied queue would re-arm the alarm forever and a queue
  * with work left in it would never be retried at all.
  *
- * Removing by POSITION rather than by identity is deliberate and its one residual is
- * named: a queued event has no id — it is exactly the wire shape — so an overflow drop
- * landing from ANOTHER context between the batch snapshot and this call would shift the
- * window and cost a couple of analytics events. Giving every event an id to close that
- * would put a field on the wire that exists for nothing else, for a window that needs
- * a full queue and a concurrent drain in the same instant. This is the same residual
- * DD-30 already accepts for `local:ui`.
+ * Removing by POSITION rather than by identity is deliberate, and its residual is named —
+ * though not the residual first written here, which described a SECOND CONTEXT racing this
+ * one. There is no second context any more (AC-110). What is left is the worker racing
+ * itself: an `append` landing between the drain's `takeBatch` and this call normally
+ * changes nothing, because it goes on the end — but an append that overflows the 200-event
+ * cap drops from the FRONT, so the positions this call is about to remove have shifted,
+ * and a couple of events at the boundary are dropped unsent or sent a second time. It
+ * takes a full queue and an in-flight drain in the same instant.
+ *
+ * Giving every queued event an identity to close it would be a second identity beside the
+ * `uuid` each event already carries, used for nothing else — and the vendor already
+ * de-duplicates the "sent twice" half of the residual on exactly that field.
  */
 export function dropSent(count: number): Promise<number> {
   return enqueueWrite(async () => {

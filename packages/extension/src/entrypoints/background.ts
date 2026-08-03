@@ -35,6 +35,7 @@ import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
+import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
@@ -826,18 +827,20 @@ export default defineBackground(() => {
   //
   // This is also the first caller of `getInstallId` on a fresh profile, which is why
   // lazy minting needs no `onInstalled` listener to back it up.
-  // The id rides in the FRAGMENT, not the query string, and that is the difference between
-  // disclosing a thing and not having it. A fragment never appears in the request line, so
-  // it is not in Cloud Run's access logs — and more than that, the id reaches our server
-  // only if the person chooses to answer, in the body of `POST /a/uninstall`. Someone who
-  // opens this page and closes it is never known to us at all. It costs nothing to adopt
-  // late, because this URL is re-registered at every worker start, so already-installed
-  // copies move themselves.
-  getInstallId()
-    .then((id) =>
-      browser.runtime.setUninstallURL(`${BACKEND_URL}/goodbye.html#id=${encodeURIComponent(id)}`),
-    )
-    .catch((err) => console.error('[SayAgain] failed to set the uninstall URL', err))
+  //
+  // The URL itself — the id in the FRAGMENT, escaped, and nothing beside it — is built in
+  // `lib/analytics/uninstall-url.ts`, behind the same injected seam the drain and the
+  // toolbar projection use, and for the same reason: nothing in this entrypoint is
+  // reachable by a test. That matters more here than for either of those, because Chrome
+  // exposes no getter for the uninstall URL and Playwright cannot uninstall an extension
+  // (`DW-90`), so the unit test beside that module is the ONLY thing standing over a line
+  // whose regression would make the published privacy policy untrue.
+  void registerUninstallUrl({
+    getInstallId,
+    setUninstallURL: (url) => browser.runtime.setUninstallURL(url),
+    baseUrl: BACKEND_URL,
+    onError: (err) => console.error('[SayAgain] failed to set the uninstall URL', err),
+  })
 
   // Drain whatever survived the last eviction (AC-106). Floating, un-awaited and last
   // among the async start-up work, so it cannot delay the synchronous listener

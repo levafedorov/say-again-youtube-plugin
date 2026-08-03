@@ -177,9 +177,12 @@ export function createGoodbyeRoute(): Hono {
 
   route.get('/goodbye.html', (c) => {
     staticHeaders(c)
-    // Deliberately NOT cached: the page is served once per uninstall and its query
-    // string carries an id, so a cached copy would be a copy of the identity sitting in
-    // a shared cache for nothing.
+    // Deliberately NOT cached — and the reason is no longer the one first written here.
+    // The id is in the FRAGMENT (see the header above), so it is not part of this request
+    // and no cache could capture it even if it kept the response forever. What remains is
+    // the plain one: the page is served once per uninstall, to somebody who has just
+    // left, so a stored copy has nobody to serve, and every intermediary holding one is a
+    // place this page lingers for no purpose.
     c.header('Cache-Control', 'no-store')
     return c.html(GOODBYE_HTML)
   })

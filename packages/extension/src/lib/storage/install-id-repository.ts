@@ -15,11 +15,15 @@
 //     site for when the value appears.
 //
 // BOTH are read by the background worker and by no other context (AC-110, DD §4.5).
-// The id is read in exactly one place — the worker's drain, which attaches it once per
-// request — and is never stored on a queued event. `getInstalledAt` used to be an
-// exception a content script called for `days_since_install`; it is not any more, because
-// the session decision moved into the worker with the queue, and `session_started` is now
-// built there. So no page context reaches this module at all.
+// The id has exactly TWO readers, and both of them are the worker: the drain, which
+// attaches it once per request and never stores it on a queued event, and start-up, which
+// builds the uninstall URL from it (`lib/analytics/uninstall-url.ts`). An earlier draft of
+// this line said "exactly one place, the worker's drain" — true only until the goodbye
+// page existed, and DD-32 names the second reader. The property that actually matters is
+// unchanged: no PAGE context reads it. `getInstalledAt` used to be an exception a content
+// script called for `days_since_install`; it is not any more, because the session decision
+// moved into the worker with the queue, and `session_started` is now built there. So no
+// page context reaches this module at all.
 import { storage } from 'wxt/storage'
 import { INSTALL_ID_RE } from '@say-again/shared'
 

@@ -249,6 +249,45 @@ test('a real run with no zip names the build command instead of uploading', asyn
   assert.match(log, /release:extension/)
 })
 
+test('a sources archive written last does not win the newest-file race', async () => {
+  // wxt writes {{name}}-{{version}}-sources.zip SECOND, in the same call, whenever zipSources
+  // is on — the default for firefox and opera, and wxt.config.ts already carries
+  // browser_specific_settings.gecko. So the day a Firefox build is added, "newest by mtime"
+  // would pick the sources archive and upload the project's SOURCE CODE to the store.
+  //
+  // The sources fixture here is deliberately a VALID, inspectable archive that sails through
+  // every content check. Choosing the right file must be the NAME's doing: relying on a real
+  // sources zip having no manifest.json is luck, and luck runs out.
+  const chromeArchive = releaseZip({ version: '1.0.2' })
+  const sourcesArchive = releaseZip({ version: '9.9.9' })
+  const dir = zipDir(
+    ['say-againextension-1.0.2-chrome.zip', 'say-againextension-1.0.2-sources.zip'],
+    [chromeArchive, sourcesArchive],
+  )
+
+  // zipDir ages files oldest-first, so the sources archive is the newer of the two.
+  assert.equal(cws.newestZip(dir).name, 'say-againextension-1.0.2-chrome.zip')
+
+  const store = fakeStore()
+  const { code, log, calls } = await runScript({ store, outDir: dir })
+  assert.equal(code, 0)
+  assert.ok(Buffer.from(calls[1].body).equals(chromeArchive), 'the CHROME archive must be what travels')
+  assert.match(log, /1\.0\.2/)
+  assert.doesNotMatch(log, /9\.9\.9/)
+})
+
+test('a folder holding only a sources archive says which name it wanted', async () => {
+  const { code, log, calls } = await runScript({
+    store: { calls: [], fetchImpl: forbidNetwork() },
+    outDir: zipDir(['say-againextension-1.0.2-sources.zip'], [releaseZip()]),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0)
+  // Otherwise the reader stares at a folder that visibly contains a zip and cannot see the point.
+  assert.match(log, /-chrome\.zip/)
+  assert.match(log, /sources/)
+})
+
 // ── the happy path ───────────────────────────────────────────────────────────
 
 test('the package is staged in the draft and the draft state is printed', async () => {
@@ -487,9 +526,10 @@ test('a stale tunnel address surviving inside the code is stopped before the net
 test('the newest zip being a debug build is caught even with a release build beside it', async () => {
   // The exact scenario: Lev built a release zip on Monday and a debug zip on Thursday. They
   // have the same name shape and sit side by side; the newest wins, and the newest is wrong.
+  // Both are named the way wxt names them — nothing in the name says which is which.
   const dir = zipDir(
-    ['say-againextension-1.0.2-chrome.zip', 'say-againextension-1.0.2-chrome-debug.zip'],
-    [releaseZip(), debugZip()],
+    ['say-againextension-1.0.2-chrome.zip', 'say-againextension-1.1.0-chrome.zip'],
+    [releaseZip({ version: '1.0.2' }), debugZip()],
   )
   const { code, log } = await runScript({ store: { calls: [], fetchImpl: forbidNetwork() }, outDir: dir })
   assert.equal(code, 1)

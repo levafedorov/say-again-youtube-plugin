@@ -75,7 +75,8 @@ Who holds what, and what came back. A returned item names the track it went home
 | `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — |
 | ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
-| ↳ same track, 2nd pass | the script's closing line, from the upload track's review | in progress | `build-release.mjs:332` still told the reader to upload by hand — the batch's own subject |
+| ↳ same track, 2nd pass | the script's closing line, from the upload track's review | complete — `1f8c010` | `build-release.mjs:332` still told the reader to upload by hand — the batch's own subject |
+| ↳ same track, 3rd pass | adversarial review | in progress | — |
 
 **Guard-git track, pass 2 — accepted.** All four findings closed, each with its own mutation:
 `cd-bare`, `-C`-bare and `echo-skip` mutations each now fail exactly the case whose name
@@ -216,6 +217,16 @@ its default, and a test meaning to inject a fake `fetch` quietly reaches the rea
 **It also caught something the process would have lost:** the acceptance test file was sitting
 **untracked** in the worktree and would have vanished at merge. Committed unmodified, in its
 own commit, attributed to its author (`19592ab`).
+
+**The closing instruction was not just rewritten — it was pinned.** The new text names both
+paths into the draft and states the boundary **with its reason**, because "neither submits for
+review" on its own reads as an unfinished feature and invites someone to "fix" it; the
+one-draft mechanic is what makes it a decision. The track then asserted the wording in a test:
+the file must name `release:upload`, `Run workflow` and `DELIVERY.md §6.6`, and must **not**
+mention the dashboard upload. That last assertion is the one with teeth — it is what would
+have caught this line going false in the first place. It also verified both commands exist by
+reading the other track rather than trusting the brief, on the grounds that printing a
+non-existent command to someone mid-release would be its own version of this bug.
 
 **The fourth instance of this batch's recurring disease, and the worst-scoped one — found by
 the freshness track, outside its fence, not yet routed.** Root `package.json`:

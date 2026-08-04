@@ -418,6 +418,28 @@ prints its own line claiming everything was written by this run. The commit mess
 mutant removed all four and both reds came from `shared` alone, crediting one site's work to
 four. That accounting error is exactly what made the *previous* suite look sufficient.
 
+## Assembly — all four tracks merged 2026-08-04, no conflicts
+
+| Track | Head merged |
+|---|---|
+| `fix/ci-canary-zip` | `a6a732c` |
+| `fix/guard-git-test-env` | `99ea5e7` |
+| `fix/release-zip-freshness` | `cc55fa6` |
+| `story/cws-upload-workflow` | `98efae7` |
+
+**Results on the assembled branch:**
+
+- **`pnpm test:scripts` — 130 tests, 0 failures, and all five files provably executed.** Not
+  taken from the arithmetic: confirmed by grepping for a signature test name from each file.
+  This is integration check 1, and it is the one that mattered — these suites were decoration
+  on every individual branch, and they are a gate now.
+- `pnpm typecheck` clean across all three packages; `pnpm test` green (1195 extension, plus
+  backend and shared). Both commands are themselves newly meaningful on Windows — before this
+  batch they exited 0 having done nothing.
+- `guard-git.test.mjs` passes here, from the main worktree standing on the **batch branch** —
+  the exact state that used to fail it.
+- e2e running.
+
 ## Integration checks that must run on the batch branch (§13.2), not in a track
 
 Each of these is invisible from inside any single track — which is exactly why they are listed

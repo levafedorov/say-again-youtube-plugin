@@ -98,8 +98,21 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 4th pass | root `package.json`'s lying scripts + `DW-57` | complete — `6f29af4` | Same file, one edit; fixing it is what makes this batch's own local verification mean anything |
 | ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | complete — 36 → **44**, all green | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
 | ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | complete — `b9d82d4` | Money (§13.8, non-deferrable) — found by the test author, by running |
-| ↳ same track, 6th pass | `newestZip` will pick the *sources* archive | in progress | Same defect the freshness review found in the sibling file, in the file where it uploads rather than prints |
-| ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | in progress | Single cause: their archive helper builds a bundle with no JS at all |
+| ↳ same track, 6th pass | `newestZip` will pick the *sources* archive | complete — `30cf0a1`, plus `f9711b3` carrying the author's repair | Same defect the freshness review found in the sibling file, in the file where it uploads rather than prints |
+| ↳ same track, 7th pass | second adversarial review, of the delta `19592ab..30cf0a1` | in progress | The track changed a great deal after its first review; §13.9 — nothing reaches Lev unreviewed |
+| ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | complete — 44/44 | Single cause: their archive helper builds a bundle with no JS at all |
+
+**The sources-archive fix was tested against the selection, not against the accident.** The
+fixture sources archive is a **fully valid, inspectable** zip that passes every content check,
+so the test proves the filter chooses correctly rather than re-proving the lucky fact that a
+real sources archive has no manifest and would fail inspection anyway. That distinction was
+explicit in the instruction and the track honoured it.
+
+**And it found the same disease in its own fixture.** Its earlier debug-build test used the
+filename `…-1.0.2-chrome-debug.zip` — a name **no real build ever produces** — and had been
+passing only because of it. Under the new `-chrome.zip` filter that fixture would have silently
+stopped testing anything. Rewritten to the realistic collision: a release archive and a debug
+archive at different versions, with the identical naming a real build gives them.
 
 **The money fix was verified against real archives, not only its own.** The zip reader had until
 then only met zips the track built itself, so it was pointed at genuine `wxt zip` output in the

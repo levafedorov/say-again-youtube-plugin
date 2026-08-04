@@ -183,6 +183,26 @@ function complaints(json, text) {
   return list
 }
 
+/**
+ * Договорка для всего, что случилось ПОСЛЕ того, как магазин принял пакет.
+ *
+ * Она стоит отдельной константы, потому что без неё человек делает самое очевидное и самое
+ * дорогое: видит красный прогон, нажимает «Run workflow» ещё раз — и получает второй красный,
+ * теперь уже с отказом «такая версия уже есть». А пакет лёг в черновик с первого раза, и
+ * делать не надо было ничего.
+ *
+ * Поэтому один и тот же абзац добавляется в двух местах: когда не удалось спросить состояние
+ * черновика и когда ожидание обработки исчерпано. Случаи разные, вывод для человека
+ * одинаковый — не перезапускать, а пойти посмотреть.
+ */
+export const ALREADY_STAGED_NOTE =
+  '       Пакет магазин уже ПРИНЯЛ — он лежит в черновике. Запускать workflow заново не надо:\n' +
+  '       вторая сборка с той же версией будет отвергнута («такая версия уже есть»), и прогон\n' +
+  '       уйдёт впустую.\n' +
+  '       Что сделать: открыть Developer Dashboard → расширение → Package и посмотреть\n' +
+  '       черновик глазами. Красный прогон здесь означает «не удалось подтвердить результат»,\n' +
+  '       а не «загрузка не прошла».'
+
 /** Похоже ли, что магазин отказал именно из-за версии — самая частая причина отказа и
  *  единственная, которую чинят не здесь, а в packages/extension/package.json. */
 export function looksLikeVersionAlreadyUsed(details) {
@@ -191,8 +211,11 @@ export function looksLikeVersionAlreadyUsed(details) {
   )
 }
 
-/** Общая часть объяснения для любого отказа, который прислал магазин. */
-function storeRefused(what, status, details, creds) {
+/** Общая часть объяснения для любого отказа, который прислал магазин.
+ *  `afterUpload` — пакет к этому моменту уже принят, и тогда речь идёт не об отказе, а о том,
+ *  что мы не смогли УЗНАТЬ результат. Слова должны отличаться: «магазин отказался» про
+ *  неотвеченный вопрос — неправда, и именно она толкает перезапустить прогон. */
+function storeRefused(what, status, details, creds, { afterUpload = false } = {}) {
   if (looksLikeVersionAlreadyUsed(details)) {
     return (
       'магазин отказался принять пакет: такая версия у него уже есть.\n' +
@@ -222,6 +245,12 @@ function storeRefused(what, status, details, creds) {
       '       в магазине. Если расширение принадлежит групповому аккаунту разработчика,\n' +
       `       задай ещё CWS_PUBLISHER_ID — id издателя; по умолчанию подставляется\n` +
       `       «${DEFAULT_PUBLISHER_ID}», то есть владелец токена.`
+    )
+  }
+  if (afterUpload) {
+    return (
+      `магазин не ответил на ${what} (HTTP ${status}).\n` +
+      `       Дословный ответ магазина: ${details.join(' | ') || '(пусто)'}`
     )
   }
   return (
@@ -273,14 +302,19 @@ export async function uploadPackage({ creds, accessToken, zipBytes, fetchImpl })
   return json ?? {}
 }
 
-/** Спрашивает состояние черновика. Ответ и печатается в лог, и решает, дождались ли мы. */
-export async function fetchDraftStatus({ creds, accessToken, fetchImpl }) {
+/** Спрашивает состояние черновика. Ответ и печатается в лог, и решает, дождались ли мы.
+ *  `afterUpload` = пакет уже принят магазином: тогда неудача здесь — это «не смогли узнать
+ *  результат», и человеку надо сказать ровно это, вместе с «не перезапускай». */
+export async function fetchDraftStatus({ creds, accessToken, fetchImpl, afterUpload = false }) {
   const { response, json, text } = await call(fetchImpl, statusUrl(creds.publisherId, creds.itemId), {
     method: 'GET',
     headers: { authorization: `Bearer ${accessToken}` },
   })
   if (!response.ok) {
-    throw new CwsError(storeRefused('запрос состояния черновика', response.status, complaints(json, text), creds))
+    const why = storeRefused('запрос состояния черновика', response.status, complaints(json, text), creds, {
+      afterUpload,
+    })
+    throw new CwsError(afterUpload ? `${why}\n${ALREADY_STAGED_NOTE}` : why)
   }
   return json ?? {}
 }
@@ -331,20 +365,24 @@ const defaultOut = (line = '') => process.stdout.write(`${line}\n`)
  * чтением текста файла, но и списком фактически вызванных адресов.
  *
  * Возвращает код выхода (0 — пакет в черновике), а не завершает процесс.
+ *
+ * Все подменяемые части перечислены прямо в сигнатуре, а не разобраны внутри тела: у функции,
+ * весь смысл которой — что её зависимости можно подменить, список этих зависимостей должен
+ * быть виден там, где его ищут. Есть и вторая причина, поважнее вкусовой: переименуй здесь
+ * ключ — и вызов, который его передавал, сломается МОЛЧА. Ключ станет неизвестным, подставится
+ * значение по умолчанию, и тест, который хотел подсунуть поддельный fetch, тихо пойдёт в сеть.
  */
-export async function run(options = {}) {
-  const {
-    argv = [],
-    env = {},
-    fetchImpl = globalThis.fetch,
-    outDir = OUT_DIR,
-    readZip = (path) => readFileSync(path),
-    sleep = defaultSleep,
-    out = defaultOut,
-    pollAttempts = POLL_ATTEMPTS,
-    pollIntervalMs = POLL_INTERVAL_MS,
-  } = options
-
+export async function run({
+  argv = [],
+  env = {},
+  fetchImpl = globalThis.fetch,
+  outDir = OUT_DIR,
+  readZip = (path) => readFileSync(path),
+  sleep = defaultSleep,
+  out = defaultOut,
+  pollAttempts = POLL_ATTEMPTS,
+  pollIntervalMs = POLL_INTERVAL_MS,
+} = {}) {
   try {
     const unknown = argv.filter((arg) => arg !== '--dry-run')
     if (unknown.length) {
@@ -412,8 +450,13 @@ export async function run(options = {}) {
       throw new CwsError(storeRefused('обработка пакета', 200, complaints(uploaded, ''), creds))
     }
 
+    // Дальше пакет уже у магазина, и всё, что может пойти не так, — это НЕВОЗМОЖНОСТЬ УЗНАТЬ
+    // результат, а не неудача загрузки. Отсюда afterUpload: он меняет и слова про неудачу, и
+    // договорку в конце — ту же самую, что у исчерпанного ожидания ниже.
+    const askStatus = () => fetchDraftStatus({ creds, accessToken, fetchImpl, afterUpload: true })
+
     out(`${paint('33', '→')} спрашиваю состояние черновика`)
-    let status = await fetchDraftStatus({ creds, accessToken, fetchImpl })
+    let status = await askStatus()
 
     // Большой пакет магазин обрабатывает не мгновенно и честно говорит об этом словом
     // IN_PROGRESS. Спрашиваем, пока не ответит определённо.
@@ -423,15 +466,12 @@ export async function run(options = {}) {
           throw new CwsError(
             'магазин всё ещё обрабатывает пакет — дольше, чем скрипт готов ждать\n' +
               `       (${pollAttempts} попыток раз в ${Math.round(pollIntervalMs / 1000)} секунд).\n` +
-              '       Это не отказ: пакет магазином принят, просто ответ о результате не пришёл.\n' +
-              '       Что сделать: открыть Developer Dashboard и посмотреть черновик глазами.\n' +
-              '       Повторно запускать загрузку не надо — второй такой же пакет магазин\n' +
-              '       отвергнет из-за совпадающей версии.',
+              ALREADY_STAGED_NOTE,
           )
         }
         out(`${paint('33', '→')} магазин ещё обрабатывает пакет (попытка ${attempt} из ${pollAttempts})`)
         await sleep(pollIntervalMs)
-        status = await fetchDraftStatus({ creds, accessToken, fetchImpl })
+        status = await askStatus()
       }
     }
 

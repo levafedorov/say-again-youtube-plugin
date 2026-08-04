@@ -235,6 +235,42 @@ test('an upload the store never finishes processing fails instead of claiming su
   assert.match(log, /Developer Dashboard/)
 })
 
+test('anything that goes wrong AFTER the package landed says so, in both branches', async () => {
+  // The expensive mistake this prevents: a red run whose text reads like a rejection, so the
+  // obvious next move is pressing "Run workflow" again — which rebuilds the same version and is
+  // refused as a duplicate. Two red runs, when the package landed on the first press.
+  const statusBroke = await runScript({
+    store: fakeStore({
+      statuses: [{ status: 503, body: { error: { message: 'fetchStatus temporarily unavailable' } } }],
+    }),
+  })
+  assert.equal(statusBroke.code, 1, 'an unconfirmed result stays red — it is not a proven success')
+  assert.match(statusBroke.log, /fetchStatus temporarily unavailable/) // the store's own words survive
+  assert.ok(statusBroke.log.includes(cws.ALREADY_STAGED_NOTE), 'the "do not re-run" advice is missing')
+
+  const neverFinished = await runScript({
+    store: fakeStore({
+      upload: { body: { uploadState: 'UPLOAD_IN_PROGRESS' } },
+      statuses: [{ body: { lastAsyncUploadState: 'IN_PROGRESS' } }],
+    }),
+  })
+  assert.equal(neverFinished.code, 1)
+  assert.ok(neverFinished.log.includes(cws.ALREADY_STAGED_NOTE), 'both branches must give the same advice')
+})
+
+test('the injectable dependencies are named in the signature, where a reader looks', () => {
+  // Renaming one of these breaks a caller SILENTLY: the key becomes unknown, the default takes
+  // over, and a test meaning to inject a fake fetch quietly reaches the network instead. This
+  // turns that into a red test.
+  const source = readFileSync(join(ROOT, 'scripts/cws-upload.mjs'), 'utf8')
+  const start = source.indexOf('export async function run({')
+  assert.ok(start > 0, 'run() must declare its dependencies in the signature, not inside the body')
+  const signature = source.slice(start, source.indexOf('} = {}) {', start))
+  for (const key of ['argv', 'env', 'fetchImpl', 'outDir', 'readZip', 'sleep', 'out', 'pollAttempts', 'pollIntervalMs']) {
+    assert.match(signature, new RegExp(`\\b${key}\\s*=`), `run() no longer accepts "${key}"`)
+  }
+})
+
 test('an unknown upload state is treated as unfinished, never as success', () => {
   assert.equal(cws.classifyUploadState('SUCCESS'), cws.UPLOAD_OK)
   assert.equal(cws.classifyUploadState('UPLOAD_IN_PROGRESS'), cws.UPLOAD_PENDING)

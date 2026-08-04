@@ -515,10 +515,22 @@ SQL). Follows the official Supabase multi-environment flow.
      *after* that one. Since submission is Lev's regardless this costs nothing today;
      it is recorded because it is invisible until the day it fails.
 
-   **Open point for the implementation, not for Lev:** Google's reference currently
-   documents both a `v1.1` and a `v2` of this API. The version and the exact OAuth
-   scope are pinned when the workflow is written, from the reference, never from
-   memory.
+   **The token CI holds can publish, and no narrower one exists.** Upload, publish
+   and `fetchStatus` all take the single scope
+   `https://www.googleapis.com/auth/chromewebstore`; the only narrower scope,
+   `…/chromewebstore.readonly`, cannot upload. So "CI never publishes" is a property
+   of **our code**, not of the credential — there is no way to hand the runner a
+   token that is physically incapable of submitting. Two consequences, both real:
+   the repo must contain no publish call at all (asserted by a test, not by
+   inspection), and the refresh token is a credential that could submit this
+   extension for review if it leaked, which is why it is a repository secret and why
+   `cancelSubmission` exists as the recovery path.
+
+   **API version, pinned 2026-08-04:** `v2`, host `chromewebstore.googleapis.com`,
+   resources `publishers/{publisherId}/items/{itemId}` — `:upload` (on the
+   `/upload/v2/…` media path), `:fetchStatus`, and the `:publish` we do not call.
+   `v1.1` is the pre-October-2025 version; Google documents no sunset date, so this
+   is a choice for the current shape rather than a forced migration.
 
    What does **not** move: the decision to release, the submission itself, and the
    listing copy and screenshots (§10's authority/hands split). And Google's review

@@ -167,9 +167,20 @@ function extensionZip({
   }
   const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') }]
   for (const [name, content] of Object.entries({ ...js, ...files })) {
-    entries.push({ name, data: Buffer.from(content, 'utf8') })
+    entries.push({ name, data: Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8') })
   }
   return makeZip(entries)
+}
+
+/** Настоящая двоичная картинка: сигнатура PNG, следом IHDR — нулевые байты идут сразу. */
+function pngBytes(trailing = '') {
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), // сигнатура PNG
+    Buffer.from([0x00, 0x00, 0x00, 0x0D]), // длина IHDR — нулевой байт в первых 8 КБ
+    Buffer.from('IHDR', 'ascii'),
+    Buffer.from([0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x40, 0x08, 0x06, 0x00, 0x00, 0x00]),
+    Buffer.from(trailing, 'ascii'),
+  ])
 }
 
 /**
@@ -744,6 +755,76 @@ test('архив: временный адрес туннеля остался в
   assert.ok(mentions(r.text, 'trycloudflare', 'туннел'), `не названа причина отказа:\n${r.text}`)
 })
 
+const TUNNEL = 'https://ab-cd-ef.trycloudflare.com'
+
+test('архив: адрес туннеля в html — отказ, в магазин не уходит ничего', async () => {
+  // Страница ретрансляции — именно HTML, и её адрес выводится из адреса бэкенда
+  // (docs/DELIVERY.md §6.2), так что это самый вероятный носитель, а не выдуманный.
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    files: { 'review-player.html': `<script>fetch("${TUNNEL}/x")</script>` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'адрес туннеля в html уехал в магазин')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'отвергли, но в сеть сходили')
+  assert.ok(mentions(r.text, 'trycloudflare', 'туннел'), `не названа причина отказа:\n${r.text}`)
+})
+
+test('архив: адрес туннеля в карте исходников — отказ, в магазин не уходит ничего', async () => {
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    files: { 'chunks/background-a1b2c3.js.map': `{"version":3,"sources":["${TUNNEL}/src/x.ts"]}` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'адрес туннеля в карте исходников уехал в магазин')
+  assert.deepEqual(r.fetchImpl.urls(), [])
+})
+
+test('архив: адрес туннеля в json и css — отказ, в магазин не уходит ничего', async () => {
+  for (const entry of [
+    { 'assets/config.json': `{"relay":"${TUNNEL}/review-player.html"}` },
+    { 'assets/style.css': `.x{background:url("${TUNNEL}/bg.png")}` },
+  ]) {
+    const dir = outputDir([{ name: 'say-againextension-1.0.2-chrome.zip', files: entry }])
+    const r = await drive({ outDir: dir })
+
+    assert.notEqual(r.code, 0, `адрес туннеля в ${Object.keys(entry)[0]} уехал в магазин`)
+    assert.deepEqual(r.fetchImpl.urls(), [])
+  }
+})
+
+// Двоичное определяется по содержимому, а не по расширению. Два теста ниже держат это с
+// двух сторон: если кто-то заменит проверку на список расширений, покраснеет ровно один
+// из них — какой именно, зависит от того, список разрешённых он напишет или запрещённых.
+
+test('архив: байты адреса туннеля внутри настоящей картинки — это НЕ повод отказывать', async () => {
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    files: { 'icon/128.png': pngBytes(`${TUNNEL}/never-executed`) },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.equal(
+    r.code,
+    0,
+    `отказ из-за байтов внутри картинки — такое сообщение человеку объяснить нельзя:\n${r.text}`,
+  )
+  assert.ok(r.calls.some((c) => c.url.startsWith(UPLOAD_HOST)), 'пакет не был загружен')
+})
+
+test('архив: текстовый файл с именем .png всё равно осматривается — расширение ничего не решает', async () => {
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    files: { 'icon/128.png': `не картинка, а текст со ссылкой ${TUNNEL}/x` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'осмотр пропустил текст только потому, что файл назван .png')
+  assert.deepEqual(r.fetchImpl.urls(), [])
+})
+
 test('архив: ссылка на оплату только в .js.map за настоящую не считается', async () => {
   // Карта исходников в браузере не исполняется. Если бы её принимали за код, сборка с
   // потерянной ссылкой уехала бы в магазин, а проверка выглядела бы рабочей.
@@ -827,6 +908,19 @@ test('архив: лишние разрешения рядом с боевым �
   const r = await drive({ outDir: dir })
 
   assert.equal(r.code, 0, `нормальную сборку с соседним разрешением отвергли:\n${r.text}`)
+})
+
+test('архив: настоящий набор разрешений из wxt zip (youtube по подстановке + боевой бэкенд) принимается', async () => {
+  // Списан с настоящего say-againextension-1.1.0-chrome.zip: первым идёт разрешение с
+  // подстановкой в самой схеме — проверка не должна требовать https от каждой строки.
+  const dir = outputDir([{
+    name: 'say-againextension-1.1.0-chrome.zip',
+    hostPermissions: ['*://*.youtube.com/*', `${PROD_ORIGIN}/*`],
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.equal(r.code, 0, `настоящий релизный набор разрешений отвергнут:\n${r.text}`)
+  assert.ok(r.calls.some((c) => c.url.startsWith(UPLOAD_HOST)), 'пакет не был загружен')
 })
 
 test('архив: расширение, которое просит доступ ко всем сайтам, в магазин не уходит', async () => {

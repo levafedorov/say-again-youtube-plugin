@@ -42,6 +42,16 @@ jobs:
       - name: Run tests
         run: pnpm -r test
 
+      # A second test step, and not redundancy: `pnpm -r test` walks the WORKSPACE
+      # packages (pnpm-workspace.yaml lists only `packages/*`), so it never reaches
+      # the repo-root `scripts/` — the tests already living next to guard-git.mjs and
+      # journal-local-ids.mjs have never once run in CI. `test:scripts` is Node's
+      # built-in runner pointed at that directory. It matters more now than it did:
+      # the release tooling lives there too, and that is code whose failures are
+      # silent by nature (a build that lost a value still builds).
+      - name: Run script tests
+        run: pnpm test:scripts
+
   # Playwright suite against the BUILT extension in real Chromium. Fully
   # self-contained (local YouTube snapshots + fake backend on :3100 started by
   # Playwright itself) — needs no secrets and touches no real services.
@@ -72,11 +82,39 @@ jobs:
       - name: Build extension and run e2e
         run: pnpm --filter @say-again/extension e2e:build
 
-  # Prod-mode store zip: canary for prod-build breakage and the exact artifact
-  # Lev uploads to the Chrome Web Store (docs/DELIVERY.md §4/§6).
-  # Until the real prod secrets exist the backend URL falls back to a syntactically
-  # valid placeholder, so the job stays green and still exercises the T-32
-  # host_permissions derivation.
+  # Canary for prod-build breakage. It runs the REAL release build —
+  # `pnpm release:extension`, the same one command a human runs (docs/DELIVERY.md
+  # §6) — and deliberately publishes nothing. Two decisions, both worth stating.
+  #
+  # Why the genuine build and not a placeholder one. This job used to build with
+  # WXT_BACKEND_URL forced to `https://prod-backend-not-configured.invalid`, which
+  # proved exactly one thing: that a prod-mode build still compiles. Since the
+  # production values moved into scripts/build-release.mjs as constants — they are
+  # public by nature, and that file's header argues why at length — CI needs no
+  # secrets at all to build the real article, and building it exercises the checks
+  # that actually protect a release: host_permissions really derived from the
+  # backend origin (T-32), the Stripe payment link really inlined into the emitted
+  # .js, no stray trycloudflare.com tunnel address left behind. Every one of those
+  # failures is SILENT — the bundle builds, the store accepts it, and the symptom
+  # only ever appears on a user's screen. A canary that skips them is a canary for
+  # the single failure that was never quiet in the first place.
+  #
+  # Why nothing is uploaded. The old artifact made this job look like the release,
+  # and its comment said so outright — "the exact artifact Lev uploads to the
+  # Chrome Web Store" — which stopped being true the day the prod values moved into
+  # the script, since what CI produced had a placeholder backend and no payment
+  # link. There is now exactly one source of an uploadable zip: the manual
+  # release workflow (`release-extension.yml`), which builds it with this same
+  # command and puts it straight into the store draft. A downloadable copy here
+  # would be a second one — and the easier of the two to find. So this job keeps
+  # its verdict (the exit code) and gives up its output.
+  #
+  # The old "did the zip appear?" shell guard is gone with it, and that is not an
+  # oversight. It existed because `pnpm --filter` exits 0 when the filter matches
+  # NO project, so a build step could report success having done nothing at all.
+  # build-release.mjs closes that hole from the inside — after packing it reads the
+  # finished manifest.json and the emitted .js and refuses if the zip never
+  # appeared — so its exit code is the whole signal this job needs.
   extension-build:
     runs-on: ubuntu-latest
     steps:
@@ -92,39 +130,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared
-        run: pnpm --filter @say-again/shared build
-
-      - name: Build store zip
-        env:
-          WXT_BACKEND_URL: ${{ secrets.PROD_WXT_BACKEND_URL || 'https://prod-backend-not-configured.invalid' }}
-          WXT_STRIPE_PAYMENT_LINK: ${{ secrets.PROD_WXT_STRIPE_PAYMENT_LINK }}
-        run: pnpm --filter @say-again/extension zip
-
-      # A build step that produces nothing must not be able to report success.
-      # `pnpm --filter` exits 0 when the filter matches NO project (it just prints
-      # "No projects matched the filters"), so without this the previous step is
-      # green whether or not it did any work, and the only symptom is an upload
-      # failing three steps later with no clue why. Listing the directory means the
-      # log always carries the ground truth — and it earned its place immediately:
-      # this step PASSING is what proved the zip existed and moved the search from
-      # the build to the upload, where the real cause was.
-      - name: Verify the store zip was produced
-        run: |
-          echo "--- packages/extension/.output ---"
-          ls -la packages/extension/.output/ || true
-          test -n "$(find packages/extension/.output -maxdepth 1 -name '*.zip' -print -quit)" \
-            || { echo "::error::No .zip in packages/extension/.output — the zip step produced nothing."; exit 1; }
-
-      # include-hidden-files is REQUIRED here, not optional tidiness: since v4 this
-      # action skips hidden paths by default, and "hidden" includes anything inside a
-      # directory whose name starts with a dot — which is exactly where WXT writes,
-      # `.output/`. Without it the upload finds nothing and reports "No files were
-      # found with the provided path", while the zip is sitting right there. The glob
-      # stays narrow (*.zip at one level), so this cannot sweep up dotfiles.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: extension-store-zip
-          path: packages/extension/.output/*.zip
-          include-hidden-files: true
-          if-no-files-found: error
+      # No standalone "Build shared" step here, unlike the other two jobs:
+      # release:extension builds shared itself, first, and the ordering is load-
+      # bearing — @say-again/shared is consumed as compiled dist/, so an extension
+      # built ahead of it links yesterday's shared without complaining.
+      - name: Build the store zip exactly as a release does (verdict only, nothing published)
+        run: pnpm release:extension

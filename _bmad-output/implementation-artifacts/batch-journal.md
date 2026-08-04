@@ -32,8 +32,18 @@ Two facts that shaped the scope, both established before the batch was cut:
 
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
-| 1 | **Release workflow: build in CI, upload into the draft, never publish** | A `workflow_dispatch`-only workflow that (a) builds the store zip by running `pnpm release:extension`, so every §6.2 guard applies unchanged — a build that lost a value **fails the job** rather than uploading; (b) uploads that zip into the item's draft through the Chrome Web Store API; (c) **never calls publish** — no code path in the repo can submit for review, and that is asserted by a test, not by reading; (d) prints the resulting draft state so the log says what happened without opening the dashboard; (e) fails with a plain-language message, naming the fix, when a credential is missing, when the version was already uploaded, or when the API rejects the package. Missing credentials must fail **before** the build, not after it. | — |
-| 2 | **The CI canary stops lying** | `ci.yml`'s `extension-build` job today builds against `https://prod-backend-not-configured.invalid` and its comment calls the result "the exact artifact Lev uploads" — which item 1 makes actively dangerous, since there would then be two zips and the wrong one is the downloadable one. After this item there is exactly **one** way to produce an uploadable zip, the job's comment states what its artifact really is, and no job produces a bundle that looks uploadable and is not. Fixed here rather than deferred because item 1 is what falsifies the current text (§7.2). | — |
+| 1 | **Release workflow: build in CI, upload into the draft, never publish** | A `workflow_dispatch`-only workflow that (a) builds the store zip by running `pnpm release:extension`, so every §6.2 guard applies unchanged — a build that lost a value **fails the job** rather than uploading; (b) uploads that zip into the item's draft through the Chrome Web Store API; (c) **never calls publish** — no code path in the repo can submit for review, and that is asserted by a test, not by reading; (d) prints the resulting draft state so the log says what happened without opening the dashboard; (e) fails with a plain-language message, naming the fix, when a credential is missing, when the version was already uploaded, or when the API rejects the package. Missing credentials must fail **before** the build, not after it. | `story/cws-upload-workflow` |
+| 2 | **The CI canary stops lying** | `ci.yml`'s `extension-build` job today builds against `https://prod-backend-not-configured.invalid` and its comment calls the result "the exact artifact Lev uploads" — which item 1 makes actively dangerous, since there would then be two zips and the wrong one is the downloadable one. After this item there is exactly **one** way to produce an uploadable zip, the job's comment states what its artifact really is, and no job produces a bundle that looks uploadable and is not. Fixed here rather than deferred because item 1 is what falsifies the current text (§7.2). | `fix/ci-canary-zip` |
+
+**The contract where the two tracks meet:** track 1 adds `test:scripts` to the root
+`package.json` and the tests it runs; track 2 adds the `pnpm test:scripts` step to `ci.yml`.
+Neither half exists on the other's branch — by design, so their surfaces stay disjoint (§4.1).
+They meet on the batch branch, and the integration review is where that join is checked.
+
+**Architecture (§13.5) ran here, on the batch branch, before fan-out**, and its output is
+`docs/DELIVERY.md` §6 item 6 (commits `413e442`, `640bbb3`) plus the public interface below.
+No `DD-xx` was written: the `dd.md` register is product architecture, and delivery design has
+its own rulebook — `DELIVERY.md` is where a future reader would look for this.
 
 **Public interface (§13.4), fixed before distribution:**
 
@@ -65,6 +75,8 @@ Never a block. The option already taken is part of the entry.
 | Question | Option taken |
 |---|---|
 | The upload path cannot be proved end to end by any agent: it needs a Chrome Web Store OAuth client, a refresh token and the item id, all of which only Lev can create. | Built and tested against a fake HTTP layer so the request shape, the failure messages and the "never publishes" guarantee are all machine-proved; the one-time setup is written up as a copy-pastable step in the checkpoint check-list, and the first real upload is a step Lev runs. |
+| **The credential CI will hold can also publish.** Upload, publish and `fetchStatus` share the one scope `…/auth/chromewebstore`; the only narrower scope cannot upload. So a leaked refresh token could submit this extension for review — there is no way to issue a weaker one. | Proceeded, because no alternative exists and the alternative to proceeding is no automation at all. Mitigated the two ways available: the repository contains **no publish call at all**, asserted by a test rather than by inspection, and the token lives as a repository secret. Recorded in `DELIVERY.md` §6.6 so it is visible to whoever creates the token. Lev decides whether that trade is acceptable **before** he creates the credential — it is in the check-list as the first step, not a footnote. |
+| The new `scripts/cws-upload.mjs` writes its operator-facing output in **Russian**, matching its sibling `scripts/build-release.mjs`, which is against `CLAUDE.md`'s English-for-artifacts default. | Matched the sibling. The two scripts are the release pair and are read one after the other by the same person; a bilingual pair reads as an accident. Identifiers, filenames and commit messages stay English. Trivially reversible if Lev prefers the rule over the consistency. |
 
 ## Deferred (§13.8)
 

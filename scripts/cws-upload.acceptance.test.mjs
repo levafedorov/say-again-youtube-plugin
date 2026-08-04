@@ -323,6 +323,44 @@ test('AC1: zip из вложенной папки не считается сбо
   assert.ok(picked[0].endsWith('say-again-1.0.2-chrome.zip'), `подхвачен вложенный файл: ${picked[0]}`)
 })
 
+test('AC1: посторонний zip рядом со сборкой не выбирается, даже если он самый свежий', async () => {
+  const dir = outputDir([
+    { name: 'say-againextension-1.0.2-chrome.zip', minutesAgo: 60 },
+    { name: 'random-backup.zip', minutesAgo: 1 },
+  ])
+  const picked = []
+  const r = await drive({ outDir: dir, readZip: recordingReadZip(picked) })
+
+  assert.equal(r.code, 0, r.text)
+  assert.ok(
+    picked[0].endsWith('say-againextension-1.0.2-chrome.zip'),
+    `выбран посторонний архив: ${picked[0]}`,
+  )
+})
+
+test('AC1: архив исходников (…-sources.zip) рядом со сборкой не выбирается', async () => {
+  const dir = outputDir([
+    { name: 'say-againextension-1.0.2-chrome.zip', minutesAgo: 60 },
+    { name: 'say-againextension-1.0.2-sources.zip', minutesAgo: 1 },
+  ])
+  const picked = []
+  const r = await drive({ outDir: dir, readZip: recordingReadZip(picked) })
+
+  assert.equal(r.code, 0, r.text)
+  assert.ok(
+    picked[0].endsWith('-chrome.zip'),
+    `в магазин поехал архив исходников вместо сборки: ${picked[0]}`,
+  )
+})
+
+test('AC1: в папке только посторонние zip — это «сборки нет», а не «грузим что попало»', async () => {
+  const dir = outputDir([{ name: 'random-backup.zip', minutesAgo: 1 }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'посторонний архив уехал в магазин как сборка расширения')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'сборки нет, но в сеть всё равно сходили')
+})
+
 // ─────────────────────────────────────────────────────────────────────────────────────
 // Критерий 2 — пакет кладётся в ЧЕРНОВИК через API магазина
 // ─────────────────────────────────────────────────────────────────────────────────────

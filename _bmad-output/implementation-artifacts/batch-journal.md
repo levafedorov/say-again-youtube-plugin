@@ -440,6 +440,34 @@ four. That accounting error is exactly what made the *previous* suite look suffi
   the exact state that used to fail it.
 - e2e running.
 
+## Final state, 2026-08-04 — ready for the checkpoint
+
+Integration review: **the assembly holds, no harmful code.** Seven findings, six of them in
+documents the batch branch itself wrote and nobody had read against the merged result; two of
+those actively led a future reader to disarm a guard or build the forbidden thing. All closed —
+three sent home to their tracks and re-merged, the documents fixed here.
+
+| Suite | Result |
+|---|---|
+| `pnpm typecheck` | clean, three packages |
+| `pnpm test` | green — 1195 extension + backend + shared |
+| `pnpm test:scripts` | **130 / 130**, five files confirmed executed by name |
+| e2e, built extension in Chromium | **245 / 245**, 13.7 min |
+
+The e2e run predates the last few commits, and that is sound rather than overlooked:
+`git diff --stat <e2e commit>..HEAD -- packages/` is **empty** — only scripts and documents
+changed after it, so nothing the suite exercises has moved.
+
+Two things the integration review established that no track could:
+
+- **Both halves of the release agree on the same archive.** Run over one built pair: 16 files
+  each side, the same 12 judged text, the payment link found in the same file, no tunnel on
+  either side. The only difference is the declared one — the builder compares the exact
+  constants, the uploader checks shape.
+- **Nothing here can publish**, established a third way, independent of the two tests: a sweep
+  of all 594 files (including `.md`) for six patterns covering *both* API spellings, plus the
+  actual URL list from a live run through a real socket — exactly three addresses.
+
 ## Integration checks that must run on the batch branch (§13.2), not in a track
 
 Each of these is invisible from inside any single track — which is exactly why they are listed

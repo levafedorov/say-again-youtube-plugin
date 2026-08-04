@@ -51,17 +51,151 @@ process.on('exit', () => {
   for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }) } catch {} }
 })
 
-/** Папка со сборками: имена → содержимое, плюс возраст файла в минутах. */
+// ── настоящий zip, собранный здесь же ────────────────────────────────────────────────
+//
+// Загрузчик ОТКРЫВАЕТ архив и смотрит, к какому бэкенду просится расширение, — иначе в
+// магазин может уехать отладочная сборка: `wxt zip` называет отладочный и релизный архив
+// одинаково, по имени их не различить. Значит и стенду мало «файла с расширением .zip»:
+// нужен архив, который правда читается.
+//
+// Упаковщик здесь свой, а не взятый у автора реализации: если стенд и реализация делят
+// один код, проверка перестаёт быть независимой ровно там, где это важнее всего. Формат
+// простой — метод «без сжатия», локальные заголовки, центральный каталог, EOCD.
+
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1
+    t[n] = c
+  }
+  return t
+})()
+
+function crc32(buf) {
+  let c = -1
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8)
+  return (c ^ -1) >>> 0
+}
+
+function makeZip(entries) {
+  const locals = []
+  const centrals = []
+  let offset = 0
+
+  for (const { name, data } of entries) {
+    const nameBuf = Buffer.from(name, 'utf8')
+    const crc = crc32(data)
+
+    const lh = Buffer.alloc(30)
+    lh.writeUInt32LE(0x04034b50, 0)
+    lh.writeUInt16LE(20, 4)
+    lh.writeUInt16LE(0, 6)
+    lh.writeUInt16LE(0, 8) // без сжатия
+    lh.writeUInt16LE(0, 10)
+    lh.writeUInt16LE(0x21, 12) // 1980-01-01
+    lh.writeUInt32LE(crc, 14)
+    lh.writeUInt32LE(data.length, 18)
+    lh.writeUInt32LE(data.length, 22)
+    lh.writeUInt16LE(nameBuf.length, 26)
+    lh.writeUInt16LE(0, 28)
+    locals.push(lh, nameBuf, data)
+
+    const ch = Buffer.alloc(46)
+    ch.writeUInt32LE(0x02014b50, 0)
+    ch.writeUInt16LE(20, 4)
+    ch.writeUInt16LE(20, 6)
+    ch.writeUInt16LE(0, 8)
+    ch.writeUInt16LE(0, 10)
+    ch.writeUInt16LE(0, 12)
+    ch.writeUInt16LE(0x21, 14)
+    ch.writeUInt32LE(crc, 16)
+    ch.writeUInt32LE(data.length, 20)
+    ch.writeUInt32LE(data.length, 24)
+    ch.writeUInt16LE(nameBuf.length, 28)
+    ch.writeUInt16LE(0, 30)
+    ch.writeUInt16LE(0, 32)
+    ch.writeUInt16LE(0, 34)
+    ch.writeUInt16LE(0, 36)
+    ch.writeUInt32LE(0, 38)
+    ch.writeUInt32LE(offset, 42)
+    centrals.push(ch, nameBuf)
+
+    offset += 30 + nameBuf.length + data.length
+  }
+
+  const localPart = Buffer.concat(locals)
+  const centralPart = Buffer.concat(centrals)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(0, 4)
+  eocd.writeUInt16LE(0, 6)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(centralPart.length, 12)
+  eocd.writeUInt32LE(localPart.length, 16)
+  eocd.writeUInt16LE(0, 20)
+
+  return Buffer.concat([localPart, centralPart, eocd])
+}
+
+/** Боевой адрес бэкенда и ссылка на оплату — те же, что зашиты в scripts/build-release.mjs. */
+const PROD_ORIGIN = 'https://api.say-again.app'
+const STRIPE_LINK = 'https://buy.stripe.com/5kQbJ1eOLb4u8omfvf4Rq00'
+
+/** Правдоподобный собранный JS: WXT кладёт такие в chunks/ с хешем в имени. */
+const RELEASE_JS = `var U="${PROD_ORIGIN}",P="${STRIPE_LINK}";function u(){return P}export{u,U};`
+
+/**
+ * Архив расширения. По умолчанию — правдоподобный РЕЛИЗНЫЙ архив: манифест просится на
+ * боевой бэкенд, а внутри лежит собранный JS со ссылкой на оплату. Загрузчик смотрит и
+ * то и другое, поэтому архива с одним лишь манифестом для «релизного» уже не хватает.
+ */
+function extensionZip({
+  backendOrigin = PROD_ORIGIN,
+  hostPermissions,
+  version = '1.0.2',
+  js = { 'chunks/background-a1b2c3.js': RELEASE_JS },
+  files = {},
+} = {}) {
+  const manifest = {
+    manifest_version: 3,
+    name: 'Say Again',
+    version,
+    host_permissions: hostPermissions ?? [`${backendOrigin}/*`],
+    permissions: ['storage', 'identity'],
+  }
+  const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') }]
+  for (const [name, content] of Object.entries({ ...js, ...files })) {
+    entries.push({ name, data: Buffer.from(content, 'utf8') })
+  }
+  return makeZip(entries)
+}
+
+/**
+ * Папка со сборками. По умолчанию каждый файл — настоящий релизный архив;
+ * `raw` кладёт сырые байты (для случаев «это вообще не архив»), остальные поля
+ * передаются в `extensionZip` и делают архив, собранный «не тем» способом.
+ */
 function outputDir(files) {
   const dir = tempDir()
-  for (const { name, content = 'zip-bytes', minutesAgo = 0 } of files) {
+  for (const f of files) {
+    const { name, minutesAgo = 0 } = f
+    const data = f.raw !== undefined
+      ? Buffer.from(f.raw, 'utf8')
+      : extensionZip(f)
     const p = join(dir, name)
     mkdirSync(dirname(p), { recursive: true })
-    writeFileSync(p, content)
+    writeFileSync(p, data)
     const when = new Date(Date.now() - minutesAgo * 60_000)
     utimesSync(p, when, when)
   }
   return dir
+}
+
+/** Читает файл по-настоящему и запоминает, какой именно был выбран. */
+function recordingReadZip(picked) {
+  return (p) => { picked.push(p); return readFileSync(p) }
 }
 
 function json(body, status = 200) {
@@ -127,12 +261,12 @@ const mentions = (text, ...needles) => needles.some((n) => lc(text).includes(lc(
 
 test('AC1: из нескольких сборок берётся самая свежая, а не самая «старшая» по имени', async () => {
   const dir = outputDir([
-    { name: 'zzz-say-again-0.9.0-chrome.zip', content: 'OLD-BUT-SORTS-LAST', minutesAgo: 500 },
-    { name: 'aaa-say-again-1.0.2-chrome.zip', content: 'NEWEST-BYTES', minutesAgo: 1 },
-    { name: 'say-again-1.0.1-chrome.zip', content: 'MIDDLE', minutesAgo: 100 },
+    { name: 'zzz-say-again-0.9.0-chrome.zip', version: '0.9.0', minutesAgo: 500 },
+    { name: 'aaa-say-again-1.0.2-chrome.zip', version: '1.0.2', minutesAgo: 1 },
+    { name: 'say-again-1.0.1-chrome.zip', version: '1.0.1', minutesAgo: 100 },
   ])
   const picked = []
-  const r = await drive({ outDir: dir, readZip: (p) => { picked.push(p); return Buffer.from('x') } })
+  const r = await drive({ outDir: dir, readZip: recordingReadZip(picked) })
 
   assert.equal(r.code, 0, `ожидался успех, вывод:\n${r.text}`)
   assert.equal(picked.length, 1, 'zip должен читаться ровно один раз')
@@ -144,8 +278,8 @@ test('AC1: из нескольких сборок берётся самая св
 
 test('AC1: в магазин уходят байты именно того файла, который выбран', async () => {
   const dir = outputDir([
-    { name: 'say-again-1.0.1-chrome.zip', content: 'СТАРЫЕ-БАЙТЫ', minutesAgo: 90 },
-    { name: 'say-again-1.0.2-chrome.zip', content: 'НОВЫЕ-БАЙТЫ', minutesAgo: 1 },
+    { name: 'say-again-1.0.1-chrome.zip', version: '1.0.1', minutesAgo: 90 },
+    { name: 'say-again-1.0.2-chrome.zip', version: '1.0.2', minutesAgo: 1 },
   ])
   // readZip НЕ подменяем: проверяем настоящее чтение файла с диска.
   const r = await drive({ outDir: dir })
@@ -153,17 +287,25 @@ test('AC1: в магазин уходят байты именно того фа�
   assert.equal(r.code, 0, r.text)
   const upload = r.calls.find((c) => c.url.startsWith(UPLOAD_HOST))
   assert.ok(upload, 'запроса на загрузку пакета не было')
-  assert.equal(Buffer.from(upload.body).toString('utf8'), 'НОВЫЕ-БАЙТЫ')
+  const sent = Buffer.from(upload.body)
+  assert.ok(
+    sent.equals(readFileSync(join(dir, 'say-again-1.0.2-chrome.zip'))),
+    'в магазин ушли байты не того файла, который был выбран',
+  )
+  assert.ok(
+    !sent.equals(readFileSync(join(dir, 'say-again-1.0.1-chrome.zip'))),
+    'в магазин ушла старая сборка',
+  )
 })
 
 test('AC1: файл не-zip, даже если он новее всех, не может быть выбран', async () => {
   const dir = outputDir([
-    { name: 'say-again-1.0.2-chrome.zip', content: 'ZIP', minutesAgo: 60 },
-    { name: 'build.log', content: 'НЕ ZIP', minutesAgo: 0 },
-    { name: 'say-again-1.0.3-chrome.zip.bak', content: 'НЕ ZIP', minutesAgo: 0 },
+    { name: 'say-again-1.0.2-chrome.zip', minutesAgo: 60 },
+    { name: 'build.log', raw: 'НЕ ZIP', minutesAgo: 0 },
+    { name: 'say-again-1.0.3-chrome.zip.bak', raw: 'НЕ ZIP', minutesAgo: 0 },
   ])
   const picked = []
-  const r = await drive({ outDir: dir, readZip: (p) => { picked.push(p); return Buffer.from('x') } })
+  const r = await drive({ outDir: dir, readZip: recordingReadZip(picked) })
 
   assert.equal(r.code, 0, r.text)
   assert.ok(picked[0].endsWith('say-again-1.0.2-chrome.zip'), `выбран не zip: ${picked[0]}`)
@@ -171,11 +313,11 @@ test('AC1: файл не-zip, даже если он новее всех, не �
 
 test('AC1: zip из вложенной папки не считается сборкой для магазина', async () => {
   const dir = outputDir([
-    { name: 'say-again-1.0.2-chrome.zip', content: 'ВЕРНЫЙ', minutesAgo: 60 },
-    { name: join('chrome-mv3', 'inner.zip'), content: 'ВЛОЖЕННЫЙ', minutesAgo: 0 },
+    { name: 'say-again-1.0.2-chrome.zip', minutesAgo: 60 },
+    { name: join('chrome-mv3', 'inner.zip'), minutesAgo: 0 },
   ])
   const picked = []
-  const r = await drive({ outDir: dir, readZip: (p) => { picked.push(p); return Buffer.from('x') } })
+  const r = await drive({ outDir: dir, readZip: recordingReadZip(picked) })
 
   assert.equal(r.code, 0, r.text)
   assert.ok(picked[0].endsWith('say-again-1.0.2-chrome.zip'), `подхвачен вложенный файл: ${picked[0]}`)
@@ -499,6 +641,162 @@ test('AC5: zip не читается (нет прав, битый файл) — 
     'в магазин ушёл запрос, хотя файл прочитать не удалось',
   )
   assert.ok(r.text.trim().length > 0, 'человеку не сказано ничего')
+})
+
+// ─────────────────────────────────────────────────────────────────────────────────────
+// Архив осматривают ДО отправки: отладочная сборка в магазин не уезжает
+// ─────────────────────────────────────────────────────────────────────────────────────
+
+test('архив: локальная отладочная сборка (localhost) отвергается, в магазин не уходит ничего', async () => {
+  const dir = outputDir([{ name: 'say-againextension-1.0.2-chrome.zip', backendOrigin: 'http://localhost:3000' }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'отладочная сборка уехала в магазин как релизная')
+  assert.deepEqual(
+    r.fetchImpl.urls(),
+    [],
+    'сборку отвергли, но в сеть всё равно сходили — даже обмена токена быть не должно',
+  )
+  assert.ok(
+    mentions(r.text, 'localhost', 'отладоч', 'release:extension'),
+    `не объяснено, что за архив отвергли и что делать:\n${r.text}`,
+  )
+})
+
+test('архив: файл называется .zip, но архивом не является — отвергается, в магазин не уходит ничего', async () => {
+  const dir = outputDir([{ name: 'say-againextension-1.0.2-chrome.zip', raw: 'это не архив, а текст' }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'не-архив уехал в магазин')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'не-архив отвергли, но в сеть сходили')
+  assert.ok(r.text.trim().length > 0, 'человеку не сказано ничего')
+})
+
+test('архив: в сборке нет ссылки на оплату — отказ, в магазин не уходит ничего', async () => {
+  // Худшая из поломок: адрес бэкенда правильный, ревью магазина такая сборка проходит,
+  // а у каждого установленного пользователя кнопка «Upgrade» отвечает «временно недоступно».
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    js: { 'chunks/background-a1b2c3.js': `var U="${PROD_ORIGIN}";var a=1;` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'сборка без ссылки на оплату уехала в магазин')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'сборку отвергли, но в сеть сходили — обмена токена быть не должно')
+  assert.ok(
+    mentions(r.text, 'stripe', 'оплат'),
+    `не сказано, чего именно не хватает в пакете:\n${r.text}`,
+  )
+})
+
+test('архив: временный адрес туннеля остался внутри js — отказ, в магазин не уходит ничего', async () => {
+  // Снаружи адрес боевой, поэтому проверка манифеста такую сборку пропускает; ловится
+  // она только осмотром самого кода.
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    js: {
+      'chunks/background-a1b2c3.js':
+        `${RELEASE_JS}var R="https://ab-cd-ef.trycloudflare.com/review-player.html";`,
+    },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'сборка с адресом туннеля внутри кода уехала в магазин')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'сборку отвергли, но в сеть сходили')
+  assert.ok(mentions(r.text, 'trycloudflare', 'туннел'), `не названа причина отказа:\n${r.text}`)
+})
+
+test('архив: ссылка на оплату только в .js.map за настоящую не считается', async () => {
+  // Карта исходников в браузере не исполняется. Если бы её принимали за код, сборка с
+  // потерянной ссылкой уехала бы в магазин, а проверка выглядела бы рабочей.
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    js: { 'chunks/background-a1b2c3.js': `var U="${PROD_ORIGIN}";var a=1;` },
+    files: { 'chunks/background-a1b2c3.js.map': `{"version":3,"sourcesContent":["${STRIPE_LINK}"]}` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'ссылку из карты исходников приняли за настоящую')
+  assert.deepEqual(r.fetchImpl.urls(), [])
+})
+
+test('архив: ссылка на оплату только в html за настоящую не считается', async () => {
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    js: { 'chunks/background-a1b2c3.js': `var U="${PROD_ORIGIN}";var a=1;` },
+    files: { 'popup.html': `<a href="${STRIPE_LINK}">Оплатить</a>` },
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'ссылку из html приняли за ссылку в собранном коде')
+  assert.deepEqual(r.fetchImpl.urls(), [])
+})
+
+test('архив: настоящая релизная сборка осмотр проходит и уезжает в черновик', async () => {
+  const dir = outputDir([{ name: 'say-againextension-1.0.2-chrome.zip', backendOrigin: PROD_ORIGIN }])
+  const r = await drive({ outDir: dir })
+
+  assert.equal(r.code, 0, `нормальную релизную сборку отвергли:\n${r.text}`)
+  assert.ok(r.calls.some((c) => c.url.startsWith(UPLOAD_HOST)), 'пакет не был загружен')
+})
+
+// Две сборки, которые собраны НЕ релизной командой, но просятся на публичный https-адрес.
+// Если осмотр задаёт только грубый вопрос «публичный адрес или машина разработчика»,
+// обе он пропустит — а обе в магазин попасть не должны.
+
+test('архив: канареечная сборка CI (…-not-configured.invalid) в магазин попасть не должна', async () => {
+  const dir = outputDir([
+    { name: 'say-againextension-1.0.2-chrome.zip', backendOrigin: 'https://prod-backend-not-configured.invalid' },
+  ])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'артефакт канареечной сборки CI осмотр пропустил как релизный')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'канареечную сборку отвергли, но в сеть сходили')
+})
+
+test('архив: сборка с временным туннелем ручного теста (trycloudflare) в магазин попасть не должна', async () => {
+  const dir = outputDir([
+    { name: 'say-againextension-1.0.2-chrome.zip', backendOrigin: 'https://random-words-here.trycloudflare.com' },
+  ])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, 'сборка с временным туннелем осмотр прошла как релизная')
+  assert.deepEqual(r.fetchImpl.urls(), [], 'туннельную сборку отвергли, но в сеть сходили')
+})
+
+// Осмотр задаёт грубый вопрос — «публичный боевой адрес или машина разработчика?» — а не
+// сверяет строку с конкретным адресом. Это осознанный выбор: точная сверка завела бы в
+// загрузчик второй экземпляр значения, которое живёт в scripts/build-release.mjs, и
+// однажды они разошлись бы. Три теста ниже держат этот выбор: если кто-то позже подменит
+// грубую проверку точной, они покраснеют и об этом скажут вслух.
+
+test('архив: смена боевого домена не требует правок в загрузчике — грубая проверка не привязана к строке', async () => {
+  const dir = outputDir([{ name: 'say-againextension-1.1.0-chrome.zip', backendOrigin: 'https://api.example.com' }])
+  const r = await drive({ outDir: dir })
+
+  assert.equal(
+    r.code,
+    0,
+    `сборка на другой настоящий публичный адрес отвергнута — значит адрес зашит в загрузчик вторым экземпляром:\n${r.text}`,
+  )
+})
+
+test('архив: лишние разрешения рядом с боевым адресом не мешают загрузке', async () => {
+  const dir = outputDir([{
+    name: 'say-againextension-1.0.2-chrome.zip',
+    hostPermissions: [`${PROD_ORIGIN}/*`, 'https://xyzcompany.supabase.co/*'],
+  }])
+  const r = await drive({ outDir: dir })
+
+  assert.equal(r.code, 0, `нормальную сборку с соседним разрешением отвергли:\n${r.text}`)
+})
+
+test('архив: расширение, которое просит доступ ко всем сайтам, в магазин не уходит', async () => {
+  const dir = outputDir([{ name: 'say-againextension-1.0.2-chrome.zip', hostPermissions: ['<all_urls>'] }])
+  const r = await drive({ outDir: dir })
+
+  assert.notEqual(r.code, 0, '«доступ ко всем сайтам» принят за боевой адрес')
+  assert.deepEqual(r.fetchImpl.urls(), [])
 })
 
 test('AC5: сборки в папке нет — сказано, какой командой её сделать', async () => {

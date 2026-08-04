@@ -474,8 +474,28 @@ SQL). Follows the official Supabase multi-environment flow.
    built JS, and no leftover `trycloudflare.com` tunnel address may survive from
    manual testing — and exits non-zero naming which check failed. `--dry-run`
    prints the values and the version without building. The CI `extension-build`
-   job (§4) stays a canary for prod-build breakage; it is not the artifact that
-   gets uploaded.
+   job (§4) runs this same command as a canary for prod-build breakage; since
+   2026-08-04 it publishes no artifact at all.
+
+   > **A fourth guard, added 2026-08-04: the artifacts must be *fresh*, not merely
+   > present.** The three checks above ask "is the value there?" and never asked "did
+   > *this run* produce this file?" — and `pnpm --filter <name>` **exits 0 when it
+   > matches no project**, printing only "No projects matched the filters". So after a
+   > package rename every build step would succeed having built nothing, the
+   > verification would inspect *yesterday's* bundle, find a correct backend origin
+   > and a correct payment link in it, and print ГОТОВО. Demonstrated rather than
+   > argued: with `.output` backdated 18 hours and `pnpm` stubbed to match nothing,
+   > the old script exited **0** with both checks "passing". The run now records its
+   > start time and refuses any artifact written before it — the manifest, the bundle
+   > file the link was found in, and the zip. A 2-second slack absorbs filesystem
+   > granularity; a real leftover is hours behind, not seconds.
+   >
+   > The same change removed a **redundant second build**: `wxt zip` runs the build
+   > itself (`registerWxt` → `internalBuild` → zip, and `internalBuild` opens by
+   > wiping the output directory), so the separate `build` step produced nothing the
+   > `zip` step did not. Established from wxt's source, not from timings. It cost
+   > ~57 s per run — invisible at one release by hand, paid on every push now that
+   > §4's canary runs this script.
    > **Settled 2026-07-30 (Lev): the payment link shipped.** This was an open point
    > while §8 still planned a first release carrying no payment link. Stripe went
    > live on 2026-07-29, *before* the first store build, so that plan was overtaken

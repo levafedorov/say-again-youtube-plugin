@@ -71,10 +71,29 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 2nd pass | review findings 4 + 5a sent home | complete — `a6a732c` | Comment overstated the result ("one source" → one *command*); and it credited the script for closing a hole the empty runner workspace closes, so a future `.output` cache would silently disarm it |
 | `story/cws-upload-workflow` | 2026-08-04, implementation | complete — `eb58a40` | — |
 | ↳ same track, 2nd pass | test-author findings A + B sent home | complete — `ddc398d`, `19592ab` | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
-| ↳ same track, 3rd pass | adversarial review | in progress | — |
+| ↳ same track, 3rd pass | adversarial review findings 1,2,3,4,6,7,8 sent home | in progress | **Not approved on pass 2.** Secrets exposed to `pnpm install`; a green run printing ГОТОВО without knowing it; the wrong zip uploadable silently; `fetch` following a redirect while carrying `Authorization`; no request or job timeout; a foreign response body printed verbatim while the runtime access token is masked by nothing; README still describing manual upload as the only path |
 | `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — |
-| ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | in progress | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
-| `fix/release-zip-freshness` | 2026-08-04, implementation | in progress | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
+| ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
+| `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
+| ↳ same track, 2nd pass | the script's closing line, from the upload track's review | in progress | `build-release.mjs:332` still told the reader to upload by hand — the batch's own subject |
+
+**Guard-git track, pass 2 — accepted.** All four findings closed, each with its own mutation:
+`cd-bare`, `-C`-bare and `echo-skip` mutations each now fail exactly the case whose name
+promises them, where before the fix all three cost **zero** cases. It took the more expensive
+option on the detached-HEAD finding — built the real CI shape (root checkout detached, no `cd`
+at all) rather than correcting the comment to match a weaker case. One argued deviation from
+the reviewer's prescription, accepted: it did not add a `setup.cwd` knob, because the bare
+cases are relative to the fixture's main worktree, which is already where the guard process
+starts — an unused knob would be untested code living inside a test.
+
+**Freshness track — accepted in substance.** The proof is the batch's strongest: with `.output`
+backdated 18 hours and `pnpm` stubbed to match nothing, the **old** script exits `0` printing
+ГОТОВО with both verifications "passing" on yesterday's bundle; the new one exits `1` and
+explains *why* the build steps appeared to succeed. It also checked the false-positive
+direction — a real build over that same stale `.output` still exits `0`. Defect 2 was confirmed
+redundant from wxt's own source (`registerWxt` → `internalBuild` → zip, and `internalBuild`
+wipes the output dir first), not from timings. 14 new tests; blinding the age comparison turns
+4 of them red.
 
 **Item 1 as built:** `scripts/cws-upload.mjs` with `run()` taking every external dependency as
 a parameter and *returning* an exit code, so the whole scenario replays without network;
@@ -197,6 +216,22 @@ its default, and a test meaning to inject a fake `fetch` quietly reaches the rea
 **It also caught something the process would have lost:** the acceptance test file was sitting
 **untracked** in the worktree and would have vanished at merge. Committed unmodified, in its
 own commit, attributed to its author (`19592ab`).
+
+**The fourth instance of this batch's recurring disease, and the worst-scoped one — found by
+the freshness track, outside its fence, not yet routed.** Root `package.json`:
+`"typecheck": "pnpm --filter '*' typecheck"` and the same shape for `test`. On Windows the
+script runs through `cmd.exe`, which does **not** strip single quotes, so the filter is
+literally `'*'`, matches nothing, prints "No projects matched the filters" and **exits 0**.
+Verified: `pnpm typecheck` → exit 0 having checked nothing. On Linux CI the shell strips the
+quotes and it works — so this is invisible in a green CI log and silently untrue on the only
+machine Lev uses. Every "I ran typecheck locally" claim made on Windows for the life of this
+repository has been worth nothing.
+
+It belongs to the same family as `DW-57` (the sibling `build:extension` / `dev:*` scripts in
+that same file name packages that do not exist), and both are one small edit to four lines.
+**Route:** the upload track owns root `package.json` in this batch, so it goes there once it is
+idle; fixing it makes this batch's own local verification mean something, which is why it is
+not being filed as debt.
 
 ## Known first-run risks (not defects — things that can only be settled by the first real press)
 

@@ -512,6 +512,34 @@ test('the archive is judged by its manifest, not by its name', () => {
   refuses(Buffer.from('this is not a zip at all'), 'not an archive')
 })
 
+test('a damaged archive explains itself instead of handing over a zlib stack', () => {
+  // A readable catalogue with an unreadable entry inside it: the failure happens during the
+  // READ, which used to escape the try/catch and surface as
+  // "непредвиденный сбой скрипта загрузки: unexpected end of file  at Zlib.zlibOnError".
+  const corrupted = releaseZip({ deflate: true })
+  const marker = corrupted.indexOf(Buffer.from('manifest.json'))
+  corrupted.fill(0xff, marker + 20, marker + 40) // wreck the compressed payload, keep the catalogue
+
+  let err
+  try {
+    cws.inspectArchive(corrupted)
+  } catch (thrown) {
+    err = thrown
+  }
+  assert.ok(err instanceof cws.CwsError, 'a corrupt archive must be a named refusal, not a crash')
+  assert.match(err.message, /не читается как zip/)
+  assert.match(err.message, /release:extension/)
+  assert.doesNotMatch(err.message, /at Zlib|node:zlib/)
+})
+
+test('inflation is bounded, so a hostile or broken entry cannot eat the machine', () => {
+  // The ceiling is what makes an overflow an ordinary error — which the wrapper above then
+  // turns into human text rather than an OOM with no message at all.
+  assert.equal(cws.MAX_ENTRY_BYTES, 64 * 1024 * 1024)
+  const source = readFileSync(join(ROOT, 'scripts/cws-upload.mjs'), 'utf8')
+  assert.match(source, /inflateRawSync\(raw, \{ maxOutputLength: MAX_ENTRY_BYTES \}\)/)
+})
+
 test('a debug zip in .output is refused before anything is sent', async () => {
   const store = { calls: [], fetchImpl: forbidNetwork() }
   const { code, log, calls } = await runScript({
@@ -657,6 +685,29 @@ test('redactSecrets removes tokens wherever they hide', () => {
   assert.match(cws.redactSecrets('authorization: Bearer ya29.abc-DEF_123'), /Bearer «скрыт»/)
   assert.doesNotMatch(cws.redactSecrets('{"access_token":"ya29.secret"}'), /ya29\.secret/)
   assert.doesNotMatch(cws.redactSecrets('{"refresh_token":"1//refresh"}'), /1\/\/refresh/)
+})
+
+test('the minted token is redacted by VALUE, in whatever shape it comes back', async () => {
+  // Shape-matching is always one leak behind: the token also arrives as ?access_token=…, as a
+  // bare Authorization header, as {"token":…}, or loose in an HTML error page. GitHub solves
+  // this by knowing the string, not its shape — so we keep the string too. In CI ::add-mask::
+  // already covers this; what this closes is a LOCAL run, where nothing masks anything.
+  const token = 'ya29.a0AfB_secretvalue-1234'
+  const echo = [
+    `<html>upstream said GET /v2/items?access_token=${token}&alt=json failed;`,
+    `headers were {"authorization":"${token}","x-retry":"1"} and the raw token ${token}`,
+    '</html>',
+  ].join(' ')
+
+  const store = fakeStore({
+    token: { body: { access_token: token, expires_in: 3600 } },
+    upload: { status: 502, text: echo },
+  })
+  const { code, log } = await runScript({ store, env: FULL_ENV }) // no GITHUB_ACTIONS: local run
+
+  assert.equal(code, 1)
+  assert.ok(!log.includes(token), `the token survived in the log:\n${log}`)
+  assert.match(log, /«скрыт»/)
 })
 
 test('an unknown upload state is treated as unfinished, never as success', () => {
@@ -834,8 +885,41 @@ test('the release workflow runs on the button only, and checks credentials befor
   assert.ok(installStart > 0 && installBlock.length > 0)
   assert.doesNotMatch(installBlock, /CWS_/, 'pnpm install must not see the store credentials')
 
-  // Nothing else bounds the run: GitHub's default is six hours.
-  assert.match(yaml, /timeout-minutes:\s*\d+/)
+  // Nothing else bounds the run: GitHub's default is six hours. And the job must outlive the
+  // script's OWN wait budget — if GitHub kills the job first it prints its own boilerplate,
+  // ALREADY_STAGED_NOTE never appears, and the reader re-runs and burns a version number.
+  const minutes = Number(/timeout-minutes:\s*(\d+)/.exec(yaml)?.[1])
+  assert.ok(minutes > 0, 'the job must carry a timeout')
+  assert.ok(
+    minutes * 60_000 > cws.POLL_BUDGET_MS,
+    `the job (${minutes} min) must outlive the script's own wait budget (${cws.POLL_BUDGET_MS / 60_000} min)`,
+  )
+})
+
+test('the script gives up on its own schedule, so its explanation is what gets printed', async () => {
+  // A clock that jumps past the budget on the second look: attempts are nowhere near spent, so
+  // only the time ceiling can end this — and it must end with OUR message.
+  let clock = 0
+  const store = fakeStore({
+    upload: { body: { uploadState: 'SUCCESS' } },
+    statuses: [{ body: { lastAsyncUploadState: 'IN_PROGRESS' } }],
+  })
+  const lines = []
+  const code = await cws.run({
+    env: FULL_ENV,
+    fetchImpl: store.fetchImpl,
+    outDir: zipDir(),
+    sleep: async () => {},
+    out: (line = '') => lines.push(line),
+    pollAttempts: 10_000,
+    pollIntervalMs: 1,
+    pollBudgetMs: 60_000,
+    now: () => (clock += 45_000),
+  })
+  const log = lines.join('\n')
+  assert.equal(code, 1)
+  assert.ok(log.includes(cws.ALREADY_STAGED_NOTE), 'the do-not-re-run advice is the whole point')
+  assert.doesNotMatch(log, /ГОТОВО/)
 })
 
 test('the root package.json exposes the upload and the script tests', () => {

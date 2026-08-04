@@ -46,10 +46,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # Bounded because nothing else bounds it: GitHub's default is SIX HOURS, and this
-    # job may legitimately spend thirty minutes asleep waiting for the store to finish
-    # processing the package.
-    timeout-minutes: 45
+    # Bounded because nothing else bounds it: GitHub's default is SIX HOURS.
+    #
+    # 90 rather than 45, and the arithmetic is the reason. The script may sleep up to
+    # 30 minutes waiting for the store to process the package (60 attempts × 30 s) and
+    # each request may take 2 more, so its theoretical worst case runs well past 45.
+    # Losing that race is not a slow run, it is a WRONG one: when GitHub kills a job it
+    # prints its own boilerplate, so the script's "the package is already in the draft,
+    # do not re-run" never appears — and the next thing that happens is a second press
+    # that burns a version number the store will then refuse.
+    #
+    # Raised rather than trimming POLL_ATTEMPTS: the generous polling window is
+    # deliberate (see its comment in scripts/cws-upload.mjs) and cutting it would turn a
+    # healthy slow upload red. The script also holds a 40-minute budget of its own
+    # (POLL_BUDGET_MS), so it always gives up first, on purpose, and gets to say why.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 

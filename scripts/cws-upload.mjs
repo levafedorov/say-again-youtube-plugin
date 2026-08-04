@@ -73,10 +73,31 @@ export const DEFAULT_PUBLISHER_ID = 'me'
 export const POLL_ATTEMPTS = 60
 export const POLL_INTERVAL_MS = 30_000
 
+/**
+ * Потолок на ВСЁ ожидание, независимо от количества попыток.
+ *
+ * Зачем отдельно от POLL_ATTEMPTS: 60 попыток по 30 секунд — это полчаса сна, плюс до двух
+ * минут на каждый запрос, то есть теоретический худший случай около двух с половиной часов.
+ * Когда прогон убивает GitHub по своему тайм-ауту, он пишет СВОЙ текст, а наш — тот самый
+ * абзац «пакет уже в черновике, не перезапускай» — не печатается вовсе. И человек делает
+ * ровно то, от чего абзац его удерживал: жмёт кнопку снова и сжигает номер версии.
+ *
+ * Поэтому сдаёмся сами и раньше: свои сорок минут против девяноста у задания в workflow.
+ * Проигрыш гонки здесь стоит дороже, чем лишние полчаса ожидания.
+ */
+export const POLL_BUDGET_MS = 40 * 60 * 1000
+
 /** Сколько ждём ОДИН запрос. Количество попыток ограничивает ожидание в целом, но повисший
  *  запрос не ограничивает ничто, и в CI он висел бы до тайм-аута GitHub — шесть часов.
  *  Две минуты — с большим запасом: пакет весит около двухсот килобайт. */
 export const REQUEST_TIMEOUT_MS = 120_000
+
+/** Потолок на распаковку ОДНОЙ записи архива. Пакет весит около двухсот килобайт, так что
+ *  64 МБ — запас в триста раз: честная сборка до него не дотянется никогда. Без потолка
+ *  распаковка ничем не ограничена — замерено: файл в 597 КБ уводил процесс с 677 МБ до
+ *  1299 МБ. Это не про злой умысел (файл берётся из своей же .output, а не из сети), а про
+ *  то, что разборщик формата обязан знать свой предел. */
+export const MAX_ENTRY_BYTES = 64 * 1024 * 1024
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = join(ROOT, 'packages/extension/.output')
@@ -254,7 +275,9 @@ function zipCatalog(bytes) {
         const start = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28)
         const raw = buf.subarray(start, start + compressedSize)
         if (method === 0) return raw
-        if (method === 8) return inflateRawSync(raw)
+        // Переполнение потолка вылетит обычной ошибкой — и станет человеческим текстом там же,
+        // где битый архив: всё чтение записей обёрнуто в readEntry ниже.
+        if (method === 8) return inflateRawSync(raw, { maxOutputLength: MAX_ENTRY_BYTES })
         throw new Error(`неизвестный способ сжатия (${method})`)
       },
     })
@@ -320,17 +343,37 @@ const PAYMENT_LINK_SHAPE = /https:\/\/buy\.stripe\.com\/[^\s"'`)\]]+/
  * смотрит на настоящий публичный бэкенд? ссылка на оплату вообще есть? туннеля не осталось?
  */
 export function inspectArchive(bytes) {
-  let catalog
-  try {
-    catalog = zipCatalog(bytes)
-  } catch (err) {
-    throw new CwsError(
+  // Разобрать оглавление и достать запись — две РАЗНЫЕ возможности сломаться, и обе кончаются
+  // одинаково для человека: файл нечитаем, надо пересобрать. Оглавление может быть целым, а
+  // запись — битой, смещение может показывать за конец файла, способ сжатия может оказаться
+  // незнакомым. Раньше в try/catch попадало только оглавление, и любая из трёх остальных
+  // причин выдавала Льву трассировку из недр zlib вместо объяснения. Widening из 3f6e743
+  // расширило и это: теперь читается каждая запись, включая картинки.
+  const unreadable = (err) =>
+    new CwsError(
       `файл не читается как zip: ${err?.message ?? err}.\n` +
         '       Загружать в магазин можно только целый архив, собранный командой\n' +
         '       pnpm release:extension. Похоже, файл повреждён или недописан.',
     )
+
+  let catalog
+  try {
+    catalog = zipCatalog(bytes)
+  } catch (err) {
+    throw unreadable(err)
   }
-  const raw = catalog.find((entry) => entry.name === 'manifest.json')?.read() ?? null
+
+  /** Единственный способ прочитать запись: любая поломка внутри становится тем же текстом. */
+  const readEntry = (entry) => {
+    try {
+      return entry.read()
+    } catch (err) {
+      throw unreadable(`${err?.message ?? err} (в файле ${entry.name})`)
+    }
+  }
+
+  const manifestEntry = catalog.find((entry) => entry.name === 'manifest.json')
+  const raw = manifestEntry ? readEntry(manifestEntry) : null
   if (!raw) {
     throw new CwsError(
       'в архиве нет manifest.json — это не пакет расширения.\n' +
@@ -376,7 +419,7 @@ export function inspectArchive(bytes) {
   let tunnelIn = null
   for (const entry of catalog) {
     if (entry.name.endsWith('/')) continue // запись-папка, содержимого нет
-    const data = entry.read()
+    const data = readEntry(entry)
     if (looksBinary(data)) continue
 
     if (!tunnelIn && data.includes(TUNNEL_NEEDLE)) tunnelIn = entry.name
@@ -481,18 +524,40 @@ async function call(fetchImpl, url, init) {
 }
 
 /**
- * Вычищает из чужого текста всё, что похоже на токен, — ДО того, как он попадёт в лог.
+ * Токен доступа этого запуска. Хранится, чтобы вычищать его из чужих текстов ПО ЗНАЧЕНИЮ.
+ *
+ * Так делает и сам GitHub: он не угадывает форму секрета, он знает строку и вымарывает её
+ * везде, где она встретилась. Поэтому и работает. Проверка по форме заведомо неполна — токен
+ * приходит и как `?access_token=…` в адресе, и как `Authorization:` без слова Bearer, и как
+ * `{"token":…}`, и просто внутри HTML-страницы ошибки, — и каждый новый способ пришлось бы
+ * дописывать после того, как он однажды утёк.
+ */
+let currentAccessToken = null
+
+/**
+ * Вычищает из чужого текста секреты — ДО того, как он попадёт в лог.
  *
  * Зачем: в сообщение об ошибке мы кладём ответ чужого сервера как есть, а страница ошибки
- * прокси вполне может отразить в теле заголовки запроса — вместе с «Authorization: Bearer …».
- * Проверено, именно так и вышло. И самое неприятное: GitHub замазывает в логе только точные
- * значения СВОИХ секретов, а токен доступа мы получаем на ходу — он не секрет репозитория,
- * и замазывать его некому.
+ * прокси вполне может отразить в теле заголовки запроса — вместе с токеном. Проверено, именно
+ * так и вышло.
+ *
+ * В CI дыры и не было: `::add-mask::` печатается с точным значением до первого запроса, и
+ * дальше GitHub замазывает его в любом виде. Закрывается здесь ЛОКАЛЬНЫЙ запуск, где
+ * `::add-mask::` намеренно не печатается: некому его исполнить.
+ *
+ * Проверки по форме оставлены вторым слоем — они ловят refresh-токен и client_secret, которых
+ * в `currentAccessToken` нет.
  */
 export function redactSecrets(text) {
-  return String(text)
+  let out = String(text)
+  // Точное значение — первым и главным. Короткое значение не трогаем: подстрока в три символа
+  // изрешетила бы весь текст.
+  if (currentAccessToken && currentAccessToken.length >= 8) {
+    out = out.split(currentAccessToken).join('«скрыт»')
+  }
+  return out
     .replace(/Bearer\s+[\w.\-~+/=]+/gi, 'Bearer «скрыт»')
-    .replace(/("(?:access_token|refresh_token|client_secret)"\s*:\s*")[^"]*"/gi, '$1«скрыт»"')
+    .replace(/("(?:access_token|refresh_token|client_secret|id_token|token)"\s*:\s*")[^"]*"/gi, '$1«скрыт»"')
 }
 
 /** Понятные куски из ответа магазина: и «itemError», и обычная гугловая «error.message».
@@ -612,7 +677,10 @@ export async function requestAccessToken({ creds, fetchImpl }) {
         `       Дословный ответ Google: ${details.join(' | ') || '(пусто)'}`,
     )
   }
-  return String(json.access_token)
+  // Запоминаем ТОЧНОЕ значение сразу же, до первого запроса с ним: с этого момента оно
+  // вычищается из любого чужого текста, в какой бы форме там ни оказалось.
+  currentAccessToken = String(json.access_token)
+  return currentAccessToken
 }
 
 /** Кладёт zip в черновик. Опубликованная версия при этом не меняется. */
@@ -708,6 +776,8 @@ export async function run({
   out = defaultOut,
   pollAttempts = POLL_ATTEMPTS,
   pollIntervalMs = POLL_INTERVAL_MS,
+  pollBudgetMs = POLL_BUDGET_MS,
+  now = () => Date.now(),
 } = {}) {
   try {
     const unknown = argv.filter((arg) => arg !== '--dry-run')
@@ -797,6 +867,7 @@ export async function run({
     const askStatus = () => fetchDraftStatus({ creds, accessToken, fetchImpl, afterUpload: true })
 
     out(`${paint('33', '→')} спрашиваю состояние черновика`)
+    const waitingSince = now()
     let status = await askStatus()
 
     // Ждём ВСЕГДА, а не только когда ответ на загрузку был неопределённым.
@@ -808,13 +879,19 @@ export async function run({
     // не зная. Цена ошибки не абстрактная: Лев верит логу, жмёт Submit for Review — и на ревью
     // уезжает ПРЕДЫДУЩИЙ пакет, потому что обработка нового на самом деле провалилась.
     for (let attempt = 1; classifyUploadState(status.lastAsyncUploadState) === UPLOAD_PENDING; attempt++) {
-      if (attempt > pollAttempts) {
+      const waited = now() - waitingSince
+      // Два потолка, и второй важнее первого. По попыткам мы сдаёмся после POLL_ATTEMPTS,
+      // но каждый запрос может ещё и висеть до REQUEST_TIMEOUT_MS, так что худший случай по
+      // попыткам далеко выходит за тайм-аут задания в workflow. Проиграть эту гонку —
+      // значит не напечатать ALREADY_STAGED_NOTE вовсе: прогон убьёт GitHub со своим текстом,
+      // Лев не увидит «не перезапускай» и сожжёт номер версии на втором красном.
+      if (attempt > pollAttempts || waited > pollBudgetMs) {
         // Формулировка покрывает оба случая: и «обрабатывает и обрабатывает», и ответ, в
         // котором про обработку не сказано вообще ничего. Второй выглядит как первый и
         // ровно так же не даёт права печатать ГОТОВО.
         throw new CwsError(
           'магазин так и не сказал, чем кончилась обработка пакета\n' +
-            `       (${pollAttempts} попыток раз в ${Math.round(pollIntervalMs / 1000)} секунд;\n` +
+            `       (ждали ${Math.round(waited / 1000)} секунд, попыток ${attempt - 1} из ${pollAttempts};\n` +
             `       последнее, что он ответил про обработку: ${shown(status.lastAsyncUploadState)}).\n` +
             ALREADY_STAGED_NOTE,
         )

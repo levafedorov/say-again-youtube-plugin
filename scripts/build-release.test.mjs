@@ -2,7 +2,13 @@
 // Tests for the freshness rule in scripts/build-release.mjs — the check that a build which
 // did nothing cannot report success.
 //
-//   node --test scripts/          (pnpm test:scripts)
+//   pnpm test:scripts   (или node --test "scripts/**/*.test.mjs")
+//
+// The directory form, `node --test scripts/`, does NOT work: node treats each positional
+// argument as a glob and tries to run the directory itself as a test file, so it exits red
+// having run nothing — which reads as "the script tests are broken" when they are green.
+// Verified on node v24.4.1. scripts/cws-upload.test.mjs asserts the glob form in package.json
+// for this reason; this header used to contradict it.
 //
 // Why this file exists. The release script's whole reason for being is that a BAD build does
 // not fail: it produces a valid bundle, the store accepts it, and the only symptom appears on

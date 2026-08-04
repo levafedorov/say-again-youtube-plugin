@@ -100,7 +100,35 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | complete — `b9d82d4` | Money (§13.8, non-deferrable) — found by the test author, by running |
 | ↳ same track, 6th pass | `newestZip` will pick the *sources* archive | complete — `30cf0a1`, plus `f9711b3` carrying the author's repair | Same defect the freshness review found in the sibling file, in the file where it uploads rather than prints |
 | ↳ same track, 7th pass | second adversarial review, of the delta `19592ab..30cf0a1` | in progress | The track changed a great deal after its first review; §13.9 — nothing reaches Lev unreviewed |
-| ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | complete — 44/44 | Single cause: their archive helper builds a bundle with no JS at all |
+| ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | complete — **51/51** | Single cause: their archive helper builds a bundle with no JS at all |
+| ↳ same track, 8th pass | the tunnel check has a gap: HTML | in progress | Third tightening, same class as the money one — passes store review, breaks for users, no signal |
+
+**A third tightening, and it lands on the feature the batch cannot afford to break.** Both
+tunnel checks read only `host_permissions` and `.js`. Verified by running: an archive where
+`trycloudflare.com` survives **only in an HTML file** is accepted and uploaded. HTML is not a
+contrived carrier here — it is the *most likely* one: the review relay is an HTML page whose
+address derives from the backend URL (`DELIVERY.md` §6.2), and a tunnel exists on this project
+precisely for manual review testing, because youtube.com cannot frame localhost. The published
+result is a review player pointing at a tunnel that died hours after that manual test: page
+does not load, **no audio**, nothing reported — DD-27 and T-65, the one feature whose whole
+point is listening. The same gap is in `build-release.mjs` (its tunnel search is JS-only), so
+it is shared rather than introduced here; routed to `fix/release-zip-freshness`.
+
+**The test author checked the *precision* of the new checks, not only their presence.** A
+payment link present only in a `.js.map` or only in `.html` correctly does **not** count as
+real, and it added tests locking that down — reasoning that if someone later loosened
+`.endsWith('.js')` to `.includes('.js')`, a build with a lost payment link would ship while the
+check still looked healthy. It also noticed the third behaviour shift (`30cf0a1`, archive
+selection by name) **on its own**, from the journal rather than from being told, recognised it
+as criterion 1 and therefore its own, and added three tests: a stray `random-backup.zip` no
+longer wins on recency; a folder holding only that is honestly "no build"; a `-sources.zip`
+does not beat a `-chrome.zip`.
+
+**Two honest limits it recorded rather than papering over:** a payment link surviving only in a
+comment or a dead branch of `.js` would pass while the behaviour is broken — true of any text
+inspection, and it sees no way `wxt build` produces one, since minification strips comments;
+and if WXT ever emits `.mjs` chunks, a legitimate release would be refused. Neither is a defect
+today; both are written down so the next reader is not surprised.
 
 **The sources-archive fix was tested against the selection, not against the accident.** The
 fixture sources archive is a **fully valid, inspectable** zip that passes every content check,

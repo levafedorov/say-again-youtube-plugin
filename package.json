@@ -8,6 +8,8 @@
   "scripts": {
     "manual": "node scripts/manual-test.mjs",
     "release:extension": "node scripts/build-release.mjs",
+    "release:upload": "node scripts/cws-upload.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "build:extension": "pnpm --filter extension build",
     "dev:extension": "pnpm --filter extension dev",
     "dev:backend": "pnpm --filter backend dev",

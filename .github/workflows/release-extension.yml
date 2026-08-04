@@ -1,0 +1,84 @@
+# Manual extension release to the Chrome Web Store DRAFT (docs/DELIVERY.md §6).
+# Triggered ONLY by the "Run workflow" button in the Actions tab — the button is
+# the release gate, exactly as in deploy-backend.yml.
+#
+# WHAT THIS WORKFLOW DELIBERATELY DOES NOT DO: submit for review. It stages the
+# package in the item's draft and stops. A store item has ONE draft holding the
+# package AND the listing copy together, and Submit for Review posts all of it as
+# a single unit — so an automated submission would also submit whatever state the
+# description and screenshots happen to be in (docs/DELIVERY.md §6.6). Lev presses
+# that button by hand. The OAuth scope CI holds can publish — no narrower one can
+# upload — so this guarantee lives in our code and nowhere else, and is asserted
+# by scripts/cws-upload.test.mjs rather than by reading.
+#
+# The zip is built here by `pnpm release:extension`, the SAME script Lev runs on
+# his laptop: it holds the production values as constants and refuses to build
+# when one is missing or malformed, so a build that lost a value fails this job
+# instead of reaching the store (docs/DELIVERY.md §6.2). No build secrets are
+# needed — both values are public by nature (backend origin and the Stripe
+# payment link) and live in scripts/build-release.mjs.
+#
+# One-time setup before the first run:
+#   Repository secrets:   CWS_CLIENT_ID     — OAuth client ("Desktop app") in the
+#                                             Google Cloud project where the
+#                                             Chrome Web Store API is enabled
+#                         CWS_CLIENT_SECRET — its secret
+#                         CWS_REFRESH_TOKEN — issued once, signing in with that
+#                                             client for the scope
+#                                             https://www.googleapis.com/auth/chromewebstore
+#                         CWS_ITEM_ID       — the 32 letters from the extension's
+#                                             store page URL
+#   Repository variables: CWS_PUBLISHER_ID  — OPTIONAL. Left unset it resolves to
+#                                             `me`, the token's own publisher. It
+#                                             exists as a variable because Google's
+#                                             reference does not state whether the
+#                                             literal `me` is accepted in the
+#                                             resource path — so a rejection is
+#                                             fixed by setting this, not by a code
+#                                             change and a new release.
+name: Release extension (upload to store draft)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+      # An unset variable arrives as an empty string, not as an absent key; the
+      # script treats empty as unset and falls back to `me`.
+      CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Credentials are checked BEFORE the build, not after it. A missing secret
+      # discovered after several minutes of compiling is a wasted run that says
+      # nothing useful; here it fails in seconds and names the secret. --dry-run
+      # touches no network at all, so this step cannot upload anything.
+      # The zip is absent at this point on purpose — that is not an error here.
+      - name: Check store credentials before building
+        run: pnpm release:upload --dry-run
+
+      # The same script Lev runs locally, guards included; it builds
+      # @say-again/shared first itself, so there is no separate step for it.
+      - name: Build the store zip
+        run: pnpm release:extension
+
+      - name: Upload into the store draft
+        run: pnpm release:upload

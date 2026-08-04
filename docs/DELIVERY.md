@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-02
+**Updated:** 2026-08-04
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -472,22 +472,56 @@ SQL). Follows the official Supabase multi-environment flow.
    issues it. Both allow-lists keep the dev ID alongside the prod one — dev sign-in
    runs on the first, and removing it breaks local work in a way that reads as an
    auth bug.
-6. **Agreed 2026-07-30, not yet built — the extension's own one button.** Today the
-   backend half of a release is a single click and the extension half is entirely
-   Lev's hands: bump the version, build the zip locally, open the store, upload, fill
-   the listing, submit. That asymmetry is the remaining delivery bottleneck, and it
-   grows with release frequency rather than staying constant. The target is the same
-   shape the backend already has:
+6. **Agreed 2026-07-30, scoped 2026-08-04 — the extension's own one button, and
+   where that button deliberately stops.** Today the backend half of a release is a
+   single click and the extension half is entirely Lev's hands: bump the version,
+   build the zip locally, open the store, upload, fill the listing, submit. That
+   asymmetry is the remaining delivery bottleneck, and it grows with release
+   frequency rather than staying constant. The target is the same shape the backend
+   already has, with one deliberate exception — **submission stays a human action**:
 
    | Today (Lev's hands) | Target |
    |---|---|
    | version bumped by hand | the agent bumps it and writes the changelog from the commits since the last tag |
    | zip built on the laptop by `pnpm release:extension` | zip built in CI from the verified commit, with the §6.2 guards unchanged |
-   | uploaded through the store's web UI | uploaded and submitted through the Chrome Web Store API from the same workflow |
+   | uploaded through the store's web UI | uploaded into the item's **draft** through the Chrome Web Store API from the same workflow |
+   | submitted for review by hand | **unchanged — Lev submits**, see the draft constraint below |
    | "did it land?" answered by looking | the agent runs real scenarios against prod after the deploy and sweeps the logs (§10) |
 
-   What does **not** move: the decision to release, and the listing copy and
-   screenshots — both stay Lev's (§10's authority/hands split). And Google's review
+   **Why submission does not move (Lev, 2026-08-04).** A store item has **one
+   draft**, and it holds the uploaded package *and* the listing metadata together:
+   Package, Store listing, Privacy practices and Distribution are tabs of the same
+   draft, and `Submit for Review` submits all of it as a single unit. An automated
+   "upload and submit" would therefore post whatever state the listing tabs happen to
+   be in at that moment — including a description Lev is halfway through rewriting.
+   Splitting the two API calls removes that collision rather than managing it:
+   **upload** stages the bundle in the draft and does not touch the published
+   version, so it is safe to run unattended on a release commit; **publish** is the
+   irreversible step, and it is Lev's — by §10's authority split, and now also by the
+   platform's own shape.
+
+   **Three platform facts, verified against Google's documentation 2026-08-04.** Each
+   one costs a review cycle to rediscover:
+
+   - **Listing metadata is not writable through the API.** Description, screenshots,
+     category and the Privacy practices answers are dashboard-only. This is not a
+     limitation to work around — it coincides exactly with what was already Lev's.
+   - **The Store listing and Privacy tabs must be filled in by hand before an item can
+     be published through the API at all.** Already satisfied: `1.0.1` is published.
+   - **A visibility change resets the API's permission to publish.** The API cannot
+     publish at a visibility that has never been published manually — so the release
+     that takes the listing from `unlisted` to public must be submitted by hand, and
+     automated submission, if it is ever wanted, could only begin with the release
+     *after* that one. Since submission is Lev's regardless this costs nothing today;
+     it is recorded because it is invisible until the day it fails.
+
+   **Open point for the implementation, not for Lev:** Google's reference currently
+   documents both a `v1.1` and a `v2` of this API. The version and the exact OAuth
+   scope are pinned when the workflow is written, from the reference, never from
+   memory.
+
+   What does **not** move: the decision to release, the submission itself, and the
+   listing copy and screenshots (§10's authority/hands split). And Google's review
    still takes days; nothing here shortens that.
 
 ## 7. Prerequisite code changes — all done
@@ -581,7 +615,10 @@ build, so `1.0.1` shipped with the live keys and the live payment link, and
 `scripts/build-release.mjs` kept its guard (§6.2). The paragraph above is retained as the
 reasoning that was actually used to order the rollout, not as a description of what shipped.
 
-Deferred backlog: lint, Secret Manager, CWS publish automation. *(Custom SMTP is
+Deferred backlog: lint, Secret Manager. *(CWS release automation left the backlog on
+2026-08-04 — it is the batch `cws-release-automation`, scoped by §6.6 to building and
+uploading into the draft; submission stays manual by decision, so what remains of the
+old backlog entry is a boundary rather than deferred work. Custom SMTP is
 NOT deferred — Resend is a launch requirement, configured in step 6; the built-in
 Supabase sender caps at a few emails an hour and would block real signups.
 Workload Identity Federation left the backlog on 2026-07-28 — it is now how the

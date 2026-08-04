@@ -174,8 +174,9 @@ the repo carries only names (`.env.example`), never values.
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
-| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | `PROD_`-prefixed secrets, **used only by CI's canary zip** (§4) | — |
-| ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — the store zip is built by hand (§6) |
+| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | — **nothing.** The `PROD_`-prefixed secrets these used to name became unused on 2026-08-04 (§4) and can be deleted from the repository settings | — |
+| ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — constants in the file, the single definition site for both the local build and CI (§6) |
+| `CWS_CLIENT_ID` / `CWS_CLIENT_SECRET` / `CWS_REFRESH_TOKEN` / `CWS_ITEM_ID`, optionally `CWS_PUBLISHER_ID` | — | ✔ (the release workflow only, §6.6) | — |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
 | `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
@@ -197,10 +198,16 @@ Notes:
   `WXT_BACKEND_URL` and posts to our own origin, which is the point of routing
   events through our backend (DD-32).
 - **Why the two extension values sit in a committed file and not in a vault.**
-  The store zip is not built in CI — a human builds it (§6), so "the prod values
-  live in GitHub secrets" described a build that never happens; in practice they
-  lived in one person's shell history, which is unreviewable, unbackupable and
-  silently wrong the first time a variable is forgotten. Both are public by
+  When this was decided the store zip was not built in CI at all — a human built
+  it (§6) — so "the prod values live in GitHub secrets" described a build that
+  never happened; in practice they lived in one person's shell history, which is
+  unreviewable, unbackupable and silently wrong the first time a variable is
+  forgotten. **CI builds the zip again as of 2026-08-04, and the decision holds
+  for a second reason rather than being overtaken:** because the values are
+  constants in the script, the laptop build and the CI build are the same build.
+  Had they been secrets, the two would have had separate definition sites and
+  could drift — which is the exact failure the `PROD_`-prefixed secrets were
+  already producing (§4). Both are public by
   nature: the backend URL is printed in the extension's `host_permissions` for
   every user and reviewer to read, and the Payment Link is a page Stripe means to
   be opened in a browser. Neither is a credential — the webhook and
@@ -225,21 +232,44 @@ Notes:
 Triggers: push to `main`, pull requests to `main`. Three jobs:
 
 1. **ci** — install → build `shared` → typecheck ×3 → unit tests (816 as of
-   2026-07-27: 40 shared + 244 backend + 532 extension).
+   2026-07-27: 40 shared + 244 backend + 532 extension) → `pnpm test:scripts`.
+
+   > **That last step exists because `pnpm -r test` never reached `scripts/`**
+   > (found 2026-08-04). `pnpm-workspace.yaml` lists only `packages/*`, so a
+   > recursive run walks the three packages and nothing else — and `scripts/`
+   > had held `guard-git.test.mjs` and `journal-local-ids.test.mjs` for some time
+   > without either ever executing in CI. They were not failing; they were not
+   > running, which looks identical in a green log. The step uses Node's built-in
+   > runner (`node --test scripts/`), so it needs no dependency and no config.
 2. **e2e** — `playwright install chromium --with-deps`, then
    `pnpm --filter extension e2e:build`. The suite drives the **built extension**
    in real Chromium against local YouTube snapshots and a fake backend on
    **:3100**, so it needs no secrets and touches no real service. The
    `:3100` / `.output/chrome-mv3-e2e` split is what lets the e2e stack and a
    developer's dev stack (`:3000` / `.output/chrome-mv3`) run at the same time.
-3. **extension-build** — prod-mode `pnpm --filter extension zip` with
-   `PROD_WXT_BACKEND_URL` / `PROD_WXT_STRIPE_PAYMENT_LINK` from GitHub secrets;
-   uploads the zip as a workflow artifact. Purpose: a canary for prod-build
-   breakage. It is **not** the file Lev uploads — since 2026-07-29 the store zip
-   is produced locally by `pnpm release:extension` (§6). Until the real prod
-   secrets exist the backend URL falls back to a syntactically valid placeholder,
-   so the job stays green **and still exercises the host_permissions derivation**
-   that a hardcoded origin would have hidden.
+3. **extension-build** — runs `pnpm release:extension`, the same single command
+   that produces the real store zip (§6), and **uploads no artifact at all**.
+   Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary for
+   the checks that matter rather than the only one that never mattered.
+
+   > **Rewritten 2026-08-04, and the reason is worth keeping.** The job used to
+   > build with `PROD_`-prefixed secrets falling back to
+   > `https://prod-backend-not-configured.invalid`, and upload the result as a
+   > downloadable artifact. Two things were wrong with that. First, the placeholder
+   > is a value `build-release.mjs` **rejects** — its guard refuses any `.invalid`
+   > host — so the canary was guarding a path the release can never take, and
+   > proved only that a prod-mode build compiles. Running the real script instead
+   > exercises what actually protects a release: `host_permissions` derived from
+   > the backend URL (T-32), the Stripe link genuinely present in the built JS, and
+   > no forgotten `trycloudflare.com` tunnel address. All three of those failures
+   > are **silent** — the bundle builds, the store accepts it, and the first symptom
+   > is on a user's screen. Second, the artifact was described here and in the job's
+   > own comment as the file Lev uploads, which stopped being true on 2026-07-29;
+   > with §6.6's release workflow now uploading a real zip, leaving a second,
+   > downloadable, *placeholder* zip in the repository would mean the wrong one is
+   > the easy one to find. Nothing is uploaded now, so there is exactly one way to
+   > obtain an uploadable bundle. The job name is deliberately unchanged, in case a
+   > branch-protection required-check is pinned to it.
 
 **Deliberately NOT in CI — the live-YouTube suite**
 (`packages/extension/e2e/live/`). It runs the production build against the real

@@ -113,20 +113,20 @@ jobs:
   # find. So the job keeps its verdict (the exit code) and gives up its output.
   #
   # The old "did the zip appear?" shell guard is gone with it, and that is not an
-  # oversight — but the reason it is safe is not where you would expect, so read
-  # this before touching the job. The guard existed because `pnpm --filter` exits 0
-  # when the filter matches NO project, so a build step could report success having
-  # done nothing at all. build-release.mjs does look at the output afterwards, but
-  # it checks EXISTENCE only, never freshness: `existsSync` on the bundle folder,
-  # and "newest .zip by mtime" with nothing compared against when the build began.
-  # What actually closes the hole is the runner: it starts empty, `.output` is
-  # gitignored, and nothing restores it — so "a bundle is there" can only mean
-  # "this run made it".
+  # oversight. It existed because `pnpm --filter` exits 0 when the filter matches
+  # NO project, so a build step can "pass" having built nothing at all. Since
+  # 2026-08-04 build-release.mjs closes that hole itself: it records the moment it
+  # starts and REFUSES any artifact written before then — the manifest, the bundle
+  # file carrying the payment link, the built `shared` and the zip are each asked
+  # their age (scripts/build-release.mjs:453, :487, :608, :643). So its exit code
+  # is the whole signal this job needs, and the runner's empty workspace is now a
+  # second layer rather than the only thing holding this up.
   #
-  # Which is why: DO NOT add caching for `.output` to this job. It is the tempting
-  # optimisation here, since the build is the slow part, and it would silently
-  # disarm the canary — a run that built nothing would find yesterday's bundle,
-  # pass every check against it, and report green.
+  # Even so: DO NOT add caching for `.output` to this job. It is the tempting
+  # optimisation here, since the build is the slow part, but it would buy nothing
+  # and cost a red run: whatever a cache restored is by definition older than the
+  # build supposed to have produced it, so the freshness check rejects it and the
+  # job fails on a build that was perfectly healthy.
   extension-build:
     runs-on: ubuntu-latest
     steps:

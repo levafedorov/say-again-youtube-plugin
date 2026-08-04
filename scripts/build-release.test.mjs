@@ -207,6 +207,23 @@ test('importing the script does not start a build', () => {
   assert.doesNotMatch(run.stdout, /СБОРКА ДЛЯ CHROME WEB STORE/)
 })
 
+// The closing line is the last thing anyone reads after a release build, which makes it the
+// script's most-read piece of documentation. It used to send the reader to the store's
+// dashboard to upload by hand — true until this batch added `pnpm release:upload` and the
+// workflow, false the moment they landed. A reader following a stale instruction does by hand
+// exactly what the automation removed, and never learns the automated path exists, because
+// that line is where reading stops (DEV_RULES §7.2).
+test('the closing instruction names the automated paths and the review boundary', () => {
+  const source = readFileSync(SCRIPT, 'utf8')
+
+  assert.match(source, /pnpm release:upload/)
+  assert.match(source, /Run workflow/)
+  // Why a human still presses Submit — cited, so the next reader can check the reasoning
+  // instead of assuming somebody forgot to automate it.
+  assert.match(source, /DELIVERY\.md §6\.6/)
+  assert.doesNotMatch(source, /Developer Dashboard/, 'the upload-by-hand instruction is no longer true')
+})
+
 // Defect 2, kept from creeping back: `wxt zip` runs the same internalBuild() that `wxt build`
 // is made of (wxt/dist/core/zip.mjs vs core/build.mjs), so building before zipping compiled
 // the extension twice — 155 s, then another 57 s. CI now pays that on every push.

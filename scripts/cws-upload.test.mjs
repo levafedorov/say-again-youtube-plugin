@@ -120,13 +120,28 @@ function zipOf(entries, { deflate = false } = {}) {
   return Buffer.concat([localPart, centralPart, eocd])
 }
 
-/** What `pnpm release:extension` produces: a bundle pointing at the public backend. */
-function releaseZip({ version = '1.0.2', origins = ['https://api.say-again.app/*'], deflate = false } = {}) {
+/**
+ * What `pnpm release:extension` produces: a bundle pointing at the public backend AND
+ * carrying the payment link in its JS. Both are required, and the link is the more expensive
+ * of the two to lose, because nothing about its absence is visible to anyone.
+ */
+function releaseZip({
+  version = '1.0.2',
+  origins = ['https://api.say-again.app/*'],
+  paymentLink = 'https://buy.stripe.com/5kQbJ1eOLb4u8omfvf4Rq00',
+  tunnel = false,
+  deflate = false,
+} = {}) {
   const manifest = { manifest_version: 3, name: 'Say Again', version, host_permissions: origins }
+  const code = [
+    '// pretend bundle',
+    paymentLink ? `const upgrade = "${paymentLink}"` : 'const upgrade = ""',
+    tunnel ? 'const relay = "https://random-words.trycloudflare.com/review-player.html"' : '',
+  ].join('\n')
   return zipOf(
     [
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
-      { name: 'background.js', data: Buffer.from('// pretend bundle') },
+      { name: 'chunks/background-a1b2c3.js', data: Buffer.from(code) },
     ],
     { deflate },
   )
@@ -417,6 +432,12 @@ test('the archive is judged by its manifest, not by its name', () => {
     return err.message
   }
 
+  // The manifest is only one of the three questions. A bundle can carry a perfectly genuine
+  // production origin and still be unshippable — and the money case is exactly that one.
+  assert.match(refuses(releaseZip({ paymentLink: null }), 'no payment link in any JS'), /buy\.stripe\.com/)
+  assert.match(refuses(releaseZip({ tunnel: true }), 'a tunnel address survived inside the code'), /trycloudflare/)
+  assert.equal(cws.inspectArchive(releaseZip()).paymentLinkIn, 'chunks/background-a1b2c3.js')
+
   assert.match(refuses(debugZip(), 'localhost'), /localhost/)
   assert.match(refuses(releaseZip({ origins: ['https://prod-backend-not-configured.invalid/*'] }), 'placeholder'), /invalid/)
   assert.match(refuses(releaseZip({ origins: ['https://foo.trycloudflare.com/*'] }), 'tunnel'), /trycloudflare/)
@@ -435,6 +456,32 @@ test('a debug zip in .output is refused before anything is sent', async () => {
   assert.equal(calls.length, 0, 'nothing may be sent — not even the token exchange')
   assert.match(log, /localhost/)
   assert.match(log, /release:extension/)
+})
+
+test('a bundle with a real production origin but no payment link is stopped before the network', async () => {
+  // The flow this closes: someone builds by hand with WXT_BACKEND_URL set but not the payment
+  // link. host_permissions look perfect, so nothing before this refuses it; the store publishes
+  // it, and every installed user's Upgrade button starts answering "temporarily unavailable".
+  const store = { calls: [], fetchImpl: forbidNetwork() }
+  const { code, log, calls } = await runScript({
+    store,
+    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [releaseZip({ paymentLink: null })]),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0, 'nothing may be sent — not even the token exchange')
+  assert.match(log, /buy\.stripe\.com/)
+  assert.match(log, /release:extension/)
+})
+
+test('a stale tunnel address surviving inside the code is stopped before the network', async () => {
+  const store = { calls: [], fetchImpl: forbidNetwork() }
+  const { code, log, calls } = await runScript({
+    store,
+    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [releaseZip({ tunnel: true })]),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0)
+  assert.match(log, /trycloudflare/)
 })
 
 test('the newest zip being a debug build is caught even with a release build beside it', async () => {

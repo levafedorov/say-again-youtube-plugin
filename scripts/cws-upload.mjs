@@ -165,20 +165,33 @@ export function newestZip(dir) {
 // scripts/build-release.mjs и срабатывают только когда запускают ЕГО; отдельный запуск
 // загрузки не запускает его вовсе.
 //
-// Поэтому смотрим внутрь. Единственный надёжный признак — содержимое манифеста: у боевой
-// сборки в host_permissions стоит публичный https-адрес бэкенда, у отладочной — машина
-// разработчика или заглушка. Никакого файла-метки: метка — это договорённость между двумя
-// скриптами, которая ломает ручную пересборку и ничего при этом не объясняет.
+// Поэтому смотрим внутрь — и задаём ТРИ вопроса, ровно те же три, что задаёт себе
+// scripts/build-release.mjs после сборки:
+//
+//   1. host_permissions смотрит на настоящий публичный бэкенд, а не на машину разработчика;
+//   2. внутри есть ссылка на оплату Stripe;
+//   3. внутри не осталось временного адреса туннеля с ручного тестирования.
+//
+// Второй вопрос добавлен не для симметрии. Из этих двух пропаж хуже именно она: неверный
+// адрес бэкенда виден в host_permissions — его видит и рецензент магазина, — а пропавшая
+// ссылка на оплату не видна НИКОМУ. Пакет спокойно проходит ревью, публикуется, и с этого
+// момента у каждого уже установленного пользователя кнопка «Обновить подписку» отвечает
+// «временно недоступно». Ни одной строчки в логе при этом не появится.
+//
+// Все три вопроса намеренно заданы ГРУБО — «ссылка такой формы есть», а не «ссылка равна
+// вот этой». Боевые значения записаны константами в scripts/build-release.mjs, и второго
+// дома у них здесь не будет: две копии одной правды расходятся молча, а сверять точное
+// значение — работа того скрипта, который его и подставляет.
+//
+// Никакого файла-метки: метка — это договорённость между двумя скриптами, которая ломает
+// ручную пересборку и ничего при этом не объясняет.
 
-/**
- * Достаёт один файл из zip. Своими руками, потому что в Node нет чтения zip, а тащить ради
- * одного манифеста зависимость в корень репозитория — плохой обмен.
+/** Разбирает центральный каталог zip: имена всех записей и как их прочитать.
  *
- * Читаем через центральный каталог, а не через локальные заголовки: у записи, упакованной
- * потоком, размеры в локальном заголовке нулевые (они уезжают в data descriptor после
- * данных), и наивное чтение вернуло бы пустоту.
- */
-export function readZipEntry(bytes, wanted) {
+ *  Читаем именно каталог, а не локальные заголовки: у записи, упакованной потоком, размеры
+ *  в локальном заголовке нулевые (они уезжают в data descriptor после данных), и наивное
+ *  чтение вернуло бы пустоту. */
+function zipCatalog(bytes) {
   const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)
   const EOCD = 0x06054b50
   const CENTRAL = 0x02014b50
@@ -198,6 +211,7 @@ export function readZipEntry(bytes, wanted) {
   const cdOffset = buf.readUInt32LE(eocd + 16)
   if (cdOffset === 0xffffffff) throw new Error('zip64 не поддерживается')
 
+  const entries = []
   let p = cdOffset
   for (let i = 0; i < count; i++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL) break
@@ -208,17 +222,25 @@ export function readZipEntry(bytes, wanted) {
     const commentLen = buf.readUInt16LE(p + 32)
     const localOffset = buf.readUInt32LE(p + 42)
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen)
-
-    if (name === wanted) {
-      const start = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28)
-      const raw = buf.subarray(start, start + compressedSize)
-      if (method === 0) return raw
-      if (method === 8) return inflateRawSync(raw)
-      throw new Error(`неизвестный способ сжатия (${method})`)
-    }
+    entries.push({
+      name,
+      read() {
+        const start = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28)
+        const raw = buf.subarray(start, start + compressedSize)
+        if (method === 0) return raw
+        if (method === 8) return inflateRawSync(raw)
+        throw new Error(`неизвестный способ сжатия (${method})`)
+      },
+    })
     p += 46 + nameLen + extraLen + commentLen
   }
-  return null
+  return entries
+}
+
+/** Достаёт один файл из zip. Своими руками, потому что в Node нет чтения zip, а тащить ради
+ *  одного манифеста зависимость в корень репозитория — плохой обмен. */
+export function readZipEntry(bytes, wanted) {
+  return zipCatalog(bytes).find((entry) => entry.name === wanted)?.read() ?? null
 }
 
 /** Адрес из host_permissions вида `https://api.say-again.app/*` — нас интересует только хост. */
@@ -240,18 +262,23 @@ function looksLocal({ scheme, host }) {
   )
 }
 
+/** Ссылка на оплату — по ФОРМЕ, а не по значению: `https://buy.stripe.com/` и что-то после.
+ *  Ровно тот же вопрос, который задаёт себе scripts/build-release.mjs, только без сверки с
+ *  конкретной константой — она живёт там, и второго дома у неё не будет. */
+const PAYMENT_LINK_SHAPE = /https:\/\/buy\.stripe\.com\/[^\s"'`)\]]+/
+
 /**
  * Отказывается отдавать в магазин архив, который собран не боевой командой.
  *
- * Что проверяем и чего НЕ проверяем: точное боевое значение адреса записано константой в
- * scripts/build-release.mjs, и повторять его здесь мы не будем — два места для одной правды
- * разъедутся, и разъедутся молча. Здесь вопрос грубее и от значения не зависит: этот бандл
- * смотрит на настоящий публичный бэкенд или на машину разработчика?
+ * Что проверяем и чего НЕ проверяем: боевые значения записаны константами в
+ * scripts/build-release.mjs, и повторять их здесь мы не будем — два места для одной правды
+ * разъедутся, и разъедутся молча. Вопросы здесь грубее и от значений не зависят: бандл
+ * смотрит на настоящий публичный бэкенд? ссылка на оплату вообще есть? туннеля не осталось?
  */
 export function inspectArchive(bytes) {
-  let raw
+  let catalog
   try {
-    raw = readZipEntry(bytes, 'manifest.json')
+    catalog = zipCatalog(bytes)
   } catch (err) {
     throw new CwsError(
       `файл не читается как zip: ${err?.message ?? err}.\n` +
@@ -259,6 +286,7 @@ export function inspectArchive(bytes) {
         '       pnpm release:extension. Похоже, файл повреждён или недописан.',
     )
   }
+  const raw = catalog.find((entry) => entry.name === 'manifest.json')?.read() ?? null
   if (!raw) {
     throw new CwsError(
       'в архиве нет manifest.json — это не пакет расширения.\n' +
@@ -293,7 +321,52 @@ export function inspectArchive(bytes) {
     )
   }
 
-  return { version: manifest.version, origins: production.map((o) => `${o.scheme}://${o.host}`) }
+  // Дальше — то, чего в манифесте не видно: содержимое кода. Читаем все .js один раз.
+  // Именно .js, как и scripts/build-release.mjs: ссылка может лежать не в background.js,
+  // а в общем чанке, зато в вёрстку и стили она не попадает.
+  let paymentLink = null
+  let tunnelIn = null
+  for (const entry of catalog) {
+    if (!entry.name.endsWith('.js')) continue
+    const code = entry.read().toString('utf8')
+    if (!paymentLink) {
+      const hit = PAYMENT_LINK_SHAPE.exec(code)
+      if (hit) paymentLink = { file: entry.name, link: hit[0] }
+    }
+    if (!tunnelIn && code.includes('trycloudflare.com')) tunnelIn = entry.name
+  }
+
+  // Туннель — первым: он означает, что архив вообще остался от ручного тестирования.
+  if (tunnelIn) {
+    throw new CwsError(
+      `внутри пакета остался временный адрес туннеля (trycloudflare.com): ${tunnelIn}\n` +
+        '       Это адрес от ручного тестирования, он живёт часы. Снаружи такая сборка выглядит\n' +
+        '       боевой — с host_permissions всё в порядке, — а у пользователей повторение\n' +
+        '       карточек молча останется без звука.\n' +
+        '       Что сделать: pnpm release:extension — и запустить загрузку заново.',
+    )
+  }
+
+  if (!paymentLink) {
+    throw new CwsError(
+      'в пакете нет ссылки на оплату Stripe — загружать его нельзя.\n' +
+        '       Ни в одном .js внутри архива нет адреса вида https://buy.stripe.com/…\n' +
+        '       Так выглядит сборка, собранная без WXT_STRIPE_PAYMENT_LINK. Из всех пропаж эта\n' +
+        '       самая дорогая, потому что её никто не заметит: неверный адрес бэкенда виден в\n' +
+        '       host_permissions даже рецензенту магазина, а пропавшая ссылка не видна никому.\n' +
+        '       Пакет пройдёт ревью, опубликуется — и с этого момента у КАЖДОГО уже\n' +
+        '       установленного пользователя кнопка «Обновить подписку» будет отвечать\n' +
+        '       «временно недоступно». Ни одной ошибки при этом нигде не появится.\n' +
+        '       Что сделать: pnpm release:extension — она подставляет ссылку сама и проверяет\n' +
+        '       её в готовом бандле.',
+    )
+  }
+
+  return {
+    version: manifest.version,
+    origins: production.map((o) => `${o.scheme}://${o.host}`),
+    paymentLinkIn: paymentLink.file,
+  }
 }
 
 // ── разговор с магазином ─────────────────────────────────────────────────────
@@ -648,6 +721,7 @@ export async function run({
     const inside = inspectArchive(zipBytes)
     out(`  версия в пакете        ${paint('1', inside.version ?? '(не указана)')}`)
     out(`  бэкенд в пакете        ${inside.origins.join(', ')}`)
+    out(`  ссылка на оплату       на месте (${inside.paymentLinkIn})`)
     out()
 
     out(`${paint('33', '→')} получаю токен доступа`)

@@ -37,16 +37,27 @@ no manual steps in service dashboards (2026-07-22); prod hosting region =
 ## 1. Big picture
 
 ```
-laptop ── git push ──> GitHub Actions CI (typecheck, unit tests, e2e, prod-zip)
+laptop ── git push ──> GitHub Actions CI
+                       typecheck · unit tests · script tests · e2e
+                       + a prod build as a canary — it publishes nothing
                                 │ green
                                 ▼
-                   manual button (workflow_dispatch)
-                     │                        │
-                     ▼                        ▼
-        (a) migrations ──> prod DB      (b) extension zip ──> Lev uploads
-            Docker image ──> Cloud Run      ──> Chrome Web Store review
-            (backend, ~minutes)                 (days) ──> users
+                   two manual buttons (workflow_dispatch)
+                     │                            │
+                     ▼                            ▼
+        (a) deploy-backend                (b) release-extension
+            migrations ──> prod DB            builds the zip
+            Docker image ──> Cloud Run        ──> puts it in the store DRAFT
+            (~minutes, ours)                      │
+                                                  ▼
+                                          Lev presses Submit for Review
+                                          ──> review (days) ──> users
 ```
+
+**Where the automation stops is a decision, not a gap.** A store item has one
+draft holding the package *and* the listing, and Submit sends both — so an
+automatic submission would post whatever state the listing happens to be in. The
+full reasoning is §6.6.
 
 Terms used throughout:
 
@@ -58,9 +69,11 @@ Terms used throughout:
   the backend container, deploys it to Cloud Run. Triggered manually, never
   automatically.
 
-The pipeline produces three artifacts: a **verified commit** (CI green), a
-**backend container image** (deployed to Cloud Run), and an **extension zip**
-(uploadable to the Chrome Web Store).
+The pipeline produces two artifacts: a **verified commit** (CI green) and a
+**backend container image** (deployed to Cloud Run). The extension zip is not a
+pipeline artifact — it is built by the same button that uploads it, and **no
+downloadable zip is left anywhere**, which is the point of §4: two zips in the
+world means the wrong one is the easy one to find.
 
 **One asymmetry worth naming up front:** the backend is delivered by us and is
 live within minutes; the extension is delivered by Google and takes days of store
@@ -176,7 +189,8 @@ the repo carries only names (`.env.example`), never values.
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
 | `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | — **nothing.** The `PROD_`-prefixed secrets these used to name became unused on 2026-08-04 (§4) and can be deleted from the repository settings | — |
 | ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — constants in the file, the single definition site for both the local build and CI (§6) |
-| `CWS_CLIENT_ID` / `CWS_CLIENT_SECRET` / `CWS_REFRESH_TOKEN` / `CWS_ITEM_ID`, optionally `CWS_PUBLISHER_ID` | — | ✔ (the release workflow only, §6.6) | — |
+| `CWS_CLIENT_ID` / `CWS_CLIENT_SECRET` / `CWS_REFRESH_TOKEN` / `CWS_ITEM_ID` | — | ✔ as **secrets** (the release workflow only, §6.6) | — |
+| `CWS_PUBLISHER_ID` | — | optional, and **as a variable, not a secret** — the workflow reads `vars.`, so a secret of that name is ignored in silence. Unset means `me`, i.e. the owner of the token | — |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
 | `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
@@ -240,7 +254,11 @@ Triggers: push to `main`, pull requests to `main`. Three jobs:
    > had held `guard-git.test.mjs` and `journal-local-ids.test.mjs` for some time
    > without either ever executing in CI. They were not failing; they were not
    > running, which looks identical in a green log. The step uses Node's built-in
-   > runner (`node --test scripts/`), so it needs no dependency and no config.
+   > runner — `node --test "scripts/**/*.test.mjs"` — so it needs no dependency
+   > and no config. **The glob, not the directory name:** `node --test scripts/`
+   > tries to execute the folder itself as a test file and exits red having run
+   > nothing, which reads exactly like a broken suite. A test in the tree asserts
+   > the glob form for this reason (`scripts/cws-upload.test.mjs`).
 2. **e2e** — `playwright install chromium --with-deps`, then
    `pnpm --filter extension e2e:build`. The suite drives the **built extension**
    in real Chromium against local YouTube snapshots and a fake backend on
@@ -790,8 +808,15 @@ chat; no irreversible deletions; money and terms-of-service acceptance stay huma
   **restricted** live key: product, price, Payment Link, webhook endpoint → Cloud
   Run URL, portal configuration. Reproducible 1:1 in test mode first.
 - Privacy policy page authored by the agent, hosted on GitHub Pages. *(Done.)*
-- Chrome Web Store zip upload and publish via the CWS API, after Lev's one-time
-  registration; listing texts and screenshots stay Lev-approved.
+- Chrome Web Store: **upload into the draft only**, via the CWS API — **done
+  2026-08-04**, `.github/workflows/release-extension.yml`. **Publishing (Submit
+  for Review) is not automated and will not be.** That is a decision, not
+  outstanding work: one draft holds the package and the listing together, so an
+  automatic submission would send whatever state the listing happens to be in
+  (§6.6). Listing texts and screenshots stay Lev's for the same reason. Anyone
+  reading this list for the next thing to build should read that sentence as a
+  boundary, not as a gap — the repository deliberately contains no publish call
+  at all, and a test asserts it.
 
 **Recurring, agent-operated:**
 
@@ -800,8 +825,10 @@ chat; no irreversible deletions; money and terms-of-service acceptance stay huma
   `gcloud`, Supabase via MCP `get_logs` / `get_advisors` — for new error patterns.
 - Scheduled routines (weekly): Supabase security and performance advisors, failed
   Stripe webhook deliveries, dependency updates — delivered as a report.
-- Release captain: bump the extension version, changelog from commits, attach the
-  CI zip, draft the store listing update — from a single "prepare release".
+- Release captain: bump the extension version, changelog from commits, press
+  **Release extension** and confirm the package reached the draft, draft the store
+  listing update — from a single "prepare release". *(Not "attach the CI zip":
+  since 2026-08-04 CI produces no downloadable archive at all, §4.)*
 
 Not delegated, ever: card and payment details, terms-of-service acceptance, store
 review timing, destructive operations with no rollback path.

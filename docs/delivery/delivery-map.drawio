@@ -25,7 +25,7 @@
           <mxGeometry x="1040" y="500" width="500" height="150" as="geometry" />
         </mxCell>
         <mxCell id="z6" value="Extension delivery to users" style="rounded=1;fillColor=#2a1220;strokeColor=#d95ca0;fontColor=#f8bbd0;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="1040" y="690" width="500" height="180" as="geometry" />
+          <mxGeometry x="1040" y="690" width="500" height="280" as="geometry" />
         </mxCell>
 
         <!-- ================= YOUR MACHINE ================= -->
@@ -173,9 +173,9 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="n_submit" value="Lev presses&#10;Submit for Review&#10;(one draft — package AND listing&#10;go for review together)" style="rounded=1;fillColor=#2a1220;strokeColor=#e57373;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="790" y="745" width="190" height="90" as="geometry" />
+          <mxGeometry x="1070" y="855" width="200" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="e13" value="the only step&#10;that starts the review" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#e57373;fontColor=#ef9a9a;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="n_submit" target="n_cws">
+        <mxCell id="e22" value="the only step&#10;that starts the review" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#e57373;fontColor=#ef9a9a;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="n_submit" target="n_cws">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e12" value="install /&#10;auto-update" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_cws" target="n_user">

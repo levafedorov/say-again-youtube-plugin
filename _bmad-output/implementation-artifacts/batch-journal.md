@@ -67,9 +67,12 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `fix/ci-canary-zip` | 2026-08-04, implementation | 2026-08-04, complete — commit `53856dc`, one file | — (in review) |
-| `story/cws-upload-workflow` | 2026-08-04, implementation | 2026-08-04, complete — commit `eb58a40` | — (independent tests being written) |
-| `fix/guard-git-test-env` | 2026-08-04, implementation | 2026-08-04, complete — commit `2db42a3`, one file | — (in review) |
+| `fix/ci-canary-zip` | 2026-08-04, implementation | complete — `53856dc` | — |
+| ↳ same track, 2nd pass | review findings 4 + 5a sent home | complete — `a6a732c` | Comment overstated the result ("one source" → one *command*); and it credited the script for closing a hole the empty runner workspace closes, so a future `.output` cache would silently disarm it |
+| `story/cws-upload-workflow` | 2026-08-04, implementation | complete — `eb58a40` | — |
+| ↳ same track, 2nd pass | test-author findings A + B sent home | in progress | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
+| `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — (in review) |
+| `fix/release-zip-freshness` | 2026-08-04, implementation | in progress | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
 
 **Item 1 as built:** `scripts/cws-upload.mjs` with `run()` taking every external dependency as
 a parameter and *returning* an exit code, so the whole scenario replays without network;
@@ -119,6 +122,7 @@ Never a block. The option already taken is part of the entry.
 | The upload path cannot be proved end to end by any agent: it needs a Chrome Web Store OAuth client, a refresh token and the item id, all of which only Lev can create. | Built and tested against a fake HTTP layer so the request shape, the failure messages and the "never publishes" guarantee are all machine-proved; the one-time setup is written up as a copy-pastable step in the checkpoint check-list, and the first real upload is a step Lev runs. |
 | **The credential CI will hold can also publish.** Upload, publish and `fetchStatus` share the one scope `…/auth/chromewebstore`; the only narrower scope cannot upload. So a leaked refresh token could submit this extension for review — there is no way to issue a weaker one. | Proceeded, because no alternative exists and the alternative to proceeding is no automation at all. Mitigated the two ways available: the repository contains **no publish call at all**, asserted by a test rather than by inspection, and the token lives as a repository secret. Recorded in `DELIVERY.md` §6.6 so it is visible to whoever creates the token. Lev decides whether that trade is acceptable **before** he creates the credential — it is in the check-list as the first step, not a footnote. |
 | The repository secrets `PROD_WXT_BACKEND_URL` and `PROD_WXT_STRIPE_PAYMENT_LINK` are now read by nothing — no workflow, no script, no config (verified by a repo-wide search, not assumed). | Left them in place and did not delete: removing credentials from a repository's settings is Lev's, not an agent's, and nothing breaks either way. Named in the check-list as an optional tidy-up. |
+| When the upload succeeds but the follow-up status check fails (e.g. a 503), should the job go **red**? The package is safely in the draft; only the confirmation failed. | Kept the exit code at **1** (red) and fixed the message instead. Red then honestly means "I could not confirm the result", which is true. Returning 0 would make the colour match reality but risks a genuine status problem being waved through. The message now says the package is already in the draft and that re-running is unnecessary — without that sentence Lev presses the button again and earns a second red run, this time a real one ("this version already exists"). Overrule freely; it is one constant. |
 | The new `scripts/cws-upload.mjs` writes its operator-facing output in **Russian**, matching its sibling `scripts/build-release.mjs`, which is against `CLAUDE.md`'s English-for-artifacts default. | Matched the sibling. The two scripts are the release pair and are read one after the other by the same person; a bilingual pair reads as an accident. Identifiers, filenames and commit messages stay English. Trivially reversible if Lev prefers the rule over the consistency. |
 
 **Item 3 as built:** the test now **builds the repository state it needs** — a throwaway repo
@@ -134,6 +138,38 @@ throwaway clone reproducing CI's environment (detached HEAD, no local branches),
 guard's `onMain` check to always return `false` turned four cases red. So a broken guard is
 caught *in CI specifically*. Sixteen of sixteen cases now execute in all three environments;
 the old version would have run 4 red and 3 silently skipped there.
+
+**A fourth track was cut, `fix/release-zip-freshness`** — from the review of item 2, for two
+defects in `scripts/build-release.mjs`, which no track owns. Fixed rather than deferred
+because this batch is what makes them reachable:
+
+1. **A build that did nothing can report success.** `pnpm --filter <name>` exits 0 when the
+   filter matches no project; the script checks that the bundle directory and a zip *exist*,
+   never that they are *fresh*. So after a package rename all three build steps would succeed
+   having built nothing, the verification would inspect yesterday's bundle, find a correct
+   `host_permissions` and a correct payment link in it, and print ГОТОВО. On Lev's laptop
+   `.output` is almost always non-empty, so this is reachable **today**; in CI it is masked
+   only by the runner starting empty — a property of the job, not the script. §13.8 forbids
+   deferring anything that leaves a user on a silently wrong path, and shipping a stale bundle
+   to the store is exactly that. The track also adds the first tests `build-release.mjs` has
+   ever had — the last gate before users had none.
+2. **The extension is built twice per run** (155 s, then a further 57 s inside `wxt zip`,
+   measured). Harmless once a release by hand; now paid on every push.
+
+**Independent acceptance tests for item 1: 36 written from the criteria alone, 36 pass, no
+behavioural defect found.** The author tried the things that catch careless work — a filename
+that sorts high but is older, a newer non-zip beside the zip, a whitespace-only secret, token
+/ upload / status failures each separately, in-progress that never resolves. Its one red test
+turned out to be its own wrong expectation, and it rewrote the assertion to be stronger rather
+than weaker. It established "nothing can publish" two independent ways, including a static
+scan that first proves it can catch a planted sample — so a vacuous pass is impossible.
+
+**Shared documents corrected on the batch branch (commit `73414a6`), from the item-2 review:**
+`delivery-map.drawio` still *drew* "Lev downloads the zip and uploads it (manual)" into the
+store — the very sentence the batch removed from the code comment and from §4. Text fixed and
+picture not is the state §7 rule 3 forbids resting in, and a diagram is where a new reader
+looks first. Also §9 still instructed a reader to download a CI artifact that no longer
+exists, and `DEV_RULES.md` §10 listed the `ci` job's steps without `test:scripts`.
 
 ## Known first-run risks (not defects — things that can only be settled by the first real press)
 

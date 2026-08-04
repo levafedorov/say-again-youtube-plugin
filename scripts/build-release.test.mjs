@@ -180,7 +180,14 @@ console.log('build ok')
  * The script derives its root from its own location, so copying it is what lets a test drive
  * it without going anywhere near the real working tree. Nothing here ages a real file.
  */
-function makeFakeRepo({ ageMs = 0, zips = ['say-again-9.9.9-chrome.zip'], bundle = true, sharedAgeMs = null } = {}) {
+function makeFakeRepo({
+  ageMs = 0,
+  zips = ['say-again-9.9.9-chrome.zip'],
+  bundle = true,
+  sharedAgeMs = null,
+  extras = {},
+  background = BACKGROUND_BODY,
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sayagain-run-'))
   const aged = (path, contents, ms) => writeAged(path, contents, ms)
 
@@ -195,7 +202,9 @@ function makeFakeRepo({ ageMs = 0, zips = ['say-again-9.9.9-chrome.zip'], bundle
   if (bundle) {
     const bundleDir = join(outDir, 'chrome-mv3')
     aged(join(bundleDir, 'manifest.json'), MANIFEST_BODY, ageMs)
-    aged(join(bundleDir, 'background.js'), BACKGROUND_BODY, ageMs)
+    aged(join(bundleDir, 'background.js'), background, ageMs)
+    // Anything else this bundle should carry: an HTML page, a source map, an icon.
+    for (const [rel, body] of Object.entries(extras)) aged(join(bundleDir, rel), body, ageMs)
     // The directory's own timestamp is checked too, and writing files into it just bumped it.
     const when = new Date(Date.now() - ageMs)
     utimesSync(bundleDir, when, when)
@@ -324,6 +333,59 @@ test('a sources archive is never mistaken for the store package', () => {
   assert.equal(run.status, 0, run.output)
   assert.match(run.output, /say-again-9\.9\.9-chrome\.zip/)
   assert.doesNotMatch(run.output, /файл {6}.*sources\.zip/, 'the sources archive must never be offered to the store')
+})
+
+// ── the forgotten tunnel, and how wide to look for it ────────────────────────
+//
+// A tunnel address that survives the build means every user's review player points at an
+// address that died hours after somebody's manual test: cards open, there is no audio, and
+// nothing reports it — the one feature whose entire point is listening (DD-27, T-65). The
+// search used to read `.js` only, and the likeliest carrier of all walked straight past it:
+// the review player IS an HTML page, and a tunnel exists on this project precisely because
+// youtube.com will not frame localhost (DELIVERY.md §6.2).
+
+test('a tunnel address surviving in an HTML page is caught', () => {
+  const run = runAgainst({
+    extras: { 'review-player.html': '<script src="https://abc-def.trycloudflare.com/player.js"></script>' },
+  })
+
+  assert.equal(run.status, 1, `an HTML carrier must not pass:\n${run.output}`)
+  assert.match(run.output, /trycloudflare\.com/)
+  assert.match(run.output, /review-player\.html/, 'the operator needs to be told which file')
+})
+
+test('a tunnel address in a source map is caught too', () => {
+  const run = runAgainst({ extras: { 'background.js.map': '{"sources":["https://abc-def.trycloudflare.com/x.ts"]}' } })
+
+  assert.equal(run.status, 1, run.output)
+  assert.match(run.output, /background\.js\.map/)
+})
+
+// The direction that matters just as much: a refusal naming an icon would be a message nobody
+// could act on. Binary files are decided by content — a NUL byte in the first 8 KB — and PNG
+// puts NULs immediately after its signature, so the icons are recognised reliably.
+test('an icon whose bytes happen to spell the address is not a finding', () => {
+  const icon = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from('IHDR trycloudflare.com'),
+  ])
+  const run = runAgainst({ extras: { 'icon/128.png': icon } })
+
+  assert.equal(run.status, 0, `a binary file must be skipped, not read as text:\n${run.output}`)
+  assert.match(run.output, /ГОТОВО/)
+})
+
+// The two searches are deliberately different widths, and this pins the narrow one so the
+// asymmetry is not "tidied up" later. A payment link found only in markup would mean the
+// bundle has no WORKING copy of it while the check still looked healthy.
+test('a payment link present only in HTML is still a missing payment link', () => {
+  const run = runAgainst({
+    extras: { 'options.html': `<a href="${STRIPE_PAYMENT_LINK}">upgrade</a>` },
+    background: 'const nothing = 1\n',
+  })
+
+  assert.equal(run.status, 1, run.output)
+  assert.match(run.output, /нет ссылки на оплату/)
 })
 
 test('with only a sources archive present, the run stops and says which name it wanted', () => {

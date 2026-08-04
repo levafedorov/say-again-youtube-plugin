@@ -399,6 +399,25 @@ unchanged) so the test fixture is built from the constants the script actually s
 rather than a second copy of the same strings — this batch's central lesson applied to its own
 test.
 
+**The cross-track question is answered, by someone who read both files.** The freshness
+reviewer read `cws-upload.mjs` on the sibling branch and confirms the two **agree**: same
+`-chrome.zip` filter, same NUL-byte-in-first-8-KB text sniff, same widths (tunnel over all
+text, payment link `.js`-only). The one asymmetry is deliberate and argued on both sides — the
+builder compares the **exact** constant, the uploader checks only the **shape**, so the
+production values keep a single home. Integration check 4 below is therefore already satisfied
+in substance; confirm mechanically after the merge.
+
+**Freshness track, second review — not approved, and the finding is the same shape as the
+first, one level deeper.** Of the four places that ask an artifact's age, only the `shared` one
+is covered: every scenario that ages anything also ages `shared`, so that check fires first and
+the script never reaches the other three. Deleting the manifest, payment-file and zip checks —
+individually **or all three together** — leaves 26/26 green. Driven end to end: with those
+lines gone and the suite green, a real run exits **0**, prints ГОТОВО over yesterday's zip, and
+prints its own line claiming everything was written by this run. The commit message's
+"`requireFresh` calls deleted (2 red)" was literally true and substantively misleading — the
+mutant removed all four and both reds came from `shared` alone, crediting one site's work to
+four. That accounting error is exactly what made the *previous* suite look sufficient.
+
 ## Integration checks that must run on the batch branch (§13.2), not in a track
 
 Each of these is invisible from inside any single track — which is exactly why they are listed

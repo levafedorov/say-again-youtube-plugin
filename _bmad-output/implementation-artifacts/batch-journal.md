@@ -72,7 +72,8 @@ Who holds what, and what came back. A returned item names the track it went home
 | `story/cws-upload-workflow` | 2026-08-04, implementation | complete — `eb58a40` | — |
 | ↳ same track, 2nd pass | test-author findings A + B sent home | complete — `ddc398d`, `19592ab` | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
 | ↳ same track, 3rd pass | adversarial review | in progress | — |
-| `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — (in review) |
+| `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — |
+| ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | in progress | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | in progress | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
 
 **Item 1 as built:** `scripts/cws-upload.mjs` with `run()` taking every external dependency as
@@ -134,11 +135,24 @@ guard exists for, and silenced them *in CI*, the one environment where a red run
 something. That is DW-73's disease from the other side — green because nothing ran.
 `guard-git.mjs` itself was not touched; the guard was right and the test was wrong.
 
-**The claim "the guard is still really tested" was proved by mutation, not by argument.** In a
-throwaway clone reproducing CI's environment (detached HEAD, no local branches), blinding the
-guard's `onMain` check to always return `false` turned four cases red. So a broken guard is
-caught *in CI specifically*. Sixteen of sixteen cases now execute in all three environments;
-the old version would have run 4 red and 3 silently skipped there.
+**On "proved by mutation" — the claim as first written here was stronger than the truth, and
+the review measured the difference.** What was proved is that blinding the guard's `onMain`
+check turns four cases red in an environment reproducing CI. That is real and it is the part
+this track was about. It is **not** the same as "the guard is under test": the reviewer ran 18
+mutations against the 16 cases and **8 survived**. Two of those eight were regressions or
+gaps this track could fix and did (the bare `cd`/`-C` form, and an `echo` case passing for an
+unrelated reason); the remaining six are `DW-100`. Corrected here rather than left standing,
+because the overstated version is what Lev would otherwise have read at the checkpoint.
+
+Sixteen of sixteen cases now execute in all three environments; the old version would have run
+4 red and 3 **silently skipped** in CI. Platform risk closed by experiment, not argument:
+Debian and Alpine, git 2.39 and 2.54, root and non-root, no git identity, hostile global
+config, `TMPDIR` containing a space and an apostrophe — 16/16 throughout, no temp litter.
+
+**`DW-93` was this exact defect and nobody noticed it was being closed.** Retired on the batch
+branch, with its resolution recording that the fix deliberately did **not** follow the approach
+the entry prescribed — deriving the expectation from the ambient branch would have skipped the
+strongest cases precisely in CI.
 
 **A fourth track was cut, `fix/release-zip-freshness`** — from the review of item 2, for two
 defects in `scripts/build-release.mjs`, which no track owns. Fixed rather than deferred
@@ -202,4 +216,5 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| **DW-100** — six `guard-git.mjs` rules covered by no case, including `;` as a segment separator, which is the **only** separator PowerShell has | Extending the guard's coverage is growth beyond the track's fence (§7 rule 1, §13.10), and the guard is no more broken today than it was yesterday. The expensive part — a fixture that makes these cases writable at all — is what this batch delivered, so the remainder is cheap whenever it is picked up. Full reasoning in the register. |
 | Automatic version bump + changelog generated from commits since the last tag (`DELIVERY.md` §6.6) | Outside intake — Lev asked for build-and-upload only, and a batch does not grow (§13.10). Nobody is left on a broken path: the workflow refuses with a clear message when the version was already uploaded, so the failure mode is a named error rather than a silent no-op. |

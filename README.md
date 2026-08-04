@@ -123,7 +123,7 @@ the store item's draft. The button press is the gate.
 ```bash
 pnpm release:extension                              # build the zip
 pnpm release:upload                                 # stage that zip in the store item's DRAFT
-pnpm release:upload --dry-run                       # check the store credentials, touch no API
+pnpm release:upload --dry-run                       # check the credentials are SET, locate the archive
 ```
 
 **Neither the workflow nor these commands submits for review.** They stage the package and
@@ -137,8 +137,16 @@ re-reads the finished bundle to prove the origin reached `host_permissions` and 
 link reached the JS — a hand-built bundle silently loses them and every Upgrade button answers
 "temporarily unavailable". See `docs/DELIVERY.md` §6.2.
 
-`release:upload` takes the newest zip in `packages/extension/.output/` and reads
-`manifest.json` out of it before sending anything: a debug archive carries the same file name
-as a release one, so the only way to tell them apart is to look inside. It needs
-`CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` and `CWS_ITEM_ID` in the environment
-(repository secrets in CI).
+`release:upload` takes the newest **`*-chrome.zip`** in `packages/extension/.output/`. The name
+matters: wxt can write a second archive into the same folder — `*-sources.zip`, which Mozilla
+requires for review — and it writes it *last*, so "newest file" alone would pick the project's
+source code and send it to the store. It then reads `manifest.json` out of the archive it chose
+before sending anything, because a debug archive carries the same file name as a release one
+and the only way to tell those apart is to look inside. It needs `CWS_CLIENT_ID`,
+`CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` and `CWS_ITEM_ID` in the environment (repository
+secrets in CI).
+
+`--dry-run` checks those four are **set** and locates the archive, without contacting the
+store. It cannot tell you a credential still *works* — a revoked refresh token only surfaces on
+a real run. That is deliberate: its job is to fail in seconds, before the build, rather than
+after it.

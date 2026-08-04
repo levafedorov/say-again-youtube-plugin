@@ -788,9 +788,32 @@ test('an argument the script does not know is refused instead of ignored', async
 
 // ── the guarantee: this repository cannot submit for review ──────────────────
 
-// Assembled from fragments so this file's own text cannot trip the scan below.
-const SUBMIT_RESOURCE = `:${'pub'}${'lish'}`
-const WITHDRAW_RESOURCE = `:${'cancel'}${'Submission'}`
+// The store has TWO APIs, and they spell the submission action differently:
+//
+//   • v2   — the action follows a COLON at the end of the item resource;
+//   • v1.1 — the action is a separate PATH SEGMENT after the item id, under the older
+//            base path, which carries a version number of its own.
+//
+// (Spelled out in prose rather than shown: writing either URL here verbatim would make this
+// file trip its own scan — which is exactly what happened on the first attempt.)
+//
+// Only matching the v2 form would make this a guarantee that catches people who read the
+// CURRENT docs. v1.1 is older, far more of the internet documents it, and Google has announced
+// no sunset (docs/DELIVERY.md §6.6). Someone adding store work next year is at least as likely
+// to land on the path form — and a scan that misses it goes green while the guarantee stops
+// holding, with nothing anywhere saying so.
+//
+// The needles are assembled from fragments so this file's own text cannot trip the scan.
+const ACTION = `${'pub'}${'lish'}`
+const FORBIDDEN = [
+  { what: `v2 ${ACTION}`, re: new RegExp(`:${ACTION}`) },
+  // Negative lookahead: our own URLs legitimately contain `/publishers/`, which starts the
+  // same way and must not be mistaken for the v1.1 action.
+  { what: `v1.1 ${ACTION}`, re: new RegExp(`/${ACTION}(?!ers)`) },
+  { what: 'cancelSubmission', re: new RegExp(`:${'cancel'}${'Submission'}`) },
+  // The old API's base path: reaching for v1.1 at all is the moment to stop and think.
+  { what: 'v1.1 base path', re: /chromewebstore\/v1/ },
+]
 
 /** Every tracked-or-new source file that could plausibly make an HTTP call. */
 function sourceFiles() {
@@ -817,19 +840,21 @@ function sourceFiles() {
   return listed
 }
 
-test('no source file in the repository mentions the review-submission resource', () => {
+test('no source file in the repository mentions the review-submission resource, in either API', () => {
   const hits = []
   for (const file of sourceFiles()) {
     const body = readFileSync(join(ROOT, file), 'utf8')
-    for (const needle of [SUBMIT_RESOURCE, WITHDRAW_RESOURCE]) {
-      if (body.includes(needle)) hits.push(`${file} contains ${needle}`)
+    for (const { what, re } of FORBIDDEN) {
+      if (re.test(body)) hits.push(`${file} contains the ${what} form`)
     }
   }
   assert.deepEqual(
     hits,
     [],
-    'Submission is Lev\'s, by hand. The store credential CI holds is able to submit for review, ' +
-      'so nothing but this repository prevents it — see docs/DELIVERY.md §6.6 before changing this.',
+    "Submission is Lev's, by hand. The store credential CI holds is able to submit for review, " +
+      'so nothing but this repository prevents it — see docs/DELIVERY.md §6.6 before changing this. ' +
+      'Both spellings are checked because the store has two APIs, v2 and v1.1, and a guarantee ' +
+      'that only catches people who read the current docs is not a guarantee.',
   )
 })
 
@@ -843,9 +868,11 @@ test('the upload script addresses exactly two resources, and neither one submits
   const { calls } = await runScript({ store })
   assert.ok(calls.length > 0)
   for (const { url } of calls) {
-    // Not a plain "publi" check: the item path legitimately contains /publishers/.
-    assert.ok(!url.includes(SUBMIT_RESOURCE), `the script must never call ${url}`)
-    assert.ok(!url.includes(WITHDRAW_RESOURCE), `the script must never call ${url}`)
+    // Every forbidden spelling, not just the v2 one — and note the v1.1 needle carries a
+    // negative lookahead, because the item path legitimately contains /publishers/.
+    for (const { what, re } of FORBIDDEN) {
+      assert.ok(!re.test(url), `the script must never call ${url} (${what} form)`)
+    }
     assert.ok(
       url === cws.OAUTH_TOKEN_URL || url === cws.uploadUrl('me', ITEM) || url === cws.statusUrl('me', ITEM),
       `unexpected address: ${url}`,

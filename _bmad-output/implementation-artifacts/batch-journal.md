@@ -175,7 +175,8 @@ would refuse.
 | ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
 | ↳ same track, 2nd pass | the script's closing line, from the upload track's review | complete — `1f8c010` | `build-release.mjs:332` still told the reader to upload by hand — the batch's own subject |
-| ↳ same track, 3rd pass | adversarial review findings 1–6 sent home | in progress | **Not approved on pass 2.** The guard is deletable with all 15 tests still green; the good CI message is unreachable in CI; "newest zip" will one day pick the *sources* archive; the shared-package build step is unverified; two tests read source text instead of behaviour |
+| ↳ same track, 4th pass | the tunnel search is `.js`-only here too | in progress | Shared with the uploader; the review relay is HTML, so the likeliest carrier is the file neither check reads |
+| ↳ same track, 3rd pass | adversarial review findings 1–6 sent home | complete — `3b09ec9`, 15 tests → 22, every mutant killed by name | **Not approved on pass 2.** The guard is deletable with all 15 tests still green; the good CI message is unreachable in CI; "newest zip" will one day pick the *sources* archive; the shared-package build step is unverified; two tests read source text instead of behaviour |
 
 **Guard-git track, pass 2 — accepted.** All four findings closed, each with its own mutation:
 `cd-bare`, `-C`-bare and `echo-skip` mutations each now fail exactly the case whose name
@@ -345,6 +346,28 @@ not exist — retired as *explicitness, not repair*, with that reason recorded s
 later. The genuine defect was the quoting, and it hides in a way worth remembering: typing
 `pnpm --filter '*' typecheck` at a PowerShell prompt **works**; only the npm-script path, which
 goes through `cmd.exe`, fails — and that is the only path anyone uses.
+
+**The freshness track corrected the brief I sent it, and the correction changed the fix.** I
+claimed a `startedAt` moved after the build would silently disarm the guard. It would not — a
+later reference point still finds an 18-hour-old file stale. What it actually does is invert
+the failure and is just as bad: files written *during* the build become older than the
+reference, so **every honest build is refused for having taken time**. A stub that writes
+nothing cannot tell those two apart at any arrangement of ages, so the stub gained a second
+mode that writes real artifacts and spends longer than the clock slack doing it. That is the
+smallest thing that pins *where* the clock is read, and it is what kills the coherent form of
+the mutant — the one that moves the declaration and the checks together and reads as tidying.
+
+**Its new test then caught a mistake in its own fix.** Judging the bundle by the *directory's*
+timestamp is wrong: a directory's mtime tracks names appearing and disappearing, not writes, so
+overwriting in place leaves it untouched. It passed only because wxt happens to `fs.rm` and
+recreate — i.e. a release refusal would have depended on how a builder chooses to write files.
+The directory is now asked only whether it exists; age is asked of the files the verification
+actually reads. Kept closed as its own mutant.
+
+**Accepted deviation:** `BACKEND_URL` and `STRIPE_PAYMENT_LINK` are now exported (values
+unchanged) so the test fixture is built from the constants the script actually searches for
+rather than a second copy of the same strings — this batch's central lesson applied to its own
+test.
 
 ## Integration checks that must run on the batch branch (§13.2), not in a track
 

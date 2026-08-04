@@ -21,10 +21,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32, deflateRawSync } from 'node:zlib'
 
 import * as cws from './cws-upload.mjs'
 
@@ -54,7 +56,7 @@ function fakeStore({ publisherId = 'me', itemId = ITEM, token, upload, statuses 
   const calls = []
   const queue = [...(statuses ?? [{ body: { lastAsyncUploadState: 'SUCCESS' } }])]
   const fetchImpl = async (url, init = {}) => {
-    calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body })
+    calls.push({ url, ...init, method: init.method ?? 'GET', headers: init.headers ?? {} })
     if (url === cws.OAUTH_TOKEN_URL) return reply(token ?? { body: { access_token: 'access-token', expires_in: 3600 } })
     if (url === cws.uploadUrl(publisherId, itemId)) return reply(upload ?? { body: { uploadState: 'SUCCESS' } })
     if (url === cws.statusUrl(publisherId, itemId)) return reply(queue.length > 1 ? queue.shift() : queue[0])
@@ -67,12 +69,78 @@ const forbidNetwork = () => async (url) => {
   throw new Error(`no network call was expected, got ${url}`)
 }
 
-/** A throwaway .output directory holding zips with controlled modification times. */
-function zipDir(names = ['say-again-1.0.1-chrome.zip']) {
+// ── real archives ────────────────────────────────────────────────────────────
+// The fixtures are REAL zip files, not text named .zip. The script now refuses to upload an
+// archive whose manifest does not look like a production build, and reading manifest.json out
+// of the archive is the only way to tell a release build from a debug one — wxt gives both the
+// same file name.
+
+/** A valid zip, in memory. `deflate` exercises the compressed path, the default the stored one. */
+function zipOf(entries, { deflate = false } = {}) {
+  const locals = []
+  const central = []
+  let offset = 0
+  for (const { name, data } of entries) {
+    const nameBytes = Buffer.from(name, 'utf8')
+    const body = deflate ? deflateRawSync(data) : data
+    const method = deflate ? 8 : 0
+
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(method, 8)
+    local.writeUInt32LE(crc32(data), 14)
+    local.writeUInt32LE(body.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(nameBytes.length, 26)
+    locals.push(local, nameBytes, body)
+
+    const entry = Buffer.alloc(46)
+    entry.writeUInt32LE(0x02014b50, 0)
+    entry.writeUInt16LE(20, 4)
+    entry.writeUInt16LE(20, 6)
+    entry.writeUInt16LE(method, 10)
+    entry.writeUInt32LE(crc32(data), 16)
+    entry.writeUInt32LE(body.length, 20)
+    entry.writeUInt32LE(data.length, 24)
+    entry.writeUInt16LE(nameBytes.length, 28)
+    entry.writeUInt32LE(offset, 42)
+    central.push(entry, nameBytes)
+
+    offset += local.length + nameBytes.length + body.length
+  }
+  const localPart = Buffer.concat(locals)
+  const centralPart = Buffer.concat(central)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(centralPart.length, 12)
+  eocd.writeUInt32LE(localPart.length, 16)
+  return Buffer.concat([localPart, centralPart, eocd])
+}
+
+/** What `pnpm release:extension` produces: a bundle pointing at the public backend. */
+function releaseZip({ version = '1.0.2', origins = ['https://api.say-again.app/*'], deflate = false } = {}) {
+  const manifest = { manifest_version: 3, name: 'Say Again', version, host_permissions: origins }
+  return zipOf(
+    [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
+      { name: 'background.js', data: Buffer.from('// pretend bundle') },
+    ],
+    { deflate },
+  )
+}
+
+/** What a week-night debug build produces — same file name, different insides. */
+const debugZip = () => releaseZip({ origins: ['http://localhost:3000/*'] })
+
+/** A throwaway .output directory holding real zips with controlled modification times. */
+function zipDir(names = ['say-again-1.0.1-chrome.zip'], contents = null) {
   const dir = mkdtempSync(join(tmpdir(), 'cws-upload-test-'))
   names.forEach((name, index) => {
     const path = join(dir, name)
-    writeFileSync(path, `zip-bytes-of-${name}`)
+    writeFileSync(path, contents?.[index] ?? releaseZip())
     const when = new Date(Date.now() - (names.length - index) * 60_000)
     utimesSync(path, when, when)
   })
@@ -87,7 +155,7 @@ async function runScript({ env = FULL_ENV, argv = [], store = fakeStore(), outDi
     env,
     fetchImpl: store.fetchImpl,
     outDir: outDir ?? zipDir(),
-    readZip: readZip ?? (() => Buffer.from('zip-bytes')),
+    readZip: readZip ?? ((path) => readFileSync(path)),
     sleep: async () => {},
     out: (line = '') => lines.push(line),
     pollAttempts: 5,
@@ -182,7 +250,8 @@ test('the package is staged in the draft and the draft state is printed', async 
       },
     ],
   })
-  const { code, log, calls } = await runScript({ store, readZip: () => Buffer.from('PK-the-zip') })
+  const archive = releaseZip({ version: '1.0.2' })
+  const { code, log, calls } = await runScript({ store, readZip: () => archive })
 
   assert.equal(code, 0)
 
@@ -196,11 +265,14 @@ test('the package is staged in the draft and the draft state is printed', async 
     ],
   )
 
-  // The zip travels as the raw body, with the access token from the exchange.
+  // The zip travels as the raw body, byte for byte, with the access token from the exchange.
   const upload = calls[1]
-  assert.equal(upload.body.toString(), 'PK-the-zip')
+  assert.ok(Buffer.from(upload.body).equals(archive), 'the archive must travel unmodified')
   assert.equal(upload.headers.authorization, 'Bearer access-token')
   assert.equal(upload.headers['content-type'], 'application/zip')
+
+  // The version inside the archive is reported, so the log says WHICH package landed.
+  assert.match(log, /1\.0\.2/)
 
   // The refresh token is exchanged the documented way.
   assert.match(calls[0].body, /grant_type=refresh_token/)
@@ -269,6 +341,192 @@ test('the injectable dependencies are named in the signature, where a reader loo
   for (const key of ['argv', 'env', 'fetchImpl', 'outDir', 'readZip', 'sleep', 'out', 'pollAttempts', 'pollIntervalMs']) {
     assert.match(signature, new RegExp(`\\b${key}\\s*=`), `run() no longer accepts "${key}"`)
   }
+})
+
+// ── the store accepting the FILE is not the store accepting the PACKAGE ──────
+
+test('a SUCCESS upload with the package still processing is waited out, not called done', async () => {
+  // Upload and processing are two events — which is why lastAsyncUploadState exists as its own
+  // field. Treating "the file arrived" as "the package is good" is how the log comes to say
+  // ГОТОВО about a package that failed to process; Lev believes it, presses Submit for Review,
+  // and the PREVIOUS package goes to review.
+  const store = fakeStore({
+    upload: { body: { uploadState: 'SUCCESS' } },
+    statuses: [
+      { body: { lastAsyncUploadState: 'IN_PROGRESS' } },
+      { body: { lastAsyncUploadState: 'IN_PROGRESS' } },
+      { body: { lastAsyncUploadState: 'SUCCESS', publishedItemRevisionStatus: 'PUBLISHED' } },
+    ],
+  })
+  const { code, log, calls } = await runScript({ store })
+  assert.equal(code, 0)
+  assert.equal(calls.filter((c) => c.url === cws.statusUrl('me', ITEM)).length, 3, 'it must keep asking')
+  assert.match(log, /ГОТОВО/)
+})
+
+test('a SUCCESS upload whose package never finishes processing does NOT report success', async () => {
+  const store = fakeStore({
+    upload: { body: { uploadState: 'SUCCESS' } },
+    statuses: [{ body: { lastAsyncUploadState: 'IN_PROGRESS' } }],
+  })
+  const { code, log } = await runScript({ store })
+  assert.equal(code, 1)
+  assert.doesNotMatch(log, /ГОТОВО/)
+  assert.ok(log.includes(cws.ALREADY_STAGED_NOTE))
+})
+
+test('a status answer carrying no facts at all is not success', async () => {
+  // Every report line would read «(не сказано)». A report that saves a dashboard visit must
+  // not be allowed to contain nothing and still read as success.
+  const store = fakeStore({ upload: { body: { uploadState: 'SUCCESS' } }, statuses: [{ body: {} }] })
+  const { code, log } = await runScript({ store })
+  assert.equal(code, 1)
+  assert.doesNotMatch(log, /ГОТОВО/)
+})
+
+test('a package the store fails to process is a failure, and says the version is spent', async () => {
+  const store = fakeStore({
+    upload: { body: { uploadState: 'SUCCESS' } },
+    statuses: [{ body: { lastAsyncUploadState: 'FAILURE' } }],
+  })
+  const { code, log } = await runScript({ store })
+  assert.equal(code, 1)
+  assert.doesNotMatch(log, /ГОТОВО/)
+  assert.match(log, /version/) // bump it: the store has spent this one
+})
+
+// ── a debug build must never reach the store ─────────────────────────────────
+
+test('the archive is judged by its manifest, not by its name', () => {
+  const good = cws.inspectArchive(releaseZip({ version: '1.2.3' }))
+  assert.equal(good.version, '1.2.3')
+  assert.deepEqual(good.origins, ['https://api.say-again.app'])
+
+  // Deflated entries are read too — wxt compresses, and a reader that only handled stored
+  // entries would pass every real archive straight through unchecked.
+  assert.equal(cws.inspectArchive(releaseZip({ version: '9.9.9', deflate: true })).version, '9.9.9')
+
+  const refuses = (bytes, why) => {
+    let err
+    try {
+      cws.inspectArchive(bytes)
+    } catch (thrown) {
+      err = thrown
+    }
+    assert.ok(err instanceof cws.CwsError, `should have refused: ${why}`)
+    return err.message
+  }
+
+  assert.match(refuses(debugZip(), 'localhost'), /localhost/)
+  assert.match(refuses(releaseZip({ origins: ['https://prod-backend-not-configured.invalid/*'] }), 'placeholder'), /invalid/)
+  assert.match(refuses(releaseZip({ origins: ['https://foo.trycloudflare.com/*'] }), 'tunnel'), /trycloudflare/)
+  refuses(releaseZip({ origins: [] }), 'no backend origin at all')
+  refuses(zipOf([{ name: 'readme.txt', data: Buffer.from('hi') }]), 'no manifest inside')
+  refuses(Buffer.from('this is not a zip at all'), 'not an archive')
+})
+
+test('a debug zip in .output is refused before anything is sent', async () => {
+  const store = { calls: [], fetchImpl: forbidNetwork() }
+  const { code, log, calls } = await runScript({
+    store,
+    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [debugZip()]),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0, 'nothing may be sent — not even the token exchange')
+  assert.match(log, /localhost/)
+  assert.match(log, /release:extension/)
+})
+
+test('the newest zip being a debug build is caught even with a release build beside it', async () => {
+  // The exact scenario: Lev built a release zip on Monday and a debug zip on Thursday. They
+  // have the same name shape and sit side by side; the newest wins, and the newest is wrong.
+  const dir = zipDir(
+    ['say-againextension-1.0.2-chrome.zip', 'say-againextension-1.0.2-chrome-debug.zip'],
+    [releaseZip(), debugZip()],
+  )
+  const { code, log } = await runScript({ store: { calls: [], fetchImpl: forbidNetwork() }, outDir: dir })
+  assert.equal(code, 1)
+  assert.match(log, /localhost/)
+})
+
+// ── the token must not wander, and must not be printed ───────────────────────
+
+test('requests refuse redirects and carry a timeout', async () => {
+  const store = fakeStore()
+  await runScript({ store })
+  for (const call of store.calls) {
+    assert.equal(call.redirect, 'error', 'a followed redirect would carry the token elsewhere')
+    assert.ok(call.signal instanceof AbortSignal, 'a hung request must not hang the job')
+  }
+})
+
+test('a real 302 is not followed, and the token does not travel with it', async () => {
+  // The proof that matters is against a real server: `fetch` follows redirects by default AND
+  // re-sends Authorization on a same-host hop, which would mean an authorised request to a URL
+  // that appears in no source file — exactly what the "never submits" scan cannot see.
+  const arrivals = []
+  const server = createServer((req, res) => {
+    arrivals.push({ url: req.url, auth: req.headers.authorization })
+    if (req.url === '/token') {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ access_token: 'access-token', expires_in: 3600 }))
+    }
+    if (req.url.includes('elsewhere')) {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ uploadState: 'SUCCESS' }))
+    }
+    res.writeHead(302, { location: '/elsewhere' })
+    res.end()
+  })
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  const base = `http://127.0.0.1:${server.address().port}`
+
+  const calls = []
+  const store = {
+    calls,
+    // Real fetch, only the host swapped: redirect/signal are set by the script, not by us.
+    fetchImpl: (url, init) => {
+      calls.push({ url, ...init })
+      return fetch(base + new URL(url).pathname, init)
+    },
+  }
+  const { code, log } = await runScript({ store })
+  server.close()
+
+  assert.equal(code, 1, 'a redirect means we are not talking to who we think')
+  assert.match(log, /перенаправлен/)
+  assert.deepEqual(
+    arrivals.filter((a) => a.url.includes('elsewhere')),
+    [],
+    'the redirect target must never be reached, with or without the token',
+  )
+})
+
+test('the access token is masked in CI and never printed by a hostile response body', async () => {
+  // GitHub masks only the literal values of ITS OWN secrets. The access token is minted at
+  // runtime, so nothing masks it unless we ask.
+  const echoing = fakeStore({
+    upload: {
+      status: 502,
+      text: 'Proxy error. Request headers were: {"authorization":"Bearer access-token","host":"x"}',
+    },
+  })
+  const inCi = await runScript({ store: echoing, env: { ...FULL_ENV, GITHUB_ACTIONS: 'true' } })
+
+  assert.equal(inCi.code, 1)
+  assert.ok(inCi.log.includes('::add-mask::access-token'), 'CI must be told to mask the minted token')
+  // The mask directive is the ONLY place the token may appear; the echoed body must be cleaned.
+  assert.doesNotMatch(inCi.log.replace('::add-mask::access-token', ''), /Bearer access-token/)
+  assert.match(inCi.log, /Bearer «скрыт»/)
+
+  const local = await runScript({ store: fakeStore(), env: FULL_ENV })
+  assert.doesNotMatch(local.log, /add-mask/, 'the directive is meaningless noise outside CI')
+})
+
+test('redactSecrets removes tokens wherever they hide', () => {
+  assert.match(cws.redactSecrets('authorization: Bearer ya29.abc-DEF_123'), /Bearer «скрыт»/)
+  assert.doesNotMatch(cws.redactSecrets('{"access_token":"ya29.secret"}'), /ya29\.secret/)
+  assert.doesNotMatch(cws.redactSecrets('{"refresh_token":"1//refresh"}'), /1\/\/refresh/)
 })
 
 test('an unknown upload state is treated as unfinished, never as success', () => {
@@ -433,6 +691,21 @@ test('the release workflow runs on the button only, and checks credentials befor
   assert.ok(check > 0 && build > 0 && upload > 0, 'all three steps must be present')
   assert.ok(check < build, 'the credential check must come before the build')
   assert.ok(build < upload, 'the upload must come after the build')
+
+  // The credentials belong to the two steps that use them. A job-level `env:` would hand this
+  // token — which can submit the extension for review — to `pnpm install`, and with it to the
+  // install scripts of every third-party package in the tree.
+  const jobHeader = yaml.slice(yaml.indexOf('\njobs:'), yaml.indexOf('    steps:'))
+  assert.doesNotMatch(jobHeader, /CWS_/, 'store credentials must not be declared at job level')
+  assert.equal((yaml.match(/CWS_REFRESH_TOKEN:/g) ?? []).length, 2, 'exactly the two steps that need it')
+  // The install step's own block, from its name to the start of the next step.
+  const installStart = yaml.indexOf('      - name: Install dependencies')
+  const installBlock = yaml.slice(installStart, yaml.indexOf('      - name:', installStart + 1))
+  assert.ok(installStart > 0 && installBlock.length > 0)
+  assert.doesNotMatch(installBlock, /CWS_/, 'pnpm install must not see the store credentials')
+
+  // Nothing else bounds the run: GitHub's default is six hours.
+  assert.match(yaml, /timeout-minutes:\s*\d+/)
 })
 
 test('the root package.json exposes the upload and the script tests', () => {

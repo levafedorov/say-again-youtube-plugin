@@ -44,6 +44,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 
 // ── адреса и константы ───────────────────────────────────────────────────────
 // Версия API зафиксирована 2026-08-04 (docs/DELIVERY.md §6.6): v2, хост
@@ -71,6 +72,11 @@ export const DEFAULT_PUBLISHER_ID = 'me'
  *  прогон, чем красный на исправной загрузке. */
 export const POLL_ATTEMPTS = 60
 export const POLL_INTERVAL_MS = 30_000
+
+/** Сколько ждём ОДИН запрос. Количество попыток ограничивает ожидание в целом, но повисший
+ *  запрос не ограничивает ничто, и в CI он висел бы до тайм-аута GitHub — шесть часов.
+ *  Две минуты — с большим запасом: пакет весит около двухсот килобайт. */
+export const REQUEST_TIMEOUT_MS = 120_000
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = join(ROOT, 'packages/extension/.output')
@@ -146,15 +152,195 @@ export function newestZip(dir) {
   return zips[0] ?? null
 }
 
+// ── что внутри архива ────────────────────────────────────────────────────────
+//
+// ЗАЧЕМ ЭТО ЗДЕСЬ, а не в сборочном скрипте: `wxt zip` называет отладочный архив и боевой
+// ОДИНАКОВО — say-againextension-<версия>-chrome.zip. По имени их не различить, по времени
+// тоже: свежайшим окажется тот, который собрали последним, а не тот, который собрали
+// правильно. В .output они лежат рядом.
+//
+// Отсюда сценарий, который иначе проходит молча: Лев среди недели собрал отладочную сборку,
+// потом запустил `pnpm release:upload` — и в черновик уехал бандл, который просит доступ к
+// http://localhost:3000 и не знает ссылки на оплату. Все проверки боевых значений живут в
+// scripts/build-release.mjs и срабатывают только когда запускают ЕГО; отдельный запуск
+// загрузки не запускает его вовсе.
+//
+// Поэтому смотрим внутрь. Единственный надёжный признак — содержимое манифеста: у боевой
+// сборки в host_permissions стоит публичный https-адрес бэкенда, у отладочной — машина
+// разработчика или заглушка. Никакого файла-метки: метка — это договорённость между двумя
+// скриптами, которая ломает ручную пересборку и ничего при этом не объясняет.
+
+/**
+ * Достаёт один файл из zip. Своими руками, потому что в Node нет чтения zip, а тащить ради
+ * одного манифеста зависимость в корень репозитория — плохой обмен.
+ *
+ * Читаем через центральный каталог, а не через локальные заголовки: у записи, упакованной
+ * потоком, размеры в локальном заголовке нулевые (они уезжают в data descriptor после
+ * данных), и наивное чтение вернуло бы пустоту.
+ */
+export function readZipEntry(bytes, wanted) {
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)
+  const EOCD = 0x06054b50
+  const CENTRAL = 0x02014b50
+
+  let eocd = -1
+  const lastPossible = Math.max(0, buf.length - 22)
+  const earliest = Math.max(0, buf.length - (0xffff + 22))
+  for (let i = lastPossible; i >= earliest; i--) {
+    if (buf.readUInt32LE(i) === EOCD) {
+      eocd = i
+      break
+    }
+  }
+  if (eocd < 0) throw new Error('в файле нет оглавления zip (End of Central Directory)')
+
+  const count = buf.readUInt16LE(eocd + 10)
+  const cdOffset = buf.readUInt32LE(eocd + 16)
+  if (cdOffset === 0xffffffff) throw new Error('zip64 не поддерживается')
+
+  let p = cdOffset
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL) break
+    const method = buf.readUInt16LE(p + 10)
+    const compressedSize = buf.readUInt32LE(p + 20)
+    const nameLen = buf.readUInt16LE(p + 28)
+    const extraLen = buf.readUInt16LE(p + 30)
+    const commentLen = buf.readUInt16LE(p + 32)
+    const localOffset = buf.readUInt32LE(p + 42)
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen)
+
+    if (name === wanted) {
+      const start = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28)
+      const raw = buf.subarray(start, start + compressedSize)
+      if (method === 0) return raw
+      if (method === 8) return inflateRawSync(raw)
+      throw new Error(`неизвестный способ сжатия (${method})`)
+    }
+    p += 46 + nameLen + extraLen + commentLen
+  }
+  return null
+}
+
+/** Адрес из host_permissions вида `https://api.say-again.app/*` — нас интересует только хост. */
+function originOf(pattern) {
+  const match = /^(https?):\/\/([^/*]+)/.exec(String(pattern))
+  return match ? { scheme: match[1], host: match[2].toLowerCase() } : null
+}
+
+/** Признаки НЕбоевого адреса: машина разработчика, заглушка, временный туннель. */
+function looksLocal({ scheme, host }) {
+  return (
+    scheme !== 'https' ||
+    host === 'localhost' ||
+    host.startsWith('localhost:') ||
+    host.startsWith('127.') ||
+    host.startsWith('[::1') ||
+    host.endsWith('.invalid') ||
+    host.endsWith('trycloudflare.com')
+  )
+}
+
+/**
+ * Отказывается отдавать в магазин архив, который собран не боевой командой.
+ *
+ * Что проверяем и чего НЕ проверяем: точное боевое значение адреса записано константой в
+ * scripts/build-release.mjs, и повторять его здесь мы не будем — два места для одной правды
+ * разъедутся, и разъедутся молча. Здесь вопрос грубее и от значения не зависит: этот бандл
+ * смотрит на настоящий публичный бэкенд или на машину разработчика?
+ */
+export function inspectArchive(bytes) {
+  let raw
+  try {
+    raw = readZipEntry(bytes, 'manifest.json')
+  } catch (err) {
+    throw new CwsError(
+      `файл не читается как zip: ${err?.message ?? err}.\n` +
+        '       Загружать в магазин можно только целый архив, собранный командой\n' +
+        '       pnpm release:extension. Похоже, файл повреждён или недописан.',
+    )
+  }
+  if (!raw) {
+    throw new CwsError(
+      'в архиве нет manifest.json — это не пакет расширения.\n' +
+        '       Собери боевой пакет заново: pnpm release:extension',
+    )
+  }
+
+  let manifest
+  try {
+    manifest = JSON.parse(raw.toString('utf8'))
+  } catch (err) {
+    throw new CwsError(`manifest.json внутри архива не читается как JSON: ${err?.message ?? err}.`)
+  }
+
+  const patterns = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : []
+  const origins = patterns.map(originOf).filter(Boolean)
+  const stray = origins.filter(looksLocal)
+  const production = origins.filter((o) => !looksLocal(o))
+
+  if (stray.length || !production.length) {
+    throw new CwsError(
+      'этот архив собран НЕ боевой командой — загружать его нельзя.\n' +
+        (stray.length
+          ? `       Расширение внутри просит доступ к: ${stray.map((o) => `${o.scheme}://${o.host}`).join(', ')}\n`
+          : '       В манифесте вообще нет адреса бэкенда (host_permissions пуст).\n') +
+        '       Так выглядит отладочная сборка. Отличить её от боевой по имени файла нельзя:\n' +
+        '       wxt называет оба архива одинаково, и в .output они лежат рядом.\n' +
+        '       Если такая сборка уедет в магазин, у всех пользователей расширение будет\n' +
+        '       ходить в никуда, а кнопка «Обновить подписку» — молча отвечать «временно\n' +
+        '       недоступно».\n' +
+        '       Что сделать: pnpm release:extension — и запустить загрузку заново.',
+    )
+  }
+
+  return { version: manifest.version, origins: production.map((o) => `${o.scheme}://${o.host}`) }
+}
+
 // ── разговор с магазином ─────────────────────────────────────────────────────
 
-/** Один сетевой вызов. Обрыв связи превращается в человеческий текст: иначе в логе
- *  оказывается «TypeError: fetch failed» без единого намёка, куда именно не достучались. */
+/**
+ * Один сетевой вызов. Обрыв связи превращается в человеческий текст: иначе в логе
+ * оказывается «TypeError: fetch failed» без единого намёка, куда именно не достучались.
+ *
+ * Здесь же два запрета, и оба — не перестраховка:
+ *
+ * `redirect: 'error'` — по умолчанию fetch ХОДИТ по перенаправлениям и несёт заголовок
+ * Authorization дальше. Проверено на живом сервере: ответ 302 на тот же хост уводит запрос
+ * на другой адрес, метод при этом понижается до GET, а токен уезжает вместе с ним. Это
+ * означало бы авторизованный запрос по адресу, которого нет ни в одном файле репозитория, —
+ * то есть обещание «этот код не публикует» держалось бы на чужой доброй воле, а не на нашем
+ * коде. Оба наших адреса — стабильные ресурсы Google, законных перенаправлений там нет:
+ * перенаправление означает, что мы разговариваем не с тем, с кем думаем.
+ *
+ * `signal` — иначе повисший запрос висит до тайм-аута GitHub, то есть до шести часов.
+ * Ожидание ограничено количеством попыток, но одна попытка ничем не ограничена.
+ */
 async function call(fetchImpl, url, init) {
   let response
   try {
-    response = await fetchImpl(url, init)
+    response = await fetchImpl(url, {
+      ...init,
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
   } catch (err) {
+    const why = String(err?.cause?.message ?? err?.message ?? err)
+    if (err?.name === 'TimeoutError' || /timeout|aborted/i.test(why)) {
+      throw new CwsError(
+        `${new URL(url).host} не ответил за ${Math.round(REQUEST_TIMEOUT_MS / 1000)} секунд.\n` +
+          '       Запрос оборван нами, а не отвергнут магазином. Запусти workflow заново;\n' +
+          '       если повторяется — смотри status.cloud.google.com.',
+      )
+    }
+    if (/redirect/i.test(why)) {
+      throw new CwsError(
+        `${new URL(url).host} ответил перенаправлением, и запрос дальше не пошёл.\n` +
+          '       Мы намеренно не ходим по перенаправлениям: у этих адресов Google законных\n' +
+          '       перенаправлений нет, а идти по ним значило бы унести токен доступа на адрес,\n' +
+          '       которого нет ни в одном файле репозитория.\n' +
+          `       Дословно: ${why}`,
+      )
+    }
     throw new CwsError(
       `не удалось соединиться с ${new URL(url).host}: ${err?.message ?? err}.\n` +
         '       Магазин не ответил вовсе — это сеть, а не отказ магазина. Запусти workflow\n' +
@@ -171,7 +357,23 @@ async function call(fetchImpl, url, init) {
   return { response, json, text }
 }
 
-/** Понятные куски из ответа магазина: и «itemError», и обычная гугловая «error.message». */
+/**
+ * Вычищает из чужого текста всё, что похоже на токен, — ДО того, как он попадёт в лог.
+ *
+ * Зачем: в сообщение об ошибке мы кладём ответ чужого сервера как есть, а страница ошибки
+ * прокси вполне может отразить в теле заголовки запроса — вместе с «Authorization: Bearer …».
+ * Проверено, именно так и вышло. И самое неприятное: GitHub замазывает в логе только точные
+ * значения СВОИХ секретов, а токен доступа мы получаем на ходу — он не секрет репозитория,
+ * и замазывать его некому.
+ */
+export function redactSecrets(text) {
+  return String(text)
+    .replace(/Bearer\s+[\w.\-~+/=]+/gi, 'Bearer «скрыт»')
+    .replace(/("(?:access_token|refresh_token|client_secret)"\s*:\s*")[^"]*"/gi, '$1«скрыт»"')
+}
+
+/** Понятные куски из ответа магазина: и «itemError», и обычная гугловая «error.message».
+ *  Всё, что сюда попадает, пришло снаружи, поэтому чистится без исключений. */
 function complaints(json, text) {
   const list = []
   for (const err of Array.isArray(json?.itemError) ? json.itemError : []) {
@@ -179,8 +381,9 @@ function complaints(json, text) {
   }
   if (json?.error?.message) list.push(String(json.error.message))
   if (json?.error_description) list.push(String(json.error_description))
-  if (!list.length && text) list.push(text.slice(0, 400))
-  return list
+  // Чистим ДО обрезки: иначе обрезанный «хвост» токена всё равно уедет в лог.
+  if (!list.length && text) list.push(redactSecrets(text).slice(0, 400))
+  return list.map(redactSecrets)
 }
 
 /**
@@ -440,8 +643,19 @@ export async function run({
 
     const zipBytes = readZip(zip.path)
 
+    // Смотрим ВНУТРЬ архива до того, как что-либо отправлять: отладочная сборка называется
+    // так же, как боевая, и отличается только содержимым.
+    const inside = inspectArchive(zipBytes)
+    out(`  версия в пакете        ${paint('1', inside.version ?? '(не указана)')}`)
+    out(`  бэкенд в пакете        ${inside.origins.join(', ')}`)
+    out()
+
     out(`${paint('33', '→')} получаю токен доступа`)
     const accessToken = await requestAccessToken({ creds, fetchImpl })
+    // Токен добыт на ходу — он НЕ секрет репозитория, и GitHub сам его не замажет: он
+    // замазывает только точные значения своих секретов. Просим замазать явно, до первого
+    // запроса, чтобы токен не смог попасть в лог даже через чужой текст ошибки.
+    if (env.GITHUB_ACTIONS) out(`::add-mask::${accessToken}`)
 
     out(`${paint('33', '→')} кладу пакет в черновик`)
     const uploaded = await uploadPackage({ creds, accessToken, zipBytes, fetchImpl })
@@ -458,29 +672,44 @@ export async function run({
     out(`${paint('33', '→')} спрашиваю состояние черновика`)
     let status = await askStatus()
 
-    // Большой пакет магазин обрабатывает не мгновенно и честно говорит об этом словом
-    // IN_PROGRESS. Спрашиваем, пока не ответит определённо.
-    if (immediate === UPLOAD_PENDING) {
-      for (let attempt = 1; classifyUploadState(status.lastAsyncUploadState) === UPLOAD_PENDING; attempt++) {
-        if (attempt > pollAttempts) {
-          throw new CwsError(
-            'магазин всё ещё обрабатывает пакет — дольше, чем скрипт готов ждать\n' +
-              `       (${pollAttempts} попыток раз в ${Math.round(pollIntervalMs / 1000)} секунд).\n` +
-              ALREADY_STAGED_NOTE,
-          )
-        }
-        out(`${paint('33', '→')} магазин ещё обрабатывает пакет (попытка ${attempt} из ${pollAttempts})`)
-        await sleep(pollIntervalMs)
-        status = await askStatus()
+    // Ждём ВСЕГДА, а не только когда ответ на загрузку был неопределённым.
+    //
+    // Загрузка файла и обработка пакета — два разных события, ровно поэтому у магазина есть
+    // отдельное поле lastAsyncUploadState. «SUCCESS» в ответе на загрузку означает «файл
+    // принят», а не «пакет разобран». Раньше при таком ответе цикл ожидания пропускался
+    // целиком, и состояние IN_PROGRESS проезжало мимо проверки — скрипт печатал ГОТОВО, ничего
+    // не зная. Цена ошибки не абстрактная: Лев верит логу, жмёт Submit for Review — и на ревью
+    // уезжает ПРЕДЫДУЩИЙ пакет, потому что обработка нового на самом деле провалилась.
+    for (let attempt = 1; classifyUploadState(status.lastAsyncUploadState) === UPLOAD_PENDING; attempt++) {
+      if (attempt > pollAttempts) {
+        // Формулировка покрывает оба случая: и «обрабатывает и обрабатывает», и ответ, в
+        // котором про обработку не сказано вообще ничего. Второй выглядит как первый и
+        // ровно так же не даёт права печатать ГОТОВО.
+        throw new CwsError(
+          'магазин так и не сказал, чем кончилась обработка пакета\n' +
+            `       (${pollAttempts} попыток раз в ${Math.round(pollIntervalMs / 1000)} секунд;\n` +
+            `       последнее, что он ответил про обработку: ${shown(status.lastAsyncUploadState)}).\n` +
+            ALREADY_STAGED_NOTE,
+        )
       }
+      out(`${paint('33', '→')} магазин ещё обрабатывает пакет (попытка ${attempt} из ${pollAttempts})`)
+      await sleep(pollIntervalMs)
+      status = await askStatus()
     }
 
-    if (classifyUploadState(status.lastAsyncUploadState) === UPLOAD_FAILED) {
+    // И печатаем ГОТОВО только на явном успехе. Всё остальное — включая пустой ответ, в котором
+    // нет ни одного факта, — это «не подтвердилось», а не «получилось».
+    if (classifyUploadState(status.lastAsyncUploadState) !== UPLOAD_OK) {
+      // Здесь ALREADY_STAGED_NOTE не годится: он утверждает, что пакет лежит в черновике, а
+      // при провале разбора это неправда. Совет «не перезапускай» тот же, причина другая.
       throw new CwsError(
         `магазин принял файл, но обработать пакет не смог: ${shown(status.lastAsyncUploadState)}.\n` +
           '       Причину магазин пишет только в панели: Developer Dashboard → расширение →\n' +
           '       Package. Чаще всего это манифест или запрещённое содержимое в бандле.\n' +
-          '       Опубликованная версия не изменилась — пользователи видят прежнюю.',
+          '       Опубликованная версия не изменилась — пользователи видят прежнюю.\n' +
+          '       Перезапуск сам по себе не поможет: версию магазин уже израсходовал. Надо\n' +
+          '       починить пакет, поднять "version" в packages/extension/package.json и\n' +
+          '       собрать заново.',
       )
     }
 

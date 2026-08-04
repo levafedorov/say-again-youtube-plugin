@@ -116,12 +116,29 @@ hand and never in CI. Read `packages/extension/e2e/live/README.md` before runnin
 
 ## Release build
 
+The normal path is **not** either of these commands: it is the **"Release extension"
+workflow** in the Actions tab, which runs both on a clean checkout and stages the package in
+the store item's draft. The button press is the gate.
+
 ```bash
-pnpm release:extension                              # the zip uploaded to the Chrome Web Store
+pnpm release:extension                              # build the zip
+pnpm release:upload                                 # stage that zip in the store item's DRAFT
+pnpm release:upload --dry-run                       # check the store credentials, touch no API
 ```
 
-The only sanctioned way to build for the store. It holds the production backend URL and Stripe
-payment link as constants, refuses to build if either is missing, and re-reads the finished
-bundle to prove the origin reached `host_permissions` and the payment link reached the JS — a
-hand-built bundle silently loses them and every Upgrade button answers "temporarily
-unavailable". See `docs/DELIVERY.md` §6.2.
+**Neither the workflow nor these commands submits for review.** They stage the package and
+stop; `Submit for Review` is pressed by hand, because a store item has one draft holding the
+package *and* the listing copy, and submitting posts all of it as a unit
+(`docs/DELIVERY.md` §6.6).
+
+`release:extension` is the only sanctioned way to build for the store. It holds the production
+backend URL and Stripe payment link as constants, refuses to build if either is missing, and
+re-reads the finished bundle to prove the origin reached `host_permissions` and the payment
+link reached the JS — a hand-built bundle silently loses them and every Upgrade button answers
+"temporarily unavailable". See `docs/DELIVERY.md` §6.2.
+
+`release:upload` takes the newest zip in `packages/extension/.output/` and reads
+`manifest.json` out of it before sending anything: a debug archive carries the same file name
+as a release one, so the only way to tell them apart is to look inside. It needs
+`CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` and `CWS_ITEM_ID` in the environment
+(repository secrets in CI).

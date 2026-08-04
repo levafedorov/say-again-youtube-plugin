@@ -46,14 +46,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-      CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
-      # An unset variable arrives as an empty string, not as an absent key; the
-      # script treats empty as unset and falls back to `me`.
-      CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+    # Bounded because nothing else bounds it: GitHub's default is SIX HOURS, and this
+    # job may legitimately spend thirty minutes asleep waiting for the store to finish
+    # processing the package.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -67,18 +63,40 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The credentials are declared on THESE TWO STEPS ONLY, never on the job.
+      # A job-level `env:` hands them to every step, including `pnpm install`, which
+      # executes install scripts from hundreds of third-party packages, and the build.
+      # This token can submit the extension for review — the scope covers publish and
+      # no narrower one can upload (docs/DELIVERY.md §6.6) — so the blast radius is
+      # worth five repeated lines. deploy-backend.yml scopes its secrets the same way.
+
       # Credentials are checked BEFORE the build, not after it. A missing secret
       # discovered after several minutes of compiling is a wasted run that says
       # nothing useful; here it fails in seconds and names the secret. --dry-run
       # touches no network at all, so this step cannot upload anything.
       # The zip is absent at this point on purpose — that is not an error here.
       - name: Check store credentials before building
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          # An unset variable arrives as an empty string, not as an absent key; the
+          # script treats empty as unset and falls back to `me`.
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
         run: pnpm release:upload --dry-run
 
       # The same script Lev runs locally, guards included; it builds
       # @say-again/shared first itself, so there is no separate step for it.
+      # Deliberately WITHOUT the store credentials: building needs none of them.
       - name: Build the store zip
         run: pnpm release:extension
 
       - name: Upload into the store draft
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
         run: pnpm release:upload

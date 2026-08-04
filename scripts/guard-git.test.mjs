@@ -87,20 +87,52 @@ const IDENTITY = [
 ];
 
 const FIXTURE = mkdtempSync(join(tmpdir(), 'sayagain-guard-'));
+// These two names are ours and contain no space on any machine — which is what lets the
+// bare-path cases below be written at all (see the note above `cases`).
 const MAIN = slash(join(FIXTURE, 'main-worktree'));
 const TRACK = slash(join(FIXTURE, 'track-worktree'));
 
 const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-// `init.defaultBranch` is set explicitly because the branch NAME is the whole subject of this
-// test — inheriting whatever the machine's git prefers would make the fixture as ambient as
-// the thing it replaces.
-git(['-c', 'init.defaultBranch=main', 'init', MAIN]);
-git([...IDENTITY, C, '--allow-empty', '-m', 'init'], MAIN);
-// A real linked worktree on a track branch, not a second independent repository: this is the
-// exact shape the guard got wrong the first time round.
-git(['worktree', 'add', '-b', 'fix/sample', TRACK], MAIN);
+const buildFixture = () => {
+  // `init.defaultBranch` is set explicitly because the branch NAME is the whole subject of
+  // this test — inheriting whatever the machine's git prefers would make the fixture as
+  // ambient as the thing it replaces.
+  git(['-c', 'init.defaultBranch=main', 'init', MAIN]);
+  git([...IDENTITY, C, '--allow-empty', '-m', 'init'], MAIN);
+  // A real linked worktree on a track branch, not a second independent repository: this is
+  // the exact shape the guard got wrong the first time round.
+  git(['worktree', 'add', '-b', 'fix/sample', TRACK], MAIN);
+};
 
+// A case may ask for the fixture to be moved somewhere first; `restore` puts it back, so the
+// order of the list stays irrelevant. `cwd` says where the hook process itself is spawned —
+// in real use that is the session's directory, the main worktree, which is the default.
+const prepare = (setup) => {
+  if (setup?.trackBranch) git(['checkout', '-b', setup.trackBranch], TRACK);
+  if (setup?.detachMain) git(['checkout', '--detach', 'HEAD'], MAIN);
+};
+const restore = (setup) => {
+  if (setup?.trackBranch) git(['checkout', 'fix/sample'], TRACK);
+  if (setup?.detachMain) git(['checkout', 'main'], MAIN);
+};
+
+// Note on how the paths below are WRITTEN, which is a subject of its own: the guard parses
+// three forms of `cd` — double-quoted, single-quoted and bare (`guard-git.mjs:60`, and the
+// same three for an explicit `-C` at `:69`). A test that writes every path the same way
+// covers one branch of that parse and leaves the others free to be deleted by anyone
+// simplifying the guard, who would then watch this file go green while the guard lost the
+// ability to see where a command went. The bare form is not a curiosity — it is what every
+// command in this project actually looks like (`cd C:/Users/.../say-again-fix-x && git …`),
+// and the failure it would cause is either the refusal §12.1 records verbatim, or its mirror:
+// the session sits on a batch branch, the command cds into a checkout that IS on `main`, the
+// guard cannot see the cd, falls back to its own directory, and lets a commit land on `main`.
+//
+// So both forms appear below. The bare cases use paths RELATIVE to the main worktree rather
+// than absolute ones, because an absolute temp path may contain a space —
+// `C:\Users\John Smith\AppData\Local\Temp` — and a bare case written with one would be
+// asserting something no shell would ever mean. Relative sibling paths are also a form that
+// occurs in real life here, where the worktrees sit next to each other.
 const cases = [
   // The hook is spawned by the harness in the session's directory — the main worktree — so
   // "no cd at all" means "acts on whatever branch that directory is on". The fixture's main
@@ -119,42 +151,79 @@ const cases = [
   ['worktree add hidden behind &&', `echo hi && git worktree add ../x`, 'block'],
   ['force push', `cd "${MAIN}" && git push --force origin main`, 'block'],
   ['push --force-with-lease is not a force push', `cd "${MAIN}" && git push --force-with-lease origin main`, 'pass'],
-  ['a segment that only PRINTS a git command', `echo "git ${C} -m x" > /dev/null`, 'pass'],
+  // Two ways a printed git command must not be executed, and they are NOT the same way.
+  // Unquoted, the text looks exactly like a command — whitespace before `git` and all — and
+  // only the echo/printf/cat skip (`guard-git.mjs:65`) keeps it from being judged. Quoted,
+  // there is a `"` immediately before `git`, so the guard's "is there a git call here at all"
+  // test never matches and no rule is reached. Keeping both means the two reasons fail
+  // separately; with only the quoted one, deleting the echo skip entirely costs nothing.
+  ['a segment that only PRINTS a git command', `echo git ${C} -m x > /dev/null`, 'pass'],
+  ['the same, quoted — not even recognised as a git call', `echo "git ${C} -m x" > /dev/null`, 'pass'],
   ['ordinary read-only git', `cd "${MAIN}" && git status --porcelain`, 'pass'],
   ['cd into a track worktree, then commit', `cd "${TRACK}" && git ${C} -m x`, 'pass'],
   ['merge from a track worktree', `cd "${TRACK}" && git merge --no-ff foo`, 'pass'],
   ['an explicit -C wins over an earlier cd', `cd "${TRACK}" && git -C "${MAIN}" ${C} -m x`, 'block'],
+  // ---- the same two, written the way commands are actually written: no quotes ----
+  ['a BARE cd into a track worktree, then commit', `cd ../track-worktree && git ${C} -m x`, 'pass'],
+  ['a BARE -C wins over a bare cd', `cd ../track-worktree && git -C ../main-worktree ${C} -m x`, 'block'],
   // The fixture also lets the two states no real checkout can be put into on demand be
-  // tested: a branch whose name merely CONTAINS main, and a detached HEAD — what CI checks
-  // out on a pull request. Both must pass, or the guard would refuse ordinary work in CI.
-  ['a branch merely NAMED like main is not main', `cd "${TRACK}" && git ${C} -m x`, 'pass', { branch: 'chore/mainline' }],
-  ['a detached HEAD is not main', `cd "${TRACK}" && git ${C} -m x`, 'pass', { detach: true }],
+  // tested. Both must pass, or the guard would refuse ordinary work.
+  ['a branch merely NAMED like main is not main', `cd "${TRACK}" && git ${C} -m x`, 'pass', { trackBranch: 'chore/mainline' }],
+  // The CI shape, built rather than approximated: on a pull request `actions/checkout` leaves
+  // the ROOT checkout — the very directory the hook process runs in — on a detached merge
+  // commit, with no local `main` anywhere and no `cd` in front of the command. Read literally
+  // that is "commit on whatever this directory is on", and if a detached head ever read as
+  // `main` the guard would refuse every job in CI.
+  ['a detached HEAD is not main (the pull-request checkout)', `git ${C} -m x`, 'pass', { detachMain: true }],
 ];
 
 let failed = 0;
-for (const [name, command, want, setup] of cases) {
-  // A couple of cases need the track worktree moved somewhere first; they put it back after,
-  // so the order of this list stays irrelevant.
-  if (setup?.branch) git(['checkout', '-b', setup.branch], TRACK);
-  if (setup?.detach) git(['checkout', '--detach', 'HEAD'], TRACK);
+let broken = null; // the fixture itself gave way — see below
 
-  const r = spawnSync('node', [GUARD], {
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-    encoding: 'utf8',
-    // Where the hook itself is spawned — the session's main worktree in real use.
-    cwd: MAIN,
-    env: { ...process.env, SAYAGAIN_MERGE_OK: '' },
-  });
-  const got = r.status === 2 ? 'block' : 'pass';
-  if (got !== want) { failed++; console.log(`FAIL  ${name}  → ${got} (want ${want})`); if (r.stderr) console.log(`      ${r.stderr.trim()}`); }
-  else console.log(`ok    ${name}`);
+// Everything that touches the fixture runs inside this try, and the temp directory is removed
+// in the `finally`. Any of the git calls throws on a non-zero exit, and before this the
+// cleanup sat after them in straight-line code: one failed `init` and Lev got a Node stack
+// plus a `sayagain-guard-…` repository left in his temp directory for good — on Windows git's
+// object files are read-only, so even removing it by hand can resist. Note `process.exit()`
+// does NOT unwind, so the exits stay outside this block.
+try {
+  buildFixture();
 
-  if (setup) git(['checkout', 'fix/sample'], TRACK);
+  for (const [name, command, want, setup] of cases) {
+    prepare(setup);
+
+    const r = spawnSync('node', [GUARD], {
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
+      encoding: 'utf8',
+      // Where the hook itself is spawned — the session's main worktree in real use, which is
+      // also what the bare relative paths above are relative to.
+      cwd: MAIN,
+      env: { ...process.env, SAYAGAIN_MERGE_OK: '' },
+    });
+    const got = r.status === 2 ? 'block' : 'pass';
+    if (got !== want) { failed++; console.log(`FAIL  ${name}  → ${got} (want ${want})`); if (r.stderr) console.log(`      ${r.stderr.trim()}`); }
+    else console.log(`ok    ${name}`);
+
+    restore(setup);
+  }
+} catch (err) {
+  broken = err;
+} finally {
+  // Best-effort: a fixture left behind is untidy, never a failure, and on Windows git's
+  // read-only object files make removal fail often enough to matter.
+  try { rmSync(FIXTURE, { recursive: true, force: true, maxRetries: 3 }); } catch { /* untidy, not broken */ }
 }
 
-// Best-effort: a fixture left behind in the temp directory is untidy, never a failure, and on
-// Windows git's read-only object files make removal fail often enough to matter.
-try { rmSync(FIXTURE, { recursive: true, force: true, maxRetries: 3 }); } catch { /* untidy, not broken */ }
+// A fixture that could not be built or kept in the state a case needs is not a verdict on the
+// guard in either direction, and must not read like one — so it says that in a sentence
+// instead of throwing a stack at whoever ran it.
+if (broken) {
+  console.log('\nThe test could not build the throwaway repository it needs, so it says nothing');
+  console.log('about the guard — neither that it works nor that it is broken. Something is wrong');
+  console.log('with git on this machine, not with scripts/guard-git.mjs. Fix that and run again.');
+  console.log(`\ngit said: ${String(broken.message).trim().split('\n')[0]}`);
+  process.exit(1);
+}
 
 console.log(failed ? `\n${failed} case(s) failed` : `\nall ${cases.length} cases pass`);
 process.exit(failed ? 1 : 0);

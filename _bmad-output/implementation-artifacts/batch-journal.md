@@ -68,7 +68,28 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/ci-canary-zip` | 2026-08-04, implementation | 2026-08-04, complete — commit `53856dc`, one file | — (in review) |
-| `story/cws-upload-workflow` | 2026-08-04, implementation | — | — |
+| `story/cws-upload-workflow` | 2026-08-04, implementation | 2026-08-04, complete — commit `eb58a40` | — (independent tests being written) |
+| `fix/guard-git-test-env` | 2026-08-04, implementation | — | Cut mid-batch under §13.9 — a defect belonging to no single track |
+
+**Item 1 as built:** `scripts/cws-upload.mjs` with `run()` taking every external dependency as
+a parameter and *returning* an exit code, so the whole scenario replays without network;
+`.github/workflows/release-extension.yml`, `workflow_dispatch` only, checking credentials via
+`--dry-run` **before** the build so a missing secret costs seconds rather than a full compile.
+The no-publish scan was proved non-decorative by planting a file containing a publish URL and
+watching the test go red naming it — that is the right way to establish a negative, and it
+scans untracked-but-not-ignored files too, so a new file cannot slip past.
+
+**One deliberate deviation from the fixed interface, accepted:** `test:scripts` is
+`node --test "scripts/**/*.test.mjs"`, not the `node --test scripts/` I specified. My form
+does not work — node treats a positional argument as a glob and tries to load the bare
+directory as a test file. The script *name* the other track depends on is unchanged, so the
+cross-track contract holds.
+
+**A third track was cut, `fix/guard-git-test-env`.** `scripts/guard-git.test.mjs` assumes some
+worktree is standing on `main` and fails when none is — which is the normal state for the
+entire life of every batch, and also what CI sees on a `pull_request` (detached merge commit,
+no local `main`). Harmless while nothing ran it; this batch is what runs it. Not deferrable:
+a merge gate that is red by default is not a gate, which is DW-73's disease exactly.
 
 **Item 2 as built:** `extension-build` now runs `pnpm release:extension` and uploads **no
 artifact**. The track argued this over the alternative (keep the placeholder build, drop only
@@ -99,6 +120,18 @@ Never a block. The option already taken is part of the entry.
 | **The credential CI will hold can also publish.** Upload, publish and `fetchStatus` share the one scope `…/auth/chromewebstore`; the only narrower scope cannot upload. So a leaked refresh token could submit this extension for review — there is no way to issue a weaker one. | Proceeded, because no alternative exists and the alternative to proceeding is no automation at all. Mitigated the two ways available: the repository contains **no publish call at all**, asserted by a test rather than by inspection, and the token lives as a repository secret. Recorded in `DELIVERY.md` §6.6 so it is visible to whoever creates the token. Lev decides whether that trade is acceptable **before** he creates the credential — it is in the check-list as the first step, not a footnote. |
 | The repository secrets `PROD_WXT_BACKEND_URL` and `PROD_WXT_STRIPE_PAYMENT_LINK` are now read by nothing — no workflow, no script, no config (verified by a repo-wide search, not assumed). | Left them in place and did not delete: removing credentials from a repository's settings is Lev's, not an agent's, and nothing breaks either way. Named in the check-list as an optional tidy-up. |
 | The new `scripts/cws-upload.mjs` writes its operator-facing output in **Russian**, matching its sibling `scripts/build-release.mjs`, which is against `CLAUDE.md`'s English-for-artifacts default. | Matched the sibling. The two scripts are the release pair and are read one after the other by the same person; a bilingual pair reads as an accident. Identifiers, filenames and commit messages stay English. Trivially reversible if Lev prefers the rule over the consistency. |
+
+## Known first-run risks (not defects — things that can only be settled by the first real press)
+
+- **Whether the literal `me` is accepted as `{publisherId}` in the resource path.** Google's
+  reference does not say. Mitigated by `CWS_PUBLISHER_ID`, so a rejection costs a repository
+  variable rather than a code change and a release.
+- **Whether `:upload` needs an `uploadType=media` query parameter.** The v2 media-upload page
+  documents **no** query parameters at all, which is why the pinned URL carries none — checked
+  again after the track raised it, not assumed. If Google in fact requires it, the upload
+  fails **loudly**, with the store's own words, on a press Lev is watching, and the fix is one
+  query parameter. Recorded here so that failure reads as a known open question rather than a
+  mystery.
 
 ## Deferred (§13.8)
 

@@ -121,7 +121,7 @@ would refuse.
 | ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
 | ↳ same track, 2nd pass | the script's closing line, from the upload track's review | complete — `1f8c010` | `build-release.mjs:332` still told the reader to upload by hand — the batch's own subject |
-| ↳ same track, 3rd pass | adversarial review | in progress | — |
+| ↳ same track, 3rd pass | adversarial review findings 1–6 sent home | in progress | **Not approved on pass 2.** The guard is deletable with all 15 tests still green; the good CI message is unreachable in CI; "newest zip" will one day pick the *sources* archive; the shared-package build step is unverified; two tests read source text instead of behaviour |
 
 **Guard-git track, pass 2 — accepted.** All four findings closed, each with its own mutation:
 `cd-bare`, `-C`-bare and `echo-skip` mutations each now fail exactly the case whose name
@@ -291,6 +291,27 @@ not exist — retired as *explicitness, not repair*, with that reason recorded s
 later. The genuine defect was the quoting, and it hides in a way worth remembering: typing
 `pnpm --filter '*' typecheck` at a PowerShell prompt **works**; only the npm-script path, which
 goes through `cmd.exe`, fails — and that is the only path anyone uses.
+
+## Integration checks that must run on the batch branch (§13.2), not in a track
+
+Each of these is invisible from inside any single track — which is exactly why they are listed
+here rather than trusted to a reviewer who can only see one branch.
+
+1. **`pnpm test:scripts` must actually execute `build-release.test.mjs`.** Its 15 tests are
+   **decoration until two other branches land**: `story/cws-upload-workflow` supplies the
+   `test:scripts` script and `fix/ci-canary-zip` supplies the `ci.yml` step. Named as a risk by
+   the freshness reviewer: if the upload track's rework moved or renamed that script, these
+   tests would silently stop existing for CI — and a test that is absent looks exactly like a
+   test that passed. After the merge, run it and confirm the executed-file list names
+   `build-release.test.mjs`, `cws-upload.test.mjs`, `cws-upload.acceptance.test.mjs`,
+   `guard-git.test.mjs` and `journal-local-ids.test.mjs`.
+2. **The full `scripts/` suite must be green**, which it cannot be on any track branch: every
+   track has reported `guard-git.test.mjs` red against its own base, and that is fixed only on
+   `fix/guard-git-test-env`.
+3. **`ci.yml` and the release workflow must agree** — the canary and the release build both run
+   `pnpm release:extension`, and only the batch branch has both files at once.
+4. **`newestZip` exists in two files** (`build-release.mjs` and `cws-upload.mjs`) with the same
+   sources-archive hole. Both fixes must be present, and they were written by different tracks.
 
 ## Known first-run risks (not defects — things that can only be settled by the first real press)
 

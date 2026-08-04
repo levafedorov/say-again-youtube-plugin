@@ -70,7 +70,8 @@ Who holds what, and what came back. A returned item names the track it went home
 | `fix/ci-canary-zip` | 2026-08-04, implementation | complete — `53856dc` | — |
 | ↳ same track, 2nd pass | review findings 4 + 5a sent home | complete — `a6a732c` | Comment overstated the result ("one source" → one *command*); and it credited the script for closing a hole the empty runner workspace closes, so a future `.output` cache would silently disarm it |
 | `story/cws-upload-workflow` | 2026-08-04, implementation | complete — `eb58a40` | — |
-| ↳ same track, 2nd pass | test-author findings A + B sent home | in progress | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
+| ↳ same track, 2nd pass | test-author findings A + B sent home | complete — `ddc398d`, `19592ab` | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
+| ↳ same track, 3rd pass | adversarial review | in progress | — |
 | `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — (in review) |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | in progress | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |
 
@@ -170,6 +171,18 @@ store — the very sentence the batch removed from the code comment and from §4
 picture not is the state §7 rule 3 forbids resting in, and a diagram is where a new reader
 looks first. Also §9 still instructed a reader to download a CI artifact that no longer
 exists, and `DEV_RULES.md` §10 listed the `ci` job's steps without `test:scripts`.
+
+**The second pass went further than the finding asked, correctly.** The wasted-second-run note
+became one exported constant shared by both post-upload branches, and the track noticed that
+the *surrounding wording* fought it: once the package is accepted, a later failure is not a
+refusal but our inability to learn the result, so the generic "the published version is
+untouched" tail was wrong in that branch and is dropped there. It also pinned the `run()`
+parameter names with a test, because the failure mode is silent — a renamed key falls back to
+its default, and a test meaning to inject a fake `fetch` quietly reaches the real network.
+
+**It also caught something the process would have lost:** the acceptance test file was sitting
+**untracked** in the worktree and would have vanished at merge. Committed unmodified, in its
+own commit, attributed to its author (`19592ab`).
 
 ## Known first-run risks (not defects — things that can only be settled by the first real press)
 

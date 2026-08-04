@@ -45,6 +45,19 @@ They meet on the batch branch, and the integration review is where that join is 
 No `DD-xx` was written: the `dd.md` register is product architecture, and delivery design has
 its own rulebook — `DELIVERY.md` is where a future reader would look for this.
 
+**A second tightening, 2026-08-04, and this one is money.** The archive inspection asked only
+one of the two questions `build-release.mjs` asks: it verified the backend origin and **not**
+that the Stripe payment link is present in the built JS. Found by the independent test author,
+by running: an archive with the production origin and no payment link anywhere is accepted and
+uploaded. The flow — someone hand-builds mid-week with the production URL but without the
+payment-link variable, someone later runs `release:upload` standalone, the store **publishes
+it** because nothing here is visible to a reviewer, and every installed user's Upgrade button
+answers "temporarily unavailable" with no log anywhere saying so. Of the two failures this is
+the one `build-release.mjs`'s own header calls the worse, for exactly that reason. §13.8 makes
+money non-deferrable, so it is being closed in the same style — a coarse, value-independent
+check — together with the third guard the uploader was also missing, a `trycloudflare.com`
+tunnel surviving **inside the code** while the outside origin looks production-correct.
+
 **Item 1's acceptance gained one clause after distribution, from the adversarial review —
 recorded here because §13.4 says acceptance is written first, and a silent addition would make
 that rule a formality.** The clause: *the archive is opened and inspected before anything is
@@ -83,7 +96,27 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 2nd pass | test-author findings A + B sent home | complete — `ddc398d`, `19592ab` | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
 | ↳ same track, 3rd pass | adversarial review findings 1,2,3,4,6,7,8 sent home | complete — `fdd035f`, each of 2/3/4/7 proved on a live local server | **Not approved on pass 2.** Secrets exposed to `pnpm install`; a green run printing ГОТОВО without knowing it; the wrong zip uploadable silently; `fetch` following a redirect while carrying `Authorization`; no request or job timeout; a foreign response body printed verbatim while the runtime access token is masked by nothing; README still describing manual upload as the only path |
 | ↳ same track, 4th pass | root `package.json`'s lying scripts + `DW-57` | complete — `6f29af4` | Same file, one edit; fixing it is what makes this batch's own local verification mean anything |
-| ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | in progress | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
+| ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | complete — 36 → **44**, all green | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
+| ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | in progress | Money (§13.8, non-deferrable) — found by the test author, by running |
+
+**The test author refused the shortcut offered to it, and was right.** Told it could lift the
+implementer's ~60-line zip helpers verbatim, it wrote its own instead: shared archive-building
+code between the stand and the implementation would destroy independence **exactly where it now
+matters most**, the archive parsing. It never opened the implementer's test file.
+
+**It also went past accommodating the new behaviour and judged it, as asked.** Ten manifest
+variants run directly against the check: it accepts the production origin, a *different*
+genuine public domain, and the production origin with extra permissions; it rejects `.invalid`,
+`trycloudflare.com`, `localhost`, `127.0.0.1`, `http://` instead of `https://`, an empty
+`host_permissions`, and `<all_urls>` — every rejection with **zero** network requests, token
+exchange included. Two of its new adversarial cases are the ones worth naming, because a coarse
+"public address or a developer's machine?" test might plausibly have missed them: **CI's own
+canary artifact** (`prod-backend-not-configured.invalid`) and **a manual-test tunnel build**
+(`trycloudflare.com`) are both public https addresses, and both are refused. Its verdict on the
+coarse question: keep it — an exact string match would put a second copy of the production URL
+in the uploader, and on the day the domain changes the extension would silently stop uploading,
+fixable only by a code change and a release. It found no legitimate release archive the check
+would refuse.
 | `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — |
 | ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |

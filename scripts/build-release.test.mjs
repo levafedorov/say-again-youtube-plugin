@@ -79,7 +79,7 @@ function inTempDir(body) {
   try {
     return body(dir)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 }
 
@@ -165,7 +165,9 @@ if (args.includes('@say-again/shared')) {
   const out = join(root, 'packages/extension/.output')
   put(join(out, 'chrome-mv3/manifest.json'), process.env.STUB_MANIFEST)
   put(join(out, 'chrome-mv3/background.js'), process.env.STUB_BACKGROUND)
-  put(join(out, process.env.STUB_ZIP_NAME), 'PK')
+  // STUB_SKIP_ZIP: a build that refreshed the bundle but left the archive alone — the one
+  // state that isolates the zip's own freshness check from every other artifact's.
+  if (!process.env.STUB_SKIP_ZIP) put(join(out, process.env.STUB_ZIP_NAME), 'PK')
 }
 console.log('build ok')
 `
@@ -180,11 +182,22 @@ console.log('build ok')
  * The script derives its root from its own location, so copying it is what lets a test drive
  * it without going anywhere near the real working tree. Nothing here ages a real file.
  */
+/**
+ * Every artifact gets its OWN age handle, and that is not tidiness — it is the whole reason
+ * this harness can prove anything. The first version had one age for the bundle and let the
+ * shared package default to it, so every scenario that aged anything aged `shared` too; the
+ * shared check runs first, the script died there, and the three checks behind it were never
+ * reached by any test. All three could be deleted individually — or together — with the suite
+ * fully green. One site's work was being credited to four.
+ */
 function makeFakeRepo({
   ageMs = 0,
   zips = ['say-again-9.9.9-chrome.zip'],
   bundle = true,
   sharedAgeMs = null,
+  manifestAgeMs = null,
+  paymentFileAgeMs = null,
+  zipAgeMs = null,
   extras = {},
   background = BACKGROUND_BODY,
 } = {}) {
@@ -201,8 +214,8 @@ function makeFakeRepo({
   const outDir = join(extDir, '.output')
   if (bundle) {
     const bundleDir = join(outDir, 'chrome-mv3')
-    aged(join(bundleDir, 'manifest.json'), MANIFEST_BODY, ageMs)
-    aged(join(bundleDir, 'background.js'), background, ageMs)
+    aged(join(bundleDir, 'manifest.json'), MANIFEST_BODY, manifestAgeMs ?? ageMs)
+    aged(join(bundleDir, 'background.js'), background, paymentFileAgeMs ?? ageMs)
     // Anything else this bundle should carry: an HTML page, a source map, an icon.
     for (const [rel, body] of Object.entries(extras)) aged(join(bundleDir, rel), body, ageMs)
     // The directory's own timestamp is checked too, and writing files into it just bumped it.
@@ -213,13 +226,13 @@ function makeFakeRepo({
   }
   // Written in order so that a later name in the list is also the newer file on disk — that is
   // how wxt writes the sources archive: same call, second, therefore newest.
-  for (const name of zips) aged(join(outDir, name), 'PK', ageMs)
+  for (const name of zips) aged(join(outDir, name), 'PK', zipAgeMs ?? ageMs)
 
   return root
 }
 
 /** Run the copied script exactly as a person runs it, with the stub package manager in front. */
-function runScript(root, { buildMs = 0, zipName = 'say-again-9.9.9-chrome.zip' } = {}) {
+function runScript(root, { buildMs = 0, zipName = 'say-again-9.9.9-chrome.zip', skipZip = false } = {}) {
   const binDir = join(root, 'stub-bin')
   const log = join(root, 'pnpm-calls.log')
   writeStubPnpm(root, binDir)
@@ -236,6 +249,7 @@ function runScript(root, { buildMs = 0, zipName = 'say-again-9.9.9-chrome.zip' }
       STUB_ROOT: root,
       STUB_BUILD_MS: String(buildMs),
       STUB_ZIP_NAME: zipName,
+      STUB_SKIP_ZIP: skipZip ? '1' : '',
       STUB_MANIFEST: MANIFEST_BODY,
       STUB_BACKGROUND: BACKGROUND_BODY,
     },
@@ -248,13 +262,21 @@ function runScript(root, { buildMs = 0, zipName = 'say-again-9.9.9-chrome.zip' }
   }
 }
 
-/** Build a fake repo, run the script against it, clean up regardless of outcome. */
-function runAgainst({ buildMs, ...options } = {}) {
+/**
+ * Build a fake repo, run the script against it, clean up regardless of outcome.
+ *
+ * The retries are not superstition. `spawnSync`'s timeout kills the direct child only; if the
+ * stub is ever made to sleep longer than that — which happens when a mutation run changes the
+ * constant the sleep is derived from — the grandchild outlives the test still holding this
+ * directory as its working directory, and Windows will not delete a directory somebody is
+ * standing in. Two stub processes were found alive twenty minutes after such a run.
+ */
+function runAgainst({ buildMs, skipZip, ...options } = {}) {
   const root = makeFakeRepo(options)
   try {
-    return runScript(root, { buildMs, zipName: options.zips?.[0] })
+    return runScript(root, { buildMs, skipZip, zipName: options.zips?.[0] })
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 }
 
@@ -286,7 +308,9 @@ test('a run whose artifacts are fresh is not refused on age', () => {
 // of having taken time. Here the stub writes real artifacts and spends longer than the clock
 // slack doing it, which is the smallest arrangement that can tell the two apart.
 test('a build is not judged stale for having taken time', () => {
-  const run = runAgainst({ ageMs: 18 * HOUR_MS, buildMs: CLOCK_SLACK_MS + 500 })
+  // Derived from the constant so the two cannot drift, but capped: a mutation run that widens
+  // the slack would otherwise leave a sleeping stub behind, holding its temp directory.
+  const run = runAgainst({ ageMs: 18 * HOUR_MS, buildMs: Math.min(CLOCK_SLACK_MS + 500, 10_000) })
 
   assert.equal(run.status, 0, `an honest build must not be refused because of its own duration:\n${run.output}`)
   assert.match(run.output, /ГОТОВО/)
@@ -315,6 +339,41 @@ test('a stale shared package stops the run before the extension is even built', 
 // Defect 2 as behaviour rather than as a word count: `wxt zip` runs the same internalBuild()
 // that is the whole body of `wxt build` (wxt/dist/core/zip.mjs vs core/build.mjs), so a
 // separate build step compiled the extension twice — 155 s, then another 57 s.
+// Each of the four freshness checks needs a scenario in which IT is the one that fires — a
+// suite where one check always fires first proves only that one check exists. Each of the three
+// below reddens when its own line is deleted, and no other.
+
+test('a fresh shared package does not excuse a stale bundle', () => {
+  const run = runAgainst({ ageMs: 18 * HOUR_MS, sharedAgeMs: 0 })
+
+  assert.equal(run.status, 1, `expected a refusal, got:\n${run.output}`)
+  assert.match(run.output, /manifest\.json/)
+  assert.match(run.output, /остался от прошлого запуска/)
+})
+
+// Not a contrived state: WXT writes the manifest and Vite writes the code, at different stages
+// of the same build. One arriving without the other is exactly what a half-run leaves behind.
+test('a rewritten manifest does not vouch for the code beside it', () => {
+  const run = runAgainst({ ageMs: 18 * HOUR_MS, sharedAgeMs: 0, manifestAgeMs: 0, paymentFileAgeMs: 18 * HOUR_MS })
+
+  assert.equal(run.status, 1, `expected a refusal, got:\n${run.output}`)
+  assert.match(run.output, /ссылкой на оплату/)
+})
+
+// The archive is the thing that physically travels to the store, so it gets its own question:
+// here the bundle really was rebuilt and only the zip is left over from yesterday.
+test('a rebuilt bundle does not vouch for yesterday’s archive', () => {
+  const run = runAgainst({
+    ageMs: 18 * HOUR_MS,
+    zipAgeMs: 18 * HOUR_MS,
+    buildMs: 50,
+    skipZip: true,
+  })
+
+  assert.equal(run.status, 1, `expected a refusal, got:\n${run.output}`)
+  assert.match(run.output, /zip для магазина/)
+})
+
 test('the extension is asked for exactly once, and it is the zip step', () => {
   const run = runAgainst({ ageMs: 0 })
   const extensionCalls = run.calls.filter((line) => line.includes('@say-again/extension'))

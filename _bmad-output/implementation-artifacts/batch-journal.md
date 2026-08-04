@@ -97,7 +97,20 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 3rd pass | adversarial review findings 1,2,3,4,6,7,8 sent home | complete — `fdd035f`, each of 2/3/4/7 proved on a live local server | **Not approved on pass 2.** Secrets exposed to `pnpm install`; a green run printing ГОТОВО without knowing it; the wrong zip uploadable silently; `fetch` following a redirect while carrying `Authorization`; no request or job timeout; a foreign response body printed verbatim while the runtime access token is masked by nothing; README still describing manual upload as the only path |
 | ↳ same track, 4th pass | root `package.json`'s lying scripts + `DW-57` | complete — `6f29af4` | Same file, one edit; fixing it is what makes this batch's own local verification mean anything |
 | ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | complete — 36 → **44**, all green | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
-| ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | in progress | Money (§13.8, non-deferrable) — found by the test author, by running |
+| ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | complete — `b9d82d4` | Money (§13.8, non-deferrable) — found by the test author, by running |
+| ↳ same track, 6th pass | `newestZip` will pick the *sources* archive | in progress | Same defect the freshness review found in the sibling file, in the file where it uploads rather than prints |
+| ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | in progress | Single cause: their archive helper builds a bundle with no JS at all |
+
+**The money fix was verified against real archives, not only its own.** The zip reader had until
+then only met zips the track built itself, so it was pointed at genuine `wxt zip` output in the
+main worktree — `1.0.0`, `1.0.1` and `1.1.0`, real deflate, 174–182 KB, including **the version
+actually published to the store** — and parsed all three. Then the converse was *built* rather
+than simulated: `pnpm --filter @say-again/extension zip` with no env, producing exactly the
+mid-week debug archive from the scenario, under the same filename a release archive would have.
+Refused. That zip was then deleted from the worktree so it would not sit there as a trap.
+
+Both refusals send **nothing at all** — not even the token exchange — because the archive is
+inspected before any credential is used.
 
 **The test author refused the shortcut offered to it, and was right.** Told it could lift the
 implementer's ~60-line zip helpers verbatim, it wrote its own instead: shared archive-building

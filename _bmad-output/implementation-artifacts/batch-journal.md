@@ -45,6 +45,16 @@ They meet on the batch branch, and the integration review is where that join is 
 No `DD-xx` was written: the `dd.md` register is product architecture, and delivery design has
 its own rulebook — `DELIVERY.md` is where a future reader would look for this.
 
+**Item 1's acceptance gained one clause after distribution, from the adversarial review —
+recorded here because §13.4 says acceptance is written first, and a silent addition would make
+that rule a formality.** The clause: *the archive is opened and inspected before anything is
+sent; one not built by the release command — its extension asking for a developer's machine
+rather than a real public backend — is refused with nothing sent at all, not even the token
+exchange.* Legitimate as a tightening rather than growth: without it item 1 delivers a path
+that silently ships a debug bundle to the store, which §13.8 forbids leaving. The independent
+test author was told the new behaviour **as behaviour** and asked to judge it, not merely
+accommodate it, so the §13.6 separation survives the change.
+
 **Public interface (§13.4), fixed before distribution:**
 
 - `scripts/cws-upload.mjs` — CLI, run from the repo root. `--dry-run` validates credentials
@@ -71,7 +81,9 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 2nd pass | review findings 4 + 5a sent home | complete — `a6a732c` | Comment overstated the result ("one source" → one *command*); and it credited the script for closing a hole the empty runner workspace closes, so a future `.output` cache would silently disarm it |
 | `story/cws-upload-workflow` | 2026-08-04, implementation | complete — `eb58a40` | — |
 | ↳ same track, 2nd pass | test-author findings A + B sent home | complete — `ddc398d`, `19592ab` | A wasted second run after a status-check failure; and `run(options = {})` hides its own dependency names |
-| ↳ same track, 3rd pass | adversarial review findings 1,2,3,4,6,7,8 sent home | in progress | **Not approved on pass 2.** Secrets exposed to `pnpm install`; a green run printing ГОТОВО without knowing it; the wrong zip uploadable silently; `fetch` following a redirect while carrying `Authorization`; no request or job timeout; a foreign response body printed verbatim while the runtime access token is masked by nothing; README still describing manual upload as the only path |
+| ↳ same track, 3rd pass | adversarial review findings 1,2,3,4,6,7,8 sent home | complete — `fdd035f`, each of 2/3/4/7 proved on a live local server | **Not approved on pass 2.** Secrets exposed to `pnpm install`; a green run printing ГОТОВО without knowing it; the wrong zip uploadable silently; `fetch` following a redirect while carrying `Authorization`; no request or job timeout; a foreign response body printed verbatim while the runtime access token is masked by nothing; README still describing manual upload as the only path |
+| ↳ same track, 4th pass | root `package.json`'s lying scripts + `DW-57` | in progress | Same file, one edit; fixing it is what makes this batch's own local verification mean anything |
+| ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | in progress | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
 | `fix/guard-git-test-env` | 2026-08-04, implementation | complete — `2db42a3`, one file | — |
 | ↳ same track, 2nd pass | review findings 1, 3, 5, 6 sent home | complete — `99ea5e7`; 16 cases → 19 | **Not accepted on pass 1.** Finding 1 is a regression the diff introduced: every case moved to a quoted `cd` path, leaving the **bare** form — the only one covered before — covered by nothing. Also an `echo` case that passes for an unrelated reason, a fixture that litters temp on a prep failure, and a comment describing a shape the fixture does not build |
 | `fix/release-zip-freshness` | 2026-08-04, implementation | complete — `b1f7f3e` | Cut under §13.9 from review finding 3 + 5b — `build-release.mjs` belongs to no track |

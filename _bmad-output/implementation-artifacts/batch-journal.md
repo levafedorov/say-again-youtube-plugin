@@ -69,7 +69,7 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `fix/ci-canary-zip` | 2026-08-04, implementation | 2026-08-04, complete — commit `53856dc`, one file | — (in review) |
 | `story/cws-upload-workflow` | 2026-08-04, implementation | 2026-08-04, complete — commit `eb58a40` | — (independent tests being written) |
-| `fix/guard-git-test-env` | 2026-08-04, implementation | — | Cut mid-batch under §13.9 — a defect belonging to no single track |
+| `fix/guard-git-test-env` | 2026-08-04, implementation | 2026-08-04, complete — commit `2db42a3`, one file | — (in review) |
 
 **Item 1 as built:** `scripts/cws-upload.mjs` with `run()` taking every external dependency as
 a parameter and *returning* an exit code, so the whole scenario replays without network;
@@ -120,6 +120,20 @@ Never a block. The option already taken is part of the entry.
 | **The credential CI will hold can also publish.** Upload, publish and `fetchStatus` share the one scope `…/auth/chromewebstore`; the only narrower scope cannot upload. So a leaked refresh token could submit this extension for review — there is no way to issue a weaker one. | Proceeded, because no alternative exists and the alternative to proceeding is no automation at all. Mitigated the two ways available: the repository contains **no publish call at all**, asserted by a test rather than by inspection, and the token lives as a repository secret. Recorded in `DELIVERY.md` §6.6 so it is visible to whoever creates the token. Lev decides whether that trade is acceptable **before** he creates the credential — it is in the check-list as the first step, not a footnote. |
 | The repository secrets `PROD_WXT_BACKEND_URL` and `PROD_WXT_STRIPE_PAYMENT_LINK` are now read by nothing — no workflow, no script, no config (verified by a repo-wide search, not assumed). | Left them in place and did not delete: removing credentials from a repository's settings is Lev's, not an agent's, and nothing breaks either way. Named in the check-list as an optional tidy-up. |
 | The new `scripts/cws-upload.mjs` writes its operator-facing output in **Russian**, matching its sibling `scripts/build-release.mjs`, which is against `CLAUDE.md`'s English-for-artifacts default. | Matched the sibling. The two scripts are the release pair and are read one after the other by the same person; a bilingual pair reads as an accident. Identifiers, filenames and commit messages stay English. Trivially reversible if Lev prefers the rule over the consistency. |
+
+**Item 3 as built:** the test now **builds the repository state it needs** — a throwaway repo
+with a `main` branch plus a real linked worktree via `git worktree add` — instead of reading
+the ambient checkout. The alternative ("detect a worktree on `main`, skip the cases when there
+is none") was rejected for the right reason: it would have silenced exactly the four cases the
+guard exists for, and silenced them *in CI*, the one environment where a red run has to mean
+something. That is DW-73's disease from the other side — green because nothing ran.
+`guard-git.mjs` itself was not touched; the guard was right and the test was wrong.
+
+**The claim "the guard is still really tested" was proved by mutation, not by argument.** In a
+throwaway clone reproducing CI's environment (detached HEAD, no local branches), blinding the
+guard's `onMain` check to always return `false` turned four cases red. So a broken guard is
+caught *in CI specifically*. Sixteen of sixteen cases now execute in all three environments;
+the old version would have run 4 red and 3 silently skipped there.
 
 ## Known first-run risks (not defects — things that can only be settled by the first real press)
 

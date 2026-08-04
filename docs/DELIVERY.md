@@ -673,8 +673,10 @@ start taking dumps.
 
 ## 9. Verification per phase
 
-- **Steps 1–5:** CI green including e2e; the zip artifact downloads and loads via
-  `chrome://extensions` → "Load unpacked".
+- **Steps 1–5:** CI green including e2e; the build loads via `chrome://extensions`
+  → "Load unpacked" from `packages/extension/.output/chrome-mv3`, produced locally
+  by `pnpm release:extension` (§6.2). **CI publishes no downloadable zip** — it did
+  when this line was written, and that artifact was removed on 2026-08-04 (§4).
 - **Step 6:** a test signup email arrives carrying an OTP code. (Tables appear
   later — the first button press applies the migrations.)
 - **Step 8:** the deploy run is green **including the migration step**; the prod

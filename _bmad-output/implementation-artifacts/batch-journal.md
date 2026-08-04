@@ -99,9 +99,28 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ test author, 2nd pass | 21 of 36 acceptance tests broken by the new archive check | complete — 36 → **44**, all green | Their fixtures are the literal text `zip-bytes`; the implementer correctly refused to edit another author's tests |
 | ↳ same track, 5th pass | the archive check misses the payment link and an in-code tunnel address | complete — `b9d82d4` | Money (§13.8, non-deferrable) — found by the test author, by running |
 | ↳ same track, 6th pass | `newestZip` will pick the *sources* archive | complete — `30cf0a1`, plus `f9711b3` carrying the author's repair | Same defect the freshness review found in the sibling file, in the file where it uploads rather than prints |
-| ↳ same track, 7th pass | second adversarial review, of the delta `19592ab..30cf0a1` | in progress | The track changed a great deal after its first review; §13.9 — nothing reaches Lev unreviewed |
+| ↳ same track, 7th pass | second adversarial review, of the delta `19592ab..917c027` | complete — **delta holds**, 5 findings, none blocking | The track changed a great deal after its first review; §13.9 — nothing reaches Lev unreviewed |
+| ↳ same track, 9th pass | review findings 1–4; **branch frozen afterwards** | in progress | Corrupt archive → Node stack; unbounded inflation (597 KB → 1299 MB); redaction misses a token arriving without "Bearer" (local runs only, CI covered by `::add-mask::`); worst-case wait 150 min against a 45-min job ceiling, so the do-not-re-run note never prints |
+
+**An orchestrator error, recorded because it is mine and it nearly cost a review.** I kept
+sending the upload track work while an adversarial review was running against it, so the branch
+moved under the reviewer — it watched `cws-upload.mjs` change between its first and second
+read, and had to re-issue its findings against `917c027` with an explicit warning that they
+expire if the track keeps writing. The review still landed, but only because the reviewer
+noticed and said so. **Rule for the rest of this batch: a branch under review takes no new
+work.** Finding 5 of that review (`DW-57` still open) is an artefact of the same problem in the
+other direction: it *is* retired, on the batch branch, which the reviewer's worktree cannot see.
+
+**What the review established rather than assumed:** all three real store archives — including
+the published `1.0.1` — pass inspection, so the expensive hypothesis (a false refusal on a
+genuine release) is dead. `ГОТОВО` prints only on `UPLOAD_OK`; an unknown state word is treated
+as still-pending and **never** as success, checked by feeding it `BANANA`. `redirect: 'error'`
+and `AbortSignal` are both present on all three requests. Four things it explicitly dismissed
+after checking: entry names containing `../` (nothing is ever extracted to disk), a catalogue
+overstating its entry count, two `manifest.json` entries in one archive, and unrealistic
+fixture names.
 | ↳ test author, 3rd pass | 24 of 44 broken by the payment-link check | complete — **51/51** | Single cause: their archive helper builds a bundle with no JS at all |
-| ↳ same track, 8th pass | the tunnel check has a gap: HTML | in progress | Third tightening, same class as the money one — passes store review, breaks for users, no signal |
+| ↳ same track, 8th pass | the tunnel check has a gap: HTML | complete — `3f6e743`, `917c027` | Third tightening, same class as the money one — passes store review, breaks for users, no signal |
 
 **A third tightening, and it lands on the feature the batch cannot afford to break.** Both
 tunnel checks read only `host_permissions` and `.js`. Verified by running: an archive where

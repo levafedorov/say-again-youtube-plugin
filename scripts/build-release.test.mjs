@@ -2,7 +2,7 @@
 // Tests for the freshness rule in scripts/build-release.mjs — the check that a build which
 // did nothing cannot report success.
 //
-//   pnpm test:scripts   (или node --test "scripts/**/*.test.mjs")
+//   pnpm test:scripts   (or node --test "scripts/**/*.test.mjs")
 //
 // The directory form, `node --test scripts/`, does NOT work: node treats each positional
 // argument as a glob and tries to run the directory itself as a test file, so it exits red

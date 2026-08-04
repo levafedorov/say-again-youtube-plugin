@@ -103,18 +103,30 @@ jobs:
   # and its comment said so outright — "the exact artifact Lev uploads to the
   # Chrome Web Store" — which stopped being true the day the prod values moved into
   # the script, since what CI produced had a placeholder backend and no payment
-  # link. There is now exactly one source of an uploadable zip: the manual
-  # release workflow (`release-extension.yml`), which builds it with this same
-  # command and puts it straight into the store draft. A downloadable copy here
-  # would be a second one — and the easier of the two to find. So this job keeps
-  # its verdict (the exit code) and gives up its output.
+  # link. Be precise about what is claimed: a store zip is legitimately built in
+  # two PLACES — on Lev's laptop (docs/DELIVERY.md §6.2) and by the manual release
+  # workflow (`release-extension.yml`) — but exactly one COMMAND builds it in both,
+  # `pnpm release:extension`, and the production values are constants inside that
+  # single script, so the two places cannot drift apart. What this job gave up was
+  # a third thing that was never a store zip at all and only looked like one — and
+  # which, sitting one click away in a CI run, was the easiest of the three to
+  # find. So the job keeps its verdict (the exit code) and gives up its output.
   #
   # The old "did the zip appear?" shell guard is gone with it, and that is not an
-  # oversight. It existed because `pnpm --filter` exits 0 when the filter matches
-  # NO project, so a build step could report success having done nothing at all.
-  # build-release.mjs closes that hole from the inside — after packing it reads the
-  # finished manifest.json and the emitted .js and refuses if the zip never
-  # appeared — so its exit code is the whole signal this job needs.
+  # oversight — but the reason it is safe is not where you would expect, so read
+  # this before touching the job. The guard existed because `pnpm --filter` exits 0
+  # when the filter matches NO project, so a build step could report success having
+  # done nothing at all. build-release.mjs does look at the output afterwards, but
+  # it checks EXISTENCE only, never freshness: `existsSync` on the bundle folder,
+  # and "newest .zip by mtime" with nothing compared against when the build began.
+  # What actually closes the hole is the runner: it starts empty, `.output` is
+  # gitignored, and nothing restores it — so "a bundle is there" can only mean
+  # "this run made it".
+  #
+  # Which is why: DO NOT add caching for `.output` to this job. It is the tempting
+  # optimisation here, since the build is the slow part, and it would silently
+  # disarm the canary — a run that built nothing would find yesterday's bundle,
+  # pass every check against it, and report green.
   extension-build:
     runs-on: ubuntu-latest
     steps:

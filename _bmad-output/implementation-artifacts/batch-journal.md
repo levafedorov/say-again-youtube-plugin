@@ -102,6 +102,17 @@ Who holds what, and what came back. A returned item names the track it went home
 | ↳ same track, 7th pass | second adversarial review, of the delta `19592ab..917c027` | complete — **delta holds**, 5 findings, none blocking | The track changed a great deal after its first review; §13.9 — nothing reaches Lev unreviewed |
 | ↳ same track, 9th pass | review findings 1–4; **branch frozen afterwards** | in progress | Corrupt archive → Node stack; unbounded inflation (597 KB → 1299 MB); redaction misses a token arriving without "Bearer" (local runs only, CI covered by `::add-mask::`); worst-case wait 150 min against a 45-min job ceiling, so the do-not-re-run note never prints |
 
+**The HTML gap is measured, not inferred.** The freshness track opened the real bundle and found
+it carries **`auth.html` and `upgrade.html`** — two pages the old `.js`-only tunnel search never
+opened. The widened search reads 12 text entries and correctly skips the 4 PNG icons. So this
+was never "HTML is a plausible carrier"; HTML files are actually in there.
+
+**Both remaining tracks were interrupted mid-pass by a session limit** (2026-08-04, ~19:30
+Berlin), not by any failure of their own. Nothing was lost: `story/cws-upload-workflow` holds
+uncommitted work on `cws-upload.mjs` (findings 1–2) plus the test author's uncommitted 57-test
+file, and `fix/release-zip-freshness` holds uncommitted work on both its files. Both resumed
+with the on-disk state written into the brief so neither has to rediscover it.
+
 **An orchestrator error, recorded because it is mine and it nearly cost a review.** I kept
 sending the upload track work while an adversarial review was running against it, so the branch
 moved under the reviewer — it watched `cws-upload.mjs` change between its first and second

@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-03
+**Updated:** 2026-08-04
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -88,12 +88,11 @@ costs its own review cycle.
 
 ## 3. Detailed description
 
-> You already watch YouTube in the language you are learning. SayAgain turns that
-> time into speaking practice.
+> You already watch YouTube in the language you are learning. SayAgain brings
+> shadowing right into the player and turns that time into speaking practice.
 >
-> It uses shadowing. You hear a phrase from a native speaker, you say it out loud,
-> and you repeat it until it sounds like theirs. Actors and interpreters train this
-> way. It works.
+> You hear a phrase from a native speaker, you say it out loud, and you repeat it
+> until it sounds like theirs. Actors and interpreters train this way. It works.
 >
 > The hard part was always the rewinding. You drag the bar, you miss the line, you
 > try again — and the video stops being fun.
@@ -204,6 +203,22 @@ carries its caveat — it is line-by-line on hand-written captions, and an uncon
 promise there is one a video can falsify. And "It works on youtube.com and nowhere else" is
 kept because it reads as focus to a user while quietly answering "why does it want access to
 a site" for a reviewer.
+
+**The opening was tightened 2026-08-04**, after a suggestion to rewrite it for search. The
+suggestion's instinct was right and is taken: `shadowing`, `SayAgain` and `speaking practice`
+now all appear in the **first two lines** instead of the fourth, and the limp "It uses
+shadowing" is gone. Two things in the proposed wording were **not** taken, and the reason is
+worth keeping because both would have been invisible losses. It dropped "in the language you
+are learning" — which is not scene-setting but a **filter**: it is how a reader decides in
+half a second whether this is for them, and for a product whose entire audience is defined by
+that one question, losing it costs relevance as well as clarity. And it opened with "Turn the
+YouTube you already watch into…", a noun phrase carrying an embedded clause, which is harder
+to parse than the plain sentence it replaced — a step back from the reading level this copy
+was deliberately brought down to two days earlier, and awkward English besides (`the YouTube
+you already watch`). **Honest about the motive on both sides:** whether the store weights the
+detailed description in search at all, let alone the position of a word inside it, is unknown
+— unlike the title, where the store's own guidance is explicit. A speculative gain is not
+worth paying for with something concrete.
 
 **A bullet list was added at the top**, for the majority who will not read prose. Two of its
 lines were never in any earlier copy and were being given away for nothing: **review works

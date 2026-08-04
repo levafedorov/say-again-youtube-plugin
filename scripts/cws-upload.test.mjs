@@ -120,28 +120,46 @@ function zipOf(entries, { deflate = false } = {}) {
   return Buffer.concat([localPart, centralPart, eocd])
 }
 
+const TUNNEL_URL = 'https://random-words.trycloudflare.com/review-player.html'
+
 /**
- * What `pnpm release:extension` produces: a bundle pointing at the public backend AND
- * carrying the payment link in its JS. Both are required, and the link is the more expensive
- * of the two to lose, because nothing about its absence is visible to anyone.
+ * What `pnpm release:extension` produces, shaped like the real thing: code, the review-player
+ * page, a source map and an icon. The backend origin and the payment link are both required,
+ * and the link is the more expensive of the two to lose, because its absence is invisible.
+ *
+ * `tunnelIn` decides which file carries a stale tunnel address. The page is the likeliest
+ * carrier in real life — the relay IS an HTML page, and the tunnel exists to test it — and it
+ * is exactly what a JS-only scan could not see.
  */
 function releaseZip({
   version = '1.0.2',
   origins = ['https://api.say-again.app/*'],
   paymentLink = 'https://buy.stripe.com/5kQbJ1eOLb4u8omfvf4Rq00',
-  tunnel = false,
+  tunnelIn = null, // null | 'js' | 'html' | 'map' | 'png'
   deflate = false,
 } = {}) {
   const manifest = { manifest_version: 3, name: 'Say Again', version, host_permissions: origins }
+  const relay = (where) => (tunnelIn === where ? TUNNEL_URL : 'https://api.say-again.app/review-player.html')
   const code = [
     '// pretend bundle',
     paymentLink ? `const upgrade = "${paymentLink}"` : 'const upgrade = ""',
-    tunnel ? 'const relay = "https://random-words.trycloudflare.com/review-player.html"' : '',
+    `const relay = "${relay('js')}"`,
   ].join('\n')
+  const page = `<!doctype html><title>review</title><script src="${relay('html')}"></script>`
+  const sourceMap = JSON.stringify({ version: 3, sources: [`${relay('map')}/src.ts`] })
+  // A genuine binary entry: PNG magic, which carries NUL bytes in its very header, followed by
+  // bytes spelling the needle — so "binaries are skipped" is exercised, not assumed.
+  const icon = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from(tunnelIn === 'png' ? TUNNEL_URL : 'IHDR-and-pixels'),
+  ])
   return zipOf(
     [
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
       { name: 'chunks/background-a1b2c3.js', data: Buffer.from(code) },
+      { name: 'review-player.html', data: Buffer.from(page) },
+      { name: 'chunks/background-a1b2c3.js.map', data: Buffer.from(sourceMap) },
+      { name: 'icon/128.png', data: icon },
     ],
     { deflate },
   )
@@ -474,8 +492,17 @@ test('the archive is judged by its manifest, not by its name', () => {
   // The manifest is only one of the three questions. A bundle can carry a perfectly genuine
   // production origin and still be unshippable — and the money case is exactly that one.
   assert.match(refuses(releaseZip({ paymentLink: null }), 'no payment link in any JS'), /buy\.stripe\.com/)
-  assert.match(refuses(releaseZip({ tunnel: true }), 'a tunnel address survived inside the code'), /trycloudflare/)
   assert.equal(cws.inspectArchive(releaseZip()).paymentLinkIn, 'chunks/background-a1b2c3.js')
+
+  // A tunnel address is refused wherever text can hide it — the HTML page most of all, since
+  // the review player IS a page and the tunnel exists to test it.
+  assert.match(refuses(releaseZip({ tunnelIn: 'js' }), 'tunnel in the code'), /background-a1b2c3\.js/)
+  assert.match(refuses(releaseZip({ tunnelIn: 'html' }), 'tunnel in the relay page'), /review-player\.html/)
+  assert.match(refuses(releaseZip({ tunnelIn: 'map' }), 'tunnel in a source map'), /\.js\.map/)
+
+  // …but not where only bytes can: a match inside a PNG is not evidence, and a refusal naming
+  // an icon would be nonsense. Binary entries are skipped by content, not by extension.
+  assert.equal(cws.inspectArchive(releaseZip({ tunnelIn: 'png' })).version, '1.0.2')
 
   assert.match(refuses(debugZip(), 'localhost'), /localhost/)
   assert.match(refuses(releaseZip({ origins: ['https://prod-backend-not-configured.invalid/*'] }), 'placeholder'), /invalid/)
@@ -516,10 +543,26 @@ test('a stale tunnel address surviving inside the code is stopped before the net
   const store = { calls: [], fetchImpl: forbidNetwork() }
   const { code, log, calls } = await runScript({
     store,
-    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [releaseZip({ tunnel: true })]),
+    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [releaseZip({ tunnelIn: 'js' })]),
   })
   assert.equal(code, 1)
   assert.equal(calls.length, 0)
+  assert.match(log, /trycloudflare/)
+})
+
+test('a stale tunnel in the review-player PAGE is stopped too, and nothing is sent', async () => {
+  // The realistic one. Lev tests review audio through a tunnel, builds a release later; the
+  // manifest is production and every .js is clean, so a JS-only scan passes it. The store
+  // publishes it, and from then on every user's cards point at an address that died hours
+  // after that test: the player does not load, there is NO AUDIO, and nothing reports it.
+  const store = { calls: [], fetchImpl: forbidNetwork() }
+  const { code, log, calls } = await runScript({
+    store,
+    outDir: zipDir(['say-againextension-1.0.2-chrome.zip'], [releaseZip({ tunnelIn: 'html' })]),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0, 'nothing may be sent — not even the token exchange')
+  assert.match(log, /review-player\.html/)
   assert.match(log, /trycloudflare/)
 })
 

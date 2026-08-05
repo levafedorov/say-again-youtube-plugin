@@ -421,7 +421,7 @@ tired orchestrator drops, and the journal is what survives a lost context.
 | `e2e:live` (real youtube.com) | **4 passed, 0 failed, 0 inconclusive** |
 | `node scripts/journal-local-ids.mjs` | none outside the journal |
 | `node scripts/batches.mjs check` | ok |
-| Chromium e2e (245) | running at the time of writing |
+| Chromium e2e | **245 passed** (10.1m), zero failures, zero flakes on this run |
 
 - **Live YouTube suite — RUN, 2026-08-05, `4 passed, 0 failed, 0 inconclusive`.** Once for the
   batch, on the batch branch, in the main worktree, against the production Chrome bundle rebuilt

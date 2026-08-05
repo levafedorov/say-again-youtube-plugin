@@ -407,6 +407,24 @@ tired orchestrator drops, and the journal is what survives a lost context.
 
 ---
 
+## Batch-branch testing (§13.2 duty 2)
+
+- **Live YouTube suite — RUN, 2026-08-05, `4 passed, 0 failed, 0 inconclusive`.** Once for the
+  batch, on the batch branch, in the main worktree, against the production Chrome bundle rebuilt
+  to include both merged tracks. **The valuable result is the second check:** dragging a phrase on
+  the live strip opened the capture popup carrying `"[Music] We're no strangers to"` — so item B's
+  new shadow-selection seam returns real text on real YouTube, not the empty string the opening
+  survey predicted. Also passed: the sniffer capturing YouTube's own transcript (the strip drew
+  after **68 s**, every second of it real pre-roll ad — which is exactly why this suite cannot be
+  a CI job), the deck jump landing and holding at 120 s, and an abandoned jump never yanking the
+  user later.
+- **Chromium e2e suite** — 245 passed, run on each track and again after each merge.
+- **Card-limit atomicity probe — deliberately NOT run.** §13.2 asks for it when the batch touches
+  the limit-enforcement path; this batch does not go near it. Recorded rather than silently
+  skipped, per §10's rule that manual coverage is declared.
+
+---
+
 ## Manual check-list for Lev (§13.9) — draft, finalised at the checkpoint
 
 Format per `CLAUDE.md`: what to prepare (copy-pastable) → what to do → what must be

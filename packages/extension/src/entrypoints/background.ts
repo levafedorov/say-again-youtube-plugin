@@ -39,6 +39,7 @@ import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
+import { resolveActionSurface } from '../lib/toolbar/action-state'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
 
@@ -394,6 +395,24 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
   }
 }
 
+// ONE resolution of the toolbar API, read ONCE into ONE const, and everything
+// action-shaped in this worker derives from it (DD-33, decision 6): the projection below,
+// and the `onClicked` registration inside `defineBackground`. Nothing else asks the
+// question again, so the two cannot end up with different answers.
+//
+// What it buys: the projection below used to be `createActionProjection(browser.action, …)`,
+// a bare dereference at MODULE SCOPE. On a runtime without the API that is a `TypeError`
+// thrown while the module is still being evaluated — and it does not cost the toolbar
+// switch, it costs every listener registered after it: sync, translation, auth, the
+// analytics receiver. `DW-86` described exactly that collapse. With the resolver, an absent
+// API costs the switch and leaves the rest of the worker standing.
+//
+// Under this batch's `manifestVersion: 3` pin the null branch is unreachable, because MV3
+// Firefox has `browser.action`. It is here anyway, because "unreachable given a build flag
+// someone remembers to pass" and "unreachable by construction" are different claims, and
+// only the second survives the next script somebody adds.
+const actionSurface = resolveActionSurface()
+
 // Put the toolbar icon in step with the stored flag (DD-31, AC-99). Called at every
 // worker start and on every change of the flag — never from the click handler, which
 // does nothing but flip the value: the badge learns about the flip through the same
@@ -422,13 +441,20 @@ async function broadcastSessionChanged(reason?: 'expired'): Promise<void> {
 // The chain itself lives in `lib/toolbar/action-projection.ts`, behind the same
 // `ActionSurface` seam `applyActionState` takes, so the ordering it exists for is
 // reachable by a unit test. Inside this entrypoint nothing could test it.
-const projectActionState = createActionProjection(browser.action, (err) => {
-  console.error('[SayAgain] failed to project the toolbar state', err)
-  // The on/off flag could not be read, so the toolbar is showing yesterday's answer
-  // and the user's click may look like it did nothing (SRS §4.19,
-  // `enabled_flag_read_failed`).
-  trackError('enabled_flag_read_failed')
-})
+//
+// On a runtime with no toolbar API the projection is a no-op with the same signature —
+// silently, because there is nothing to report: the switch is simply not on the toolbar,
+// and every other surface of the flag (each YouTube page's own watch) is unaffected.
+const projectActionState: (resolveEnabled: () => boolean | Promise<boolean>) => void =
+  actionSurface === null
+    ? () => {}
+    : createActionProjection(actionSurface, (err) => {
+        console.error('[SayAgain] failed to project the toolbar state', err)
+        // The on/off flag could not be read, so the toolbar is showing yesterday's answer
+        // and the user's click may look like it did nothing (SRS §4.19,
+        // `enabled_flag_read_failed`).
+        trackError('enabled_flag_read_failed')
+      })
 
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
@@ -761,11 +787,27 @@ export default defineBackground(() => {
   // the same, and the open YouTube tabs react to that flip like any other.
   // Registered synchronously at the top level so a revived worker re-binds it before
   // the click that woke it is delivered (MV3 lifecycle, as with the listeners above).
-  browser.action.onClicked.addListener(() => {
-    enabledRepo
-      .toggleEnabled()
-      .catch((err) => console.error('[SayAgain] toolbar toggle failed', err))
-  })
+  //
+  // Guarded by the SAME `actionSurface` const the projection above derives from — one
+  // resolution decides both, so the badge and the click can never disagree about whether
+  // there is a toolbar to talk to. Without the guard this dereference throws inside
+  // `defineBackground`'s body on a runtime without the API, taking every listener
+  // registered after it with it.
+  //
+  // NAMED LIMIT (DD-33, deferred): the guard is a condition on the resolver's answer
+  // rather than a call through the seam, because `ActionSurface` carries the three
+  // setters and not `onClicked`, and its shape is fixed by this batch's public interface.
+  // So the raw `browser.action.onClicked` survives one line downstream of the thing that
+  // authorises it. Safe — nothing between the check and the use can revoke the API — and
+  // one line short of tidy. Widening `ActionSurface` is the first thing to do the next
+  // time that interface is open.
+  if (actionSurface !== null) {
+    browser.action.onClicked.addListener(() => {
+      enabledRepo
+        .toggleEnabled()
+        .catch((err) => console.error('[SayAgain] toolbar toggle failed', err))
+    })
+  }
 
   // Registered mainly for its REGISTRATION side effect: a profile start fires
   // onStartup and therefore starts this worker, which is what makes the badge correct

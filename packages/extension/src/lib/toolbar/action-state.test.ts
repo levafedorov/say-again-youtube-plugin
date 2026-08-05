@@ -225,3 +225,92 @@ describe('the projection is idempotent, which is what makes re-applying it cheap
 //   in the caller ("a projection whose storage read fails logs and changes nothing"), so
 //   the contract for a failing `ActionSurface` call is not fixed anywhere this spec could
 //   test it against. Flagged to the orchestrator rather than guessed at.
+
+// ---------------------------------------------------------------------------------------
+// `resolveActionSurface()` — item B2, DD-33 decision 6.
+//
+// The criterion is not "the toolbar works". It is that a runtime WITHOUT the toolbar API
+// costs the toolbar switch AND NOTHING ELSE. Today that failure is a `TypeError` thrown
+// while the background module is being evaluated, which takes every listener registered
+// after it — sync, translation, auth — down with it. So what is asserted here is that the
+// resolver answers `null` instead of throwing, for every shape of "absent" there is.
+//
+// `browser` is WXT's auto-imported global, which under `environment: 'node'` is simply a
+// global — so each case installs the runtime it wants to describe and removes it again.
+
+import { resolveActionSurface } from './action-state'
+
+function withBrowser<T>(value: unknown, run: () => T): T {
+  const had = 'browser' in globalThis
+  const previous = (globalThis as { browser?: unknown }).browser
+  if (value === undefined) {
+    delete (globalThis as { browser?: unknown }).browser
+  } else {
+    ;(globalThis as { browser?: unknown }).browser = value
+  }
+  try {
+    return run()
+  } finally {
+    if (had) (globalThis as { browser?: unknown }).browser = previous
+    else delete (globalThis as { browser?: unknown }).browser
+  }
+}
+
+const fullAction = () => ({
+  setBadgeText: async () => {},
+  setBadgeBackgroundColor: async () => {},
+  setTitle: async () => {},
+})
+
+describe('resolveActionSurface — the toolbar API this runtime actually has (B2)', () => {
+  it('returns the API itself when the runtime has all three setters', () => {
+    const action = fullAction()
+    const resolved = withBrowser({ action }, () => resolveActionSurface())
+    // The same object, not a wrapper: `applyActionState` and `createActionProjection` both
+    // take an `ActionSurface`, so anything else would be a second seam over one API.
+    expect(resolved).toBe(action)
+  })
+
+  it('the object it returns can be handed straight to applyActionState', async () => {
+    const { action, only } = makeAction()
+    const resolved = withBrowser({ action }, () => resolveActionSurface())
+    expect(resolved).not.toBeNull()
+    await applyActionState(resolved!, false)
+    expect(only('setBadgeText')[0]?.details.text).toBe(ACTION_BADGE_OFF)
+  })
+
+  it('returns null — and does NOT throw — when there is no browser global at all', () => {
+    // The bare `browser.action` dereference this resolver replaces is a ReferenceError
+    // here, not a TypeError, and it happens at module-evaluation time.
+    expect(withBrowser(undefined, () => resolveActionSurface())).toBeNull()
+  })
+
+  it('returns null when the runtime has no `action` key', () => {
+    expect(withBrowser({ runtime: {}, storage: {} }, () => resolveActionSurface())).toBeNull()
+  })
+
+  it('returns null when `action` is present but not shaped like the seam', () => {
+    // An MV2 runtime that exposes `browser_action` instead, or any future rename: an API
+    // with the wrong shape is the same failure as a missing one, arriving one call later.
+    const partial = { setBadgeText: async () => {}, setTitle: async () => {} }
+    expect(withBrowser({ action: partial }, () => resolveActionSurface())).toBeNull()
+  })
+
+  it('returns null when reading `action` throws', () => {
+    const hostile = {
+      get action() {
+        throw new Error('this runtime does not like being asked')
+      },
+    }
+    expect(withBrowser(hostile, () => resolveActionSurface())).toBeNull()
+  })
+
+  it('is a runtime read, so two different runtimes give two different answers', () => {
+    // The point of decision 6, stated as a test: a build-time constant could not do this,
+    // and that is why `import.meta.env.FIREFOX` was rejected. The Chrome bundle must be
+    // able to take the null branch, or no test reaches it through the real path.
+    const action = fullAction()
+    expect(withBrowser({ action }, () => resolveActionSurface())).toBe(action)
+    expect(withBrowser({}, () => resolveActionSurface())).toBeNull()
+  })
+})

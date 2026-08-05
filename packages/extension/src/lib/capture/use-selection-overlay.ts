@@ -1,4 +1,5 @@
 import { onScopeDispose } from 'vue'
+import { getSelectionWithin } from '../platform/shadow-selection'
 
 // Presentation + UX for a drag-selection on the strip. Two things, both driven by one
 // `selectionchange` listener and only while a selection lives INSIDE the given host:
@@ -96,9 +97,14 @@ export function useSelectionOverlay(getHost: () => HTMLElement | null | undefine
     releaseHost()
   }
 
+  // The one home for how a selection inside a shadow tree is read
+  // (lib/platform/shadow-selection.ts, DD-33). This used to carry its own copy of
+  // `root.getSelection?.() ?? window.getSelection()` — the same expression as the strip's
+  // capture handler and the native-caption handler, in three files, each of which would
+  // have to be found and corrected the day an engine changes what it returns. The seam
+  // verifies the selection really is anchored in this root before handing it back.
   function selectionOf(host: HTMLElement): Selection | null {
-    const root = host.getRootNode() as (ShadowRoot | Document) & { getSelection?: () => Selection | null }
-    return typeof root.getSelection === 'function' ? root.getSelection() : window.getSelection()
+    return getSelectionWithin(host.getRootNode() as ShadowRoot | Document)
   }
 
   function update(): void {

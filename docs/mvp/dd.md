@@ -648,11 +648,15 @@ That is the same self-verifying, primary-plus-fallback idiom as DD-22's navigati
 
 **Named limit:** `onClicked` is not a member of `ActionSurface`, whose three setters are fixed by the batch's public interface. So the guard is written as a condition on the resolver's answer rather than as a call through the seam, and the raw `browser.action.onClicked` deref survives one line downstream of the thing that authorises it. Widening `ActionSurface` to carry `onClicked` is the tidier shape and is the first thing to do the next time that interface is open.
 
-#### Analytics: the writer test is a proxy, and Firefox falsifies it
+#### Analytics: the writer test is a proxy, and Firefox falsifies it — **but nothing is changed about it**
 
-`isWriterContext()` is `writerOverride ?? typeof window === 'undefined'` (`track.ts:51-53`). That is not a test of "am I the single writer"; it is a test of "am I an MV3 service worker", standing in for it. **A Firefox MV3 background is an event page and has a `window`**, so the proxy returns the wrong answer on an entire browser. Production is saved only by `declareAnalyticsWriter()` being the first executable statement in `background.ts` — a convention, holding up a rule.
+*(Rewritten 2026-08-05. The two paragraphs below originally prescribed a change. **Lev withdrew all analytics work from this batch** — "не делай эту аналитику … дефолтно выключенный тумблер это на практике минус аналитика … не парься и не меняй ничего для неё" — and the code was reverted, so this section had to stop describing a change that does not exist. A design document narrating code that was never shipped is exactly the failure this whole entry was opened to correct at DD-01; it is not allowed to be re-committed one section later.)*
 
-The inference is not made mandatory (a content script that forgot to declare would become a *second* writer, and DD-32's whole point is that there is one) and it is not left as it is. **The default inverts: an undeclared context is not the writer.** Failing that way costs one extra message hop in a case that cannot arise; failing the other way corrupts a queue the drain deletes by position. The fact keeps its single home — the worker's explicit declaration — and the fallback stops being a second, engine-dependent opinion about it.
+`isWriterContext()` is `writerOverride ?? typeof window === 'undefined'` (`track.ts:51-53`). That is not a test of "am I the single writer"; it is a test of "am I an MV3 service worker", standing in for it. **A Firefox MV3 background is an event page and has a `window`**, so the proxy returns the wrong answer on an entire browser.
+
+**Both real contexts nevertheless answer correctly on Gecko today**, which is why leaving it alone is defensible rather than merely obedient: the background worker declares itself explicitly via `declareAnalyticsWriter()`, and a content script — which never declares — has a `window` on both engines and so is correctly *not* the writer. The proxy is wrong only in the abstract.
+
+**What that costs, stated plainly rather than smoothed over:** correctness now rests entirely on `declareAnalyticsWriter()` remaining the first executable statement in `background.ts`. That is a convention holding up a rule, and there is no test guarding it — the one written during this batch was reverted with the rest. Recorded as deferred work rather than fixed, because the fix is analytics work and analytics work is out of scope by the owner's decision. The inversion (`writerOverride ?? false`) remains the right answer whenever it is next in scope.
 
 #### Data collection: four required categories, and one that Mozilla forbids us to require
 

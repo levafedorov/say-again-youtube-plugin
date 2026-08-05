@@ -354,7 +354,15 @@ Who holds what, and what came back. A returned item names the track it went home
 | `chore/firefox-build-target` | 2026-08-05 — item A (A1–A6) to `story-dev`. Worktree `../say-again-chore-firefox-build-target` | — | in progress |
 | `fix/firefox-runtime-parity` | 2026-08-05 — item B (B1–B6) to `story-dev`. Worktree `../say-again-fix-firefox-runtime-parity` | — | in progress |
 | `chore/firefox-e2e-harness` | not cut — **serialized after A** (overlap on `packages/extension/package.json`; C1 runs the `lint:firefox` script A creates) | — | waiting on A |
-| item D (shared docs) | orchestrator, on the batch branch. `dd.md`/`srs.md`/`urs.md`/`considerations.md` done by the architecture stage; `README.md`, `DELIVERY.md`, `deferred-work.md` remain | — | in progress |
+| item D (shared docs) | orchestrator, on the batch branch. `dd.md`/`srs.md`/`urs.md`/`considerations.md` done by the architecture stage; `README.md` + `DELIVERY.md` §6.7 done; `deferred-work.md` remains (deliberately last — it records resolutions, and DW-9/DW-86 are not resolved until A and B actually land) | — | in progress |
+
+**Owed, and easy to skip — the §13.6 test stage.** Both `story-dev` agents are writing their own
+unit tests as they go. That is fine as regression cover and it is **not** what §13.6 asks for: the
+table there gives tests to a **separate `test-author` that never reads the implementation diff**,
+precisely because tests written beside the code mirror the code and go green while blind to the case
+the code missed. So when A and B report done, each gets a `test-author` pass driven by the acceptance
+criteria and the public interface in this journal **only**. Recorded here because it is the stage a
+tired orchestrator drops, and the journal is what survives a lost context.
 
 ---
 

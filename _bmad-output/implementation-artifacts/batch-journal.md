@@ -128,7 +128,18 @@ not broken on Firefox. Three further reported divergences were struck the same w
   open corrupts a queue the drain deletes by position. Today only the explicit
   `declareAnalyticsWriter()` at `background.ts:50` stands between that and a silent Firefox
   analytics failure.
-- **B4.** **Analytics respects Firefox's data-collection consent.** The gate sits at the worker's
+- **B4 — WITHDRAWN 2026-08-05 by Lev, and B3 with it.** *"не делай эту аналитику … не добавляй
+  хранилище и тд … дефолтно выключенный тумблер это на практике минус аналитика … не парься и не
+  меняй ничего для неё."* The argument is his and it is right: a permission that is off by default
+  is not *analytics with consent*, it is simply *no analytics*, so building a gate, a capability
+  module and a queue policy around it buys nothing anybody wanted. **Nothing under
+  `src/lib/analytics/` changes in this batch** — reverted to its state on the batch branch, verified
+  by an empty diff, not by inspection. **B3 is withdrawn too**, because it was defensive rather than
+  corrective: the worker declares itself the analytics writer explicitly, and a content script
+  reaches the right answer under the old code as well, so both contexts are already correct on
+  Firefox. The consequence for AMO is not lost — it moves to the deferred list, attached to the
+  submission it actually blocks. *(Original text kept below for the record.)*
+- ~~**B4.**~~ **Analytics respects Firefox's data-collection consent.** The gate sits at the worker's
   drain — the single writer, so one check covers every event from every surface — and it is a
   *capability* check, so a runtime that cannot answer counts as not granted. This is not optional
   politeness: Mozilla forbids requiring `technicalAndInteraction`, so on Firefox analytics is
@@ -419,6 +430,7 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| **The data-collection consent gate — a hard prerequisite for the first AMO submission** *(Lev's call, 2026-08-05; **attached to the AMO-release row below, not separate from it**)* | Lev withdrew this work: a default-off permission is in practice just no analytics, so the machinery earns nothing. **Deferring it is safe today only because publishing to AMO is itself deferred** — the rule bites at submission, and nothing is submitted. It is recorded here rather than dropped because the two are one decision: **on the day someone prepares the first AMO submission, either the gate exists or `technicalAndInteraction` comes out of the manifest declaration.** Shipping the declaration while collecting regardless is a false statement to users and grounds for rejection. The manifest declaration itself stays as item A built it — the other three categories (`websiteContent`, `browsingActivity`, `personallyIdentifyingInfo`) describe card sync and sign-in, are accurate, and have nothing to do with analytics. **No user is on a broken path:** there are no Firefox users, by construction, and Chrome is untouched. |
 | **AMO release automation** (`web-ext sign`, AMO API credentials, an `amo-upload.mjs` beside `cws-upload.mjs`, a release-workflow job) | Outside the fence: Lev asked that the product *work* on Firefox, not that it be *published* there. It needs an AMO account and API credentials only Lev can create, and it is release plumbing rather than product behaviour. No user is on a broken path — there are no Firefox users yet, by construction. |
 | **Porting the 40-spec Chromium e2e suite to Firefox** | Every spec resolves the extension id from an MV3 **service worker** (`fixtures.ts:118-121`) and drives state through raw `chrome.storage`/`chrome.action` calls in that worker (`helpers.ts:177-190,476-480`). Firefox has neither, so this is a harness rewrite, not a configuration change. Item C buys the smoke level instead, which is what tells us the add-on is alive at all. |
 | **A state-seeding bridge for Firefox tests** (the spike's stated condition) | Measured, not guessed: on Firefox MV3 Playwright sees no service worker and no background page, and cannot navigate to a top-level `moz-extension://` URL, so there is no way to reach `browser.storage` from a test. The two ways out are a hand-written modern RDP client (~200–300 lines; `playwright-webextext`'s vendored web-ext 7.1.1 client dies on the watcher's notification packets) or a **test-only seeding bridge compiled into the `--mode e2e` build**, which the already-separate e2e build makes clean. Deferred because it is a harness capability, not Firefox support: no acceptance criterion needs it, and every Firefox behaviour that depends on seeded state is on Lev's manual check-list instead. **The second option is the recommended direction** — it is browser-agnostic and would let the existing specs run on both. |

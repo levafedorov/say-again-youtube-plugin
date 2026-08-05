@@ -90,6 +90,7 @@ import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
+import { getSelectionWithin } from '../../lib/platform/shadow-selection'
 import { useSelectionOverlay } from '../../lib/capture/use-selection-overlay'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useControlBarHost } from '../../lib/player-ui/use-control-bar-host'
@@ -606,16 +607,17 @@ watch(
 // selection → capture. The browser suppresses the click that would follow a
 // drag-select, so the two gestures never both fire.
 //
-// The selection lives INSIDE our shadow root, which the document-level
-// window.getSelection() the native MVP path reads does not see — so we read it via
-// the shadow root's own getSelection(). This also keeps the two capture paths from
-// colliding: the native mouseup handler finds an empty document selection here.
-type SelectionRoot = (Document | ShadowRoot) & { getSelection?: () => Selection | null }
-
-function shadowSelectionOf(el: Element): Selection | null {
-  const root = el.getRootNode() as SelectionRoot
-  return typeof root.getSelection === 'function' ? root.getSelection() : window.getSelection()
-}
+// The selection lives INSIDE our shadow root, and how a document-level read sees into
+// a shadow tree is the one thing the two engines answer differently — so it is read
+// through `getSelectionWithin`, the ONE home for that divergence
+// (lib/platform/shadow-selection.ts, DD-33). The expression that used to stand here,
+// `root.getSelection?.() ?? window.getSelection()`, was written out in three separate
+// files and was correct on both engines only by accident; the seam VERIFIES that what
+// it hands back is really anchored in this root, so an engine that changes its mind
+// costs no capture rather than a phrase read out of the wrong nodes.
+//
+// This also keeps the two capture paths from colliding: the native mouseup handler
+// finds an empty document selection here.
 
 // Precise replay time for the selection. Prefer the spoken start of the selected
 // phrase's FIRST word (ASR per-word times — more precise than the MVP's line-level
@@ -634,7 +636,10 @@ function onDocMouseUp() {
   captureSuppressedSeek = false
   const zone = reelRef.value?.zoneEl as HTMLElement | null | undefined
   if (!zone) return
-  const sel = shadowSelectionOf(zone)
+  // The seam narrows to "somewhere in this shadow root"; the `zone.contains` guard
+  // below still narrows to "inside the strip itself", which is a stricter question
+  // the seam's fixed signature cannot ask.
+  const sel = getSelectionWithin(zone.getRootNode() as ShadowRoot | Document)
   if (!sel || sel.isCollapsed) return
   const range = sel.getRangeAt(0)
   // Only selections that actually live inside our strip become captures.

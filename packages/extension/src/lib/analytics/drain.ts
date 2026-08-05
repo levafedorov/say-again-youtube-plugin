@@ -33,6 +33,21 @@ export interface DrainDeps {
   dropSent(count: number): Promise<number>
   getQueueSize(): Promise<number>
   now?: () => number
+  /**
+   * May this runtime transmit analytics at all? (DD-33, decision 7; item B4.)
+   *
+   * A Firefox add-on must declare every data-collection category it sends, and Mozilla
+   * forbids requiring the one product analytics falls under — so on Firefox analytics is
+   * opt-in by construction and sending without the grant is a policy breach.
+   *
+   * It is a REQUIRED dependency, not an optional one with a permissive default, and that is
+   * deliberate: an optional field would let a construction site forget it and ship a build
+   * that sends without consent, silently and with every test still green. Required means the
+   * compiler makes every caller answer. The real implementation is
+   * `analytics/data-collection-consent.ts`, whose first act is to let a build that declares
+   * no data collection — every Chrome build — straight through.
+   */
+  isCollectionAllowed(): Promise<boolean>
 }
 
 export interface DrainResult {
@@ -102,6 +117,20 @@ export function shouldDropBatch(status: number): boolean {
 export async function drainAnalytics(deps: DrainDeps): Promise<DrainResult> {
   const now = (deps.now ?? Date.now)()
   try {
+    // THE CONSENT GATE (DD-33, decision 7; item B4). Before the queue is even read: this is
+    // the one place the extension transmits, so one check here covers every event from every
+    // surface, which is the shape DD-32 already had.
+    //
+    // `remaining: 0` rather than the real queue size, and the difference matters because
+    // `remaining` is not a report — it is what arms or clears the one-minute retry alarm. A
+    // truthful remainder here would arm an alarm that wakes the worker every minute to
+    // discover the same refusal, forever, on a machine where nothing can change until the
+    // user goes to `about:addons` and grants the permission. The events are not lost by
+    // saying nothing remains: they stay in the queue, and the next flush after a grant sends
+    // them. What they are subject to is the queue's ordinary seven-day prune, so an install
+    // that never grants consent quietly discards its own analytics, which is correct.
+    if (!(await deps.isCollectionAllowed())) return { sent: 0, remaining: 0 }
+
     // Prunes events older than seven days as a side effect, then hands back the oldest
     // `ANALYTICS_MAX_BATCH` of what survives — without removing them, because nothing
     // may be dropped until the backend has actually taken it.

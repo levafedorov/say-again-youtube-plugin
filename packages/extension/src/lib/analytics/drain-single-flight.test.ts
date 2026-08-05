@@ -71,6 +71,10 @@ function rig(opts: { queue?: AnalyticsEvent[]; remainingAfterDrop?: number; batc
     getQueueSize: async () => queue.length,
     armRetry,
     clearRetry,
+    // This file is about the single-flight guard, not about consent (item B4), so every
+    // case here runs as a Chrome build does: the manifest declares no data collection, so
+    // there is nothing to consent to and the gate lets everything through.
+    isCollectionAllowed: async () => true,
   }
 
   return { flush: createAnalyticsFlusher(deps), fetchCalls, takeBatch, dropSent, armRetry, clearRetry, release }
@@ -182,6 +186,7 @@ describe('the flush can never break the worker (AC-107)', () => {
       getQueueSize: async () => 0,
       armRetry,
       clearRetry,
+      isCollectionAllowed: async () => true,
     })
 
     await expect(flush()).resolves.toBeUndefined()
@@ -201,6 +206,7 @@ describe('the flush can never break the worker (AC-107)', () => {
       getQueueSize: async () => 0,
       armRetry: async () => {},
       clearRetry: async () => { throw new Error('alarms unavailable') },
+      isCollectionAllowed: async () => true,
     })
 
     await expect(flush()).resolves.toBeUndefined()

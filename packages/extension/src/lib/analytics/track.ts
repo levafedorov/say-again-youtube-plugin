@@ -40,16 +40,35 @@ let declaredSurface: AnalyticsSurface | null = null
 /**
  * Whether THIS context is the queue's single writer.
  *
- * Auto-detected by default, because getting it wrong silently is the one outcome worth
- * designing against: an MV3 service worker has no `window`, while a content script and an
- * extension page both do. `background.ts` also declares it explicitly at module scope, so
- * the production answer is stated rather than inferred, and a test can put itself on
- * either side of the split.
+ * DECLARED, never inferred — and the inferred default is `false` (DD-33, decision 8).
+ *
+ * It used to be inferred, as `typeof window === 'undefined'`. That is not a test of "am I
+ * the single writer"; it is a test of "am I an MV3 service worker", standing in for it. The
+ * stand-in holds on Chrome and is simply WRONG on an entire browser: **a Firefox MV3
+ * background is an event page and has a `window`**, so on Gecko the worker's own `track()`
+ * calls would decide they are not the writer and send themselves a message that only they
+ * could receive. Production was saved from that by `declareAnalyticsWriter()` being the
+ * first executable statement in `background.ts` — a convention holding up a rule.
+ *
+ * So the fallback stops being a second, engine-dependent opinion about the same fact. The
+ * fact keeps its single home (the worker's explicit declaration) and everything that has not
+ * declared is treated as not the writer.
+ *
+ * WHY `false` IS THE SAFE DIRECTION, since a default is a guess either way. Failing closed —
+ * a context that IS the writer believing it is not — costs one `runtime.sendMessage` hop
+ * that lands back in the same context, and MV3 delivers it. Failing open — a context that is
+ * NOT the writer believing it is — puts a second writer on a record the drain deletes BY
+ * POSITION, which can put up to fifty already-sent events back on disk or erase a fresh one.
+ * The two failures are not the same size, and DD-32's whole point is that there is one
+ * writer.
+ *
+ * The inference is deliberately not made mandatory: `declareAnalyticsWriter(true)` is still
+ * how the worker states it, and a test can put itself on either side of the split.
  */
 let writerOverride: boolean | null = null
 
 function isWriterContext(): boolean {
-  return writerOverride ?? typeof window === 'undefined'
+  return writerOverride ?? false
 }
 
 /** Called once by the background worker, at module scope, before anything can raise an

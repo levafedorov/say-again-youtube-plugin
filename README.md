@@ -1,6 +1,6 @@
 # SayAgain
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-05
 
 Browser extension for language learners. On a YouTube video, select a phrase from
 the subtitles → replay or loop it → save it as a card. Cards are stored locally and,
@@ -60,8 +60,11 @@ Flags: `--no-tunnel` (offline; review player stays black, everything else works)
 ### Prerequisites
 
 - Node.js 24 and `pnpm` 10 (what CI runs; anything recent works for local dev)
-- A Chromium-based browser (Chrome / Edge / Brave). Firefox is a supported target via
-  WXT but the primary manual flow is Chromium.
+- A Chromium-based browser (Chrome / Edge / Brave) — the primary manual flow, and the
+  only browser the e2e suite drives. Firefox is a **second build target** (`DD-33`), not
+  a second release: `build:firefox` produces a loadable MV3 add-on and `lint:firefox`
+  runs AMO's own validator over it, but nothing publishes to addons.mozilla.org yet.
+  Firefox 128 is the floor — see `docs/mvp/considerations.md` T-72 for what that costs.
 - Backend secrets (Supabase / Google / Stripe) in `packages/backend/.env`, and the
   extension build vars (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`, plus the **optional**
   `WXT_REVIEW_RELAY_URL`) — see `packages/extension/.env.example`. Without a backend the
@@ -77,6 +80,28 @@ pnpm --filter @say-again/extension build   # → .output/chrome-mv3
 
 Then load it: open `chrome://extensions`, enable **Developer mode**, click **Load
 unpacked**, and select `.output/chrome-mv3`.
+
+For Firefox:
+
+```bash
+pnpm --filter @say-again/extension build:firefox   # → .output/firefox-mv3
+pnpm --filter @say-again/extension lint:firefox    # AMO's own validator; must exit 0
+```
+
+Load it: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**,
+and pick any file inside `.output/firefox-mv3` (Firefox asks for a file, not a folder —
+`manifest.json` is the conventional pick). It is **temporary by design**: an unsigned
+add-on is removed when Firefox closes, which is the expected way to test one.
+
+Two Firefox-only facts worth knowing before the first run, both `DD-33`:
+
+- **Google sign-in needs its redirect URL registered once** in Supabase (Authentication →
+  URL Configuration → Redirect URLs). Firefox derives that URL from the add-on id, so it
+  is fixed and public:
+  `https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/`.
+  Until it is there, sign-in fails at Supabase's callback.
+- **Analytics is opt-in on Firefox and mostly off**, because Mozilla forbids requiring the
+  `technicalAndInteraction` data-collection permission. Chrome is unaffected.
 
 ### Run the backend (for translation / auth / sync / billing)
 

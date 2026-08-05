@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-04
+**Updated:** 2026-08-05
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -603,6 +603,51 @@ SQL). Follows the official Supabase multi-environment flow.
    What does **not** move: the decision to release, the submission itself, and the
    listing copy and screenshots (§10's authority/hands split). And Google's review
    still takes days; nothing here shortens that.
+
+### 6.7 Firefox / AMO — a build target, deliberately not a release path
+
+Added 2026-08-05 (`DD-33`). Say the boundary out loud, because the rest of this document is
+Chrome-only and silence there has already cost this project once: until now `srs.md` NFR18
+claimed the extension "must function correctly and identically on Chrome … and Firefox", the
+root `README.md` called Firefox "a supported target via WXT", and an Epic 1 story carried a
+**ticked checkbox** for verifying Firefox artifacts — while no command in the repo had ever
+produced one. A claim nobody can run is worse than an absence, because it is read as coverage.
+
+**What now exists:**
+
+| | |
+|---|---|
+| `pnpm --filter @say-again/extension build:firefox` | a loadable MV3 add-on in `.output/firefox-mv3` |
+| `pnpm --filter @say-again/extension lint:firefox` | **AMO's own validator** (`web-ext lint`) over that build — the same one Mozilla runs at review |
+| `pnpm --filter @say-again/extension zip:firefox` | the add-on zip **and** the sources zip AMO requires for review |
+| `pnpm --filter @say-again/extension e2e:firefox` | a smoke run: the add-on loaded into a real Firefox, content script asserted mounted |
+
+**What does not exist, and is not an oversight:**
+
+- **No upload path.** There is no `amo-upload.mjs` beside `cws-upload.mjs`, no `web-ext sign`,
+  no AMO credentials and no release-workflow job. AMO uses a different auth model (a signed
+  JWT, not an OAuth refresh token), so this is a second integration rather than a flag.
+- **No Firefox listing.** The Firefox build carries its **own `name`** — 44 characters, because
+  AMO's ceiling is 45 and the Chrome listing's name is 47 and fails validation outright.
+- **The release scripts stay Chrome-only on purpose.** `STORE_ZIP_SUFFIX` and
+  `CHROME_ZIP_SUFFIX` remain `-chrome.zip`, which is what stops `pnpm release:upload` from ever
+  reaching for a Firefox artifact — or, worse, for the sources zip, which WXT writes **second**
+  and which would therefore win any "newest file" rule. That trap was defused before Firefox
+  existed (§6.2) and this section is why it was worth doing then.
+
+**Two things a first Firefox release will need from Lev, neither of which an agent can do:**
+
+1. **One Supabase entry.** Google sign-in on Firefox redirects to a URL Gecko derives from the
+   add-on id — fixed, public, and already permitted by the backend's allowlist:
+   `https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/`. It must be added
+   under Authentication → URL Configuration → Redirect URLs. Google itself needs **nothing**:
+   our OAuth flow redirects to Supabase's callback, so Google never sees this URL.
+2. **A data-collection declaration he has read.** AMO has required
+   `browser_specific_settings.gecko.data_collection_permissions` for new listings since
+   2025-11-03. It is a legal statement shown to users at install, and its consequence is a
+   product one: Mozilla **forbids** requiring `technicalAndInteraction`, so **on Firefox
+   analytics is opt-in and will mostly be off**, and below Firefox 140 it is off always. Chrome
+   is untouched.
 
 ## 7. Prerequisite code changes — all done
 

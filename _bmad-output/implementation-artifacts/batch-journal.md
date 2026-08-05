@@ -351,9 +351,10 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `chore/firefox-build-target` | — | — | not yet cut |
-| `fix/firefox-runtime-parity` | — | — | not yet cut |
-| `chore/firefox-e2e-harness` | — | — | pending spike |
+| `chore/firefox-build-target` | 2026-08-05 — item A (A1–A6) to `story-dev`. Worktree `../say-again-chore-firefox-build-target` | — | in progress |
+| `fix/firefox-runtime-parity` | 2026-08-05 — item B (B1–B6) to `story-dev`. Worktree `../say-again-fix-firefox-runtime-parity` | — | in progress |
+| `chore/firefox-e2e-harness` | not cut — **serialized after A** (overlap on `packages/extension/package.json`; C1 runs the `lint:firefox` script A creates) | — | waiting on A |
+| item D (shared docs) | orchestrator, on the batch branch. `dd.md`/`srs.md`/`urs.md`/`considerations.md` done by the architecture stage; `README.md`, `DELIVERY.md`, `deferred-work.md` remain | — | in progress |
 
 ---
 

@@ -1,4 +1,4 @@
-// B2 — the toolbar API is resolved, never assumed (§13.6, DD-33, decision 6).
+// The toolbar API is resolved, never assumed (§13.6, DD-33, decision 6).
 //
 // What this is really protecting, in the user's terms. `background.ts` used to reach for
 // `browser.action` while the worker's module was still being evaluated. On a runtime that

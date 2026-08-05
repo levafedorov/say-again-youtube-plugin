@@ -1,4 +1,4 @@
-// B2, the half that unit tests of `action-state.ts` cannot reach (§13.6).
+// DD-33 decision 6, the half that unit tests of `action-state.ts` cannot reach (§13.6).
 //
 // `resolveActionSurface()` can be perfectly safe and the worker still die on load, because
 // the defect `DW-86` describes is not in the resolver — it is in WHERE the worker reaches

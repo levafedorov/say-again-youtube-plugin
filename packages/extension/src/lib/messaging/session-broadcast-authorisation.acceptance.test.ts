@@ -1,4 +1,4 @@
-// B6 — the session-changed broadcast reaches open YouTube tabs on Firefox (§13.6).
+// The session-changed broadcast reaches open YouTube tabs on Firefox (§13.6, NFR18).
 //
 // The criterion is met today and the deliverable is the test that pins it, so what follows
 // is a guard rather than a fix. What it guards is worth stating in the user's terms: the

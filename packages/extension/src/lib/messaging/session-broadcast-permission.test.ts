@@ -2,14 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Item B6 — the session-changed broadcast reaches open YouTube tabs on Firefox.
+// The session-changed broadcast must reach open YouTube tabs on Firefox as it does on
+// Chrome (NFR18 — the extension functions identically on both engines).
 //
 // THIS IS NOT A FIX, AND THE ABSENCE OF A FIX IS THE POINT. The survey that opened this
 // batch reported `browser.tabs.query({ url })` at `background.ts` as a Firefox divergence,
 // on the grounds that Gecko requires the `tabs` permission for it. It does not: the API
 // needs the `tabs` permission **or** a host permission matching the pattern being queried,
 // and `*://*.youtube.com/*` is exactly such a permission and is already declared. The
-// comment above the call said so before this batch existed. So B6's deliverable is the
+// comment above the call said so before this batch existed. So the deliverable here is the
 // test that pins it — the call itself is deliberately untouched (DD-33, *What was struck*).
 //
 // WHAT WOULD BREAK IT, which is what these cases are actually watching for:
@@ -49,7 +50,7 @@ function manifestArray(key: 'permissions' | 'host_permissions'): string[] {
   return [...match![1].matchAll(/['"`]([^'"`]+)['"`]/g)].map((m) => m[1])
 }
 
-describe('B6 — the broadcast queries tabs by URL, and a host permission is what allows it', () => {
+describe('the broadcast queries tabs by URL, and a host permission is what allows it', () => {
   it('the broadcast queries by URL pattern rather than listing every tab', () => {
     // `tabs.query({ url })` filters INSIDE the browser, so the extension is never handed a
     // list of the user's other tabs. Querying everything and filtering here would be the
@@ -67,9 +68,9 @@ describe('B6 — the broadcast queries tabs by URL, and a host permission is wha
   })
 
   it('and it does NOT ask for the `tabs` permission to get there', () => {
-    // The whole of B6. If this ever goes red because someone added `tabs`, the fix is to
-    // remove it again: the host permission already grants what the query needs, and `tabs`
-    // costs a scarier install prompt on both stores for no capability we use.
+    // The whole point of this file. If it ever goes red because someone added `tabs`, the
+    // fix is to remove it again: the host permission already grants what the query needs,
+    // and `tabs` costs a scarier install prompt on both stores for no capability we use.
     expect(manifestArray('permissions')).not.toContain('tabs')
   })
 

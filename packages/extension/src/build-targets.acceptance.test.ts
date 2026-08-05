@@ -21,8 +21,8 @@
  * whatever the config happens to say today.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
@@ -379,21 +379,80 @@ describe('A1/A2 — one command builds the add-on, one command validates it', ()
 
 // ── built artifacts (A1, A6) ─────────────────────────────────────────────────
 //
-// These four need a real build, so they are the only conditional tests in the file. `.output/` is
-// not committed; on a clean checkout they announce themselves as skipped with the command that
-// would enable them rather than passing vacuously. Everything a unit test can hold is held above.
+// These six need a real build, and `.output/` is not committed, so they are the only conditional
+// tests in the file. Everything a unit test can hold is held above.
+//
+// THE CONDITION IS CURRENCY, NOT EXISTENCE, and that distinction is the whole point. A folder that
+// merely exists proves nothing about the change under test: an artifact built before the change
+// reports the values from before the change. That fails loudly in the lucky case — which teaches
+// people to re-run instead of read, the lesson DW-89 already paid for — and in the unlucky case it
+// quietly PASSES, which is worse, because these six exist precisely to check what the config's
+// return value cannot tell you. A pass from a stale folder is a lie.
+//
+// So each artifact is compared against the files that decide what it contains, and an artifact
+// older than its inputs counts as NO EVIDENCE, not as evidence of failure: the suite skips and its
+// name says which command would produce the evidence. Same shape as `scripts/build-release.mjs`,
+// which records the moment it starts and refuses any artifact written before then.
 
-const outDir = fileURLToPath(new URL('../.output', import.meta.url))
+const packageRoot = fileURLToPath(new URL('..', import.meta.url))
+const outDir = join(packageRoot, '.output')
 const firefoxBuilt = join(outDir, 'firefox-mv3', 'manifest.json')
 const chromeBuilt = join(outDir, 'chrome-mv3', 'manifest.json')
 const readManifest = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as Manifest
 
-describe('A1/A6 — the built Firefox artifact (needs `pnpm --filter @say-again/extension build:firefox`)', () => {
-  it.skipIf(!existsSync(firefoxBuilt))('is manifest version 3, never 2', () => {
+/**
+ * The files that decide what a built manifest says. STATTED, never read — `wxt.config.ts` is the
+ * implementation this file is deliberately blind to (§13.6), and a modification time is not its
+ * contents.
+ */
+const MANIFEST_INPUTS = [join(packageRoot, 'wxt.config.ts'), join(packageRoot, 'package.json')]
+
+/** `null` when the artifact is usable evidence; otherwise why it is not, and what to run. */
+function noEvidence(artifact: string, command: string): string | null {
+  if (!existsSync(artifact)) return `nothing built yet — run \`${command}\``
+  const builtAt = statSync(artifact).mtimeMs
+  const newer = MANIFEST_INPUTS.filter((input) => existsSync(input) && statSync(input).mtimeMs > builtAt)
+  if (newer.length > 0) {
+    return `the build predates ${newer.map((p) => basename(p)).join(' and ')}, so it describes the code as it was — run \`${command}\``
+  }
+  return null
+}
+
+const noted = (reason: string | null) => (reason === null ? '' : ` [NO EVIDENCE: ${reason}]`)
+
+const FIREFOX_BUILD = 'pnpm --filter @say-again/extension build:firefox'
+const CHROME_BUILD = 'pnpm --filter @say-again/extension build'
+const FIREFOX_ZIP = 'pnpm --filter @say-again/extension zip:firefox'
+
+const firefoxGap = noEvidence(firefoxBuilt, FIREFOX_BUILD)
+const chromeGap = noEvidence(chromeBuilt, CHROME_BUILD)
+const firefoxArchive = existsSync(outDir)
+  ? readdirSync(outDir).find((name) => name.endsWith('-firefox.zip'))
+  : undefined
+const zipGap =
+  firefoxArchive === undefined
+    ? `no Firefox archive in .output — run \`${FIREFOX_ZIP}\``
+    : noEvidence(join(outDir, firefoxArchive), FIREFOX_ZIP)
+
+// The reason has to reach a human, and the describe title is not enough on its own: Vitest 2.1's
+// reporters do not print skipped tests at all, so a silently skipped suite looks exactly like a
+// suite that ran. Saying it out loud on stderr is what makes the gap visible in `pnpm test`.
+for (const [what, gap] of [
+  ['the Firefox manifest checks', firefoxGap],
+  ['the Chrome manifest check', chromeGap],
+  ['the Firefox archive check', zipGap],
+] as const) {
+  if (gap !== null) {
+    console.warn(`build-targets.acceptance: SKIPPING ${what} — ${gap}`)
+  }
+}
+
+describe.skipIf(firefoxGap !== null)(`A1 — the built Firefox artifact${noted(firefoxGap)}`, () => {
+  it('is manifest version 3, never 2', () => {
     expect(readManifest(firefoxBuilt).manifest_version).toBe(3)
   })
 
-  it.skipIf(!existsSync(firefoxBuilt))('has a background event page, never a service worker', () => {
+  it('has a background event page, never a service worker', () => {
     // The shape Firefox needs. A `service_worker` here is a build that installs and then does
     // nothing at all: no sync, no translation, no auth.
     const background = readManifest(firefoxBuilt).background as Record<string, unknown>
@@ -402,14 +461,14 @@ describe('A1/A6 — the built Firefox artifact (needs `pnpm --filter @say-again/
     expect(background).not.toHaveProperty('service_worker')
   })
 
-  it.skipIf(!existsSync(firefoxBuilt))('carries no manifest-version-2 key that would prove the pin was lost', () => {
+  it('carries no manifest-version-2 key that would prove the pin was lost', () => {
     const manifest = readManifest(firefoxBuilt)
     expect(manifest).not.toHaveProperty('browser_action')
     expect(manifest).not.toHaveProperty('page_action')
     expect(manifest).toHaveProperty('action')
   })
 
-  it.skipIf(!existsSync(firefoxBuilt))('ships the name and gecko block AMO will read, not just the ones the config computes', () => {
+  it('ships the name and gecko block AMO will read, not just the ones the config computes', () => {
     const manifest = readManifest(firefoxBuilt)
     expect(String(manifest.name).length).toBeLessThanOrEqual(45)
     const g = (manifest.browser_specific_settings as Record<string, Record<string, unknown>>).gecko
@@ -417,20 +476,25 @@ describe('A1/A6 — the built Firefox artifact (needs `pnpm --filter @say-again/
     expect(Number.parseInt(String(g.strict_min_version), 10)).toBeGreaterThanOrEqual(128)
     expect(g.data_collection_permissions).toBeTruthy()
   })
+})
 
-  it.skipIf(!existsSync(chromeBuilt))('leaves the built Chrome artifact a service-worker MV3 build with no gecko block', () => {
+describe.skipIf(chromeGap !== null)(`A4 — the built Chrome artifact${noted(chromeGap)}`, () => {
+  it('is still a service-worker MV3 build with no gecko block', () => {
     const manifest = readManifest(chromeBuilt)
     expect(manifest.manifest_version).toBe(3)
     expect(manifest.background).toHaveProperty('service_worker')
     expect(manifest).not.toHaveProperty('browser_specific_settings')
   })
+})
 
-  it.skipIf(!existsSync(outDir))('produces both the add-on zip and the sources zip AMO requires for review', () => {
-    // A6. `wxt zip -b firefox` writes two archives; Mozilla will not review the add-on without the
-    // second one. Only meaningful once `zip:firefox` has been run.
-    const zips = readdirSync(outDir).filter((n) => n.endsWith('.zip'))
-    if (!zips.some((n) => n.endsWith('-firefox.zip'))) return // no firefox zip built yet
-    expect(zips.some((n) => n.endsWith('-sources.zip'))).toBe(true)
+describe.skipIf(zipGap !== null)(`A6 — zipping the Firefox target${noted(zipGap)}`, () => {
+  it('produces both the add-on zip and the sources zip AMO requires for review', () => {
+    // `wxt zip -b firefox` writes two archives; Mozilla will not review the add-on without the
+    // second one. The add-on archive is proven current above; the sources archive is written in the
+    // same command, so its presence beside it is the whole check.
+    const zips = readdirSync(outDir).filter((name) => name.endsWith('.zip'))
+    expect(zips.some((name) => name.endsWith('-firefox.zip'))).toBe(true)
+    expect(zips.some((name) => name.endsWith('-sources.zip'))).toBe(true)
   })
 })
 

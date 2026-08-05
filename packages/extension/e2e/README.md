@@ -1,6 +1,6 @@
 # E2E harness (Playwright + loaded extension)
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-05
 
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
@@ -36,6 +36,16 @@ First-time only, download the browser used to load extensions:
 
 ```sh
 pnpm --filter @say-again/extension exec playwright install chromium
+```
+
+And the Firefox smoke run, which is a separate command against a separate build
+(`firefox/`, added 2026-08-05 — it proves the **Firefox** add-on installs and mounts, and
+it seeds no state):
+
+```sh
+pnpm --filter @say-again/extension build:firefox
+pnpm --filter @say-again/extension e2e:firefox        # headless, ~4 s
+pnpm --filter @say-again/extension exec playwright install firefox   # first time only
 ```
 
 ## How it works (the non-obvious parts)
@@ -101,6 +111,17 @@ pnpm --filter @say-again/extension exec playwright install chromium
   `.mjs`, not `*.spec.ts`), so it never joins the run above. See
   [`live/README.md`](./live/README.md) — especially its list of traps, each of
   which produces a wrong result rather than an error.
+- `firefox/` — the **third** harness, and the smallest: the built **Firefox** add-on
+  (`.output/firefox-mv3`) in a real Firefox, against the same local snapshots as this
+  suite. It answers one question mechanically — *is the Firefox add-on alive?* — in about
+  four seconds: installed, injected on youtube.com, mounted, with the compiled bundle
+  inside its shadow root. `pnpm --filter @say-again/extension e2e:firefox`. It is a plain
+  `.mjs` runner (like `live/`), so it never joins the Playwright run above.
+  **It seeds no state and cannot**: every seeding helper here goes through the MV3 service
+  worker, and Firefox MV3 has none that Playwright can see — see
+  [`firefox/README.md`](./firefox/README.md) and the Firefox section of `COVERAGE.md`.
+  CI runs the Firefox **build + AMO validator**, not this smoke run; the reason is written
+  in the `firefox-addon` job.
 - **This suite runs in CI**, in its own `e2e` job (`.github/workflows/ci.yml`): build the
   shared package → `playwright install chromium --with-deps` → `e2e:build`. It needs no
   display server (the new headless mode loads the extension itself, no `xvfb`) and no

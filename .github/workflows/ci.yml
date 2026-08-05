@@ -82,6 +82,60 @@ jobs:
       - name: Build extension and run e2e
         run: pnpm --filter @say-again/extension e2e:build
 
+  # The Firefox add-on, put through AMO's own validator (`web-ext lint`) on every push.
+  #
+  # It BUILDS FIRST, and that ordering is the whole job. `lint:firefox` points at
+  # `.output/firefox-mv3`, which is not committed — so on a runner with nothing built it
+  # would be validating a folder that does not exist. (Measured: it exits 1 on an absent or
+  # empty folder, so that particular mistake is at least loud rather than a false green —
+  # but a lint of yesterday's artifact would not be, and on a fresh runner "yesterday's
+  # artifact" is the shape a cache would hand it.)
+  #
+  # What this job catches is a class of breakage that is invisible to every other job: the
+  # Chrome build stays perfectly healthy while the Firefox one becomes unpublishable. The
+  # error that opened this batch was exactly that shape — the extension name was 47
+  # characters and AMO's ceiling is 45 — and nothing in the repository could have told us.
+  #
+  # WHAT IS DELIBERATELY NOT HERE: the Firefox SMOKE RUN (`e2e:firefox`), which loads the
+  # built add-on into a real Firefox and asserts it mounts. Two honest reasons, neither of
+  # them "it would be slow":
+  #   1. it needs `playwright install firefox` — a second browser download in a workflow
+  #      that installs Chromium only today;
+  #   2. it has only ever been run on Windows. Its load-bearing step is Firefox's remote
+  #      debugging protocol (`--start-debugger-server` + a socket to `installTemporaryAddon`),
+  #      and nobody has yet watched that work on Linux. Wiring in an unverified step would
+  #      put a red X on the batch that merges it, and the run that produced it would prove
+  #      nothing about the product either way.
+  # Turning it on later is two lines — `playwright install firefox --with-deps` and
+  # `pnpm --filter @say-again/extension e2e:firefox` after the build step below — and the
+  # thing to verify first is simply that the add-on installs and mounts on a Linux runner.
+  # See `packages/extension/e2e/firefox/README.md`.
+  firefox-addon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Same reason as the other jobs: @say-again/shared is consumed as compiled dist, so
+      # an extension built before it links yesterday's shared without complaining.
+      - name: Build shared
+        run: pnpm --filter @say-again/shared build
+
+      - name: Build the Firefox add-on
+        run: pnpm --filter @say-again/extension build:firefox
+
+      - name: Validate it with AMO's own validator
+        run: pnpm --filter @say-again/extension lint:firefox
+
   # Canary for prod-build breakage. It runs the REAL release build —
   # `pnpm release:extension`, the same one command a human runs (docs/DELIVERY.md
   # §6) — and deliberately publishes nothing. Two decisions, both worth stating.

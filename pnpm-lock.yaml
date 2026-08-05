@@ -72,6 +72,12 @@ importers:
       '@wxt-dev/module-vue':
         specifier: ^1.0.0
         version: 1.0.3(vite@6.4.3(@types/node@25.9.3)(jiti@2.7.0)(tsx@4.22.4))(vue@3.5.38(typescript@5.9.3))(wxt@0.19.29(@types/node@25.9.3)(rollup@4.62.0)(tsx@4.22.4))
+      playwright-webextext:
+        specifier: 0.0.5
+        version: 0.0.5(@playwright/test@1.61.1)(playwright@1.61.1)
+      tslib:
+        specifier: ^2.8.1
+        version: 2.8.1
       typescript:
         specifier: ^5.5.0
         version: 5.9.3
@@ -2651,6 +2657,18 @@ packages:
     resolution: {integrity: sha512-h7Qlt6m4REp25qvIdvbDtVmD4LqVXfpRxhORv9L0jzETM05p4fuPJ3dKyuSXQxDSbXnmS79HAgi9589lGSpLkg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  playwright-webextext@0.0.5:
+    resolution: {integrity: sha512-PhlMiWOfP8UmYTAbzR7uv09Twz+bkLqsgz/8EVcZROq7C6hgepJFYHD+pw4qFLK8mVGNv88N82yTdRdJDDgtdw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@playwright/test': '>=1.0.0'
+      playwright: '>=1.0.0'
+    peerDependenciesMeta:
+      '@playwright/test':
+        optional: true
+      playwright:
+        optional: true
 
   playwright@1.61.1:
     resolution: {integrity: sha512-DWnY5o3YbLWK4GovuAVwpqL+1VwGNdUGrRr++8j8PtQQzvAVZUIMjKQ90fY689sEJZJBbZVw1rXaOKSTitkzPQ==}
@@ -5821,6 +5839,11 @@ snapshots:
       pathe: 2.0.3
 
   playwright-core@1.61.1: {}
+
+  playwright-webextext@0.0.5(@playwright/test@1.61.1)(playwright@1.61.1):
+    optionalDependencies:
+      '@playwright/test': 1.61.1
+      playwright: 1.61.1
 
   playwright@1.61.1:
     dependencies:

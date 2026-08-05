@@ -35,7 +35,6 @@ import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
-import { isAnalyticsCollectionAllowed } from '../lib/analytics/data-collection-consent'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
@@ -47,14 +46,8 @@ import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/share
 // AC-110 — `local:analyticsQueue` has exactly one writer, and this is it. Declared at
 // module scope, before any listener can fire, so a `trackError` raised by the very first
 // thing this worker does already appends instead of messaging a receiver that is itself.
-//
-// This line is now the ONLY thing that makes it true, and that is deliberate (DD-33,
-// decision 8). `track` used to infer the same answer from `typeof window === 'undefined'`,
-// which is a test for "MV3 service worker" — true on Chrome, false on Firefox, where an MV3
-// background is an event page WITH a `window`. The inferred default was inverted to "not the
-// writer", so an undeclared context can no longer become a second writer on a record the
-// drain deletes by position. Removing this line does not restore the old behaviour; it turns
-// the worker's own events into messages it sends to itself.
+// `track` would auto-detect the same answer (a service worker has no `window`); saying it
+// here means the production answer is stated rather than inferred.
 declareAnalyticsWriter()
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
@@ -132,11 +125,6 @@ const flushAnalytics = createAnalyticsFlusher({
   getQueueSize: () => analyticsQueueRepo.size(),
   armRetry: ensureAnalyticsAlarm,
   clearRetry: clearAnalyticsAlarm,
-  // Firefox's data-collection consent (DD-33, decision 7). Wired here because the drain is
-  // the single place the extension transmits, so one check covers every event from every
-  // surface. On a Chrome build it answers `true` on its first line — the Chrome manifest
-  // declares no data collection, so there is nothing to consent to and nothing changes.
-  isCollectionAllowed: isAnalyticsCollectionAllowed,
 })
 
 const apiDeps = {

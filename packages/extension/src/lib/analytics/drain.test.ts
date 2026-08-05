@@ -32,8 +32,6 @@ function rig(opts: {
   fetchRejects?: boolean
   queueSizeAfter?: number
   getInstallId?: () => Promise<string>
-  /** The Firefox data-collection consent gate (item B4). Allowed unless a case says otherwise. */
-  isCollectionAllowed?: () => Promise<boolean>
 } = {}) {
   const batch = opts.batch ?? [ev(1), ev(2), ev(3)]
   const calls: Array<{ url: string; init: RequestInit | undefined }> = []
@@ -61,12 +59,6 @@ function rig(opts: {
     }),
     getQueueSize: vi.fn(async () => opts.queueSizeAfter ?? 0),
     now: () => 1_700_000_000_000,
-    // Every case that is not ABOUT the consent gate runs with collection allowed, which is
-    // what a Chrome build answers on the first line of `data-collection-consent.ts`. So the
-    // thirty-odd cases above and below this line are, collectively, the proof that Chrome's
-    // behaviour is unchanged: they were written before the gate existed and still describe
-    // it exactly.
-    isCollectionAllowed: opts.isCollectionAllowed ?? vi.fn(async () => true),
   }
 
   return { deps, calls, dropped, batch, fetchImpl }
@@ -338,78 +330,5 @@ describe('the drain can never break the worker or the product (AC-107)', () => {
       expect(result.sent).toBeGreaterThanOrEqual(0)
       expect(result.remaining).toBeGreaterThanOrEqual(0)
     }
-  })
-})
-
-describe('the data-collection consent gate (item B4, DD-33 decision 7)', () => {
-  // On Firefox the analytics category can only be OPTIONAL — Mozilla forbids requiring it —
-  // so the add-on must send nothing until the user grants it. The gate sits here, at the
-  // single place the extension transmits, so one check covers every event from every
-  // surface.
-
-  it('sends nothing at all when collection is not allowed', async () => {
-    const { deps, calls } = rig({ isCollectionAllowed: async () => false })
-    const result = await drainAnalytics(deps)
-
-    expect(calls).toEqual([])
-    expect(result.sent).toBe(0)
-  })
-
-  it('does not remove anything from the queue — the events are held, not lost', async () => {
-    const { deps, dropped } = rig({ isCollectionAllowed: async () => false })
-    await drainAnalytics(deps)
-    expect(dropped).toEqual([])
-  })
-
-  it('does not even read the queue or the install id', async () => {
-    // The refusal comes BEFORE the queue is touched, which is what keeps a device that will
-    // never be allowed to send from doing storage work on every worker wake.
-    const getInstallId = vi.fn(async () => INSTALL_ID)
-    const { deps } = rig({ isCollectionAllowed: async () => false, getInstallId })
-    await drainAnalytics(deps)
-
-    expect(getInstallId).not.toHaveBeenCalled()
-    expect(deps.takeBatch).not.toHaveBeenCalled()
-  })
-
-  it('reports no remainder, so the retry alarm is not armed to poll a refusal forever', async () => {
-    // `remaining` is not a report, it is what arms or clears the one-minute alarm. A
-    // truthful remainder here would wake the worker every minute to be refused again, on a
-    // machine where nothing can change until the user grants the permission by hand.
-    const { deps } = rig({ isCollectionAllowed: async () => false, queueSizeAfter: 42 })
-    const result = await drainAnalytics(deps)
-    expect(result.remaining).toBe(0)
-  })
-
-  it('sends normally the moment collection becomes allowed, backlog and all', async () => {
-    // A grant is a user action in `about:addons`; nothing here has to be re-armed for the
-    // queue to move afterwards, because the events were never dropped.
-    let allowed = false
-    const { deps, calls } = rig({ isCollectionAllowed: async () => allowed })
-
-    await drainAnalytics(deps)
-    expect(calls).toEqual([])
-
-    allowed = true
-    const result = await drainAnalytics(deps)
-    expect(calls).toHaveLength(1)
-    expect(result.sent).toBe(3)
-  })
-
-  it('is asked on every drain, not once and cached', async () => {
-    // Consent is revocable from `about:addons` at any time, so an answer cached for the
-    // life of the worker would keep sending after the user had withdrawn it.
-    const isCollectionAllowed = vi.fn(async () => true)
-    const { deps } = rig({ isCollectionAllowed })
-    await drainAnalytics(deps)
-    await drainAnalytics(deps)
-    expect(isCollectionAllowed).toHaveBeenCalledTimes(2)
-  })
-
-  it('an empty queue still sends nothing and still reports nothing (the two paths agree)', async () => {
-    const { deps, calls } = rig({ batch: [], isCollectionAllowed: async () => false })
-    const result = await drainAnalytics(deps)
-    expect(calls).toEqual([])
-    expect(result).toEqual({ sent: 0, remaining: 0 })
   })
 })

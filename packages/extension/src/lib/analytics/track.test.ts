@@ -60,16 +60,7 @@ vi.mock('wxt/storage', () => {
   }
 })
 
-import {
-  track,
-  trackError,
-  setAnalyticsSurface,
-  resetAnalyticsSurface,
-  resetErrorBudget,
-  ERROR_EVENTS_PER_CODE,
-  declareAnalyticsWriter,
-  resetAnalyticsWriter,
-} from './track'
+import { track, trackError, setAnalyticsSurface, resetAnalyticsSurface, resetErrorBudget, ERROR_EVENTS_PER_CODE } from './track'
 import type { AnalyticsEvent, AnalyticsEventName } from '@say-again/shared'
 
 /**
@@ -103,21 +94,10 @@ beforeEach(() => {
   rejections = []
   resetAnalyticsSurface()
   resetErrorBudget()
-  // Every case in this file asserts what reaches the QUEUE, which is the writer's side of
-  // the split — so this file describes the worker, and now says so.
-  //
-  // It used to be silent about it and get the same result by accident: `isWriterContext()`
-  // inferred the writer from `typeof window === 'undefined'`, which is true under
-  // `environment: 'node'`. That inference was inverted (DD-33, decision 8) because it is a
-  // test for "MV3 service worker" and a Firefox MV3 background is an event page WITH a
-  // `window` — so it was wrong on an entire browser. Which context a spec is describing is
-  // now stated here rather than inherited from the test environment.
-  declareAnalyticsWriter(true)
   process.on('unhandledRejection', onRejection)
 })
 
 afterEach(() => {
-  resetAnalyticsWriter()
   process.off('unhandledRejection', onRejection)
 })
 

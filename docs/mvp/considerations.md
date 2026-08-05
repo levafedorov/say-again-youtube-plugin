@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-02 | **Status:** Approved
+**Updated:** 2026-08-05 | **Status:** Approved
 
 ---
 
@@ -523,6 +523,26 @@ two are not the same claim.)*
 - **What we give up:** the ability to say a number is exact in either direction. [T-68] already makes every number a floor; this one removes the ceiling too, in the rare case where it fails.
 - **Full / target approach:** if it ever matters, the cheap version is not a full receipt but a **bounded** one — the identifiers accepted in the last few minutes, held in memory rather than in a table, which covers the retry window the failure actually occupies and creates no new durable store of the identifier. The expensive version (a durable accepted-id table) is the one we are declining, and it should stay declined unless the privacy cost has been re-argued rather than forgotten.
 - **Revisit when:** an analytics number is first used as an absolute count rather than a comparison, or the vendor changes its de-duplication contract — the second of which we will not be told about, so the honest trigger is the first outage-recovery day whose numbers look wrong.
+
+---
+
+## Batch `firefox-support` trade-offs (2026-08-05)
+
+### T-71 — Shadow-tree selection is read through two vendor behaviours, not through the standard API
+
+- **Choice:** `getSelectionWithin(root)` (`lib/platform/shadow-selection.ts`, DD-33) resolves a text selection made inside a shadow root by asking each candidate selection object and **keeping the first whose range actually resolves inside that root**. On Chromium that is `ShadowRoot.getSelection()`; on Gecko it is `window.getSelection()`, which pierces shadow trees. Both are **non-standard**, and they point in opposite directions: Chromium's method is a vendor extension the standards work intends to retire, and Gecko's piercing behaviour is exactly what the Selection-plus-Shadow-DOM specification defines away in favour of re-scoping to the host.
+- **The standard answer exists and we cannot use it.** `Selection.getComposedRanges({ shadowRoots })` is the specified API and is the one both engines are converging on. Two things rule it out here. It ships in **Firefox 142**, fourteen versions above our declared floor of 128 (`srs.md` NFR18), so at the floor there is nothing to prefer. And it returns `StaticRange[]`, which a seam whose return type is `Selection | null` — fixed as this batch's public interface — cannot express.
+- **What we give up:** independence from two vendor quirks. The verification step means the failure is *safe* (no selection rather than the wrong one), not that it is *absent*: if Gecko follows the specification, capture from the rolling strip stops working on Firefox, silently, and nothing distinguishes it from the user not having selected anything.
+- **Full / target approach:** a **range-returning** seam — `getComposedRangeWithin(root): StaticRange | null` — with `getComposedRanges({ shadowRoots: [root] })` as the primary and today's two vendor reads kept only as the fallback below the floor. The three call sites already work from a `Range` immediately after calling the seam, so the change is contained to the seam plus one line at each of them.
+- **Revisit when:** the Firefox floor can move to 142 or later, **or** either engine changes its shadow-selection behaviour — whichever comes first. The floor is the practical trigger, and it is the same variable T-72 turns on.
+
+### T-72 — Firefox 109–127 is dropped rather than given a second capture path
+
+- **Choice:** `strict_min_version` is `128.0` (DD-33, `srs.md` NFR18). The binding constraint is a single one: phrase timing comes from a `world: "MAIN"` content script that reads the player's own timedtext response (§4.3, `DW-9`), and Gecko supports `world` in the `content_scripts` manifest key only from **128**. Everything else the extension needs on Firefox is available well below that.
+- **What we give up:** every Firefox user on 109–127. They cannot install the add-on at all — AMO enforces `strict_min_version`, so the failure is a clean refusal rather than a broken install.
+- **Why the alternative was refused rather than deferred:** the only way to serve those versions is a **second capture path** that does not use the main world — reading caption appearance time out of the DOM instead of spoken time out of the json3 body. That is the deferred middle layer T-55 already describes, and pressing it into service here would make it load-bearing for one engine only. The two engines would then have **two different capture pipelines**, with different timing accuracy, drifting apart at the exact seam this document spends most of its length keeping single (DD-16's fallback floor, DD-33's one-home rule). A worse experience on one browser, permanently, to reach versions older than an ESR.
+- **Full / target approach:** none is wanted. The floor moves *up* over time, not down; the question is only whether it should move to **140**, where Firefox actually understands `data_collection_permissions` and the analytics consent prompt exists at all (CON-13). Between 128 and 139 that key is inert, so those users see no data prompt and send no analytics.
+- **Revisit when:** Firefox ESR passes 128 and the 128–139 band has emptied — at which point raising the floor to 140 costs almost nothing and closes the inert-consent gap, and 142 additionally closes T-71.
 
 ---
 

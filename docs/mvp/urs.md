@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-08-02 | **Status:** Approved
+**Updated:** 2026-08-05 | **Status:** Approved
 
 ---
 
@@ -44,7 +44,7 @@ Tiers:
 | UN-12 | I need to see a translation of the selected phrase in my native language as soon as the capture popup opens, so I understand its meaning without leaving the video. |
 | UN-22 | I need to configure my native language in settings so that all translations are displayed in the language I understand. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
-| UN-14 | I need the extension to work in my preferred browser. |
+| UN-14 | I need the extension to work in my preferred browser — Chrome or Firefox on desktop, behaving the same in both. (Firefox 128 or newer; Safari, Firefox for Android and mobile browsers are out of scope for the MVP — `srs.md` NFR18, CON-01.) |
 | UN-15 | I need the video to pause automatically when I hover over subtitles so I have time to read and select a phrase, and I need to be able to turn this behavior on or off. |
 | UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
 | UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
@@ -152,7 +152,8 @@ Tiers:
 - As a learner, if I forget my password, I can request a reset code by email and set a new password, so I regain access without losing my phrases.
 - As a learner, when I sign in for the first time, the phrases I saved locally are uploaded to my account so I don't lose them.
 - As a learner, I stay signed in over time without re-typing my password, until I explicitly sign out.
-- As a learner, I can use the extension in Chrome and Firefox.
+- As a learner, I can use the extension in Chrome and in Firefox on desktop, and it behaves the same way in both (Firefox needs version 128 or newer — `srs.md` NFR18, CON-01).
+- As a learner on Firefox, I am asked at install whether SayAgain may collect anonymous usage data, and it collects none unless I say yes (`srs.md` CON-13). On Chrome there is no such prompt and the data is collected.
 
 **Limit and upgrade flow**
 
@@ -208,7 +209,8 @@ Deferred to later stages (see `docs/target/urs.md`):
 - Review statistics (UN-24)
 - 30-day card recovery / archival after cancellation (UN-18)
 - Live transcript panel with clickable words and search (UN-19, UN-20, UN-21)
-- Safari support (Chrome and Firefox only in MVP)
+- Safari support, Firefox for Android, and Firefox older than 128 (desktop Chrome and desktop Firefox 128+ only in MVP — `srs.md` NFR18)
+- Telling a Firefox user that the extension has stopped working because they revoked its site permission (`srs.md` CON-12)
 
 Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53):
 

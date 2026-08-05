@@ -180,6 +180,134 @@ batch branch, never from a track (§13.2 duty 3).
 
 ---
 
+## Architecture decisions (§13.5)
+
+Decided on the batch branch, before fan-out. **A track does not re-decide any of these.** The
+reasoning and the alternatives are in `docs/mvp/dd.md` **DD-33**; one line each here.
+
+1. **MV3 is pinned in `wxt.config.ts` (`manifestVersion: 3`), not by `--mv3` in each script.** WXT
+   defaults Firefox to MV2; a flag restates the fact in every command and is wrong the first one
+   that forgets. The config is its one home; `--mv2` becomes the only route to MV2 and nobody types it.
+2. **The `manifest` option stays one function, and exactly two keys branch on `browser`:** `name`
+   and `browser_specific_settings`. Everything else is identical because it is written once.
+   `hooks['build:manifestGenerated']` and `transformManifest` are **rejected** — a second place the
+   manifest is decided.
+3. **`browser_specific_settings` is removed from the Chrome manifest**, not left there carrying stale
+   values. That is the one key Chrome loses, and it is the whole of A4's exception list.
+4. **`strict_min_version` is `128.0`.** Binding constraint is `world: "MAIN"` (Gecko 128). Not 127
+   (host-permission grant), not 109 (`browser.action`), not 140 — see T-72.
+5. **`getSelectionWithin` verifies, it does not branch on engine.** It returns the first candidate
+   selection whose range actually resolves inside the requested root, else `null`. No
+   `import.meta.env.FIREFOX`, no user-agent test. A future Gecko change then costs *no* capture, not
+   *wrong* capture.
+6. **`resolveActionSurface()` is a runtime capability read, called once into one `const` in
+   `background.ts`.** The projection and the `onClicked` registration both derive from that single
+   answer. Not a build-time constant.
+7. **The analytics data-collection gate lives at the worker's drain**, the single writer — one check
+   covers every event from every surface — and it is a **capability** check (`permissions.contains`
+   with `data_collection`), so a runtime that cannot answer counts as "not granted".
+8. **`isWriterContext()`'s inferred default inverts to `false`.** An undeclared context is not the
+   writer. `typeof window === 'undefined'` is a test for "MV3 service worker", and a Firefox event
+   page has a `window` — the proxy is simply wrong on that engine. Failing closed costs one message
+   hop; failing open corrupts a queue the drain deletes by position.
+9. **Three reported divergences are struck and must NOT be "fixed".** `-webkit-mask-image`,
+   `browser.tabs.query({url})` and the shadow-CSS copy. Measured, not reasoned — see DD-33
+   *"What was struck"*. A change to any of them is out of scope and will be returned at review.
+
+**The one thing A and B must not do is agree.** B's resolver is correct whether or not A's MV3 pin
+lands (it is a runtime read), and A's pin is correct whether or not B's seam lands. They are coupled
+in reasoning and independent at runtime — which is the §1.4 test, and it passes.
+
+---
+
+## Surface map (§13.5, §4.1)
+
+Files each item **owns**. Anything not listed here is nobody's this batch.
+
+### Item A — `chore/firefox-build-target`
+
+| File | Why |
+|---|---|
+| `packages/extension/wxt.config.ts` | the `manifest` function widens to `({ mode, browser, manifestVersion })`; `manifestVersion: 3` pin; the two branching keys |
+| `packages/extension/wxt.config.test.ts` *(new)* | A3 + A4. Tests the **manifest function**, not a build: import the config, call `manifest()` for each target. Cheap, pure, and it tests the definition site |
+| `packages/extension/package.json` | `build:firefox` / `zip:firefox` / `lint:firefox`; `web-ext` devDependency (WXT has no lint integration of its own) |
+| `scripts/build-release.test.mjs` | A5 — added cases only |
+| `scripts/cws-upload.test.mjs` | A5 — added cases only |
+
+**A does NOT touch** `scripts/build-release.mjs` or `scripts/cws-upload.mjs`. `STORE_ZIP_SUFFIX` /
+`CHROME_ZIP_SUFFIX` stay `-chrome.zip` and already exclude both Firefox artifacts by name
+(`…-firefox.zip`, `…-sources.zip`). A5/A6 are satisfied by existing behaviour; the work is proving it.
+
+### Item B — `fix/firefox-runtime-parity`
+
+| File | Why |
+|---|---|
+| `src/lib/platform/shadow-selection.ts` *(new)* + its test | B1 — the one home for the divergence |
+| `src/components/redesign/RollingSubtitles.vue` | B1 call site (`:613-617,637`) — delete the local helper, call the seam |
+| `src/lib/capture/use-selection-overlay.ts` | B1 call site (`:99-101`) |
+| `src/lib/capture/use-subtitle-capture.ts` (+ its existing test) | B1 call site (`:66`) |
+| `src/lib/toolbar/action-state.ts` (+ its test) | B2 — `resolveActionSurface()` |
+| `src/entrypoints/background.ts` | B2 — one `const`; the `:764` `onClicked` deref moves behind it |
+| `src/lib/analytics/track.ts` (+ its test) | B2 — the writer default inverts; the Firefox consent gate |
+| `src/entrypoints/auth/oauth-flow.test.ts` | B5 — proves the flow uses `getRedirectURL()` verbatim and parses an `allizom` callback. **Test only; `auth/App.vue` needs no change** |
+
+**B does NOT touch, and these are the traps:**
+- `SubtitleReel.vue` — **struck.** The unprefixed `mask-image` / `user-select` are already there (`:229`, `:273`), and Gecko supports every property used.
+- `timedtext-sniffer.content.ts` — **no change.** Gecko runs MAIN-world scripts in the page global via a PrecompiledScript, so page CSP does not block it and `cloneInto` / `exportFunction` are not needed.
+- `use-control-bar-host.ts`, `use-caption-layer-host.ts` — **struck as a Firefox issue.** WXT emits a real `<style>` node. The unbounded rAF retry is real and is deferred, not fixed here.
+- `background.ts:384` `tabs.query({url})` — **struck.** A matching host permission is sufficient on Firefox. B6 is met today; the deliverable is the unit test.
+- `packages/shared/src/auth.ts` — **no change.** The `:26` allowlist already matches the computed Firefox URL. Verified against the regex.
+
+### Item C — `chore/firefox-e2e-harness`
+
+| File | Why |
+|---|---|
+| `packages/extension/e2e/firefox/**` *(new)* | the spike and, if it returns, the smoke run (C4) |
+| `packages/extension/e2e/COVERAGE.md` | C3 |
+| `packages/extension/e2e/README.md` | C2 |
+| `.github/workflows/ci.yml` | C1 — running `lint:firefox` in CI |
+| `packages/extension/package.json` | **an `e2e:firefox` script — this is the overlap, see below** |
+
+### Item D — shared documents (batch branch, orchestrator; **off-limits to every track**)
+
+`docs/**` in its entirety — `mvp/dd.md`, `mvp/srs.md`, `mvp/urs.md`, `mvp/considerations.md`,
+`DELIVERY.md` — plus root `README.md` and `_bmad-output/**` (including `deferred-work.md` and this
+journal). **No track writes any of these**, not even to record its own deferral: that goes in the
+journal's Deferred table and the orchestrator promotes it.
+
+**Already done by the architecture stage** (do not redo): D3 in full (DD-01 corrected, DD-33 written),
+D1 (`srs.md` NFR18, CON-01, A-01, plus new CON-12/CON-13), D2 (`urs.md` UN-14, `:155`, `:211`), and the
+`considerations.md` half of D5 (T-71, T-72). **Left for D:** root `README.md:63`, `DELIVERY.md` (D4),
+and the `deferred-work.md` half of D5. For that last one the answers are already decided, so D is
+transcription rather than judgement:
+
+- **`DW-9` (Firefox `world:MAIN` minimum version) — CLOSED by item A.** Its whole content was "raise
+  `strict_min_version` to 128 or provide a Firefox-compatible capture path". A3 raises it to `128.0`;
+  the cost of dropping 109–127, and why the second capture path was refused rather than deferred, is
+  now `considerations.md` **T-72**.
+- **`DW-86` (a Firefox build dies on `browser.action`) — CLOSED, but not the way it predicted, and the
+  restatement is the point.** It concluded the collapse followed from WXT defaulting Firefox to MV2.
+  The default is real; the conclusion was not. Under MV3 Firefox **has** `browser.action`, so pinning
+  `manifestVersion: 3` in `wxt.config.ts` (decision 1 above) makes the collapse unreachable rather than
+  merely unlikely — no alias and no polyfill. B2's `resolveActionSurface()` still lands, as the guard
+  that stops a *module-scope* dereference from ever being able to take the worker down again.
+  Its parting shot — that `dd.md` §1 claimed one-codebase Firefox builds — is fixed at DD-01.
+- **Three new entries** are queued in the Deferred table below, each already carrying its fix direction.
+
+### Disjointness
+
+| Pair | Verdict |
+|---|---|
+| **A ∩ B** | **disjoint — may run concurrently.** A is config + build + release tests; B is runtime source. Not one file in common. |
+| **A ∩ C** | **overlap on `packages/extension/package.json` → serialize.** C also *depends* on A: C1 runs the `lint:firefox` script A creates, and any Firefox harness loads the artifact A's build produces. **C starts after A merges back to the batch branch.** |
+| **B ∩ C** | disjoint in files. C's COVERAGE.md statements describe B's behaviour but are written after B lands. |
+| **any track ∩ D** | disjoint by rule — D is documents only, and they are off-limits to tracks. |
+
+**Recommended order:** A and B in parallel → C after A. C's spike may be started at any time, since a
+spike merges nothing (§8).
+
+---
+
 ## Out and back
 
 Who holds what, and what came back. A returned item names the track it went home to and why.
@@ -199,10 +327,10 @@ Never a block. The option already taken is part of the entry.
 | # | Question | Option taken |
 |---|---|---|
 | Q1 | **AMO caps an add-on's name at 45 characters; ours is 47**, so the store name cannot ship as-is on Firefox. The name is a deliberate product decision Lev made on 2026-08-03 and it is the store listing itself, so shortening it is his call, not the agent's. | Used a 44-character name **for the Firefox target only**, keeping all four words a learner searches for: `SayAgain — Shadow YouTube to Learn Languages`. Chrome's name is untouched. |
-| Q2 | **The add-on id is a placeholder** — `say-again@example.com`. It is public, it appears in AMO, and it permanently pins the Google sign-in redirect URL, so it cannot be changed later without re-registering that URL. | Took `sayagain@say-again.app` — the domain Lev already owns (`project_prod_env_identifiers`). Changing it later is possible but costs a re-registration in two consoles. |
+| Q2 | **The add-on id is a placeholder** — `say-again@example.com`. It is public, it appears in AMO, and it permanently pins the Google sign-in redirect URL, so it cannot be changed later without re-registering that URL. | Took `sayagain@say-again.app` — the domain Lev already owns (`project_prod_env_identifiers`). Changing it later is possible but costs a re-registration — in **one** console, Supabase's, not two (see Q4's correction). The id it pins the URL to is now computed and written down in DD-33. |
 | Q3 | **Raising the Firefox floor to 128 drops Firefox 109–127.** The caption capture needs a `world: 'MAIN'` content script, which Gecko only supports from 128 (`DW-9`). | Raised the floor to `128.0`. The alternative is a second, Firefox-only capture path, which is a feature-sized piece of work and not what was asked for. |
-| Q4 | **Google sign-in on Firefox needs one URL allowlisted in two consoles Lev owns** (Google Cloud OAuth client, and Supabase's redirect allowlist). The agent has no access to either, and this touches live-service state. | Computed the exact URL and put the two console steps in the check-list. Everything on our side works the moment it is registered; until then Firefox sign-in fails at Google's screen. |
-| Q5 | **AMO now requires a data-collection declaration** (`data_collection_permissions`, mandatory for new listings since 2025-11-03) — a privacy statement Firefox shows the user at install. It is a legal statement about our product, so the wording is Lev's, not the agent's. | Declared from what the code provably transmits: `required: ['websiteContent']` — the selected caption text goes to our backend to be translated, and that is the core feature, so it cannot be optional. `optional: ['technicalAndInteraction', 'authenticationInfo']` — analytics (AMO permits `technicalAndInteraction` **only** in `optional`) and sign-in, which the product works without. The analytics allowlist (`packages/shared/src/analytics.ts:215-329`) sends only a random install id plus enums and counters — no text, no URLs, no email, no user id — so nothing stronger is warranted for it. |
+| Q4 | ~~Google sign-in on Firefox needs one URL allowlisted in **two** consoles Lev owns (Google Cloud OAuth client, and Supabase's redirect allowlist).~~ **Corrected by the architecture stage 2026-08-05 — it is ONE console, Supabase's, and Google needs nothing.** The extension sends `redirectTo` to *our* backend, which hands it to Supabase's `signInWithOAuth` (`packages/backend/src/providers/identity-provider.ts:153-161`). Google's registered redirect URI is Supabase's own `/auth/v1/callback` and does not change — **Google never sees the Firefox URL**, so it cannot reject it either. Only **Supabase → Authentication → URL Configuration → Redirect URLs** needs the new entry. Still Lev's, because it is live-service state. | The exact URL is computed and permanent — Gecko takes lowercase-hex SHA-1 of the UTF-8 add-on id under `extensions.allizom.org` (`toolkit/components/extensions/child/ext-identity.js`). For `sayagain@say-again.app` it is **`https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/`**. One check-list step. Nothing on our side is browser-specific: `auth/App.vue:211` already asks `browser.identity.getRedirectURL()`, and `packages/shared/src/auth.ts:26` already admits `*.extensions.allizom.org` — **no backend change**, verified against the regex. Until it is registered, Firefox Google sign-in fails at Supabase's callback, not at Google's screen. |
+| Q5 | **AMO now requires a data-collection declaration** (`data_collection_permissions`, mandatory for new listings since 2025-11-03) — a privacy statement Firefox shows the user at install. It is a legal statement about our product, so the wording is Lev's, not the agent's. | Declared from what the code provably transmits: `required: ['websiteContent']` — the selected caption text goes to our backend to be translated, and that is the core feature, so it cannot be optional. `optional: ['technicalAndInteraction', 'authenticationInfo']` — analytics (AMO permits `technicalAndInteraction` **only** in `optional`) and sign-in, which the product works without. The analytics allowlist (`packages/shared/src/analytics.ts:215-329`) sends only a random install id plus enums and counters — no text, no URLs, no email, no user id — so nothing stronger is warranted for it. **Amended by the architecture stage 2026-08-05, three additions — the split above is kept, it was right:** (1) **`browsingActivity` added to `optional`** — the declaration as written omitted it, and it must not ship omitted: a saved card carries `video_url` and `video_title` to the `videos` table (`dd.md` §6), which is squarely "specific URLs… users view". It belongs in `optional` for the same reason `authenticationInfo` does — it only happens once there is an account. (2) **`personallyIdentifyingInfo` added to `optional`** — Mozilla scopes `authenticationInfo` to "passwords, usernames, PINs" and puts the **email address** under `personallyIdentifyingInfo`; we transmit both, so both are named. (3) **This declaration is not free — it is a behaviour change, and it is the user-visible half.** Because Mozilla forbids requiring `technicalAndInteraction`, the Firefox build **must send no analytics until the user grants it**, and below Firefox 140 (where the key is not understood at all) it sends none ever. Taken: gate it at the worker's drain — DD-32's single writer, one check for every event — failing closed. Chrome is untouched and keeps collecting as it does today. So the honest summary for Lev is: *on Firefox, analytics is opt-in and will mostly be off.* |
 
 ---
 
@@ -215,5 +343,8 @@ Nothing from the acceptance criteria may appear here.
 | **AMO release automation** (`web-ext sign`, AMO API credentials, an `amo-upload.mjs` beside `cws-upload.mjs`, a release-workflow job) | Outside the fence: Lev asked that the product *work* on Firefox, not that it be *published* there. It needs an AMO account and API credentials only Lev can create, and it is release plumbing rather than product behaviour. No user is on a broken path — there are no Firefox users yet, by construction. |
 | **Porting the 40-spec Chromium e2e suite to Firefox** | Every spec resolves the extension id from an MV3 **service worker** (`fixtures.ts:118-121`) and drives state through raw `chrome.storage`/`chrome.action` calls in that worker (`helpers.ts:177-190,476-480`). Firefox has neither, so this is a harness rewrite, not a configuration change. Item C buys the smoke level instead, which is what tells us the add-on is alive at all. |
 | **A state-seeding bridge for Firefox tests** (the spike's stated condition) | Measured, not guessed: on Firefox MV3 Playwright sees no service worker and no background page, and cannot navigate to a top-level `moz-extension://` URL, so there is no way to reach `browser.storage` from a test. The two ways out are a hand-written modern RDP client (~200–300 lines; `playwright-webextext`'s vendored web-ext 7.1.1 client dies on the watcher's notification packets) or a **test-only seeding bridge compiled into the `--mode e2e` build**, which the already-separate e2e build makes clean. Deferred because it is a harness capability, not Firefox support: no acceptance criterion needs it, and every Firefox behaviour that depends on seeded state is on Lev's manual check-list instead. **The second option is the recommended direction** — it is browser-agnostic and would let the existing specs run on both. |
+| **A Firefox user can revoke the host permission and the extension goes silently dead** *(architecture stage, → `DW-xx`, `srs.md` CON-12)* | MV3 host permissions on Firefox are granted at install (127+) but stay **revocable from `about:addons` at any time** — permanently unlike Chrome. With `*://*.youtube.com/*` revoked the content script never runs, so nothing of ours is on the page to notice it or explain it; with the backend origin revoked, sync, translation and sign-in fail as ordinary network errors. **Deferred because no acceptance criterion covers it** and it needs a user action to reach. The shape of an answer is a `permissions.contains` check in the background worker — the only context still running — plus somewhere to say it, which is a UX question and therefore Lev's. |
+| **The shadow-CSS copy retries forever with no bound and no signal** *(architecture stage, → `DW-xx`)* | `use-control-bar-host.ts:64-66,143` and `use-caption-layer-host.ts:8-9,94` copy the compiled CSS by reading `<style>` elements out of `say-again-ui`'s shadow root, and re-try on **every animation frame, forever**, whenever the copy comes back empty. **This is not a Firefox problem and must not be "fixed" as one** — it depends on the builder, not the engine: WXT 0.19.29 emits a real `<style>` node via `@webext-core/isolated-element`, with no `adoptedStyleSheets` branch anywhere in `wxt/dist`, so it works on both engines. What is real is that it works by way of a **transitive dependency's internal DOM shape** that no WXT type promises, and that its failure mode is permanently-unstyled controls plus a busy loop rather than an error. **Fix direction:** one owner for the copy instead of one per host, and a bounded retry that reports. **Fix when:** the player-UI host mechanism is next opened. |
+| **`ActionSurface` does not carry `onClicked`** *(architecture stage, → `DW-xx`)* | The batch's public interface fixes the `ActionSurface` type at its three setters, so `resolveActionSurface()` can authorise the `onClicked` registration but cannot *be* the thing that registers it — `background.ts` still reaches `browser.action.onClicked` one line downstream of the guard. Safe under the MV3 pin, and one line short of tidy. **Fix when:** that interface is next open. |
 | **A Firefox live-YouTube suite** (`e2e/live/`) | Its load-bearing trick is Blink-specific: YouTube serves an empty `/api/timedtext` body to a browser that looks automated, and the two knobs that defeat that — dropping `--enable-automation` and `--disable-blink-features=AutomationControlled` (`live/harness.mjs:60,67`) — have no Gecko equivalent. Porting it means rediscovering that problem from scratch with different tooling. |
 

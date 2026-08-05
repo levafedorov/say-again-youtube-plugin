@@ -243,7 +243,8 @@ Notes:
 
 ## 4. CI
 
-Triggers: push to `main`, pull requests to `main`. Three jobs:
+Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth added
+2026-08-05 with the Firefox build target — see §6.7)*:
 
 1. **ci** — install → build `shared` → typecheck ×3 → unit tests (816 as of
    2026-07-27: 40 shared + 244 backend + 532 extension) → `pnpm test:scripts`.
@@ -288,6 +289,30 @@ Triggers: push to `main`, pull requests to `main`. Three jobs:
    > the easy one to find. Nothing is uploaded now, so there is exactly one way to
    > obtain an uploadable bundle. The job name is deliberately unchanged, in case a
    > branch-protection required-check is pinned to it.
+
+4. **firefox-addon** *(added 2026-08-05, §6.7)* — install → build `shared` →
+   **`build:firefox`** → **`lint:firefox`**, which is `web-ext lint`: AMO's own
+   validator, the same one Mozilla runs at review. The order is load-bearing rather
+   than tidy — `.output/firefox-mv3` is not committed, so linting before building
+   would validate a folder that is absent or, worse, left over from an earlier run.
+   `web-ext lint` exits 1 on an absent or empty directory (measured), so a job that
+   built nothing fails loudly rather than passing vacuously.
+
+   > **What this job is for.** Nothing else in CI would notice a Firefox-only
+   > regression: the `e2e` job drives Chromium, and `extension-build` builds the
+   > Chrome store zip. Before this existed, the Firefox artifact was rejected by
+   > AMO's validator outright — the extension name was 47 characters against a
+   > ceiling of 45 — and no command in the repository would have told anyone.
+
+**Deliberately NOT in CI — the Firefox smoke run** (`packages/extension/e2e/firefox/`,
+`pnpm --filter @say-again/extension e2e:firefox`). It loads the built add-on into a
+real Firefox over the remote debugging protocol and asserts the content script
+mounted **and** that the background page came up. It is fast (~4 s, headless) and it
+is **not wired in**, for one honest reason: its load-bearing step has only ever been
+run on Windows, and Linux could not be verified from the machine that built it. It
+also needs a second browser download. **Run it by hand** before a Firefox release and
+after touching the mount path, the background entrypoint, or the build target.
+Turning it on later is two lines, written into the job's own comment (`DW-110`).
 
 **Deliberately NOT in CI — the live-YouTube suite**
 (`packages/extension/e2e/live/`). It runs the production build against the real
@@ -620,7 +645,7 @@ produced one. A claim nobody can run is worse than an absence, because it is rea
 | `pnpm --filter @say-again/extension build:firefox` | a loadable MV3 add-on in `.output/firefox-mv3` |
 | `pnpm --filter @say-again/extension lint:firefox` | **AMO's own validator** (`web-ext lint`) over that build — the same one Mozilla runs at review |
 | `pnpm --filter @say-again/extension zip:firefox` | the add-on zip **and** the sources zip AMO requires for review |
-| `pnpm --filter @say-again/extension e2e:firefox` | a smoke run: the add-on loaded into a real Firefox, content script asserted mounted |
+| `pnpm --filter @say-again/extension e2e:firefox` | a smoke run: the add-on loaded into a real Firefox, with the content script asserted mounted **and the background page asserted alive** — run by hand, not in CI (`DW-110`) |
 
 **What does not exist, and is not an oversight:**
 

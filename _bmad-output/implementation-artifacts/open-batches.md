@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-04
+**Updated:** 2026-08-05
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/cws-release-automation` | 2026-08-04 | CI builds and uploads the extension bundle to the Chrome Web Store draft; the publish button stays Lev's |

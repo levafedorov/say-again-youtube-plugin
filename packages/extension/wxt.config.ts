@@ -64,11 +64,21 @@ type GeckoSettings = WxtGecko & {
  *     the `videos` table, dd.md §6), and `technicalAndInteraction` (product analytics, DD-32).
  *
  * The last of those carries a behaviour consequence that is easy to miss when reading this as
- * a form to fill in: **Mozilla forbids requiring `technicalAndInteraction`**, so on Firefox
- * analytics is opt-in by construction and the build must send none until the user grants it.
- * That gate lives at the analytics writer's drain, not here. Below Firefox 140 the whole key
- * is inert — the browser does not understand it — so the install prompt says nothing about
- * data and the gate never opens. Both are correct by failing closed, and both are invisible.
+ * a form to fill in: **Mozilla forbids requiring `technicalAndInteraction`**, so declaring it
+ * as optional is a promise that declining it changes something.
+ *
+ * IT DOES NOT, TODAY, AND THAT IS DELIBERATE — read this before touching either side.
+ * A consent gate was designed (DD-33) and built at the analytics writer's drain, and Lev
+ * withdrew it on 2026-08-05: a permission that is off by default is not analytics-with-consent,
+ * it is just no analytics, so the machinery bought nothing. Nothing under src/lib/analytics/
+ * changed. So this key offers a choice the code does not honour. That reaches no one right
+ * now — nothing is published to addons.mozilla.org and there is no other route to a Firefox
+ * user — but it is the reason `DW-105` exists, and it has a deadline rather than a date:
+ * BEFORE THE FIRST AMO SUBMISSION, either the gate comes back or `technicalAndInteraction`
+ * comes out of this list. Shipping both as they are is a false statement to users and grounds
+ * for rejection. Below Firefox 140 the whole key is inert — the browser does not understand
+ * it — so there at least no promise is displayed; that is the only part of this that fails
+ * safe. The other three categories are accurate and are not affected by any of it.
  */
 const FIREFOX_GECKO: GeckoSettings = {
   id: 'sayagain@say-again.app',

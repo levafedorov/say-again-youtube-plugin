@@ -251,10 +251,10 @@ reasoning and the alternatives are in `docs/mvp/dd.md` **DD-33**; one line each 
 6. **`resolveActionSurface()` is a runtime capability read, called once into one `const` in
    `background.ts`.** The projection and the `onClicked` registration both derive from that single
    answer. Not a build-time constant.
-7. **The analytics data-collection gate lives at the worker's drain**, the single writer — one check
+7. ~~**The analytics data-collection gate lives at the worker's drain**~~ **— WITHDRAWN by Lev 2026-08-05; no gate exists. See DW-105.** Original:, the single writer — one check
    covers every event from every surface — and it is a **capability** check (`permissions.contains`
    with `data_collection`), so a runtime that cannot answer counts as "not granted".
-8. **`isWriterContext()`'s inferred default inverts to `false`.** An undeclared context is not the
+8. ~~**`isWriterContext()`'s inferred default inverts to `false`.**~~ **— WITHDRAWN with decision 7; track.ts is unchanged. See DW-109.** Original: An undeclared context is not the
    writer. `typeof window === 'undefined'` is a test for "MV3 service worker", and a Firefox event
    page has a `window` — the proxy is simply wrong on that engine. Failing closed costs one message
    hop; failing open corrupts a queue the drain deletes by position.

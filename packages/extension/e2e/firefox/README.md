@@ -4,8 +4,13 @@
 
 A third harness, next to the Chromium snapshot suite (`../`) and the live-YouTube suite
 (`../live/`). It answers exactly one question, mechanically and in seconds: **is the
-Firefox add-on alive?** — installed by a real Firefox, injected on a youtube.com page, and
-mounted with its compiled bundle.
+Firefox add-on alive?** — installed by a real Firefox, injected on a youtube.com page,
+mounted with its compiled bundle, and talking to its own background event page.
+
+**It is a local command, not a CI gate.** Nothing runs it unless a human types it, and it
+has only ever been run on Windows (see the `firefox-addon` job in
+`.github/workflows/ci.yml` for why it is not wired in yet). CI builds the Firefox add-on
+and runs AMO's validator over it; this run is the part somebody has to remember.
 
 ```sh
 pnpm --filter @say-again/shared build          # shared/ is consumed as compiled dist
@@ -17,17 +22,29 @@ HEADED=1 pnpm --filter @say-again/extension e2e:firefox
 pnpm --filter @say-again/extension exec playwright install firefox
 ```
 
-Measured on 2026-08-05 (Windows 11, Playwright 1.61.1, Firefox 151): **3 checks, 3.3–4.0 s
+Measured on 2026-08-05 (Windows 11, Playwright 1.61.1, Firefox 151): **4 checks, 3.6–4.1 s
 headless.** Two runs at once are safe and were proven so on the same day (both green, on
 debugger ports 53060 and 53062): each run picks a free port and its own temp profile.
 
-## What it checks, and why those three
+## What it checks, and why those four
 
 | # | The scenario | What it proves |
 |---|---|---|
 | 1 | the user opens a YouTube watch page → SayAgain mounts on it | the whole chain: the add-on installed, Firefox matched `*://*.youtube.com/*`, the content script ran, the Vue app mounted |
 | 2 | the mounted UI carries the real compiled bundle | the shadow root holds the app's compiled CSS (~27 KB), so this is the built product and not an empty host element |
 | 3 | the page has no player → the user sees SayAgain say so | Vue actually **rendered**: the same "Subtitles not detected." assertion `../smoke.spec.ts` makes on Chromium, so a red here against a green there is a genuine engine difference |
+| 4 | the mounted UI reaches the background event page | the add-on is alive *behind* the page too — sync, translation, sign-in and the toolbar switch all live in the background, and on Firefox that is the half most likely to die (`DW-86`) |
+
+**Why #4 exists, and what it costs.** Without it this run was green with a background
+script replaced by a bare `throw` — measured during the item-C review, all three other
+checks passing. The evidence it uses is an **absence**: the content script's first act on
+mount is to hydrate settings and pull the auth session
+(`src/entrypoints/content/App.vue:1287,1291`), both through the background, and both log
+`[SayAgain] failed to …` when it is not there. So the check asserts that our own code
+logged no error, which means it **depends on that `[SayAgain]` prefix** — change the
+wording of those two `console.error` calls and this check goes quiet rather than red. It
+is the strongest signal available: Firefox MV3 exposes no background page and no service
+worker to Playwright (see below), so there is nothing to ask directly.
 
 ## Exit codes — the middle one is the point
 
@@ -35,7 +52,7 @@ debugger ports 53060 and 53062): each run picks a free port and its own temp pro
 |---|---|
 | `0` | every check passed |
 | `1` | a check **failed**: Firefox ran the add-on and the add-on did not do its job |
-| `2` | the run **could not decide**, because the evidence was not there: no Firefox build, a **stale** one, Playwright's Firefox not downloaded, or the snapshot page itself never rendered |
+| `2` | the run **could not decide**, because the evidence was not there: no Firefox build, a **stale** one, an **incomplete** one (its manifest names files that are not on disk — the shape a Ctrl-C'd build leaves), a damaged `manifest.json`, Playwright's Firefox not downloaded, or the snapshot page itself never rendered |
 
 `2` exists because a green exit from a run that checked nothing is the failure `DW-89`
 documents: it teaches people to re-run rather than read. The same reasoning makes the
@@ -104,8 +121,13 @@ Two more found while building this runner, both measured:
 
 - **On an add-on install failure Firefox is still running and still holds the temp
   profile**, so deleting it answers `EPERM` — and an unhandled `EPERM` from the cleanup
-  replaces the real reason on screen. The cleanup is best-effort and swallowed; Playwright
-  kills the browser it launched when the Node process exits, so nothing leaks.
+  replaces the real reason on screen. Every profile deletion is therefore retried and then
+  swallowed, on the success path as much as the failure path (a bare `rmSync` after a
+  passing run would turn "4 passed" into an `EPERM` stack trace and a non-zero exit).
+  Playwright kills the browser it launched when the Node process exits, so **no browser**
+  is leaked — but the ~20 MB profile **directory** does stay behind on any path that is not
+  a clean finish, including a Ctrl-C. Nothing else removes them, so each run first sweeps
+  `sayagain-firefox-e2e-*` directories older than an hour out of the temp folder.
 - **A content script's console output and its uncaught errors DO reach Playwright's page
   console listener on Firefox**, naming the `moz-extension://…/content.js` file and line.
   A mount failure prints those lines, and they are usually the whole answer.

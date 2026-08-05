@@ -99,7 +99,8 @@ function newestFile(target) {
 
 /**
  * `{ ok: true, builtAt }` when the folder is usable evidence; otherwise `{ ok: false,
- * reason, fix }` saying which of the two problems it is and the one command that fixes it.
+ * reason, fix }` naming which problem it is — absent, stale, damaged or incomplete — and
+ * the one command that fixes it.
  * Deliberately NOT a silent skip: this runner's whole output is the evidence, so a green
  * exit with nothing run would be indistinguishable from a passing run.
  */
@@ -141,19 +142,47 @@ export function describeArtifact() {
       fix: [BUILD_COMMAND],
     }
   }
+
+  // An INCOMPLETE build — the manifest is there and names files that are not. WXT wipes
+  // this folder and rewrites it, so a build interrupted (Ctrl-C, a full disk, a second
+  // build racing this one) leaves exactly this shape. Without this it is not caught: the
+  // folder's mtimes are current, so the staleness check above waves it through, Firefox
+  // installs the add-on happily, nothing mounts, and the run says "the content script did
+  // not run" — which sends a human looking at the product for a fault that is in the
+  // build. Same class as the damaged JSON above, so it gets the same verdict: no evidence.
+  const referenced = [
+    ...(Array.isArray(raw.background?.scripts) ? raw.background.scripts : []),
+    ...(raw.content_scripts ?? []).flatMap((script) => [...(script.js ?? []), ...(script.css ?? [])]),
+  ]
+  const missing = referenced.filter((rel) => !fs.existsSync(path.join(EXTENSION_PATH, rel)))
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason:
+        `the build at ${EXTENSION_PATH} is INCOMPLETE — its manifest names ${missing.length} file(s) that are ` +
+        `not there (${missing.join(', ')}). That is a build that was interrupted or is being written right now, ` +
+        `not an add-on that misbehaves`,
+      fix: [BUILD_COMMAND],
+    }
+  }
+
   return { ok: true, builtAt: new Date(built.mtimeMs), manifest: raw }
 }
 
 /**
- * The reasons this built manifest could never be installed by any Firefox — checked
- * BEFORE a browser is started, and each one phrased as what is wrong rather than as what
- * failed.
+ * The reasons this built manifest makes the run pointless — checked BEFORE a browser is
+ * started, and each one phrased as what is wrong rather than as what failed.
+ *
+ * NOT "reasons Firefox would refuse it". That was the first phrasing here and it was
+ * measured false: Firefox installs an MV2 add-on, installs one whose background key is
+ * the Chrome `service_worker` shape, and installs one with no content script at all. What
+ * these three have in common is narrower and truer — the artifact is not the one this
+ * project ships, so whatever the run then reported would describe something else.
  *
  * Why pre-flight rather than let the install fail: `installTemporaryAddon` answers a
  * refusal over the remote debugging protocol, and playwright-webextext surfaces it as a
  * wrapped RDP message with the browser already running and its profile locked. That is a
- * true report of a symptom and a poor report of a cause. These four conditions cover the
- * ways this project's own build can go wrong, and naming them costs a file read.
+ * true report of a symptom and a poor report of a cause.
  */
 export function unloadableReasons(manifest) {
   const problems = []
@@ -161,7 +190,9 @@ export function unloadableReasons(manifest) {
   if (manifest.manifest_version !== 3) {
     problems.push(
       `manifest_version is ${JSON.stringify(manifest.manifest_version)}. The Firefox target is pinned to 3 ` +
-        `in wxt.config.ts (DD-33) — anything else is a build that no Firefox will install.`,
+        `in wxt.config.ts (DD-33), so the pin is gone. Firefox WOULD install this — and on MV2 there is no ` +
+        `\`browser.action\`, which is the collapse DW-86 described. It is not the add-on we ship, so there is ` +
+        `nothing useful to learn by running it.`,
     )
   }
 
@@ -171,13 +202,6 @@ export function unloadableReasons(manifest) {
       `background is ${JSON.stringify(background)}. Firefox MV3 needs an event page — ` +
         `\`background: { scripts: [...] }\` — and a \`service_worker\` key here is the Chrome shape, ` +
         `which installs and then does nothing at all: no sync, no translation, no auth.`,
-    )
-  }
-
-  if (!manifest.browser_specific_settings?.gecko?.id) {
-    problems.push(
-      'browser_specific_settings.gecko.id is missing. Without an add-on id the harness cannot grant ' +
-        'the content script its host origins before launch, so nothing would mount even if it installed.',
     )
   }
 
@@ -194,7 +218,72 @@ export function unloadableReasons(manifest) {
   return problems
 }
 
+/**
+ * Things worth saying out loud that do NOT stop the run.
+ *
+ * The one that lives here was a fatal until it was measured (2026-08-05, review of item C):
+ * an add-on with no `browser_specific_settings.gecko.id` installs, injects and mounts
+ * exactly like one that has it — 27215 characters of CSS in the shadow root, same as a
+ * healthy run. So calling it "cannot be installed" was false, and the run refused a build
+ * it could have judged. What is genuinely true about a missing id is not about mounting at
+ * all: playwright-webextext says so itself on stderr ("it will not be able to override
+ * permissions"), and the Google sign-in redirect URL is derived from the id (DD-33 Q2/Q4),
+ * so an id-less build is unshippable while still being perfectly testable here.
+ */
+export function manifestWarnings(manifest) {
+  const warnings = []
+
+  if (!manifest.browser_specific_settings?.gecko?.id) {
+    warnings.push(
+      'browser_specific_settings.gecko.id is missing. The smoke run is unaffected — measured: it installs ' +
+        'and mounts either way — but the add-on is unshippable without it: the Google sign-in redirect URL ' +
+        'is derived from the id (DD-33 Q2/Q4), and Firefox would hand this build a throwaway id at install.',
+    )
+  }
+
+  return warnings
+}
+
 // ── launching ────────────────────────────────────────────────────────────────
+
+const PROFILE_PREFIX = 'sayagain-firefox-e2e-'
+
+/**
+ * Delete a temp profile, and never let that deletion be the thing on screen.
+ *
+ * Retries because on Windows a just-closed Firefox can hold its own profile for a moment
+ * and `force: true` only forgives ENOENT, not EPERM. Swallows because a 20 MB directory
+ * left in the temp folder is not a reason to redden a run that passed — the next run
+ * sweeps it (see `reapAbandonedProfiles`).
+ */
+function removeProfile(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {
+    /* deliberate: the run's verdict is the message, not the cleanup's */
+  }
+}
+
+/**
+ * Sweep profiles earlier runs could not delete. Measured 2026-08-05: each one is ~20 MB,
+ * and every path that is not a clean finish leaves one — a Ctrl-C, a crash, and the
+ * add-on-install failure whose cleanup is swallowed on purpose (Firefox is still holding
+ * the directory at that moment). Nothing else ever removes them, so without this they
+ * simply accumulate. An hour is far longer than the ~4 s a run takes, so this cannot
+ * touch a concurrent run's profile.
+ */
+function reapAbandonedProfiles() {
+  const cutoff = Date.now() - 60 * 60 * 1000
+  try {
+    for (const entry of fs.readdirSync(os.tmpdir(), { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith(PROFILE_PREFIX)) continue
+      const dir = path.join(os.tmpdir(), entry.name)
+      if (fs.statSync(dir).mtimeMs < cutoff) removeProfile(dir)
+    }
+  } catch {
+    /* housekeeping, never a reason to fail a run */
+  }
+}
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -217,9 +306,10 @@ function findFreePort() {
  * able to tell them apart without reading a stack trace.
  */
 export async function launchFirefox({ headed = false } = {}) {
+  reapAbandonedProfiles()
   const port = await findFreePort()
   // Trap 3: a real directory, not ''.
-  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sayagain-firefox-e2e-'))
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), PROFILE_PREFIX))
   const launcher = withExtension(firefox, EXTENSION_PATH)
 
   let context
@@ -241,12 +331,9 @@ export async function launchFirefox({ headed = false } = {}) {
     // Firefox is still running and still holds this profile, so the delete answers EPERM —
     // and an EPERM from the cleanup replacing the real reason on screen is exactly the kind
     // of anonymous failure this harness exists to avoid. (Playwright kills the browser it
-    // launched when this process exits, so nothing is leaked by not deleting now.)
-    try {
-      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
-    } catch {
-      /* the real error below is the one worth reporting */
-    }
+    // launched when this process exits, so no BROWSER is leaked by not deleting now; the
+    // directory itself does stay behind, and the next run's sweep is what removes it.)
+    removeProfile(profileDir)
     throw new FirefoxHarnessError(missingBrowser ? 'browser-missing' : installFailed ? 'install' : 'launch', message, {
       port,
     })
@@ -269,7 +356,11 @@ export async function launchFirefox({ headed = false } = {}) {
     version,
     async close() {
       await context.close().catch(() => {})
-      fs.rmSync(profileDir, { recursive: true, force: true })
+      // Retried and swallowed, exactly like the failure path above. A bare `rmSync` here
+      // would have the same shape as the bug that path exists to avoid, only worse: it
+      // runs AFTER the checks, so a locked profile would replace "3 passed" with an EPERM
+      // stack trace and a non-zero exit — a green run reported as a broken one.
+      removeProfile(profileDir)
     },
   }
 }

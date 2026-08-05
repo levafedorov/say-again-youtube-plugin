@@ -6,7 +6,8 @@
 //
 // It loads `.output/firefox-mv3` into a real Firefox, opens a youtube.com/watch URL
 // served from the same local snapshot the Chromium suite uses, and asserts the extension
-// installed, injected and mounted. Nothing is seeded and no backend is involved — see
+// installed, injected, mounted, rendered, and reached its own background event page.
+// Nothing is seeded and no backend is involved — see
 // `harness.mjs` for why seeding is impossible here, and `../COVERAGE.md` for what that
 // means for coverage.
 //
@@ -14,7 +15,8 @@
 //   0 — every check passed.
 //   1 — a check FAILED: Firefox ran the add-on and the add-on did not do its job.
 //   2 — the run COULD NOT DECIDE, because the evidence was not there to look at (no
-//       Firefox build, a stale one, or Playwright's Firefox never downloaded). This is
+//       Firefox build, a stale one, an incomplete one, or Playwright's Firefox never
+//       downloaded). This is
 //       deliberately not 0: a green exit from a run that checked nothing is the failure
 //       mode `DW-89` documents — it teaches people to re-run instead of read.
 import {
@@ -24,6 +26,7 @@ import {
   WATCH_URL,
   describeArtifact,
   launchFirefox,
+  manifestWarnings,
   openSnapshot,
   unloadableReasons,
 } from './harness.mjs'
@@ -150,6 +153,51 @@ const checks = [
       '  than this check allows, which is a timeout to widen, not a bug to file',
     ],
   },
+  {
+    // ADDED BY THE ITEM-C REVIEW, 2026-08-05, because without it this run was green with a
+    // background event page that threw on its first line — measured, by replacing
+    // background.js with a bare `throw` and watching all three checks above pass. That is
+    // DW-86's collapse exactly (no sync, no translation, no auth), it is the single most
+    // Firefox-specific way this product can break, and "is the add-on alive?" cannot mean
+    // a run that sleeps through it.
+    //
+    // The evidence is an ABSENCE, and that is worth being explicit about rather than
+    // quiet: the content script's first act on mount is to hydrate settings and pull the
+    // auth session (`content/App.vue:1287,1291`), both of which go through the background.
+    // With the background dead they reject and log; with it alive they say nothing. So the
+    // assertion is "our code logged no error", and it depends on those two `console.error`
+    // calls keeping a `[SayAgain]` prefix. Measured timing, so the check needs no grace of
+    // its own: the two lines arrive 0.6–1.1 s in, while check 3 above does not return
+    // before ~4 s.
+    name: 'the mounted UI reaches the background event page → settings and session load',
+    what: 'no error of ours on the page console',
+    async run({ noise }) {
+      const ours = noise.filter((line) => line.startsWith('console.error') && line.includes('[SayAgain]'))
+      if (ours.length > 0) {
+        throw new Error(
+          `the content script logged ${ours.length} error(s) of its own: ` +
+            ours.map((line) => `"${line.replace(/^console\.error: /, '').slice(0, 90)}"`).join(' | '),
+        )
+      }
+      return "the content script's calls into the background all answered"
+    },
+    failureMeans: [
+      'The UI is on the page and rendering, and the background event page behind it is not',
+      'answering. On Firefox that is the whole of DW-86: the background is where sync,',
+      'translation, sign-in and the toolbar switch live, so a user would see the strip appear',
+      'and then find that nothing saves, nothing translates and sign-in never completes —',
+      'with no error anywhere they would think to look.',
+      'It also fires for any other error our own code logs, which is a wider net on purpose.',
+    ],
+    whatToCheck: [
+      '`.output/firefox-mv3/background.js` — does it throw at module scope? A Firefox event',
+      '  page has a `window` and no `ServiceWorkerGlobalScope`, so anything reaching for the',
+      '  Chrome shapes dies on the first line and takes every listener with it',
+      'the console lines printed below — they name the moz-extension file and line',
+      '`pnpm --filter @say-again/extension e2e` — the same startup path on Chromium; green',
+      '  there and red here is a genuine engine difference',
+    ],
+  },
 ]
 
 // ── refusing to run, loudly ──────────────────────────────────────────────────
@@ -173,13 +221,19 @@ console.log(`  add-on : ${EXTENSION_PATH}`)
 console.log(`           built ${artifact.builtAt.toISOString()}, id ${artifact.manifest.browser_specific_settings?.gecko?.id ?? '(none)'}`)
 console.log(`  page   : ${WATCH_URL} (served from e2e/pages/youtube-watch.html)`)
 
-// Pre-flight: the ways the BUILT manifest can be one no Firefox would install. Checked
+// Pre-flight: the ways the BUILT manifest can be one this project does not ship. Checked
 // before a browser starts, because the same breakage discovered inside the remote
 // debugging protocol arrives as a wrapped RDP message with the cause buried in it.
+// Warnings first — they are printed and then stepped over, never a verdict.
+for (const warning of manifestWarnings(artifact.manifest)) console.log(`  WARN   : ${warning}`)
+
 const unloadable = unloadableReasons(artifact.manifest)
 if (unloadable.length > 0) {
   console.error(`\n${rule}`)
-  console.error('FAILED — the Firefox build cannot be installed by Firefox at all. No browser was started.\n')
+  // NOT "Firefox would refuse it" — measured false for every one of these (an MV2 add-on,
+  // a Chrome-shaped background key and a manifest with no content script all install
+  // fine). What is true is narrower: the artifact is not the one this project ships.
+  console.error('FAILED — the built add-on is not the one this project ships, so running it would\nprove nothing about the product. No browser was started.\n')
   for (const problem of unloadable) console.error(`  - ${problem}\n`)
   console.error('  What to check, in this order:')
   console.error("      `pnpm --filter @say-again/extension lint:firefox` — AMO's own validator on this folder")
@@ -215,7 +269,7 @@ try {
   console.error('  What to check, in this order:')
   if (refused) {
     console.error("      `pnpm --filter @say-again/extension lint:firefox` — AMO's own validator on this folder;")
-    console.error('        a manifest Firefox will not take is the usual cause, and the four shapes this')
+    console.error('        a manifest Firefox will not take is the usual cause, and the three shapes this')
     console.error('        harness checks before launching have already been ruled out above')
     console.error('      if the manifest is sound, suspect `playwright-webextext` against a newer Playwright')
     console.error('        or Firefox — it is a pinned 0.0.x wrapper and `e2e/firefox/README.md` says what to')
@@ -231,48 +285,58 @@ try {
 
 console.log(`  browser: ${harness.version} (debugger port ${harness.port}, ${process.env.HEADED ? 'headed' : 'headless'})\n`)
 
-const { page, noise } = await openSnapshot(harness.context)
-
-// A page probe BEFORE the checks, so a snapshot that never loaded is never reported as an
-// add-on that never mounted. They have nothing in common but the symptom.
-const pageLoaded = await page
-  .locator('#page')
-  .waitFor({ state: 'attached', timeout: 10_000 })
-  .then(() => true)
-  .catch(() => false)
-
-if (!pageLoaded) {
-  await harness.close()
-  console.error(`${rule}\nCANNOT RUN — the YouTube snapshot itself never rendered, so nothing about the add-on\nwas ever put to the test.\n`)
-  console.error('  The route interception serves e2e/pages/youtube-watch.html for any')
-  console.error('  https://www.youtube.com/watch** navigation. Its marker (#page) is not on the page,')
-  console.error('  which means the route did not fulfil — a harness fault, not an add-on fault.\n')
-  console.error(`  Page URL   : ${page.url()}`)
-  console.error(`  Page title : ${await page.title().catch(() => '(unreadable)')}`)
-  console.error(`\n${rule}`)
-  process.exit(2)
-}
-
+// Everything from here on runs inside a `finally` that closes the browser and deletes the
+// temp profile. Without it, any unexpected throw between the launch and the summary — a
+// navigation that times out, a Playwright API that changed under us — leaves a running
+// Firefox and a ~20 MB profile directory behind, and does it while printing a stack trace
+// instead of a verdict.
 const results = []
-for (const check of checks) {
-  const started = Date.now()
-  try {
-    const detail = await check.run({ page })
-    results.push({ check, status: 'pass', detail, ms: Date.now() - started })
-    console.log(`  OK   ${check.name}`)
-    console.log(`       ${detail}  (${secs(Date.now() - started)})`)
-  } catch (error) {
-    const detail = String(error?.message ?? error).split('\n')[0]
-    results.push({ check, status: 'fail', detail, ms: Date.now() - started })
-    console.log(`  FAIL ${check.name}`)
-    console.log(`       ${detail}  (${secs(Date.now() - started)})`)
-    // The later checks build on this one, so stop: three cascading failures describe one
-    // break three times and bury the first, which is the only one that says anything.
-    break
-  }
-}
+let noise = []
+try {
+  const opened = await openSnapshot(harness.context)
+  const page = opened.page
+  noise = opened.noise
 
-await harness.close()
+  // A page probe BEFORE the checks, so a snapshot that never loaded is never reported as
+  // an add-on that never mounted. They have nothing in common but the symptom.
+  const pageLoaded = await page
+    .locator('#page')
+    .waitFor({ state: 'attached', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false)
+
+  if (!pageLoaded) {
+    console.error(`${rule}\nCANNOT RUN — the YouTube snapshot itself never rendered, so nothing about the add-on\nwas ever put to the test.\n`)
+    console.error('  The route interception serves e2e/pages/youtube-watch.html for any')
+    console.error('  https://www.youtube.com/watch** navigation. Its marker (#page) is not on the page,')
+    console.error('  which means the route did not fulfil — a harness fault, not an add-on fault.\n')
+    console.error(`  Page URL   : ${page.url()}`)
+    console.error(`  Page title : ${await page.title().catch(() => '(unreadable)')}`)
+    console.error(`\n${rule}`)
+    await harness.close()
+    process.exit(2)
+  }
+
+  for (const check of checks) {
+    const started = Date.now()
+    try {
+      const detail = await check.run({ page, noise })
+      results.push({ check, status: 'pass', detail, ms: Date.now() - started })
+      console.log(`  OK   ${check.name}`)
+      console.log(`       ${detail}  (${secs(Date.now() - started)})`)
+    } catch (error) {
+      const detail = String(error?.message ?? error).split('\n')[0]
+      results.push({ check, status: 'fail', detail, ms: Date.now() - started })
+      console.log(`  FAIL ${check.name}`)
+      console.log(`       ${detail}  (${secs(Date.now() - started)})`)
+      // The later checks build on this one, so stop: cascading failures describe one break
+      // several times and bury the first, which is the only one that says anything.
+      break
+    }
+  }
+} finally {
+  await harness.close()
+}
 
 const failed = results.filter((r) => r.status === 'fail')
 const total = results.reduce((n, r) => n + r.ms, 0)

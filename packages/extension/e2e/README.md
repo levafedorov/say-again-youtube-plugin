@@ -115,7 +115,8 @@ pnpm --filter @say-again/extension exec playwright install firefox   # first tim
   (`.output/firefox-mv3`) in a real Firefox, against the same local snapshots as this
   suite. It answers one question mechanically — *is the Firefox add-on alive?* — in about
   four seconds: installed, injected on youtube.com, mounted, with the compiled bundle
-  inside its shadow root. `pnpm --filter @say-again/extension e2e:firefox`. It is a plain
+  inside its shadow root, and answering from its background event page.
+  `pnpm --filter @say-again/extension e2e:firefox`. It is a plain
   `.mjs` runner (like `live/`), so it never joins the Playwright run above.
   **It seeds no state and cannot**: every seeding helper here goes through the MV3 service
   worker, and Firefox MV3 has none that Playwright can see — see

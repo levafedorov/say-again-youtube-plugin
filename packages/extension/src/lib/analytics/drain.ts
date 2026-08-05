@@ -122,13 +122,29 @@ export async function drainAnalytics(deps: DrainDeps): Promise<DrainResult> {
     // surface, which is the shape DD-32 already had.
     //
     // `remaining: 0` rather than the real queue size, and the difference matters because
-    // `remaining` is not a report — it is what arms or clears the one-minute retry alarm. A
-    // truthful remainder here would arm an alarm that wakes the worker every minute to
-    // discover the same refusal, forever, on a machine where nothing can change until the
-    // user goes to `about:addons` and grants the permission. The events are not lost by
-    // saying nothing remains: they stay in the queue, and the next flush after a grant sends
-    // them. What they are subject to is the queue's ordinary seven-day prune, so an install
-    // that never grants consent quietly discards its own analytics, which is correct.
+    // `remaining` is not a report — it is what arms or clears the one-minute retry alarm
+    // (`createAnalyticsFlusher` below: a remainder arms, a zero clears). A truthful remainder
+    // here would arm a REPEATING alarm that wakes the worker every minute to be refused again
+    // and re-arm itself, forever, on a machine where nothing can change until the user grants
+    // the permission by hand in `about:addons`. Saying nothing remains loses nothing: the
+    // events are still in the queue, and the next flush after a grant sends them.
+    //
+    // WHAT ACTUALLY BOUNDS THAT QUEUE WHILE CONSENT IS WITHHELD — and it is NOT the seven-day
+    // prune. That prune is a side effect of `takeBatch`, five lines below this return, which
+    // in this state is never reached, so NOTHING here is ever discarded by age. The only
+    // thing bounding the queue is the 200-event cap `append` applies on the way in (the queue
+    // repository's `withinBound`), which drops the OLDEST on overflow. A device that never
+    // grants consent therefore holds at most the two hundred most recent events, of any age,
+    // and transmits none of them.
+    //
+    // (That repository is named here in prose rather than spelled out, deliberately: the
+    // AC-110 boundary test decides who writes the queue by looking for the module's NAME in
+    // a file's text, so writing it in a comment would report this file as a second writer.)
+    //
+    // On the day consent IS granted, the first drain to get past this line calls `takeBatch`,
+    // which discards everything older than seven days AND WRITES THE PRUNED QUEUE BACK before
+    // cutting a batch from it. So a stale backlog is dropped rather than sent: only events
+    // from the last seven days are ever transmitted, however long consent was withheld.
     if (!(await deps.isCollectionAllowed())) return { sent: 0, remaining: 0 }
 
     // Prunes events older than seven days as a side effect, then hands back the oldest

@@ -230,10 +230,12 @@ A spike buys information, not code.
   track branch with no pull request gets **no CI signal at all**. That is one more reason the
   suites are run on the batch branch, where every track has landed (§13.2), instead of being
   assumed to have run per track.
-- The gate is three jobs: **`ci`** — build `shared`, typecheck all three packages, `pnpm -r test`;
+- The gate is three jobs: **`ci`** — build `shared`, typecheck all three packages, `pnpm -r test`,
+  then `pnpm test:scripts` (the repo-root `scripts/` tests, which `-r` never reaches — it walks
+  only `packages/*`, so those files sat unexecuted until 2026-08-04);
   **`e2e`** — the built extension in real Chromium against local YouTube snapshots and the fake
-  backend; **`extension-build`** — the prod-mode store zip, as a canary for prod-build breakage.
-  `DELIVERY.md` §4 describes all three in full.
+  backend; **`extension-build`** — the real store build via `pnpm release:extension`, as a canary
+  for prod-build breakage, publishing no artifact. `DELIVERY.md` §4 describes all three in full.
 - **Deliberately outside the gate**, so nobody reads green as complete:
   - **linting** — there is no linter configured anywhere in this repo. It is deferred on
     purpose, not forgotten (`DELIVERY.md` §4, and its deferred backlog in §8); "lint is part

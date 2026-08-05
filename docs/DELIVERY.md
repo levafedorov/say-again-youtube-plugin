@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-02
+**Updated:** 2026-08-04
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -37,16 +37,27 @@ no manual steps in service dashboards (2026-07-22); prod hosting region =
 ## 1. Big picture
 
 ```
-laptop ── git push ──> GitHub Actions CI (typecheck, unit tests, e2e, prod-zip)
+laptop ── git push ──> GitHub Actions CI
+                       typecheck · unit tests · script tests · e2e
+                       + a prod build as a canary — it publishes nothing
                                 │ green
                                 ▼
-                   manual button (workflow_dispatch)
-                     │                        │
-                     ▼                        ▼
-        (a) migrations ──> prod DB      (b) extension zip ──> Lev uploads
-            Docker image ──> Cloud Run      ──> Chrome Web Store review
-            (backend, ~minutes)                 (days) ──> users
+                   two manual buttons (workflow_dispatch)
+                     │                            │
+                     ▼                            ▼
+        (a) deploy-backend                (b) release-extension
+            migrations ──> prod DB            builds the zip
+            Docker image ──> Cloud Run        ──> puts it in the store DRAFT
+            (~minutes, ours)                      │
+                                                  ▼
+                                          Lev presses Submit for Review
+                                          ──> review (days) ──> users
 ```
+
+**Where the automation stops is a decision, not a gap.** A store item has one
+draft holding the package *and* the listing, and Submit sends both — so an
+automatic submission would post whatever state the listing happens to be in. The
+full reasoning is §6.6.
 
 Terms used throughout:
 
@@ -58,9 +69,11 @@ Terms used throughout:
   the backend container, deploys it to Cloud Run. Triggered manually, never
   automatically.
 
-The pipeline produces three artifacts: a **verified commit** (CI green), a
-**backend container image** (deployed to Cloud Run), and an **extension zip**
-(uploadable to the Chrome Web Store).
+The pipeline produces two artifacts: a **verified commit** (CI green) and a
+**backend container image** (deployed to Cloud Run). The extension zip is not a
+pipeline artifact — it is built by the same button that uploads it, and **no
+downloadable zip is left anywhere**, which is the point of §4: two zips in the
+world means the wrong one is the easy one to find.
 
 **One asymmetry worth naming up front:** the backend is delivered by us and is
 live within minutes; the extension is delivered by Google and takes days of store
@@ -174,8 +187,10 @@ the repo carries only names (`.env.example`), never values.
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |
-| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | `PROD_`-prefixed secrets, **used only by CI's canary zip** (§4) | — |
-| ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — the store zip is built by hand (§6) |
+| `WXT_BACKEND_URL` / `WXT_STRIPE_PAYMENT_LINK` | dev values in `packages/extension/.env` | — **nothing.** The `PROD_`-prefixed secrets these used to name became unused on 2026-08-04 (§4) and can be deleted from the repository settings | — |
+| ↳ the prod values actually shipped | — | — | **`scripts/build-release.mjs`** — constants in the file, the single definition site for both the local build and CI (§6) |
+| `CWS_CLIENT_ID` / `CWS_CLIENT_SECRET` / `CWS_REFRESH_TOKEN` / `CWS_ITEM_ID` | — | ✔ as **secrets** (the release workflow only, §6.6) | — |
+| `CWS_PUBLISHER_ID` | — | optional, and **as a variable, not a secret** — the workflow reads `vars.`, so a secret of that name is ignored in silence. Unset means `me`, i.e. the owner of the token | — |
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
 | `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
@@ -197,10 +212,16 @@ Notes:
   `WXT_BACKEND_URL` and posts to our own origin, which is the point of routing
   events through our backend (DD-32).
 - **Why the two extension values sit in a committed file and not in a vault.**
-  The store zip is not built in CI — a human builds it (§6), so "the prod values
-  live in GitHub secrets" described a build that never happens; in practice they
-  lived in one person's shell history, which is unreviewable, unbackupable and
-  silently wrong the first time a variable is forgotten. Both are public by
+  When this was decided the store zip was not built in CI at all — a human built
+  it (§6) — so "the prod values live in GitHub secrets" described a build that
+  never happened; in practice they lived in one person's shell history, which is
+  unreviewable, unbackupable and silently wrong the first time a variable is
+  forgotten. **CI builds the zip again as of 2026-08-04, and the decision holds
+  for a second reason rather than being overtaken:** because the values are
+  constants in the script, the laptop build and the CI build are the same build.
+  Had they been secrets, the two would have had separate definition sites and
+  could drift — which is the exact failure the `PROD_`-prefixed secrets were
+  already producing (§4). Both are public by
   nature: the backend URL is printed in the extension's `host_permissions` for
   every user and reviewer to read, and the Payment Link is a page Stripe means to
   be opened in a browser. Neither is a credential — the webhook and
@@ -225,21 +246,48 @@ Notes:
 Triggers: push to `main`, pull requests to `main`. Three jobs:
 
 1. **ci** — install → build `shared` → typecheck ×3 → unit tests (816 as of
-   2026-07-27: 40 shared + 244 backend + 532 extension).
+   2026-07-27: 40 shared + 244 backend + 532 extension) → `pnpm test:scripts`.
+
+   > **That last step exists because `pnpm -r test` never reached `scripts/`**
+   > (found 2026-08-04). `pnpm-workspace.yaml` lists only `packages/*`, so a
+   > recursive run walks the three packages and nothing else — and `scripts/`
+   > had held `guard-git.test.mjs` and `journal-local-ids.test.mjs` for some time
+   > without either ever executing in CI. They were not failing; they were not
+   > running, which looks identical in a green log. The step uses Node's built-in
+   > runner — `node --test "scripts/**/*.test.mjs"` — so it needs no dependency
+   > and no config. **The glob, not the directory name:** `node --test scripts/`
+   > tries to execute the folder itself as a test file and exits red having run
+   > nothing, which reads exactly like a broken suite. A test in the tree asserts
+   > the glob form for this reason (`scripts/cws-upload.test.mjs`).
 2. **e2e** — `playwright install chromium --with-deps`, then
    `pnpm --filter extension e2e:build`. The suite drives the **built extension**
    in real Chromium against local YouTube snapshots and a fake backend on
    **:3100**, so it needs no secrets and touches no real service. The
    `:3100` / `.output/chrome-mv3-e2e` split is what lets the e2e stack and a
    developer's dev stack (`:3000` / `.output/chrome-mv3`) run at the same time.
-3. **extension-build** — prod-mode `pnpm --filter extension zip` with
-   `PROD_WXT_BACKEND_URL` / `PROD_WXT_STRIPE_PAYMENT_LINK` from GitHub secrets;
-   uploads the zip as a workflow artifact. Purpose: a canary for prod-build
-   breakage. It is **not** the file Lev uploads — since 2026-07-29 the store zip
-   is produced locally by `pnpm release:extension` (§6). Until the real prod
-   secrets exist the backend URL falls back to a syntactically valid placeholder,
-   so the job stays green **and still exercises the host_permissions derivation**
-   that a hardcoded origin would have hidden.
+3. **extension-build** — runs `pnpm release:extension`, the same single command
+   that produces the real store zip (§6), and **uploads no artifact at all**.
+   Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary for
+   the checks that matter rather than the only one that never mattered.
+
+   > **Rewritten 2026-08-04, and the reason is worth keeping.** The job used to
+   > build with `PROD_`-prefixed secrets falling back to
+   > `https://prod-backend-not-configured.invalid`, and upload the result as a
+   > downloadable artifact. Two things were wrong with that. First, the placeholder
+   > is a value `build-release.mjs` **rejects** — its guard refuses any `.invalid`
+   > host — so the canary was guarding a path the release can never take, and
+   > proved only that a prod-mode build compiles. Running the real script instead
+   > exercises what actually protects a release: `host_permissions` derived from
+   > the backend URL (T-32), the Stripe link genuinely present in the built JS, and
+   > no forgotten `trycloudflare.com` tunnel address. All three of those failures
+   > are **silent** — the bundle builds, the store accepts it, and the first symptom
+   > is on a user's screen. Second, the artifact was described here and in the job's
+   > own comment as the file Lev uploads, which stopped being true on 2026-07-29;
+   > with §6.6's release workflow now uploading a real zip, leaving a second,
+   > downloadable, *placeholder* zip in the repository would mean the wrong one is
+   > the easy one to find. Nothing is uploaded now, so there is exactly one way to
+   > obtain an uploadable bundle. The job name is deliberately unchanged, in case a
+   > branch-protection required-check is pinned to it.
 
 **Deliberately NOT in CI — the live-YouTube suite**
 (`packages/extension/e2e/live/`). It runs the production build against the real
@@ -444,8 +492,28 @@ SQL). Follows the official Supabase multi-environment flow.
    built JS, and no leftover `trycloudflare.com` tunnel address may survive from
    manual testing — and exits non-zero naming which check failed. `--dry-run`
    prints the values and the version without building. The CI `extension-build`
-   job (§4) stays a canary for prod-build breakage; it is not the artifact that
-   gets uploaded.
+   job (§4) runs this same command as a canary for prod-build breakage; since
+   2026-08-04 it publishes no artifact at all.
+
+   > **A fourth guard, added 2026-08-04: the artifacts must be *fresh*, not merely
+   > present.** The three checks above ask "is the value there?" and never asked "did
+   > *this run* produce this file?" — and `pnpm --filter <name>` **exits 0 when it
+   > matches no project**, printing only "No projects matched the filters". So after a
+   > package rename every build step would succeed having built nothing, the
+   > verification would inspect *yesterday's* bundle, find a correct backend origin
+   > and a correct payment link in it, and print ГОТОВО. Demonstrated rather than
+   > argued: with `.output` backdated 18 hours and `pnpm` stubbed to match nothing,
+   > the old script exited **0** with both checks "passing". The run now records its
+   > start time and refuses any artifact written before it — the manifest, the bundle
+   > file the link was found in, and the zip. A 2-second slack absorbs filesystem
+   > granularity; a real leftover is hours behind, not seconds.
+   >
+   > The same change removed a **redundant second build**: `wxt zip` runs the build
+   > itself (`registerWxt` → `internalBuild` → zip, and `internalBuild` opens by
+   > wiping the output directory), so the separate `build` step produced nothing the
+   > `zip` step did not. Established from wxt's source, not from timings. It cost
+   > ~57 s per run — invisible at one release by hand, paid on every push now that
+   > §4's canary runs this script.
    > **Settled 2026-07-30 (Lev): the payment link shipped.** This was an open point
    > while §8 still planned a first release carrying no payment link. Stripe went
    > live on 2026-07-29, *before* the first store build, so that plan was overtaken
@@ -472,22 +540,68 @@ SQL). Follows the official Supabase multi-environment flow.
    issues it. Both allow-lists keep the dev ID alongside the prod one — dev sign-in
    runs on the first, and removing it breaks local work in a way that reads as an
    auth bug.
-6. **Agreed 2026-07-30, not yet built — the extension's own one button.** Today the
-   backend half of a release is a single click and the extension half is entirely
-   Lev's hands: bump the version, build the zip locally, open the store, upload, fill
-   the listing, submit. That asymmetry is the remaining delivery bottleneck, and it
-   grows with release frequency rather than staying constant. The target is the same
-   shape the backend already has:
+6. **Agreed 2026-07-30, scoped 2026-08-04 — the extension's own one button, and
+   where that button deliberately stops.** Today the backend half of a release is a
+   single click and the extension half is entirely Lev's hands: bump the version,
+   build the zip locally, open the store, upload, fill the listing, submit. That
+   asymmetry is the remaining delivery bottleneck, and it grows with release
+   frequency rather than staying constant. The target is the same shape the backend
+   already has, with one deliberate exception — **submission stays a human action**:
 
    | Today (Lev's hands) | Target |
    |---|---|
    | version bumped by hand | the agent bumps it and writes the changelog from the commits since the last tag |
    | zip built on the laptop by `pnpm release:extension` | zip built in CI from the verified commit, with the §6.2 guards unchanged |
-   | uploaded through the store's web UI | uploaded and submitted through the Chrome Web Store API from the same workflow |
+   | uploaded through the store's web UI | uploaded into the item's **draft** through the Chrome Web Store API from the same workflow |
+   | submitted for review by hand | **unchanged — Lev submits**, see the draft constraint below |
    | "did it land?" answered by looking | the agent runs real scenarios against prod after the deploy and sweeps the logs (§10) |
 
-   What does **not** move: the decision to release, and the listing copy and
-   screenshots — both stay Lev's (§10's authority/hands split). And Google's review
+   **Why submission does not move (Lev, 2026-08-04).** A store item has **one
+   draft**, and it holds the uploaded package *and* the listing metadata together:
+   Package, Store listing, Privacy practices and Distribution are tabs of the same
+   draft, and `Submit for Review` submits all of it as a single unit. An automated
+   "upload and submit" would therefore post whatever state the listing tabs happen to
+   be in at that moment — including a description Lev is halfway through rewriting.
+   Splitting the two API calls removes that collision rather than managing it:
+   **upload** stages the bundle in the draft and does not touch the published
+   version, so it is safe to run unattended on a release commit; **publish** is the
+   irreversible step, and it is Lev's — by §10's authority split, and now also by the
+   platform's own shape.
+
+   **Three platform facts, verified against Google's documentation 2026-08-04.** Each
+   one costs a review cycle to rediscover:
+
+   - **Listing metadata is not writable through the API.** Description, screenshots,
+     category and the Privacy practices answers are dashboard-only. This is not a
+     limitation to work around — it coincides exactly with what was already Lev's.
+   - **The Store listing and Privacy tabs must be filled in by hand before an item can
+     be published through the API at all.** Already satisfied: `1.0.1` is published.
+   - **A visibility change resets the API's permission to publish.** The API cannot
+     publish at a visibility that has never been published manually — so the release
+     that takes the listing from `unlisted` to public must be submitted by hand, and
+     automated submission, if it is ever wanted, could only begin with the release
+     *after* that one. Since submission is Lev's regardless this costs nothing today;
+     it is recorded because it is invisible until the day it fails.
+
+   **The token CI holds can publish, and no narrower one exists.** Upload, publish
+   and `fetchStatus` all take the single scope
+   `https://www.googleapis.com/auth/chromewebstore`; the only narrower scope,
+   `…/chromewebstore.readonly`, cannot upload. So "CI never publishes" is a property
+   of **our code**, not of the credential — there is no way to hand the runner a
+   token that is physically incapable of submitting. Two consequences, both real:
+   the repo must contain no publish call at all (asserted by a test, not by
+   inspection), and the refresh token is a credential that could submit this
+   extension for review if it leaked, which is why it is a repository secret and why
+   `cancelSubmission` exists as the recovery path.
+
+   **API version, pinned 2026-08-04:** `v2`, host `chromewebstore.googleapis.com`,
+   resources `publishers/{publisherId}/items/{itemId}` — `:upload` (on the
+   `/upload/v2/…` media path), `:fetchStatus`, and the `:publish` we do not call.
+   `v1.1` is the pre-October-2025 version; Google documents no sunset date, so this
+   is a choice for the current shape rather than a forced migration.
+
+   What does **not** move: the decision to release, the submission itself, and the
+   listing copy and screenshots (§10's authority/hands split). And Google's review
    still takes days; nothing here shortens that.
 
 ## 7. Prerequisite code changes — all done
@@ -581,7 +695,10 @@ build, so `1.0.1` shipped with the live keys and the live payment link, and
 `scripts/build-release.mjs` kept its guard (§6.2). The paragraph above is retained as the
 reasoning that was actually used to order the rollout, not as a description of what shipped.
 
-Deferred backlog: lint, Secret Manager, CWS publish automation. *(Custom SMTP is
+Deferred backlog: lint, Secret Manager. *(CWS release automation left the backlog on
+2026-08-04 — it is the batch `cws-release-automation`, scoped by §6.6 to building and
+uploading into the draft; submission stays manual by decision, so what remains of the
+old backlog entry is a boundary rather than deferred work. Custom SMTP is
 NOT deferred — Resend is a launch requirement, configured in step 6; the built-in
 Supabase sender caps at a few emails an hour and would block real signups.
 Workload Identity Federation left the backlog on 2026-07-28 — it is now how the
@@ -594,8 +711,10 @@ start taking dumps.
 
 ## 9. Verification per phase
 
-- **Steps 1–5:** CI green including e2e; the zip artifact downloads and loads via
-  `chrome://extensions` → "Load unpacked".
+- **Steps 1–5:** CI green including e2e; the build loads via `chrome://extensions`
+  → "Load unpacked" from `packages/extension/.output/chrome-mv3`, produced locally
+  by `pnpm release:extension` (§6.2). **CI publishes no downloadable zip** — it did
+  when this line was written, and that artifact was removed on 2026-08-04 (§4).
 - **Step 6:** a test signup email arrives carrying an OTP code. (Tables appear
   later — the first button press applies the migrations.)
 - **Step 8:** the deploy run is green **including the migration step**; the prod
@@ -689,8 +808,15 @@ chat; no irreversible deletions; money and terms-of-service acceptance stay huma
   **restricted** live key: product, price, Payment Link, webhook endpoint → Cloud
   Run URL, portal configuration. Reproducible 1:1 in test mode first.
 - Privacy policy page authored by the agent, hosted on GitHub Pages. *(Done.)*
-- Chrome Web Store zip upload and publish via the CWS API, after Lev's one-time
-  registration; listing texts and screenshots stay Lev-approved.
+- Chrome Web Store: **upload into the draft only**, via the CWS API — **done
+  2026-08-04**, `.github/workflows/release-extension.yml`. **Publishing (Submit
+  for Review) is not automated and will not be.** That is a decision, not
+  outstanding work: one draft holds the package and the listing together, so an
+  automatic submission would send whatever state the listing happens to be in
+  (§6.6). Listing texts and screenshots stay Lev's for the same reason. Anyone
+  reading this list for the next thing to build should read that sentence as a
+  boundary, not as a gap — the repository deliberately contains no publish call
+  at all, and a test asserts it.
 
 **Recurring, agent-operated:**
 
@@ -699,8 +825,10 @@ chat; no irreversible deletions; money and terms-of-service acceptance stay huma
   `gcloud`, Supabase via MCP `get_logs` / `get_advisors` — for new error patterns.
 - Scheduled routines (weekly): Supabase security and performance advisors, failed
   Stripe webhook deliveries, dependency updates — delivered as a report.
-- Release captain: bump the extension version, changelog from commits, attach the
-  CI zip, draft the store listing update — from a single "prepare release".
+- Release captain: bump the extension version, changelog from commits, press
+  **Release extension** and confirm the package reached the draft, draft the store
+  listing update — from a single "prepare release". *(Not "attach the CI zip":
+  since 2026-08-04 CI produces no downloadable archive at all, §4.)*
 
 Not delegated, ever: card and payment details, terms-of-service acceptance, store
 review timing, destructive operations with no rollback path.

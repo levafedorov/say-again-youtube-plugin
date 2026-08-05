@@ -8,10 +8,12 @@
   "scripts": {
     "manual": "node scripts/manual-test.mjs",
     "release:extension": "node scripts/build-release.mjs",
-    "build:extension": "pnpm --filter extension build",
-    "dev:extension": "pnpm --filter extension dev",
-    "dev:backend": "pnpm --filter backend dev",
-    "typecheck": "pnpm --filter '*' typecheck",
-    "test": "pnpm --filter '*' test"
+    "release:upload": "node scripts/cws-upload.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
+    "build:extension": "pnpm --filter @say-again/extension build",
+    "dev:extension": "pnpm --filter @say-again/extension dev",
+    "dev:backend": "pnpm --filter @say-again/backend dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
   }
 }

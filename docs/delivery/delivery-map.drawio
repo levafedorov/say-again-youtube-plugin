@@ -25,7 +25,7 @@
           <mxGeometry x="1040" y="500" width="500" height="150" as="geometry" />
         </mxCell>
         <mxCell id="z6" value="Extension delivery to users" style="rounded=1;fillColor=#2a1220;strokeColor=#d95ca0;fontColor=#f8bbd0;verticalAlign=top;fontSize=13;fontStyle=1;align=left;spacing=10;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="1040" y="690" width="500" height="180" as="geometry" />
+          <mxGeometry x="1040" y="690" width="500" height="280" as="geometry" />
         </mxCell>
 
         <!-- ================= YOUR MACHINE ================= -->
@@ -66,17 +66,17 @@
         <mxCell id="n_job2" value="E2E: Chromium&#10;drives the extension" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
           <mxGeometry x="580" y="300" width="170" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="n_job3" value="Prod build of the&#10;extension (zip)" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+        <mxCell id="n_job3" value="Prod build canary&#10;(publishes nothing)" style="rounded=1;fillColor=#332a4d;strokeColor=#b39ddb;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
           <mxGeometry x="770" y="220" width="170" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="n_artifact" value="Artifact:&#10;store zip" style="rounded=1;fillColor=#2a2140;strokeColor=#9a7fd1;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
-          <mxGeometry x="770" y="300" width="170" height="60" as="geometry" />
         </mxCell>
         <mxCell id="n_secrets" value="Vault: secrets&#10;and variables&#10;(prod settings for the robots)" style="rounded=1;fillColor=#2a2140;strokeColor=#9a7fd1;fontColor=#eceff1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
           <mxGeometry x="570" y="430" width="190" height="80" as="geometry" />
         </mxCell>
         <mxCell id="n_deploy" value="BUTTON: deploy-backend&#10;(CD — delivery,&#10;pressed only by Lev)" style="rounded=1;fillColor=#2a2140;strokeColor=#e57373;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="570" y="560" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="n_release" value="BUTTON: release-extension&#10;(builds the zip and puts it&#10;in the DRAFT — never submits)" style="rounded=1;fillColor=#2a2140;strokeColor=#e57373;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="800" y="555" width="170" height="90" as="geometry" />
         </mxCell>
 
         <!-- ================= GOOGLE CLOUD ================= -->
@@ -144,10 +144,7 @@
         <mxCell id="e2" value="every push and PR&#10;wakes the robots" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_repo" target="z3ci">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" value="stores" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_job3" target="n_artifact">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e4" value="prod URL and payment link" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_secrets" target="n_job3">
+        <mxCell id="e4" value="Chrome Web Store&#10;credentials" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_secrets" target="n_release">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e5" value="GCP access key" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_secrets" target="n_deploy">
@@ -172,7 +169,13 @@
         </mxCell>
 
         <!-- ================= EDGES: extension delivery ================= -->
-        <mxCell id="e11" value="Lev downloads the zip&#10;and uploads it (manual)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#e57373;fontColor=#ef9a9a;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="n_artifact" target="n_cws">
+        <mxCell id="e11" value="uploads into the DRAFT&#10;(automatic)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_release" target="n_cws">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n_submit" value="Lev presses&#10;Submit for Review&#10;(one draft — package AND listing&#10;go for review together)" style="rounded=1;fillColor=#2a1220;strokeColor=#e57373;fontColor=#eceff1;whiteSpace=wrap;html=1;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="855" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e22" value="the only step&#10;that starts the review" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#e57373;fontColor=#ef9a9a;labelBackgroundColor=#1b1b1b;html=1;dashed=1;" edge="1" parent="1" source="n_submit" target="n_cws">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e12" value="install /&#10;auto-update" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#8899aa;fontColor=#cfd8dc;labelBackgroundColor=#1b1b1b;html=1;" edge="1" parent="1" source="n_cws" target="n_user">

@@ -1,4 +1,4 @@
-// B5 — a Google sign-in on Firefox carries the FIREFOX redirect URL (§13.6, DD-33).
+// A Google sign-in on Firefox carries the FIREFOX redirect URL (§13.6, NFR18, DD-33).
 //
 // The user's journey, and where it can go wrong: a person on Firefox opens SayAgain's
 // sign-in page and clicks "Continue with Google". The browser mints a redirect URL for our

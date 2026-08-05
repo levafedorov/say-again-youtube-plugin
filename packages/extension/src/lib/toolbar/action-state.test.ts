@@ -227,7 +227,7 @@ describe('the projection is idempotent, which is what makes re-applying it cheap
 //   test it against. Flagged to the orchestrator rather than guessed at.
 
 // ---------------------------------------------------------------------------------------
-// `resolveActionSurface()` — item B2, DD-33 decision 6.
+// `resolveActionSurface()` — DD-33, decision 6.
 //
 // The criterion is not "the toolbar works". It is that a runtime WITHOUT the toolbar API
 // costs the toolbar switch AND NOTHING ELSE. Today that failure is a `TypeError` thrown
@@ -262,7 +262,7 @@ const fullAction = () => ({
   setTitle: async () => {},
 })
 
-describe('resolveActionSurface — the toolbar API this runtime actually has (B2)', () => {
+describe('resolveActionSurface — the toolbar API this runtime actually has', () => {
   it('returns the API itself when the runtime has all three setters', () => {
     const action = fullAction()
     const resolved = withBrowser({ action }, () => resolveActionSurface())

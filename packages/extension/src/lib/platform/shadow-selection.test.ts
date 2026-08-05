@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 const MODULE_SOURCE = join(process.cwd(), 'src', 'lib', 'platform', 'shadow-selection.ts')
 
-// `getSelectionWithin` — the one home for the shadow-selection divergence (DD-33, item B1).
+// `getSelectionWithin` — the one home for the shadow-selection divergence (DD-33, decision 5).
 //
 // The criterion is not "capture works": capture already works on both engines, which is the
 // finding this seam was re-commissioned on. The criterion is HOW it works — that the answer

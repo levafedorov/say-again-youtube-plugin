@@ -107,8 +107,9 @@ describe('parseOAuthCallback — invalid redirect URL', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════════════════
-// Item B5 — a Google sign-in on FIREFOX carries the Firefox redirect URL, and no code path
-// assumes `*.chromiumapp.org`.
+// A Google sign-in on FIREFOX carries the Firefox redirect URL, and no code path assumes
+// `*.chromiumapp.org` (NFR18 — the extension must function identically on Chrome and
+// Firefox; the add-on id the URL is derived from is fixed in DD-33).
 //
 // The survey that opened this batch reported that Firefox's identity redirect URL is a
 // per-installation UUID and therefore could not be pre-registered with anyone. That is
@@ -166,7 +167,7 @@ function firefoxRedirect(params: Record<string, string>): string {
   return `${FIREFOX_REDIRECT_URL}#${new URLSearchParams(params).toString()}`
 }
 
-describe('B5 — the Firefox redirect URL is derived, stable and computable offline', () => {
+describe('the Firefox redirect URL is derived, stable and computable offline', () => {
   it('is lowercase-hex SHA-1 of the add-on id, under extensions.allizom.org', () => {
     // Not a test of our code — a test of the claim the batch's Q4 answer rests on, so that
     // the one URL Lev has to paste into Supabase's redirect allowlist is checkable here
@@ -177,7 +178,7 @@ describe('B5 — the Firefox redirect URL is derived, stable and computable offl
   })
 })
 
-describe('B5 — the callback parser does not care whose redirect host it is', () => {
+describe('the callback parser does not care whose redirect host it is', () => {
   it('parses a successful sign-in returned to the Firefox redirect URL', () => {
     const session = parseOAuthCallback(
       firefoxRedirect({
@@ -215,7 +216,7 @@ describe('B5 — the callback parser does not care whose redirect host it is', (
   })
 })
 
-describe('B5 — the flow asks the browser for the URL and passes the answer through verbatim', () => {
+describe('the flow asks the browser for the URL and passes the answer through verbatim', () => {
   it('takes the redirect URL from browser.identity.getRedirectURL()', () => {
     // The one line that makes every engine work without a branch: the URL is ASKED FOR, not
     // constructed. Chromium answers `https://<id>.chromiumapp.org/`, Gecko answers the
@@ -239,7 +240,7 @@ describe('B5 — the flow asks the browser for the URL and passes the answer thr
   })
 
   it('no production source in this extension names a redirect host at all', () => {
-    // The strongest form of B5 and the cheapest to check: if neither host appears anywhere
+    // The strongest form of the claim, and the cheapest to check: if neither host appears
     // outside tests, there is no code path that can assume either of them. The backend's
     // allowlist — `packages/shared/src/auth.ts:26` — already admits both and is deliberately
     // untouched by this item.

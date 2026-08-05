@@ -1,4 +1,6 @@
-// B1 — the shadow-selection seam, written from the acceptance criteria alone (§13.6).
+// The shadow-selection seam, written from the acceptance criteria alone (§13.6, DD-33
+// decision 5): the divergence has ONE home, and that home verifies its answer rather than
+// assuming it.
 //
 // The criterion, in the user's terms: a person drags across two words of the subtitle
 // strip and the phrase they see highlighted is the phrase that gets captured. When the
@@ -272,13 +274,13 @@ describe('the seam asks "did that work", never "who are you" (DD-33, decision 5)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '')
 
-  it('is the ONE home for the divergence: every call site reads through the seam (B1)', () => {
+  it('is the ONE home for the divergence: every call site reads through the seam', () => {
     const missing = CALL_SITES.filter((rel) => !/getSelectionWithin/.test(executableTextOf(rel)))
 
     expect(missing, 'these call sites do not go through lib/platform/shadow-selection at all').toEqual([])
   })
 
-  it('no call site keeps its own copy of the two-engine ?? (B1)', () => {
+  it('no call site keeps its own copy of the two-engine ??', () => {
     // The shape being outlawed is specifically the DUPLICATED FALLBACK — asking one
     // engine's API and falling back to the other's — which is what existed three times
     // over and is what a converging Gecko would silently turn into a wrong phrase.

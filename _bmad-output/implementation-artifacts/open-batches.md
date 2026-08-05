@@ -36,3 +36,4 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/firefox-support` | 2026-08-05 | Make the extension genuinely build and run on Firefox, bring the browser-support documentation in line with what is actually shipped, and settle what Firefox e2e tooling exists or is worth having |

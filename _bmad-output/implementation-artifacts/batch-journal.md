@@ -409,6 +409,20 @@ tired orchestrator drops, and the journal is what survives a lost context.
 
 ## Batch-branch testing (§13.2 duty 2)
 
+**Final assembly, all three tracks merged, 2026-08-05:**
+
+| | |
+|---|---|
+| `pnpm -r typecheck` | green (3 packages) |
+| `pnpm -r test` | **116 files green** — shared 2, backend 24, extension 90 |
+| `pnpm test:scripts` | **144 pass, 0 fail** |
+| `lint:firefox` (AMO's own validator) | **errors 0**, 4 known warnings, each with a written answer |
+| `e2e:firefox` (real Firefox 151, headless) | **4 passed** — mounts, carries the compiled bundle, degrades correctly, **and reaches the background event page** |
+| `e2e:live` (real youtube.com) | **4 passed, 0 failed, 0 inconclusive** |
+| `node scripts/journal-local-ids.mjs` | none outside the journal |
+| `node scripts/batches.mjs check` | ok |
+| Chromium e2e (245) | running at the time of writing |
+
 - **Live YouTube suite — RUN, 2026-08-05, `4 passed, 0 failed, 0 inconclusive`.** Once for the
   batch, on the batch branch, in the main worktree, against the production Chrome bundle rebuilt
   to include both merged tracks. **The valuable result is the second check:** dragging a phrase on

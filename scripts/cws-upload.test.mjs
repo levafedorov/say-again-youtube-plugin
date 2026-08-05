@@ -294,6 +294,59 @@ test('a sources archive written last does not win the newest-file race', async (
   assert.doesNotMatch(log, /9\.9\.9/)
 })
 
+// The comment above says "the day a Firefox build is added". That day is 2026-08-05: the repo now
+// has `zip:firefox`, and `.output` really can hold three archives at once — the Chrome package, the
+// Firefox add-on, and the sources archive AMO requires. So the two tests below replace a prediction
+// with a fixture that contains the excluded files.
+//
+// All three fixtures are VALID, inspectable archives that pass every content check, for the same
+// reason the sources one is: the choice must be the NAME's doing. Relying on the Firefox add-on
+// being rejected later for its `gecko` block, or on a sources archive having no manifest.json, is
+// luck — and the failure luck buys is a Firefox add-on published on the Chrome Web Store, where the
+// background is an event page Chrome cannot run at all.
+
+test('a Firefox add-on in the same folder is never what travels to the Chrome store', async () => {
+  const chromeArchive = releaseZip({ version: '1.0.2' })
+  const firefoxArchive = releaseZip({ version: '2.2.2' })
+  const sourcesArchive = releaseZip({ version: '9.9.9' })
+  // zipDir ages files oldest-first, so the Chrome package is the OLDEST of the three — which is
+  // exactly the order `pnpm zip && pnpm zip:firefox` leaves behind, and the order in which
+  // "newest by mtime" picks the wrong file twice over.
+  const dir = zipDir(
+    [
+      'say-againextension-1.0.2-chrome.zip',
+      'say-againextension-2.2.2-firefox.zip',
+      'say-againextension-9.9.9-sources.zip',
+    ],
+    [chromeArchive, firefoxArchive, sourcesArchive],
+  )
+
+  assert.equal(cws.newestZip(dir).name, 'say-againextension-1.0.2-chrome.zip')
+
+  const store = fakeStore()
+  const { code, log, calls } = await runScript({ store, outDir: dir })
+  assert.equal(code, 0)
+  assert.ok(Buffer.from(calls[1].body).equals(chromeArchive), 'the CHROME archive must be what travels')
+  assert.match(log, /1\.0\.2/)
+  assert.doesNotMatch(log, /2\.2\.2/, 'the Firefox add-on must not even be mentioned as the package')
+  assert.doesNotMatch(log, /9\.9\.9/)
+})
+
+test('a folder holding only the Firefox pair uploads nothing and says which name it wanted', async () => {
+  // The realistic shape: the last thing anyone ran in that folder was `zip:firefox`, so both
+  // archives present are Firefox's. Nothing may be sent — not even the token exchange.
+  const { code, log, calls } = await runScript({
+    store: { calls: [], fetchImpl: forbidNetwork() },
+    outDir: zipDir(
+      ['say-againextension-1.0.2-firefox.zip', 'say-againextension-1.0.2-sources.zip'],
+      [releaseZip(), releaseZip()],
+    ),
+  })
+  assert.equal(code, 1)
+  assert.equal(calls.length, 0)
+  assert.match(log, /-chrome\.zip/)
+})
+
 test('a folder holding only a sources archive says which name it wanted', async () => {
   const { code, log, calls } = await runScript({
     store: { calls: [], fetchImpl: forbidNetwork() },

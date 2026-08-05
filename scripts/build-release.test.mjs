@@ -400,6 +400,40 @@ test('a sources archive is never mistaken for the store package', () => {
   assert.doesNotMatch(run.output, /файл {6}.*sources\.zip/, 'the sources archive must never be offered to the store')
 })
 
+// The comment above was written before any Firefox build existed — it named the sources archive
+// as a hazard that "wxt zip does by default for firefox", reasoning from a `browser_specific_settings`
+// key that no command had ever acted on. As of 2026-08-05 the commands exist (`pnpm --filter
+// @say-again/extension zip:firefox`), so `.output` really does end up holding three archives at
+// once, and the two below stop being a prediction. The Firefox pair is put in the fixture
+// deliberately rather than argued about: the guarantee is that the NAME decides, and a name rule
+// nobody exercises against the file it excludes is an assertion about a comment.
+//
+// What it would cost to be wrong: the Firefox add-on — a different name, a `gecko` block, an
+// event-page background — uploaded to the Chrome Web Store as a Chrome release, or the project's
+// own source code uploaded in its place.
+
+test('a Firefox add-on beside the Chrome zip is never the one shown for the store', () => {
+  const run = runAgainst({
+    ageMs: 0,
+    zips: ['say-again-9.9.9-chrome.zip', 'say-again-9.9.9-firefox.zip', 'say-again-9.9.9-sources.zip'],
+  })
+
+  assert.equal(run.status, 0, run.output)
+  assert.match(run.output, /файл {6}.*-chrome\.zip/)
+  assert.doesNotMatch(run.output, /файл {6}.*-firefox\.zip/, 'the Firefox add-on must never be offered to the Chrome store')
+  assert.doesNotMatch(run.output, /файл {6}.*-sources\.zip/)
+})
+
+// The other half, and the likelier accident of the two: somebody debugging the Firefox target
+// runs `zip:firefox` last, so the newest archives in the folder are both Firefox's. A rule that
+// only avoids the wrong file when the right one is present is not a rule.
+test('a folder holding only the Firefox pair stops the run and names the Chrome zip', () => {
+  const run = runAgainst({ ageMs: 0, zips: ['say-again-9.9.9-firefox.zip', 'say-again-9.9.9-sources.zip'] })
+
+  assert.equal(run.status, 1, run.output)
+  assert.match(run.output, /-chrome\.zip/, 'a folder that visibly contains two zips needs the expected name spelled out')
+})
+
 // ── the forgotten tunnel, and how wide to look for it ────────────────────────
 //
 // A tunnel address that survives the build means every user's review player points at an

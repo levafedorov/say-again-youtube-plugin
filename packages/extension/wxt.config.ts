@@ -1,8 +1,107 @@
-import { defineConfig } from 'wxt'
+import { defineConfig, type UserManifest } from 'wxt'
+
+/** WXT's own shape for `browser_specific_settings.gecko` — `{ id?, strict_min_version?,
+ *  strict_max_version?, update_url? }`, all optional (wxt/dist/types.d.ts). Derived rather
+ *  than re-typed by hand so that a WXT upgrade which renames or re-types one of these four
+ *  fields fails HERE, at compile time, instead of at AMO. */
+type WxtGecko = NonNullable<NonNullable<UserManifest['browser_specific_settings']>['gecko']>
+
+/**
+ * The Firefox `gecko` block is lifted out of the manifest function and given a type, and the
+ * reason is the opposite of the one it looks like. It is NOT a workaround for the compiler
+ * refusing `data_collection_permissions`: the compiler refuses nothing here. WXT's
+ * `UserManifest` is built on `chrome.runtime.ManifestV3`, and that type carries a
+ * `[key: string]: any` index signature (@types/chrome/index.d.ts:8179), so the whole object
+ * this file returns is unchecked — measured, not assumed: with the gecko block written inline,
+ * `id: 123` compiles, and so does `description: 42`.
+ *
+ * So this `const` is the ONLY thing standing between the block AMO reads and a silent typo.
+ * `GeckoSettings` is an explicit annotation on a fresh object literal, which is the one place
+ * TypeScript still runs its excess-property check — `idd:` instead of `id:` is a compile error
+ * because of these lines and nothing else. Intersecting `WxtGecko` keeps the two fields WXT
+ * does know checked against WXT's own declaration rather than against a hand copy of it.
+ *
+ * **Do not delete this when WXT's types catch up.** Deleting it removes the only checking the
+ * block has and leaves no error behind to notice. When WXT learns
+ * `data_collection_permissions`, drop that one member from the intersection below and keep
+ * everything else exactly as it is.
+ */
+type GeckoSettings = WxtGecko & {
+  id: string
+  strict_min_version: string
+  data_collection_permissions: { required: string[]; optional: string[] }
+}
+
+/**
+ * Everything Firefox needs that Chrome does not, in one place (DD-33).
+ *
+ * **The id is not a cosmetic string.** Gecko derives the OAuth redirect URL from it —
+ * lowercase-hex SHA-1 of the UTF-8 id under `extensions.allizom.org`
+ * (toolkit/components/extensions/child/ext-identity.js) — so this exact value permanently
+ * pins `https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/`, which is
+ * the URL registered in Supabase's redirect allowlist. Changing the id silently changes that
+ * URL, and Google sign-in on Firefox then fails at Supabase's callback with nothing on our
+ * side to explain it. The previous value, `say-again@example.com`, was a placeholder that had
+ * never been through a build.
+ *
+ * **`strict_min_version` is 128.0 and the binding constraint is one line of manifest**: the
+ * timedtext sniffer is a `world: "MAIN"` content script, which Gecko only honours from 128
+ * (bug 1736575). Without it there is no transcript, therefore no strip and no capture — the
+ * product does not merely degrade, it has nothing to show. The other candidates are all lower
+ * and are named in DD-33 so the number is not re-derived from the wrong one later: 127 for
+ * MV3 host permissions granted at install, 109 for `browser.action`. Cost: Firefox 109–127 is
+ * dropped (T-72).
+ *
+ * **`data_collection_permissions` is mandatory for new AMO listings** (since 2025-11-03) and
+ * is shown to the user at install. The split is not "what is sensitive" but "what the product
+ * does without an account": `required` is what cannot be declined and leave anything working,
+ * `optional` is everything that only happens once there is one.
+ *   • `websiteContent` — the selected subtitle phrase travels to our backend to be translated,
+ *     for signed-out users too. That is the core feature; it cannot be optional.
+ *   • `authenticationInfo` (the password, DD-05), `personallyIdentifyingInfo` (the email
+ *     address — Mozilla scopes `authenticationInfo` to passwords/usernames/PINs and puts the
+ *     address here), `browsingActivity` (a saved card carries `video_url` / `video_title` to
+ *     the `videos` table, dd.md §6), and `technicalAndInteraction` (product analytics, DD-32).
+ *
+ * The last of those carries a behaviour consequence that is easy to miss when reading this as
+ * a form to fill in: **Mozilla forbids requiring `technicalAndInteraction`**, so on Firefox
+ * analytics is opt-in by construction and the build must send none until the user grants it.
+ * That gate lives at the analytics writer's drain, not here. Below Firefox 140 the whole key
+ * is inert — the browser does not understand it — so the install prompt says nothing about
+ * data and the gate never opens. Both are correct by failing closed, and both are invisible.
+ */
+const FIREFOX_GECKO: GeckoSettings = {
+  id: 'sayagain@say-again.app',
+  strict_min_version: '128.0',
+  data_collection_permissions: {
+    required: ['websiteContent'],
+    optional: [
+      'technicalAndInteraction',
+      'browsingActivity',
+      'personallyIdentifyingInfo',
+      'authenticationInfo',
+    ],
+  },
+}
 
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-vue'],
+  // MV3 is pinned HERE and not as a `--mv3` flag in each npm script, and the difference is not
+  // stylistic. WXT 0.19 resolves the manifest version as
+  //   `mergedConfig.manifestVersion ?? (browser === 'firefox' || browser === 'safari' ? 2 : 3)`
+  // (wxt/dist/core/utils/building/resolve-config.mjs), so a bare `wxt build -b firefox`
+  // produces MV2 — where `browser.action` does not exist and the key is `browser_action`.
+  // That is the collapse DW-86 described: background.ts dereferences `browser.action` at
+  // module scope, so the whole worker dies and takes sync, translation and auth with it.
+  //
+  // A flag would restate "this project is MV3" in build:firefox, zip:firefox, lint:firefox and
+  // every Firefox command added afterwards, and it is wrong the first time someone types
+  // `wxt build -b firefox` by hand or adds a fourth script and forgets. Here the fact has one
+  // home, is inherited by hand-typed commands too, and the only remaining route to an MV2
+  // artifact is an explicit `--mv2` that nobody has a reason to type. Chrome is unaffected:
+  // the expression above already resolved it to 3 (DD-33, decision 1).
+  manifestVersion: 3,
   // Run the dev server / HMR on 3001 so `wxt dev` never collides with the dev backend
   // (tsx on :3000). Does NOT affect BACKEND_URL; this is only WXT's own HMR/reload server.
   dev: { server: { port: 3001 } },
@@ -36,7 +135,27 @@ export default defineConfig({
   // impossible outright: the store bundle would be asking for permission to reach the
   // developer's own machine. The mode-aware fallback keeps the e2e stack on :3100 and
   // everything else on :3000 when the env var is absent.
-  manifest: ({ mode }) => {
+  //
+  // It is also ONE function for both browsers, and that is a decision rather than an accident
+  // (DD-33, decision 2). WXT offers two other places to shape a manifest —
+  // `hooks['build:manifestGenerated']` and `transformManifest` — and both are refused for the
+  // same reason: they run AFTER this, so the answer to "what is in the Firefox manifest" would
+  // stop being readable in one file. A second config file per browser is refused likewise.
+  //
+  // EXACTLY TWO KEYS BRANCH ON `browser`, and that list is the point rather than a detail:
+  //   • `name`                      — AMO caps it at 45 characters and Chrome's is 47
+  //   • `browser_specific_settings` — present on Firefox, ABSENT on Chrome
+  // Everything else is identical because it is written once and not branched, which is what
+  // makes "the Chrome manifest did not change" checkable as a near-equality with a one-key
+  // exception list (wxt.config.test.ts) instead of an argument about which differences were
+  // meant. Add a third branch here and that test is where you will hear about it.
+  //
+  // `manifestVersion` is destructured but unused. It is named because it is part of this
+  // function's declared argument (WXT's `ConfigEnv` carries exactly `mode`, `command`,
+  // `browser`, `manifestVersion`), and because a reader arriving to add a per-MV difference
+  // should see that the value is already in hand rather than reach for `import.meta.env`.
+  manifest: ({ mode, browser, manifestVersion }) => {
+    const isFirefox = browser === 'firefox'
     const backendOrigin = new URL(
       import.meta.env.WXT_BACKEND_URL ??
         (mode === 'e2e' ? 'http://localhost:3100' : 'http://localhost:3000'),
@@ -62,7 +181,22 @@ export default defineConfig({
       // still listed the mechanism — save, translate, replay, review — with no mention of
       // speaking at all. It now names what the product IS ("a minimalist shadowing tool")
       // and who it is for, which is the same move the title made.
-      name: 'SayAgain — Learn Languages by Shadowing YouTube',
+      //
+      // 2026-08-05: FIREFOX GETS A DIFFERENT NAME, and it is a forced move rather than a
+      // preference. AMO rejects any listing whose name exceeds 45 characters — `web-ext lint`
+      // fails with `JSON_INVALID /name`, so this is a hard gate and not advice — and the
+      // Chrome name above is 47. The Firefox variant is 44 and keeps all four words a learner
+      // types into store search (`Shadow`, `YouTube`, `Learn`, `Languages`); what it gives up
+      // is the `-ing` and the word order Lev chose on 2026-08-03.
+      //
+      // The cost is named because it is real: a user-facing string now has two homes, which is
+      // exactly the shape DD-31 refused for `default_title`. It is accepted only because
+      // there is no third option that keeps Chrome's name, and the honest fix — shortening the
+      // name for BOTH stores, which collapses it back to one home — is a store-listing
+      // decision and therefore Lev's, not this file's.
+      name: isFirefox
+        ? 'SayAgain — Shadow YouTube to Learn Languages'
+        : 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
       permissions: ['storage', 'alarms', 'identity'],
@@ -82,9 +216,18 @@ export default defineConfig({
       // background service-worker fetch the backend without a CORS preflight. Scoped to
       // the backend origin only (NFR16); never <all_urls>.
       host_permissions: ['*://*.youtube.com/*', `${backendOrigin}/*`],
-      browser_specific_settings: {
-        gecko: { id: 'say-again@example.com', strict_min_version: '109.0' },
-      },
+      // Present on Firefox, ABSENT on Chrome — where this key has always been inert, and
+      // where until 2026-08-05 it sat carrying `say-again@example.com` and
+      // `strict_min_version: 109.0`. Leaving a stale copy in the Chrome artifact would give
+      // the add-on id two live values in one file with the wrong one at the top, and it is
+      // the copy a reader finds first. So Chrome loses the key outright, and that loss is the
+      // WHOLE of the Chrome manifest's exception list (DD-33, decision 3).
+      //
+      // A conditional SPREAD rather than `browser_specific_settings: isFirefox ? {…} : undefined`:
+      // the second form leaves the key present holding `undefined`, which WXT then merges and
+      // may emit — and "absent" here has to mean absent, not present-and-empty. The test asserts
+      // the key is missing from `Object.keys()` for exactly this reason.
+      ...(isFirefox ? { browser_specific_settings: { gecko: FIREFOX_GECKO } } : {}),
     }
   },
 })

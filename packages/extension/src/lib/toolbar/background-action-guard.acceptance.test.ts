@@ -79,4 +79,29 @@ describe('nothing at module scope dereferences an API that may be absent', () =>
 
     expect(other, 'a browser.action property other than onClicked is being reached raw').toEqual([])
   })
+
+  it('and that surviving dereference is GUARDED by the same const, not left bare', () => {
+    // The half the three cases above cannot see. They pin that the deref is *inside*
+    // `defineBackground` and that there is only *one* of it — and a bare, unguarded
+    // `browser.action.onClicked.addListener(...)` satisfies both. That is the original
+    // defect verbatim: on a runtime without the toolbar API it throws inside
+    // `defineBackground`'s body, and every listener registered BELOW it is never
+    // registered at all. Deleting the `if` was measured to leave the whole suite green
+    // before this case existed, which is the `DW-89` shape — a net with the fish-sized
+    // hole in it.
+    const constName = /const\s+(\w+)\s*=\s*resolveActionSurface\s*\(\s*\)/.exec(CODE)?.[1]
+    expect(constName, 'no const holds the resolver answer').toBeTruthy()
+
+    const at = CODE.indexOf('browser.action.onClicked')
+    expect(at, 'the onClicked registration is gone').toBeGreaterThan(-1)
+
+    // What must stand immediately above it: a condition on the resolver's answer, with
+    // nothing but whitespace between that condition's brace and the dereference.
+    const above = CODE.slice(Math.max(0, at - 200), at)
+
+    expect(
+      above,
+      `browser.action.onClicked is reached without first checking ${constName} — on a runtime with no toolbar API that throws inside defineBackground and costs every listener registered after it, not just the switch`,
+    ).toMatch(new RegExp(String.raw`if\s*\(\s*${constName}\s*(?:!==?\s*null\s*)?\)\s*\{\s*$`))
+  })
 })

@@ -407,6 +407,97 @@ tired orchestrator drops, and the journal is what survives a lost context.
 
 ---
 
+## Manual check-list for Lev (§13.9) — draft, finalised at the checkpoint
+
+Format per `CLAUDE.md`: what to prepare (copy-pastable) → what to do → what must be
+**visible** → how to confirm. Agent-checkable steps are marked so Lev does not repeat them.
+
+### Preparation (once, ~2 minutes)
+
+```bash
+# from C:\Users\flsfe\Desktop\programming\say-again-youtube-plugin  (on batch/firefox-support)
+pnpm install
+pnpm --filter @say-again/shared build
+pnpm --filter @say-again/extension build            # Chrome  → .output/chrome-mv3
+pnpm --filter @say-again/extension build:firefox    # Firefox → .output/firefox-mv3
+pnpm --filter @say-again/backend dev                # leave running, :3000
+```
+
+**One step only Lev can do, and Firefox sign-in fails without it.** Supabase dashboard →
+Authentication → URL Configuration → **Redirect URLs** → add exactly:
+
+```
+https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/
+```
+
+That address is not a guess: Gecko derives it from the add-on id (lowercase-hex SHA-1 of
+`sayagain@say-again.app`), it is fixed for ever, and it was computed independently twice —
+by the architecture stage from the Gecko source, and again by the test author, matching to
+the character. Google needs **nothing**: our flow redirects to Supabase's callback, so
+Google never sees this URL.
+
+### 1. Firefox — the add-on loads and the product actually works *(the point of the batch)*
+
+- **Do:** open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → pick
+  `packages\extension\.output\firefox-mv3\manifest.json`. Then open any YouTube video that
+  has subtitles.
+- **Must be visible:** the SayAgain subtitle strip under YouTube's own controls, exactly as
+  on Chrome. Drag across a phrase → the capture card appears **carrying that phrase's text**.
+- **Why this step and not a smaller one:** the text is the whole question. The survey that
+  opened this batch claimed capture returns an **empty string** on Firefox; that was measured
+  false and the claim was withdrawn — this is where you see for yourself which is true.
+- **Confirm:** save it, open the Cards panel, the card is there with its text.
+- *(Agent has already checked mechanically: the add-on installs into a real Firefox and the
+  content script mounts with the compiled CSS — `pnpm --filter @say-again/extension e2e:firefox`.)*
+
+### 2. Firefox — the toolbar switch, and that the background survived
+
+- **Do:** click the SayAgain icon in the Firefox toolbar. Then click it again.
+- **Must be visible:** the strip disappears and an **OFF** badge appears over the icon;
+  clicking again brings both back.
+- **Why:** this is the one thing that would have collapsed. A module-scope dereference of a
+  missing toolbar API throws inside the background script and takes **every listener below it**
+  with it — sync, translation, sign-in — not just the switch. If the switch works, the worker
+  loaded whole.
+- **Confirm:** with it ON, `about:debugging` → this add-on → **Inspect** → Console shows **no**
+  `TypeError`.
+
+### 3. Firefox — sign-in, sync and translation *(needs the Supabase step above)*
+
+- **Do:** sign in with Google from the extension. Then save a phrase.
+- **Must be visible:** the Google account chooser opens in a normal window; after choosing,
+  it closes and the extension shows you signed in. The saved card shows a translation.
+- **If it fails at Supabase's callback screen**, the redirect URL above is not registered yet
+  — that is the one prepared step, not a defect.
+
+### 4. Chrome — no regression *(the browser that actually ships)*
+
+- **Do:** load `.output\chrome-mv3` at `chrome://extensions` as usual, open a subtitled video,
+  drag-select a phrase, save it.
+- **Must be visible:** identical to before this batch. Same strip, same capture card, same text.
+- **Why it is on the list at all:** the shadow-selection seam this batch introduced sits on the
+  **capture path** — the product's central action — and it is shared by both browsers.
+- *(Machine-checked already: 245 e2e tests in real Chromium, plus the live-YouTube run.)*
+
+### 5. AMO's own validator — run it yourself, it takes seconds
+
+```bash
+pnpm --filter @say-again/extension lint:firefox
+```
+
+- **Must be visible:** `errors 0`. Four warnings are expected and each has an answer written
+  down (journal → Deferred → "The AMO warning inventory").
+- **Why:** this is the same validator Mozilla runs at review. Before this batch it **refused**
+  the build outright — the name was 47 characters against a ceiling of 45.
+
+### Not on your list, deliberately
+
+The card-limit atomicity probe (`verify-card-limit-atomicity.mts`) is **not** run for this
+batch: §13.2 requires it when the batch touches the limit-enforcement path, and this one does
+not go near it. Said out loud rather than silently skipped.
+
+---
+
 ## Questions for Lev (§13.7)
 
 Never a block. The option already taken is part of the entry.

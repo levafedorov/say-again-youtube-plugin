@@ -95,30 +95,61 @@ the starting position, and it is worse than the documents claim:
 
 ### Item B — Firefox runtime parity
 
-- **B1.** **Selecting a phrase in the subtitle strip yields that phrase's text on Firefox.**
-  Today it yields an empty string: `ShadowRoot.getSelection()` is Chrome-only and the
-  `window.getSelection()` fallback does not reach into a shadow tree on Gecko
-  (`RollingSubtitles.vue:613-617`, `use-selection-overlay.ts:99-101`,
-  `use-subtitle-capture.ts:66,80`). This is the single divergence that makes the product not
-  work rather than merely look wrong, so it is the item's centre.
-- **B2.** **The background script survives load on Firefox with every listener registered.** No
-  top-level dereference of an API that may be absent; `browser.action` is reached through an
-  MV-aware alias behind the `ActionSurface` seam that `action-state.ts` already defines, so a
-  missing API costs the badge and nothing else — never sync, translation and auth as well
-  (`background.ts:425,764`, `DW-86`).
-- **B3.** The subtitle reel keeps its top and bottom fade on Firefox — `-webkit-mask-image` at
-  `SubtitleReel.vue:228` gains an unprefixed companion, which Gecko is the reason for.
-- **B4.** The controls teleported into YouTube's player chrome — the Cards button, the subtitle
-  pill, the caption layer — render **styled** on Firefox. The shadow-CSS copy at
-  `use-control-bar-host.ts:64-66` and `use-caption-layer-host.ts:8-9` reads `<style>` elements
-  out of the shadow root and returns `''` if WXT emitted constructed stylesheets instead; both
-  call sites then retry forever rather than failing.
-- **B5.** A Google sign-in on Firefox reaches Google carrying the **Firefox** redirect URL, and
-  no code path assumes `*.chromiumapp.org`. The exact redirect URL this add-on id will produce
-  is computed and written into the check-list, so it can be registered.
-- **B6.** The session-changed broadcast still reaches open YouTube tabs on Firefox
-  (`background.ts:384`, `browser.tabs.query({ url })`), or no longer depends on URL-filtered query.
-- Unit tests for each of the above that is unit-testable. B1, B2 and B6 all are.
+**Rewritten 2026-08-05, after the architecture stage measured the premises.** The first version
+of B1 below asserted that phrase capture returns an empty string on Firefox. **That was false**,
+and it was the finding this whole item was built around. The architecture stage reproduced the
+real topology in Firefox 151 and drove an actual mouse drag: Gecko's `window.getSelection()`
+**does** pierce shadow trees, the existing `??` already returns `"bravo charlie delta"`
+byte-identical to Chromium, and the guard at `RollingSubtitles.vue:641` holds on both. Capture is
+not broken on Firefox. Three further reported divergences were struck the same way (DD-33,
+*"What was struck"*). Acceptance that describes a bug which does not exist would have the track
+"fix" nothing and the test author assert nonsense, so it is corrected here rather than annotated.
+
+- **B1.** **The shadow-selection divergence has one home, and that home verifies rather than
+  guesses.** `getSelectionWithin` returns the first candidate selection whose range actually
+  resolves inside the requested root, else `null` — no engine test, no user-agent sniff, no
+  build-time constant. The three call sites (`RollingSubtitles.vue:613-617,637`,
+  `use-selection-overlay.ts:99-101`, `use-subtitle-capture.ts:66`) stop carrying their own copy
+  of the same `??`. **Why this is still worth doing now that capture works on both:** both legs
+  of that `??` are non-standard vendor behaviours pointing in opposite directions, and Gecko's is
+  the one the standard defines away. When Gecko converges on the spec, a verifying seam yields
+  *no* phrase; three copies of a guess yield the *wrong* phrase, silently, on the product's
+  central action.
+- **B2.** **The background script survives load on Firefox with every listener registered.**
+  Nothing at module scope dereferences an API that may be absent: `resolveActionSurface()` is
+  read once into one `const`, and both the badge projection and the `onClicked` registration
+  derive from that single answer (`background.ts:425,764`). A runtime without the API then costs
+  the toolbar switch and nothing else — never sync, translation and auth as well, which is the
+  total collapse `DW-86` described.
+- **B3.** **`isWriterContext()` no longer infers "I am the single analytics writer" from
+  `typeof window === 'undefined'`.** That is a test for "MV3 service worker", and a Firefox event
+  page has a `window`, so the proxy is simply wrong on Gecko. The inferred default inverts to
+  `false`: an undeclared context is not the writer. Failing closed costs one message hop; failing
+  open corrupts a queue the drain deletes by position. Today only the explicit
+  `declareAnalyticsWriter()` at `background.ts:50` stands between that and a silent Firefox
+  analytics failure.
+- **B4.** **Analytics respects Firefox's data-collection consent.** The gate sits at the worker's
+  drain — the single writer, so one check covers every event from every surface — and it is a
+  *capability* check, so a runtime that cannot answer counts as not granted. This is not optional
+  politeness: Mozilla forbids requiring `technicalAndInteraction`, so on Firefox analytics is
+  opt-in by construction and sending without consent would be a policy breach.
+- **B5.** A Google sign-in on Firefox carries the **Firefox** redirect URL and no code path
+  assumes `*.chromiumapp.org`. Proven by test at `auth/App.vue`'s flow level: the flow passes
+  `getRedirectURL()` through verbatim and parses an `allizom` callback. **`auth/App.vue` itself
+  needs no change** — it already delegates.
+- **B6.** The session-changed broadcast reaches open YouTube tabs on Firefox
+  (`background.ts:384`). **Struck as a defect — met today**, because a matching host permission is
+  sufficient on Gecko and we hold one. The deliverable is the unit test that pins it, not a fix.
+- Unit tests for every one of the above. All six are unit-testable.
+
+**Explicitly NOT in this item, and a change to any of them will be returned at review** (each was
+measured, not reasoned — DD-33): `SubtitleReel.vue`'s mask and `user-select` (the unprefixed
+companions are already at `:229`, `:273`); `timedtext-sniffer.content.ts` (Gecko runs MAIN-world
+scripts in the page global via a PrecompiledScript, so page CSP does not block it and
+`cloneInto`/`exportFunction` are not needed); the shadow-CSS copy in `use-control-bar-host.ts` /
+`use-caption-layer-host.ts` (WXT 0.19.29 emits a real `<style>` node — the unbounded retry there
+is a real defect but it is not a Firefox one, and it is deferred); `packages/shared/src/auth.ts`
+(its `:26` allowlist already admits the computed Firefox URL).
 
 **Public interface (§13.4).**
 
@@ -127,7 +158,13 @@ the starting position, and it is worse than the documents claim:
   divergence**, used by all three call sites — not three copies of the same `??` (§1.1).
 - New export from `src/lib/toolbar/action-state.ts`: `resolveActionSurface(): ActionSurface | null`.
   The existing `ActionSurface` type and `applyActionState` signature are unchanged, and
-  `createActionProjection` keeps taking an `ActionSurface`.
+  `createActionProjection` keeps taking an `ActionSurface`. **Known limit, accepted rather than
+  worked around:** `ActionSurface` cannot carry `onClicked` without widening a type this batch
+  fixed before fan-out, so `background.ts` still reaches `browser.action.onClicked` one line
+  downstream of the guard that authorises it. Deferred, not hidden.
+- `src/lib/analytics/track.ts`: `isWriterContext()` keeps its signature; only its **inferred
+  default** inverts (undeclared → not the writer). `declareAnalyticsWriter()` is unchanged.
+- The Firefox consent gate is internal to the drain and exposes no new public signature.
 - No other public signature changes. Everything else is internal.
 
 ### Item C — Firefox e2e tooling

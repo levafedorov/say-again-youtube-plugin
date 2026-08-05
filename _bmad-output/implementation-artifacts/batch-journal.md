@@ -132,19 +132,33 @@ the starting position, and it is worse than the documents claim:
 
 ### Item C — Firefox e2e tooling
 
-Acceptance is written after the feasibility spike returns (§8: the bar is stated before the
-work, and the spike's own bar is "can a script install an unsigned temporary add-on into a
-Firefox and assert the content script mounted, with no human clicking"). **C is scoped to a
-smoke harness, never a port of the 40-spec Chromium suite** — see deferred.
+**The spike returned `conditional-go` (2026-08-05)** and the bar it was given was met with
+evidence, not inference: `playwright-webextext@0.0.5` + Playwright's bundled Firefox 151
+installs the unsigned add-on from `.output/firefox-mv3` over the remote debugging protocol,
+**headless, no human interaction**, and `say-again-ui` was observed attached with the real
+compiled app CSS inside its shadow root — 3/3 runs green at 2.6–3.1 s each. Two parallel
+workers also ran clean on separate debugger ports.
 
-- **C1.** `web-ext lint` runs as part of item A's Firefox build path, so the manifest-level
-  Firefox breakage that AMO would reject is caught mechanically rather than by reading.
-- **C2.** A documented, runnable answer to "is there Firefox e2e tooling" that is a command, not
-  a paragraph.
-- **C3.** `e2e/COVERAGE.md` states plainly what is and is not covered on Firefox, with where it
-  is covered instead — §10's rule that manual coverage is declared, never assumed.
-- **C4.** *(pending spike)* A smoke run that loads the built add-on into a real Firefox against a
-  local YouTube snapshot and asserts the content script mounted.
+**The condition is not about launching Firefox — it is that the suite's *seeding* layer has no
+Firefox port.** Every `seedSettings` / `seedCards` / `storageSet` in the Chromium suite goes
+through `context.serviceWorkers()` → `chrome.storage.local.set(...)`. Measured on Firefox MV3:
+`serviceWorkers()` → 0, `backgroundPages()` → 0, and Playwright's Firefox **cannot navigate to a
+top-level `moz-extension://` URL** at all (times out on every `waitUntil`, while a `fetch()` of
+the same origin returns 200). So C is scoped to what needs no seeded state.
+
+- **C1.** `web-ext lint` — AMO's own validator — runs as part of item A's Firefox build path, so
+  the manifest-level breakage AMO would reject is caught by a command rather than by reading.
+- **C2.** **One command gives a runnable answer to "is there Firefox e2e tooling".** It loads the
+  built add-on into a real Firefox and asserts the content script mounted on a local YouTube
+  snapshot — headless, in seconds, no human clicking.
+- **C3.** The harness fails **loudly and specifically** when the add-on does not come up, rather
+  than timing out anonymously. A smoke test whose failure message is "timeout" teaches people to
+  re-run it, which is the exact failure `DW-89` documents for the Chromium suite.
+- **C4.** `e2e/COVERAGE.md` states plainly what is covered on Firefox, what is not, and where the
+  uncovered part is covered instead — §10's rule that manual coverage is **declared, never
+  assumed**. In particular it must say outright that no Firefox test seeds state, and why.
+- **C5.** The new dependency is pinned and its risk is written down where the next person will
+  find it (single maintainer, still `0.0.x`, ~400 lines, vendorable if it goes stale).
 
 ### Item D — The shared documents (batch branch, not a track)
 
@@ -188,7 +202,7 @@ Never a block. The option already taken is part of the entry.
 | Q2 | **The add-on id is a placeholder** — `say-again@example.com`. It is public, it appears in AMO, and it permanently pins the Google sign-in redirect URL, so it cannot be changed later without re-registering that URL. | Took `sayagain@say-again.app` — the domain Lev already owns (`project_prod_env_identifiers`). Changing it later is possible but costs a re-registration in two consoles. |
 | Q3 | **Raising the Firefox floor to 128 drops Firefox 109–127.** The caption capture needs a `world: 'MAIN'` content script, which Gecko only supports from 128 (`DW-9`). | Raised the floor to `128.0`. The alternative is a second, Firefox-only capture path, which is a feature-sized piece of work and not what was asked for. |
 | Q4 | **Google sign-in on Firefox needs one URL allowlisted in two consoles Lev owns** (Google Cloud OAuth client, and Supabase's redirect allowlist). The agent has no access to either, and this touches live-service state. | Computed the exact URL and put the two console steps in the check-list. Everything on our side works the moment it is registered; until then Firefox sign-in fails at Google's screen. |
-| Q5 | **AMO now requires a data-collection declaration** (`data_collection_permissions`) — a privacy statement about what the extension sends, shown to users at install. | Declared truthfully from what the analytics code actually transmits. Flagged for Lev to read, because it is a user-facing legal statement and the wording is his. |
+| Q5 | **AMO now requires a data-collection declaration** (`data_collection_permissions`, mandatory for new listings since 2025-11-03) — a privacy statement Firefox shows the user at install. It is a legal statement about our product, so the wording is Lev's, not the agent's. | Declared from what the code provably transmits: `required: ['websiteContent']` — the selected caption text goes to our backend to be translated, and that is the core feature, so it cannot be optional. `optional: ['technicalAndInteraction', 'authenticationInfo']` — analytics (AMO permits `technicalAndInteraction` **only** in `optional`) and sign-in, which the product works without. The analytics allowlist (`packages/shared/src/analytics.ts:215-329`) sends only a random install id plus enums and counters — no text, no URLs, no email, no user id — so nothing stronger is warranted for it. |
 
 ---
 
@@ -200,5 +214,6 @@ Nothing from the acceptance criteria may appear here.
 |---|---|
 | **AMO release automation** (`web-ext sign`, AMO API credentials, an `amo-upload.mjs` beside `cws-upload.mjs`, a release-workflow job) | Outside the fence: Lev asked that the product *work* on Firefox, not that it be *published* there. It needs an AMO account and API credentials only Lev can create, and it is release plumbing rather than product behaviour. No user is on a broken path — there are no Firefox users yet, by construction. |
 | **Porting the 40-spec Chromium e2e suite to Firefox** | Every spec resolves the extension id from an MV3 **service worker** (`fixtures.ts:118-121`) and drives state through raw `chrome.storage`/`chrome.action` calls in that worker (`helpers.ts:177-190,476-480`). Firefox has neither, so this is a harness rewrite, not a configuration change. Item C buys the smoke level instead, which is what tells us the add-on is alive at all. |
+| **A state-seeding bridge for Firefox tests** (the spike's stated condition) | Measured, not guessed: on Firefox MV3 Playwright sees no service worker and no background page, and cannot navigate to a top-level `moz-extension://` URL, so there is no way to reach `browser.storage` from a test. The two ways out are a hand-written modern RDP client (~200–300 lines; `playwright-webextext`'s vendored web-ext 7.1.1 client dies on the watcher's notification packets) or a **test-only seeding bridge compiled into the `--mode e2e` build**, which the already-separate e2e build makes clean. Deferred because it is a harness capability, not Firefox support: no acceptance criterion needs it, and every Firefox behaviour that depends on seeded state is on Lev's manual check-list instead. **The second option is the recommended direction** — it is browser-agnostic and would let the existing specs run on both. |
 | **A Firefox live-YouTube suite** (`e2e/live/`) | Its load-bearing trick is Blink-specific: YouTube serves an empty `/api/timedtext` body to a browser that looks automated, and the two knobs that defeat that — dropping `--enable-automation` and `--disable-blink-features=AutomationControlled` (`live/harness.mjs:60,67`) — have no Gecko equivalent. Porting it means rediscovering that problem from scratch with different tooling. |
 

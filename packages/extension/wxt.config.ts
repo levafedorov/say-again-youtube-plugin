@@ -1,17 +1,32 @@
-import { defineConfig } from 'wxt'
+import { defineConfig, type UserManifest } from 'wxt'
+
+/** WXT's own shape for `browser_specific_settings.gecko` — `{ id?, strict_min_version?,
+ *  strict_max_version?, update_url? }`, all optional (wxt/dist/types.d.ts). Derived rather
+ *  than re-typed by hand so that a WXT upgrade which renames or re-types one of these four
+ *  fields fails HERE, at compile time, instead of at AMO. */
+type WxtGecko = NonNullable<NonNullable<UserManifest['browser_specific_settings']>['gecko']>
 
 /**
- * The Firefox `gecko` block, lifted out of the manifest function for one reason only: WXT
- * 0.19's `UserManifest` type does not know `data_collection_permissions` yet — its
- * `browser_specific_settings.gecko` is `{ id, strict_min_version, strict_max_version,
- * update_url }` and nothing else (wxt/dist/types.d.ts). Written inline it would be a fresh
- * object literal, and TypeScript's excess-property check would reject the one key AMO now
- * insists on. Referenced as a typed const it is an ordinary structural widening, which TS
- * allows — so the key survives without an `as any` anywhere near the manifest.
+ * The Firefox `gecko` block is lifted out of the manifest function and given a type, and the
+ * reason is the opposite of the one it looks like. It is NOT a workaround for the compiler
+ * refusing `data_collection_permissions`: the compiler refuses nothing here. WXT's
+ * `UserManifest` is built on `chrome.runtime.ManifestV3`, and that type carries a
+ * `[key: string]: any` index signature (@types/chrome/index.d.ts:8179), so the whole object
+ * this file returns is unchecked — measured, not assumed: with the gecko block written inline,
+ * `id: 123` compiles, and so does `description: 42`.
  *
- * Delete this indirection the day WXT's types catch up; nothing else depends on it.
+ * So this `const` is the ONLY thing standing between the block AMO reads and a silent typo.
+ * `GeckoSettings` is an explicit annotation on a fresh object literal, which is the one place
+ * TypeScript still runs its excess-property check — `idd:` instead of `id:` is a compile error
+ * because of these lines and nothing else. Intersecting `WxtGecko` keeps the two fields WXT
+ * does know checked against WXT's own declaration rather than against a hand copy of it.
+ *
+ * **Do not delete this when WXT's types catch up.** Deleting it removes the only checking the
+ * block has and leaves no error behind to notice. When WXT learns
+ * `data_collection_permissions`, drop that one member from the intersection below and keep
+ * everything else exactly as it is.
  */
-type GeckoSettings = {
+type GeckoSettings = WxtGecko & {
   id: string
   strict_min_version: string
   data_collection_permissions: { required: string[]; optional: string[] }

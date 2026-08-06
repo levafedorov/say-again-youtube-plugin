@@ -86,7 +86,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/store-icon` | item A1 — **done, reviewed, approved, merged into the batch** (`a1ff404` icons, `033b3eb` tests, `68c0074` review fix) | — | never returned |
-| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation landed (`e5f70d9`); tests commissioned | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
+| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation landed (`e5f70d9`) and the returned guard closed (`64d6f1b`); `test-author` and `e2e-author` both running | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
 
 **Corrected on the batch branch, not in a track** (`22e6276`), because both are shared documents
 (§13.2) and both were measured false by the implementation rather than argued:
@@ -97,6 +97,26 @@ Who holds what, and what came back. A returned item names the track it went home
   `minimum_chrome_version` and left it to be confirmed. Confirmed, and wrong in the safe
   direction: **no diagnostic at all, `pnpm lint:firefox` exits 0**. The conclusion (no Firefox
   branch is earned) is unchanged and now rests on a measurement.
+
+**The returned guard, closed and measured rather than argued** (`64d6f1b`). `window.__sayAgainSnifferProtocol`
+holds a protocol revision, so presence is the guard and the value is the version: a sniffer speaking a
+*different* protocol installs itself instead of deferring, and forgetting to bump the revision degrades to
+the plain one-wins guard rather than to something worse. Measured against the **real built bundle** in
+`node:vm`: guard removed and injected twice → **6** message listeners (the defect, two competing
+`request-auto-captions` handlers); guard present → **3**, whether injected twice or four times; and a page
+already holding revision `/0` gets **replaced**, not deferred. Also verified the guard survives
+minification as the first statement of `main()`. Established, not assumed, that the surviving old copy is
+safe: a grep for `browser.` / `chrome.` / `import` / `ctx` over the whole file returns **one hit and it is a
+comment** — this entrypoint has no extension-context dependency at all, so WXT's invalidation of it is
+inert and the survivor is a complete working sniffer, not a cripple. Named limit: the marker is stamped
+unconditionally, so a *downgrade* (a `/2` page then injected with `/1`) installs alongside.
+
+**Commissioned to `e2e-author`, because DD-34 names it explicitly:** the guarantee that an update leaves
+exactly one UI is **WXT's invalidation handshake**, not our code, and no WXT type promises it. DD-34
+rejected a DOM sweep on the merits — a sweep removes the shadow host without the Vue teardown, and that
+teardown is what removes `RollingSubtitles`' page-level `<style>` elements, leaving YouTube's own captions
+hidden with nothing of ours drawing them — and accepted the internal dependency *on the condition that a
+test answer it instead of a comment*. That spec is that condition being met.
 
 **Commissioned after the implementation flagged that nobody held them:** the three built-manifest
 assertions DD-34 assigns — `content_scripts` exists, **exactly one** entry declares

@@ -517,6 +517,131 @@ describe.skipIf(chromeGap !== null)(`A4 — the built Chrome artifact${noted(chr
   })
 })
 
+// ── item C1 / DD-34: the content-script list the worker will inject ──────────
+//
+// DD-34 puts exactly three assertions here, and puts them HERE rather than beside the injection
+// seam, because the seam structurally cannot see them. `activate-open-tabs.ts` reads
+// `runtime.getManifest().content_scripts` and injects whatever it finds; if WXT renamed an output
+// file, or dropped the `world` key, or stopped emitting `content_scripts` at all, the seam would
+// faithfully inject nothing — or inject the isolated app into a page with no sniffer in it — and no
+// unit test could tell, because a unit test hands the seam its own list. The failure would be
+// silent: an already-open tab that stays dead exactly as it did before the fix.
+//
+//   1. `content_scripts` exists.
+//   2. EXACTLY ONE entry declares `world: "MAIN"` — that is the timedtext sniffer, and it is what
+//      the injection order is about. Zero means the sniffer stopped being a MAIN-world script and
+//      there is no transcript on any page; two means an entry was duplicated and the page's `fetch`
+//      gets wrapped twice.
+//   3. Every `js` path named there is a file that actually EXISTS in the output folder. This is the
+//      WXT-output-rename guard: `scripting.executeScript` with a path that is not in the package
+//      fails per tab, and the whole activation of that tab is lost.
+//
+// Both artifacts are checked. The Chrome one is where the defect lives (Gecko injects into
+// already-open tabs by itself, DD-34), but the file list and the world are unbranched, so a rename
+// that reached only one of the two outputs is worth hearing about.
+
+/**
+ * The entrypoint sources decide the FILE NAMES in `content_scripts`, so for these three checks an
+ * artifact older than any of them is no evidence either — the same rule the manifest inputs already
+ * follow above, applied to the inputs that actually decide this part of the manifest. Statted,
+ * never read (§13.6).
+ */
+const ENTRYPOINT_INPUTS = (function collect(dir: string): string[] {
+  if (!existsSync(dir)) return []
+  const out: string[] = []
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry)
+    if (statSync(path).isDirectory()) out.push(...collect(path))
+    else out.push(path)
+  }
+  return out
+})(join(packageRoot, 'src', 'entrypoints'))
+
+function contentScriptsGap(artifact: string, command: string): string | null {
+  const manifestReason = noEvidence(artifact, command)
+  if (manifestReason !== null) return manifestReason
+  const builtAt = statSync(artifact).mtimeMs
+  const newer = ENTRYPOINT_INPUTS.filter((input) => statSync(input).mtimeMs > builtAt)
+  if (newer.length > 0) {
+    return `the build predates ${newer.length} entrypoint source(s), starting with ${basename(
+      newer[0]!,
+    )}, so its content-script file list describes the code as it was — run \`${command}\``
+  }
+  return null
+}
+
+for (const [target, artifact, command] of [
+  ['Chrome', chromeBuilt, CHROME_BUILD],
+  ['Firefox', firefoxBuilt, FIREFOX_BUILD],
+] as const) {
+  const gap = contentScriptsGap(artifact, command)
+  if (gap !== null) {
+    console.warn(`build-targets.acceptance: SKIPPING the ${target} content-script checks — ${gap}`)
+  }
+
+  describe.skipIf(gap !== null)(
+    `AC-111 — what the worker will find in the built ${target} manifest and inject${noted(gap)}`,
+    () => {
+      const scripts = () => {
+        const declared = readManifest(artifact).content_scripts
+        expect(
+          Array.isArray(declared),
+          'the built manifest declares no `content_scripts` array at all — the injection seam reads ' +
+            'this list and would activate nothing, in every already-open tab, silently',
+        ).toBe(true)
+        return declared as Array<{ js?: unknown; world?: unknown; matches?: unknown }>
+      }
+
+      it('declares its content scripts, which is the list the injection reads', () => {
+        expect(scripts().length).toBeGreaterThan(0)
+      })
+
+      it('declares exactly one main-world script — the timedtext sniffer, and nothing else', () => {
+        const main = scripts().filter((entry) => entry.world === 'MAIN')
+        expect(
+          main.length,
+          `${main.length} entries declare world "MAIN". None means the sniffer is no longer a ` +
+            `main-world script, so it cannot patch the page's fetch and no video has a transcript; ` +
+            `two means one page would get its fetch wrapped twice.`,
+        ).toBe(1)
+      })
+
+      it('names no world it does not mean — every entry is MAIN, ISOLATED, or silent', () => {
+        // DD-34 accepts that `getManifest()` is trusted to report `world`. A value outside these two
+        // is read by the seam as "not MAIN", which quietly demotes the sniffer to second place and
+        // collapses the ordering the whole decision rests on.
+        for (const entry of scripts()) {
+          expect(
+            entry.world === undefined || entry.world === 'MAIN' || entry.world === 'ISOLATED',
+            `an entry declares world ${JSON.stringify(entry.world)}`,
+          ).toBe(true)
+        }
+      })
+
+      it('names only files that are really in the package, so no injection can fail on a bad path', () => {
+        const outputFolder = join(artifact, '..')
+        const named: string[] = []
+        for (const entry of scripts()) {
+          expect(Array.isArray(entry.js) || entry.js === undefined).toBe(true)
+          for (const file of (entry.js as string[] | undefined) ?? []) named.push(file)
+        }
+        expect(
+          named.length,
+          'no content-script file is named at all, so this check would pass vacuously',
+        ).toBeGreaterThan(0)
+
+        const missing = named.filter((file) => !existsSync(join(outputFolder, ...file.split('/'))))
+        expect(
+          missing,
+          `the manifest names ${missing.join(', ')}, which is not in the built package — WXT derives ` +
+            `every output name from its entrypoint's file name, so a rename lands here first. ` +
+            `executeScript would fail per tab and the tab would stay dead.`,
+        ).toEqual([])
+      })
+    },
+  )
+}
+
 describe.skipIf(zipGap !== null)(`A6 — zipping the Firefox target${noted(zipGap)}`, () => {
   it('produces both the add-on zip and the sources zip AMO requires for review', () => {
     // `wxt zip -b firefox` writes two archives; Mozilla will not review the add-on without the

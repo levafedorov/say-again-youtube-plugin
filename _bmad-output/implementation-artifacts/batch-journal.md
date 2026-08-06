@@ -86,7 +86,23 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/store-icon` | item A1 — implementation done (`a1ff404`), tests in progress | — | — |
-| `fix/fresh-install-activation` | items B1 + C1 + C2 — cut from the batch, implementation in progress | — | — |
+| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation landed (`e5f70d9`); tests commissioned | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
+
+**Corrected on the batch branch, not in a track** (`22e6276`), because both are shared documents
+(§13.2) and both were measured false by the implementation rather than argued:
+- **DD-34** claimed WXT's invalidation handshake makes a double injection safe. It does — for the
+  isolated app only. The sniffer paragraph is new, and states why a `window` marker is *not* the
+  ping guard the same entry refuses: no channel, therefore no false negative.
+- **DD-35** predicted `addons-linter` would emit `MANIFEST_FIELD_UNSUPPORTED` for
+  `minimum_chrome_version` and left it to be confirmed. Confirmed, and wrong in the safe
+  direction: **no diagnostic at all, `pnpm lint:firefox` exits 0**. The conclusion (no Firefox
+  branch is earned) is unchanged and now rests on a measurement.
+
+**Commissioned after the implementation flagged that nobody held them:** the three built-manifest
+assertions DD-34 assigns — `content_scripts` exists, **exactly one** entry declares
+`world: "MAIN"`, and every `js` path named there is a file present in the output. They guard a
+WXT output rename, which the injected seam structurally cannot see. Given to `test-author`; the
+implementation was right to leave them rather than test its own work (§13.6).
 
 **Hazard passed to `fix/store-icon`'s test author before it could bite:** `vitest.config.ts`
 collects `src/**/*.test.ts`, and `src/public/` is copied into the built extension verbatim — so

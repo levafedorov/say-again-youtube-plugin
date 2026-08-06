@@ -638,6 +638,54 @@ for (const [target, artifact, command] of [
             `executeScript would fail per tab and the tab would stay dead.`,
         ).toEqual([])
       })
+
+      it('declares the same match patterns on every entry, because the injection cannot keep them apart', () => {
+        // WHY THIS IS RED WHEN IT IS RED, written for whoever meets it: you have almost certainly just
+        // added a legitimate third content script for a different site, and nothing you did is wrong.
+        // The problem is one level down. `activate-open-tabs.ts` builds ONE union of the match patterns
+        // of ALL declared content scripts, queries the tabs matching that union, and then injects EVERY
+        // declared script into EVERY tab it gets back (DD-34). The association between "which files"
+        // and "which tabs" is not kept. While every entry declares the same patterns those two readings
+        // are identical, which is why this has cost nothing so far.
+        //
+        // The moment they differ, a script is injected into a site that never declared it — and the
+        // loudest example is the `MAIN`-world timedtext sniffer, which replaces `window.fetch` and
+        // patches `XMLHttpRequest.prototype` in the page's own world. On a site that never asked for it
+        // nothing breaks, nothing is visible and nothing errors: a silent overreach, findable only by
+        // reading the injector.
+        //
+        // So this test does not decide anything; it stops the decision being made by accident. The full
+        // argument is `DW-117`.
+        const entries = scripts()
+        const patternsOf = (entry: { matches?: unknown }) =>
+          [...new Set(((entry.matches as string[] | undefined) ?? []).map(String))].sort()
+        const nameOf = (entry: { js?: unknown }) =>
+          ((entry.js as string[] | undefined) ?? ['(an entry that names no js)']).join(', ')
+
+        const first = patternsOf(entries[0]!)
+        expect(
+          first.length,
+          'the first content-script entry declares no match patterns at all, so this comparison would ' +
+            'pass vacuously',
+        ).toBeGreaterThan(0)
+
+        for (const entry of entries.slice(1)) {
+          expect(
+            patternsOf(entry),
+            `\`${nameOf(entry)}\` declares match patterns that differ from \`${nameOf(entries[0]!)}\`'s, ` +
+              `and the injection that activates already-open tabs cannot tell the two apart: it queries ` +
+              `ONE union of every declared pattern and injects EVERY declared script into EVERY tab in ` +
+              `that union (DD-34, activate-open-tabs.ts). Differing patterns therefore mean at least one ` +
+              `script reaching a site that never declared it — including the MAIN-world timedtext ` +
+              `sniffer, which replaces window.fetch and patches XMLHttpRequest.prototype in the page's ` +
+              `own world, on a page it was never meant to touch, with nothing visible and nothing ` +
+              `thrown. This is a DECISION and has to be written down rather than silenced here: EITHER ` +
+              `make the injector query per script and inject only that script's own files — which ` +
+              `changes DD-34 and must be recorded there — OR confirm that injecting every script into ` +
+              `the whole union is intended for this case, and say so. The full argument is DW-117.`,
+          ).toEqual(first)
+        }
+      })
     },
   )
 }

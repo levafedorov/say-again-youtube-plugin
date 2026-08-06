@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-05
+**Updated:** 2026-08-06
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/firefox-support` | 2026-08-05 | Make the extension genuinely build and run on Firefox, bring the browser-support documentation in line with what is actually shipped, and settle what Firefox e2e tooling exists or is worth having |

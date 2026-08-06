@@ -319,16 +319,49 @@ describe('A1 — each bundled size really is the size its name claims', () => {
 //
 // The margin was measured on these files rather than guessed. Same artwork scores 0.9967 (16),
 // 0.9995 (32) and 0.9998 (48). Rearrangements of the same ink — the 128 mirrored, flipped, rotated,
-// or shifted by 8 pixels — score between 0.51 and 0.82. The threshold sits at 0.93, roughly halfway
-// through an empty gap in both directions.
+// or shifted by 8 pixels — score between 0.42 and 0.82. And the measurement that matters most,
+// because it is this item's actual bug rather than a synthetic one: the retired `SA` mark, scored
+// against the new store 128, comes out at 0.32 (16), 0.30 (32) and 0.29 (48). The threshold sits at
+// 0.93, with the nearest legitimate score 0.067 above it and the nearest illegitimate one 0.11
+// below.
 //
 // WHAT IT CANNOT SEE, stated plainly so nobody mistakes it for more than it is: it does not know
 // what the picture is. It would pass a different drawing that happens to put its ink in the same
-// places, and it says nothing at all about whether the 16×16 is legible. Both of those are eyes-on
-// judgements and are on the manual check-list.
+// places, and it says nothing at all about whether the 16×16 is legible. It is also blind to level
+// by construction — correlation is invariant to scale, so an export that came out uniformly faded or
+// grey-on-grey scores the identical 0.9968 and passes. That blindness is not fixable here without
+// giving up the property the check is built on: a legitimate re-export through a linear-light
+// downscaler moves mean brightness to 0.62 of the reference and the opposite gamma error moves it to
+// 1.61, which straddles the faded-export range, so no absolute brightness band separates the two.
+// All three of these are eyes-on judgements and are on the manual check-list.
+//
+// IF THIS CHECK EVER GOES RED, THERE ARE EXACTLY TWO CAUSES, AND ONLY ONE OF THEM IS A BUG.
+// (1) The artwork was changed and the four bundled files were not all regenerated from the master —
+//     the bug, and the reason this file exists. Regenerate them; the score returns to ~0.997.
+// (2) A size was deliberately given its OWN drawing. This is a real, already-anticipated change:
+//     `batch/fresh-install`'s Q1 records that if the 16 px reads as a dark blob in the toolbar, the
+//     answer is a separate simplified glyph for 16/32. A simplified glyph is a different picture, so
+//     it scores 0.44–0.79 and this check fails — correctly, but with a message that describes cause
+//     (1).
+// The wrong response to (2) is to lower SAME_ARTWORK_THRESHOLD, because that also blinds the check
+// to cause (1): the retired mark scored 0.29, so every step down walks toward letting the original
+// bug back through. The right response is to drop that size out of SIZES_TIED_TO_THE_STORE_128
+// below, which forces whoever does it to say in writing which size stopped being a downscale and
+// why, and leaves the remaining sizes guarded at full strength.
 
 const GRID = 8
 const SAME_ARTWORK_THRESHOLD = 0.93
+
+/**
+ * The sizes that are downscales of the store's 128 and are therefore held to it by shape.
+ *
+ * Every size is on this list today. A size leaves it ONLY by acquiring its own drawing (Q1's
+ * simplified-glyph fallback), and leaving it costs that size its tie to the storefront — so the
+ * removal needs a stated reason here, and the size's own dimension check above keeps running either
+ * way. Removing a size to make a red test green without such a reason is reintroducing this item's
+ * bug.
+ */
+const SIZES_TIED_TO_THE_STORE_128 = [16, 32, 48] as const
 
 /** Average brightness over each cell of a GRID×GRID division of the image. */
 function brightnessGrid(pixels: Float64Array, size: number, path: string): number[] {
@@ -383,17 +416,23 @@ describe('A1 — the small icons are downscales of the store artwork, not leftov
     return brightnessGrid(decodeBrightness(png, storeIcon), png.width, storeIcon)
   }
 
-  for (const size of [16, 32, 48] as const) {
+  for (const size of SIZES_TIED_TO_THE_STORE_128) {
     it(`puts ${size}.png's light and dark areas where the store's 128 puts them`, () => {
       const png = readPngHeader(bundled(size))
       const score = correlation(brightnessGrid(decodeBrightness(png, bundled(size)), png.width, bundled(size)), reference())
 
       expect(
         score,
-        `${size}.png scores ${score.toFixed(4)} against docs/store/icon-128.png. Same artwork scores ` +
-          `above 0.995; a different mark with the same ink rearranged scores below 0.82. This is what ` +
-          `catches the original bug repeating in the sizes that cannot be compared byte for byte: ` +
-          `the 128 refreshed from the store and the small ones left behind.`,
+        `${size}.png scores ${score.toFixed(4)} against docs/store/icon-128.png, below the ${SAME_ARTWORK_THRESHOLD} ` +
+          `floor. The same artwork scores above 0.995; the retired SA mark scored 0.29–0.32. Two things ` +
+          `produce this, and only the first is a bug:\n` +
+          `  1. the artwork changed and ${size}.png was not regenerated from docs/store/icon-source.png — ` +
+          `re-cut it from the 534 master (never from the 128) and the score returns to ~0.997;\n` +
+          `  2. ${size}.png was deliberately given its own simplified drawing (Q1's fallback for a 16 px ` +
+          `that reads as a blob) — then remove ${size} from SIZES_TIED_TO_THE_STORE_128 with the reason ` +
+          `written beside it.\n` +
+          `Do NOT lower SAME_ARTWORK_THRESHOLD: the retired mark sits at 0.29, so every step down walks ` +
+          `back toward shipping it again.`,
       ).toBeGreaterThan(SAME_ARTWORK_THRESHOLD)
     })
   }

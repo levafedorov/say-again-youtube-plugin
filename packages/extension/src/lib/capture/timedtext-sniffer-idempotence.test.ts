@@ -339,6 +339,58 @@ describe('injecting the sniffer into a page that already has one changes nothing
     expect(failures).toEqual([])
   })
 
+  it('defers to its OWN protocol only — a page left by a sniffer speaking a different one is taken over', async () => {
+    // THE HALF THE FIVE CHECKS ABOVE CANNOT SEE. Every one of them is satisfied by a guard that
+    // asks only "is a marker here?" and ignores what it says — and a presence-only guard is a
+    // different, worse product. DD-34's marker holds a PROTOCOL REVISION on purpose: the window
+    // messages between this file and the isolated side are a language, and after an update the
+    // deferring instance is the OLD one. If a release ever changes that language, an old sniffer
+    // left in charge would answer the new app in words it no longer understands, and the symptom
+    // is an empty subtitle strip with nothing in any log, in every tab that happened to be open
+    // during the update. That is why a copy finding a DIFFERENT revision must install itself
+    // instead of standing down — the deliberate cost being one CC flicker in those tabs, which is
+    // visible and transient where the alternative is silent and permanent.
+    //
+    // The marker is DISCOVERED, not named: neither its property name nor its value is written
+    // down here, so this stays a test of the behaviour rather than of the spelling — it goes red
+    // on a guard that stopped comparing, and stays green through a rename or a bump.
+    const page = installFakePage()
+    const beforeAnySniffer = Object.keys(page.window)
+
+    await evaluateSniffer()
+
+    const added = Object.keys(page.window).filter((key) => !beforeAnySniffer.includes(key))
+    expect(
+      added,
+      'one evaluation added no new `window` property, so the guard is not a page-visible marker at ' +
+        'all and this test can say nothing about it',
+    ).toHaveLength(1)
+    const markerKey = added[0]!
+    const ownProtocol = page.window[markerKey]
+    expect(typeof ownProtocol, 'the marker holds no string revision, so nothing identifies WHICH sniffer is here').toBe(
+      'string',
+    )
+    const patchedByFirst = page.window.fetch
+
+    // The page now looks the way an older release left it: a sniffer is present, and it speaks
+    // something else.
+    page.window[markerKey] = `${String(ownProtocol)}-SOME-OTHER-PROTOCOL`
+
+    await evaluateSniffer()
+
+    expect(
+      page.window.fetch,
+      'the second copy deferred to a sniffer speaking a DIFFERENT protocol instead of replacing it — ' +
+        'the marker is being read as a yes/no flag, so a future protocol change will be answered by ' +
+        'the old sniffer in a language the new app cannot read, and the strip will simply be empty',
+    ).not.toBe(patchedByFirst)
+    expect(
+      page.window[markerKey],
+      'the copy that took over did not re-stamp the marker with its own protocol, so a THIRD copy ' +
+        'would not know which language this document now speaks',
+    ).toBe(ownProtocol)
+  })
+
   it('still instruments a page that has never seen it — the guard belongs to the page, not to the code', async () => {
     // The control that keeps every assertion above honest. If a second evaluation were somehow not
     // running the script at all, they would all pass for the wrong reason. Here the same second

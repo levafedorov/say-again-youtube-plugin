@@ -107,7 +107,18 @@ describe('the Chrome manifest', () => {
     const chromeFloor = (await manifestFor('chrome')).minimum_chrome_version
     const firefoxFloor = (await manifestFor('firefox')).minimum_chrome_version
 
-    expect(firefoxFloor).toBe('111')
+    // AN AT-LEAST CHECK HERE TOO, not `toBe('111')`. AC-112 asks for the floor to be asserted in
+    // both manifests as an at-least check precisely so that a DOCUMENTED RAISE stays green and
+    // only a slide back fails. A hardcoded '111' on this side would make a raise fail here while
+    // the Chrome check above passed — turning "we raised the floor and said why" into a red test
+    // in the one place that is only supposed to be about the key being UNBRANCHED.
+    expect(
+      Number.parseInt(String(firefoxFloor).split('.')[0]!, 10),
+      `the Firefox manifest declares minimum_chrome_version ${firefoxFloor}`,
+    ).toBeGreaterThanOrEqual(111)
+    // The half this test actually exists for: the same value on both targets, from one unbranched
+    // line in the config. A third `browser` branch is a decision to record in DD-33, not a quiet
+    // edit — and an inert key does not earn one (DD-35).
     expect(firefoxFloor).toBe(chromeFloor)
   })
 

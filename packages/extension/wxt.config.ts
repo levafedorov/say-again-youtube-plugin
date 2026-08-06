@@ -250,14 +250,18 @@ export default defineConfig({
       // that first honours the same key (T-72); the two engines each have one home for the
       // number and there is no branch between them.
       //
-      // UNBRANCHED ON PURPOSE, even though Gecko does not understand the key. Firefox ignores
-      // an unknown top-level key with a console warning and loads the add-on, and
-      // `addons-linter` reports it as `MANIFEST_FIELD_UNSUPPORTED` at WARNING severity, so
-      // `web-ext lint` still exits 0. Writing it once keeps the `browser` exception list at
+      // UNBRANCHED ON PURPOSE, even though Gecko does not understand the key. Firefox ignores an
+      // unknown top-level key with a console warning and loads the add-on, and `addons-linter`
+      // says NOTHING WHATEVER about this key — MEASURED, not predicted: `pnpm lint:firefox` exits
+      // 0 with 0 errors and 4 warnings, and all four are pre-existing and about
+      // `strict_min_version` and `innerHTML` (2026-08-06). An earlier version of this comment
+      // predicted a `MANIFEST_FIELD_UNSUPPORTED` warning here; the prediction was wrong in the
+      // safe direction, DD-35 was corrected to the measurement, and the conclusion it supported
+      // is unchanged. Writing the key once keeps the `browser` exception list at
       // exactly two keys (`name`, `browser_specific_settings`), which is what makes "the Chrome
       // manifest did not change" checkable as a near-equality (DD-33, DD-35). If a future
-      // addons-linter promotes that warning to an error, a third branch becomes the right
-      // answer — and it is a decision to record in DD-33, not a quiet edit here.
+      // addons-linter starts reporting it, and reports it as an ERROR, a third branch becomes the
+      // right answer — and it is a decision to record in DD-33, not a quiet edit here.
       minimum_chrome_version: '111',
       // Present on Firefox, ABSENT on Chrome — where this key has always been inert, and
       // where until 2026-08-05 it sat carrying `say-again@example.com` and

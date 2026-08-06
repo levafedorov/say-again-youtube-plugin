@@ -87,6 +87,35 @@ const CHROME_MANIFEST_BEFORE_E2E: Manifest = {
   host_permissions: ['*://*.youtube.com/*', 'http://localhost:3100/*'],
 }
 
+/**
+ * What `batch/fresh-install` deliberately adds to BOTH manifests, kept SEPARATE from the golden
+ * above rather than folded into it. The golden is a captured before-picture — data, not a
+ * description of today — and editing it to match the present would quietly retire A4's whole
+ * guarantee. Written out here instead, the two additions read as a short, reviewable list, and
+ * the equality below still fails on a THIRD key nobody decided on.
+ *
+ *   • `scripting`               — DD-34. The worker injects the content scripts into the YouTube
+ *                                 tabs that were already open at install or update; Chrome puts
+ *                                 a `content_scripts` entry only into documents that begin
+ *                                 loading afterwards. No host permission is added with it, so
+ *                                 there is no permission warning and no installed copy is
+ *                                 disabled pending re-acceptance (AC-104's rule, honoured).
+ *   • `minimum_chrome_version`  — DD-35, AC-112. Tied to one manifest key:
+ *                                 `content_scripts[].world: "MAIN"`, the timedtext sniffer,
+ *                                 which Chrome honours from 111. Its own at-least test lives in
+ *                                 `wxt.config.test.ts`; here it only has to be present and
+ *                                 identical on both targets.
+ */
+const FRESH_INSTALL_ADDITIONS: Manifest = {
+  permissions: [...(CHROME_MANIFEST_BEFORE.permissions as string[]), 'scripting'],
+  minimum_chrome_version: '111',
+}
+
+/** The golden, minus the key Firefox support removed, plus the two this batch added. */
+function chromeExpected(before: Manifest): Manifest {
+  return { ...without(before, 'browser_specific_settings'), ...FRESH_INSTALL_ADDITIONS }
+}
+
 // ── A1: MV3 is pinned, and MV2 is not reachable by any command ───────────────
 
 describe('A1 — the Firefox target is manifest version 3, and version 2 is unreachable', () => {
@@ -246,15 +275,16 @@ describe('A2/A3 — the Firefox name fits AMO’s ceiling', () => {
 
 // ── A4: the Chrome regression that would cost a release ──────────────────────
 
-describe('A4 — the Chrome manifest is what it was, minus exactly one key', () => {
+describe('A4 — the Chrome manifest is what it was, minus one key and plus the two this batch decided', () => {
   it('matches the manifest the previous commit produced, with browser_specific_settings the one and only loss', () => {
-    // The whole of A4 in one assertion, against a before-picture computed from d6906a1. Any Chrome
-    // key added, removed or re-valued shows up here as a diff naming the key.
-    expect(chromeProd()).toEqual(without(CHROME_MANIFEST_BEFORE, 'browser_specific_settings'))
+    // The whole of A4 in one assertion, against a before-picture computed from d6906a1, now with
+    // batch/fresh-install's two deliberate additions listed beside it. Any OTHER Chrome key
+    // added, removed or re-valued shows up here as a diff naming the key.
+    expect(chromeProd()).toEqual(chromeExpected(CHROME_MANIFEST_BEFORE))
   })
 
   it('does the same under --mode e2e, so the harness build cannot regress either', () => {
-    expect(chromeE2e()).toEqual(without(CHROME_MANIFEST_BEFORE_E2E, 'browser_specific_settings'))
+    expect(chromeE2e()).toEqual(chromeExpected(CHROME_MANIFEST_BEFORE_E2E))
   })
 
   it('carries no browser_specific_settings at all — not an empty one, not a stale one', () => {
@@ -291,7 +321,7 @@ describe('the two build targets differ in exactly the two keys DD-33 decided, an
 
   it('gives the Firefox build the same permissions, host permissions and action as Chrome', () => {
     const firefox = firefoxProd()
-    expect(firefox.permissions).toEqual(CHROME_MANIFEST_BEFORE.permissions)
+    expect(firefox.permissions).toEqual(FRESH_INSTALL_ADDITIONS.permissions)
     expect(firefox.host_permissions).toEqual(CHROME_MANIFEST_BEFORE.host_permissions)
     expect(firefox.action).toEqual(CHROME_MANIFEST_BEFORE.action)
     expect(firefox.description).toEqual(CHROME_MANIFEST_BEFORE.description)

@@ -5,6 +5,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { errorHandler } from './http/error-handler.js'
+import { createExtensionCors } from './http/middleware/cors.js'
 import { createTranslateRoute } from './http/routes/translate.js'
 import { createReviewPlayerRoute } from './http/routes/review-player.js'
 import { createAnalyticsRoute } from './http/routes/analytics.js'
@@ -71,6 +72,39 @@ export function createApp(deps: AppDeps): Hono {
   const app = new Hono()
 
   app.onError(errorHandler)
+  // CORS is mounted FIRST, ahead of every other middleware and route, for two
+  // reasons that are both load-bearing (see http/middleware/cors.ts for the why
+  // of the origin rule itself).
+  //
+  // 1. A preflight must be ANSWERED, not routed. `OPTIONS /translate` has no
+  //    handler of its own, so without this it fell through to Hono's default 404
+  //    carrying no `Access-Control-*` header — which is exactly the Firefox
+  //    failure this fixes. This middleware short-circuits every OPTIONS with 204
+  //    before the router can 404 it, so the grant covers every route the
+  //    extension calls without any route having to know about it.
+  // 2. It must wrap the ERROR path too. Hono's `cors` sets the allow-origin
+  //    header on `c.res` BEFORE calling `next()`, and `c.json()` in `onError`
+  //    inherits the headers already on `c.res`. So a 401 from `requireAuth`, a
+  //    429 from the rate limiter and a 400 from Zod all keep the header and stay
+  //    READABLE by the extension. Mounted after them, the browser would hide the
+  //    error code and the extension would see an opaque network failure instead
+  //    of "your token expired" — the same class of invisible breakage, one layer
+  //    down. There is a test for this.
+  //
+  // Chrome is unaffected, and this is measured rather than hoped: it sends no
+  // preflight at all (its service-worker fetch under `host_permissions` is exempt
+  // from CORS), and for a request carrying no `Origin` the middleware emits no
+  // `Access-Control-*` header. There is a test asserting exactly that absence.
+  //
+  // ONE observable difference on Chrome, stated rather than glossed: every
+  // response now carries `Vary: Origin`. That is required, not incidental — an
+  // origin-reflecting server that omits it lets a shared cache hand one caller a
+  // grant minted for another. It is a caching directive with no CORS meaning to a
+  // client that never preflights, so Chrome's behaviour does not change; what it
+  // costs is that the two long-cached static routes (the review relay and the
+  // uninstall page, both `Cache-Control: public, max-age=3600`) are now cached
+  // per-origin. A duplicated cache entry for two documents is the whole price.
+  app.use(createExtensionCors())
   const globalBodyLimit = bodyLimit({
     maxSize: MAX_BODY_BYTES,
     // Throw the shared domain error so the single onError seam maps it to the

@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-08-03 | **Status:** Approved
+**Updated:** 2026-08-05 | **Status:** Approved
 
 ---
 
@@ -49,18 +49,20 @@ Feature, constraint, and acceptance-criteria IDs are inherited from `docs/target
 
 | ID | Constraint |
 |---|---|
-| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3) and Firefox on desktop. Safari and mobile browsers are out of scope for MVP. |
+| CON-01 | The extension must work on YouTube.com in Chrome (Manifest V3, desktop) and Firefox (Manifest V3, desktop, 128 or later — NFR18, DD-33). Safari, Firefox for Android, and mobile browsers are out of scope for MVP. |
 | CON-03 | Phrase capture requires the video to **carry** a subtitle or closed-caption track. The track does not have to be switched on: when one exists but captions are off, the system enables it itself (§4.13, "Caption activation"). A video with no caption track at all cannot be captured from. |
 | CON-05 | The replay action must seek and play using YouTube's existing player; no re-downloading or buffering. The YouTube IFrame Player API is considered compliant. |
 | CON-10 | The extension must not request browser permissions beyond those required for phrase capture, storage, sync, translation, and authentication (the `identity` permission is required for the Google OAuth web-auth flow). |
 | CON-11 | All data transmitted between the extension and cloud services must be encrypted in transit. |
+| CON-12 | On Firefox the host permissions (`*://*.youtube.com/*` and the backend origin) are **revocable by the user at any time** from `about:addons` — unlike Chrome, where they are permanent once granted at install. With them revoked the extension cannot function on the page and cannot report why, because nothing of ours is loaded to say so. Recognising and explaining that state is not in the MVP (DD-33). |
+| CON-13 | Mozilla forbids an extension to *require* the `technicalAndInteraction` data-collection permission. Product analytics (§4.19) is therefore **opt-in on Firefox** and sends nothing until the user grants it — and sends nothing at all below Firefox 140, where the consent key is not understood (DD-33). |
 
 ---
 
 ## 3. Assumptions and Dependencies
 
 **Assumptions**
-- The user has a supported browser (Chrome or Firefox) with the extension installed and enabled.
+- The user has a supported browser (Chrome 88+, or Firefox 128+ on desktop — NFR18) with the extension installed and enabled, and on Firefox has not revoked its host permissions (CON-12).
 - YouTube is accessible and the target video carries a subtitle or closed-caption track (the system switches it on itself — CON-03, §4.13).
 - A Supabase project (auth + database) is provisioned.
 - A translation API is available, accessed through a backend proxy.
@@ -401,7 +403,9 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 - **NFR17:** The user must be informed that selected phrase text is sent to a third-party translation service; this must be disclosed in the privacy policy.
 
 ### Compatibility
-- **NFR18:** The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109). Safari and mobile browsers are out of scope for MVP.
+- **NFR18:** The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (**MV3**, desktop, minimum version **128**), with **two declared exceptions and no others**: product analytics is opt-in on Firefox and absent below Firefox 140 (CON-13), and Firefox's host permissions stay user-revocable after install (CON-12). Both are imposed by the platform, not chosen — neither is a feature difference a learner would meet in normal use. Safari, Firefox for Android, and mobile browsers are out of scope for MVP.
+  *(**Corrected 2026-08-05, DD-33.** This requirement previously said "minimum version 109" and was stated as though it were being met. Neither half was true: no command in the repo produced a Firefox artifact at all, and 109 was a placeholder that predated the `world: "MAIN"` timedtext sniffer (§4.13) — which Gecko supports only from **128**, and without which there is no transcript, no rolling strip and no per-word capture. The floor is 128 because of that one constraint; the MV3 pin is what keeps `browser.action` present. Firefox 109–127 is deliberately dropped — see DD-33 and `considerations.md` T-72.)*
+  - **Two Firefox-only differences are permitted and are not defects.** The store name is shortened for the Firefox listing only (AMO caps it at 45 characters), and product analytics (§4.19) does not send on Firefox until the user grants the `technicalAndInteraction` data-collection permission, which Mozilla forbids an extension to require. Everything a learner does — capture, strip, replay, deck, review, sync, sign-in, billing — behaves identically on both engines.
 
 ---
 
@@ -550,7 +554,7 @@ This register is the **definition site for the FR ids** cited across `epics.md` 
 
 Derived/architectural requirements established during solutioning. This register is the **definition site for the A-xx ids** cited across `epics.md` and the story files; the corresponding design decisions and rationale live in `dd.md`. Entries corrected on 2026-07-23 to match the shipped reality are marked.
 
-- **A-01:** Use WXT as the extension builder targeting MV3 (Chrome) and Firefox from one codebase, with shadow-root UI helper; Vue 3 + Pinia + TypeScript for the extension package.
+- **A-01:** Use WXT as the extension builder, producing **two MV3 artifacts from one codebase** — Chrome and Firefox — from a **single `manifest` function** with exactly two per-browser keys (`name`, `browser_specific_settings`); shadow-root UI helper; Vue 3 + Pinia + TypeScript for the extension package. Manifest V3 is pinned in `wxt.config.ts` rather than by a per-command flag, because WXT defaults Firefox to MV2. *(Corrected 2026-08-05, DD-33: this previously read "targeting MV3 (Chrome) and Firefox from one codebase", which was true of the builder and false of this project — no Firefox artifact had ever been built, and an unpinned Firefox build would have been MV2.)*
 - **A-02:** Use Reka UI (v2.x) as unstyled headless primitives (Switch, language selector, confirmation dialog, first-run modal) for behavior and accessibility only; CSS Modules injected into the shadow root for all styling — no utility framework.
 - **A-03:** No content leaves plugin-owned containers: portalling to `document.body` or any DOM the plugin does not own is forbidden. The one sanctioned `<Teleport>` pattern is teleporting into the plugin's *own* caption-layer / control-bar shadow hosts inside `#movie_player` — the rolling strip, capture popup, player banner, first-capture hint, and settings/first-run windows all mount this way (see dd.md DD-03; the control-bar hover label stayed inline per DD-15 (b)). *(Corrected 2026-07-23: the original blanket Teleport ban with all overlays inline in the full-viewport host predates the caption-layer hosts; DD-03 defines the current rule.)*
 - **A-04:** Monorepo with pnpm workspaces: packages/extension, packages/backend, packages/shared. Shared TypeScript types for the API contract; if the backend changes and the extension is not updated the compiler catches it.

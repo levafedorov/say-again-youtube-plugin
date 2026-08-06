@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-08-03 | **Status:** Approved
+**Updated:** 2026-08-05 | **Status:** Approved
 
 ---
 
@@ -37,7 +37,9 @@ See `dd/01-system-architecture.drawio`.
 
 ### DD-01 — Frontend stack
 **Decision:** WXT (builder), Vue 3, Pinia (state), TypeScript.
-**Rationale:** WXT produces MV3 + Firefox builds from one codebase and provides the shadow-root UI helper we rely on. TypeScript types the `VideoPlayerAdapter` interface and the Pinia stores, catching bugs at the boundaries between layers.
+**Rationale:** WXT builds an MV3 extension from one codebase and provides the shadow-root UI helper we rely on. TypeScript types the `VideoPlayerAdapter` interface and the Pinia stores, catching bugs at the boundaries between layers.
+
+*(**Corrected 2026-08-05.** This sentence used to read "WXT produces MV3 + Firefox builds from one codebase", stated as settled fact. It was not one: WXT is *capable* of a Firefox build, but no command in this repo ever asked for one — `build` and `zip` were bare `wxt build` / `wxt zip`, so Chrome was the only artifact that had ever existed. The claim is worth recording rather than deleting, because of what it cost: `DW-86` was written around it, `srs.md` NFR18 and `README.md` repeated it, and a ticked checkbox in story 1.1 said the Firefox artifact had been verified. A capability of the tool was read as a property of the project, and every document downstream believed it. **The Firefox target is now a real decision with its own entry — DD-33** — and what this line may claim is bounded by that entry, not by what the builder could in principle do.)*
 
 ### DD-02 — Reka UI for component primitives
 **Decision:** Use **Reka UI** (v2.x) for UI primitives.
@@ -481,7 +483,7 @@ Three deliberate departures from the outbox:
 
 **What drains it, and why there is almost never a wait.** The worker drains at every worker start (the floating call at the end of `defineBackground`, DD-31's shape), at the end of every `runSync()` pass, and on an `analytics-flush` alarm that is armed **only** when a drain leaves the queue non-empty and cleared when it empties — `ensureSyncAlarm`/`clearSyncAlarm`'s exact shape, so the alarm is a retry and not a poll. Nothing nudges the worker per event, and that is the point of the storage handoff. In practice the wait is close to zero anyway: `outboxRepo.watch` and `cardsRepo.watch` already wake the worker on every save, delete and rating, so the events that matter most travel on a wake the product was going to make regardless. **An event raised while the worker is dead and nothing else wakes it waits** — for the next save, the next alarm, or the next browser start. It is not lost, and it lands at the right time because `AnalyticsEvent.at` carries the client clock and PostHog accepts a past `timestamp`. Saying "delayed, not dropped" is only honest because the queue is durable first; that is the whole reason the queue exists rather than an in-memory buffer.
 
-**The content script never touches the network, and here §4.1's rule is followed rather than bent.** Two independent facts make the alternative — a content script POSTing to `/a/e` itself — wrong rather than merely unfashionable. First, a content script on `youtube.com` **is bound by the page's CORS rules despite our host permission**; this is measured, not assumed, and is why `lib/warm-backend.ts` uses `mode: 'no-cors'` for a request whose answer is irrelevant. A real POST needs a real response, so it would force `Access-Control-Allow-Origin` onto a public endpoint that has no other reason to have one — and the backend carries no CORS middleware at all today. Second, a page can be closed mid-flight and the request dies with it. So the only `fetch` is in the worker, `warm-backend.ts` remains the single stated exception to §4.1, and **NFR16 is untouched**: no permission and no host is added, because the backend origin is already in `host_permissions` and `setUninstallURL` requires none. With the queue's single writer above, the worker is now the only context that does *any* of this — the fetch, the queue, the install id, the session window — and a content script's whole part in analytics is: scrub, stamp, send one message.
+**The content script never touches the network, and here §4.1's rule is followed rather than bent.** Two independent facts make the alternative — a content script POSTing to `/a/e` itself — wrong rather than merely unfashionable. First, a content script on `youtube.com` **is bound by the page's CORS rules despite our host permission**; this is measured, not assumed, and is why `lib/warm-backend.ts` uses `mode: 'no-cors'` for a request whose answer is irrelevant. A real POST needs a real response, so it would force `Access-Control-Allow-Origin` onto a public endpoint that has no other reason to have one — and until 2026-08-06 the backend carried no CORS middleware at all — it does now, for the extension's own origins only (`http/middleware/cors.ts`), because Firefox's background event page preflights where Chrome's service worker does not (T-31, reversed). Second, a page can be closed mid-flight and the request dies with it. So the only `fetch` is in the worker, `warm-backend.ts` remains the single stated exception to §4.1, and **NFR16 is untouched**: no permission and no host is added, because the backend origin is already in `host_permissions` and `setUninstallURL` requires none. With the queue's single writer above, the worker is now the only context that does *any* of this — the fetch, the queue, the install id, the session window — and a content script's whole part in analytics is: scrub, stamp, send one message.
 
 **The install id, and who may mint it.** `install-id-repository` owns two bare, unversioned scalars — `local:installId` (a v4 UUID matching `INSTALL_ID_RE`) and `local:installedAt` (epoch ms) — minted together in one serialised read-modify-write on first read, not from a `runtime.onInstalled` listener. Lazy minting is chosen because the fact has exactly one consumer and no ordering requirement, and because a listener whose only job is to write a value that a getter would write anyway is a second definition site for when the value appears. Two properties do the work of a lock we cannot have (`chrome.storage` offers no compare-and-set, DD-30):
 
@@ -576,6 +578,170 @@ The one place this collides with a stated guarantee is worth being blunt about. 
 - **Nothing is exposed to the user and nothing can block them.** `track` returns `void`, throws nothing, and awaits nothing a caller needs; a full queue, a dead backend, a rejected payload and an absent key are all silent. A save still saves and a replay still replays — which is the only property of this whole decision that a user could ever notice being wrong.
 
 **Rationale:** the failure this shape is chosen against is the one an analytics feature reliably produces — a promise about what is collected that lives in a privacy policy, is enforced by whoever remembers it at each call site, and is falsified quietly by the fourth event somebody adds. So the promise is made structural instead: one function to call, one table that says what may be in it, and that table applied twice from a single definition site. Everything else here — the storage handoff, the proxy, the closed error list, the enum-only uninstall answer — is the same move repeated, which is why they compose rather than merely coexist.
+
+### DD-33 — Firefox is a second build target of one codebase, pinned to MV3, floored at 128
+
+**Decision:** Firefox becomes a real, commanded build target. Five things are decided here: that the Firefox artifact is **MV3 and that MV2 is unreachable**; that the **minimum version is 128.0** and what that costs; that the **add-on id is `sayagain@say-again.app`**, which permanently pins one URL; that the shadow-selection divergence gets **one home**, a self-verifying resolver rather than a per-engine branch; and that per-browser manifest differences are expressed as **branches inside the one manifest function**, never as a second manifest.
+
+The measured starting position is not what the documents said. Everything below rests on facts checked on 2026-08-05 against the installed toolchain, the Gecko source, and a real Firefox — not on the survey that opened the batch, three of whose six runtime "divergences" turned out not to exist. Which ones, and why, is recorded under *What was struck* rather than quietly dropped, because a fix for a problem that does not exist is worse than no fix: it is code nobody can ever justify removing.
+
+#### MV3, and why the pin lives in the config rather than in the scripts
+
+WXT 0.19 resolves the manifest version as `mergedConfig.manifestVersion ?? (browser === 'firefox' || browser === 'safari' ? 2 : 3)` (`resolve-config.mjs:37`). So `wxt build -b firefox` **defaults to MV2**, where `browser.action` does not exist and the manifest key is `browser_action` — the collapse `DW-86` describes. `--mv3` avoids it.
+
+The pin is therefore **`manifestVersion: 3` in `wxt.config.ts`**, not a `--mv3` flag repeated in each npm script. The two are not equivalent. A flag makes "this project is MV3" a fact restated in `build:firefox`, `zip:firefox`, and every Firefox command added later, and it is wrong the first time someone types `wxt build -b firefox` by hand or adds a fourth script and forgets. In the config it has one home, it is inherited by every command including hand-typed ones, and the only way to an MV2 artifact becomes an explicit `--mv2` that nobody has a reason to type. Chrome is unaffected: it already resolved to 3 through the same expression, so the value it computes does not change.
+
+This is what makes `DW-86`'s failure **unreachable rather than merely unlikely**, and it is why that entry is closed by a build-configuration line rather than by a polyfill.
+
+#### The 128.0 floor, and the four constraints that set it
+
+`strict_min_version` moves from the placeholder `109.0` to **`128.0`**. Four separate requirements were checked; 128 is the binding one and the others are named so the number is not re-derived later from one of them:
+
+| Needs | Available from | Binding? |
+|---|---|---|
+| `world: "MAIN"` in the `content_scripts` manifest key — the timedtext sniffer (§4.3, `DW-9`) | **Firefox 128** (bug 1736575) | **yes** |
+| MV3 `host_permissions` granted at install rather than left ungranted | Firefox 127 | no |
+| `browser.action` under MV3 | Firefox 109 | no |
+| `mask-image`, `user-select`, `-webkit-line-clamp` as used by the strip | Firefox 53–68 | no |
+
+**What it costs:** Firefox 109–127 is dropped. The alternative — a second, Firefox-only capture path that does not need the main world — is a feature-sized piece of work whose whole purpose would be to serve browsers older than an ESR, and it would give the two engines two different capture pipelines to keep in step, which is the shape this document spends most of its length avoiding. Recorded as Lev's call at the batch checkpoint with the floor taken.
+
+**One thing the floor does not buy, and it is worth knowing before someone reads 128 as "everything works":** `data_collection_permissions` is understood by Firefox **140** and later (below). Between 128 and 139 the key is inert — AMO requires it in the listing, and the browser ignores it. That gap is real and is answered under *Data collection* rather than by moving the floor.
+
+#### The main world works on Gecko, and neither `cloneInto` nor `exportFunction` is needed
+
+This was the open question that could have changed the whole shape of the work, because the sniffer is not a nicety — without it there is no transcript, no strip, and no per-word capture. It is settled, from the Gecko source rather than from prose:
+
+- A declarative `world: "MAIN"` content script is injected with `script.executeInGlobal(context.contentWindow)` from a **PrecompiledScript** (`ExtensionContent.sys.mjs`, `#injectIntoMainWorld`). The code says why in its own comment — *"We cannot use `context.contentWindow.eval()` here because the web page's CSP may block it."* So **YouTube's CSP does not block it**, which was the risk that would have been discovered only on a real page.
+- `executeInGlobal(contentWindow)` runs the script **in the page's own global**. There is no Xray boundary to cross, which is precisely the boundary `cloneInto`/`exportFunction` exist to cross. The sniffer replaces `window.fetch`, patches `XMLHttpRequest.prototype`, stamps `__sa` onto page XHR instances, and hands plain objects to `#movie_player.setOption` — all of it page-to-page. **No change is required, and none is made.**
+
+The one property that genuinely differs is the one MDN states plainly and the code already obeys: a MAIN-world script has no `browser.*`. The sniffer already talks to the isolated side with `window.postMessage` only, for that reason.
+
+#### The shadow-selection seam: one home, and it verifies rather than assumes
+
+**The premise this seam was commissioned on is false, and the seam is still right.** The claim was that `ShadowRoot.getSelection()` is Chrome-only and that the `window.getSelection()` fallback does not reach into a shadow tree on Gecko, so capture yields an empty phrase on Firefox. Measured on Firefox 151 against the real topology — a `div` host inside the player, an open shadow root, the reel's line and word spans, a genuine mouse drag from mid-word to mid-word:
+
+| | Firefox 151 | Chromium 149 |
+|---|---|---|
+| `ShadowRoot.getSelection` exists | no | yes |
+| `zone.contains(range.commonAncestorContainer)` — the guard at `RollingSubtitles.vue:641` | **true** | true (via `root.getSelection()`) |
+| phrase after `expandRangeToWords` | `"bravo charlie delta"` | `"bravo charlie delta"` |
+| the same read through `window.getSelection()` instead | **works** | `""`, cac is a light-DOM `DIV` |
+
+Gecko's `window.getSelection()` returns the shadow-internal range; Chromium's re-scopes to the host and loses the text. The existing `??` therefore already produces the correct phrase on both engines, byte for byte. **Firefox capture is not broken today.**
+
+What *is* wrong is that this is true by accident. Both branches of that `??` are **non-standard vendor behaviours pointing in opposite directions**: `ShadowRoot.getSelection()` is a Chromium-only extension that the standards work intends to replace, and Gecko's shadow-piercing `getSelection()` is the very behaviour the Selection-plus-Shadow-DOM specification defines *away* — the spec's answer is re-scoping, which is what Chromium already does. The day Gecko converges on the spec, capture on Firefox returns an empty string, silently, with no error and no signal. And the expression asking for it is written out three times, at `RollingSubtitles.vue:613-617`, `use-selection-overlay.ts:99-101` and `use-subtitle-capture.ts:66`.
+
+So the decision is **one module, `lib/platform/shadow-selection.ts`, exporting `getSelectionWithin(root: ShadowRoot | Document | null): Selection | null`**, used by all three call sites — and it **verifies its answer instead of assuming it**. It asks each candidate selection object in turn and returns the first one whose first range actually resolves *inside the root it was asked about*; if none does, it returns `null`. It never asks which engine it is on.
+
+That is the same self-verifying, primary-plus-fallback idiom as DD-22's navigation trigger and DD-23's "acceptance is checked, not assumed", and it is chosen for the same reason: a browser check answers "who are you", which goes stale, while a capability check answers "did that work", which cannot. Under it, a future Gecko that re-scopes degrades to **no capture** rather than to **wrong capture** — the failure is empty and visible, not a phrase quietly taken from the wrong node. The three call sites keep their own `contains` guards; they now sit behind a boundary that has already established the answer is in the right tree.
+
+**What this seam cannot do, and it is a consequence of the fixed signature.** The standards-track answer is `Selection.getComposedRanges({ shadowRoots })`, which returns `StaticRange[]` — not a `Selection`. A function whose return type is `Selection | null` cannot express it. It also could not be used yet even if it could: `getComposedRanges` arrives in **Firefox 142**, fourteen versions above our floor, so at 128 there is no standard path to prefer. The migration — a range-returning seam with `getComposedRanges` as the primary — is recorded as **T-71**, to be taken when the floor can move to 142 or when either engine drops its vendor behaviour, whichever comes first.
+
+#### The toolbar action: a null answer, resolved once
+
+`background.ts:425` dereferences `browser.action` at module scope, and `browser.action.onClicked.addListener` at `:764` would throw if it were absent — inside `defineBackground`'s body, taking every listener registered after it with it. Under the MV3 pin this is unreachable, because MV3 Firefox has `browser.action`. It is closed anyway, because "unreachable given a build flag someone remembers to pass" and "unreachable by construction" are different claims, and only the second survives a new script.
+
+`action-state.ts` gains `resolveActionSurface(): ActionSurface | null` — a **runtime capability read**, not a browser branch and not a build-time constant. `background.ts` calls it **once**, into one `const`, and everything action-shaped derives from that single answer: the projection is built from it when it is non-null and is a no-op when it is not, and the `onClicked` registration is guarded by the same `const`. One resolution decides; nothing else asks.
+
+`import.meta.env.FIREFOX` was available and is rejected. It would bake the answer at build time, so the Chrome bundle could never exercise the null branch and no test could reach it through the real path — and this project deliberately ships no build-time production escape hatches (DD-31).
+
+**Named limit:** `onClicked` is not a member of `ActionSurface`, whose three setters are fixed by the batch's public interface. So the guard is written as a condition on the resolver's answer rather than as a call through the seam, and the raw `browser.action.onClicked` deref survives one line downstream of the thing that authorises it. Widening `ActionSurface` to carry `onClicked` is the tidier shape and is the first thing to do the next time that interface is open.
+
+#### Analytics: the writer test is a proxy, and Firefox falsifies it — **but nothing is changed about it**
+
+*(Rewritten 2026-08-05. The two paragraphs below originally prescribed a change. **Lev withdrew all analytics work from this batch** — "не делай эту аналитику … дефолтно выключенный тумблер это на практике минус аналитика … не парься и не меняй ничего для неё" — and the code was reverted, so this section had to stop describing a change that does not exist. A design document narrating code that was never shipped is exactly the failure this whole entry was opened to correct at DD-01; it is not allowed to be re-committed one section later.)*
+
+`isWriterContext()` is `writerOverride ?? typeof window === 'undefined'` (`track.ts:51-53`). That is not a test of "am I the single writer"; it is a test of "am I an MV3 service worker", standing in for it. **A Firefox MV3 background is an event page and has a `window`**, so the proxy returns the wrong answer on an entire browser.
+
+**Both real contexts nevertheless answer correctly on Gecko today**, which is why leaving it alone is defensible rather than merely obedient: the background worker declares itself explicitly via `declareAnalyticsWriter()`, and a content script — which never declares — has a `window` on both engines and so is correctly *not* the writer. The proxy is wrong only in the abstract.
+
+**What that costs, stated plainly rather than smoothed over:** correctness now rests entirely on `declareAnalyticsWriter()` remaining the first executable statement in `background.ts`. That is a convention holding up a rule, and there is no test guarding it — the one written during this batch was reverted with the rest. Recorded as deferred work rather than fixed, because the fix is analytics work and analytics work is out of scope by the owner's decision. The inversion (`writerOverride ?? false`) remains the right answer whenever it is next in scope.
+
+#### Data collection: four required categories, and one that Mozilla forbids us to require
+
+AMO requires `browser_specific_settings.gecko.data_collection_permissions` for new listings, shown to the user at install. **The dividing line is not "what is sensitive" but "what the product does without an account"** — Mozilla's `optional` means the user may decline and still have a working extension, and this extension genuinely works anonymously. So:
+
+- **`required`** — `websiteContent`. The selected subtitle phrase goes to our backend to be translated, for signed-out users too. It is the core feature; it cannot be declined and leave anything behind.
+- **`optional`** — `authenticationInfo` (password, DD-05), `personallyIdentifyingInfo` (the email address itself), `browsingActivity` (a saved card carries `video_id` / `video_url` / `video_title` to the `videos` table, §6), and `technicalAndInteraction` (product analytics, DD-32). The first three happen only once there is an account; the fourth is analytics.
+
+Nothing else is declared, and the omissions are checkable rather than asserted: no `financialAndPaymentInfo` (the Payment Link runs on Stripe's own site and we store only a customer id — DD-06), no `locationInfo`, `healthInfo`, `searchTerms`, `bookmarksInfo` or `personalCommunications`.
+
+`technicalAndInteraction` **cannot be required** — Mozilla forbids it, and that is a design constraint rather than a form to fill in. It follows that a Firefox build must not send analytics until the user grants it.
+
+**No such gate exists, and this paragraph used to say one did.** *(Corrected 2026-08-05, after the item B review found this section still describing withdrawn code — the second time in one batch that a document outlived the decision under it, which is exactly the failure DD-01 above was corrected for.)* A gate was designed here and built at the single writer's drain; **Lev withdrew it** — *"дефолтно выключенный тумблер это на практике минус аналитика … не парься и не меняй ничего для неё"* — on the ground that a permission off by default is not analytics-with-consent, it is simply no analytics, so the machinery earns nothing. Everything under `src/lib/analytics/` was reverted.
+
+**So the declaration and the code disagree, deliberately and with a deadline.** The manifest offers `technicalAndInteraction` as declinable; the code collects regardless. On Firefox 140+ that means an install screen making a promise the product does not keep — which is precisely why Mozilla forbids requiring the permission in the first place. It reaches nobody today: nothing is published to AMO, and there is no other route to a Firefox user. **Before the first Firefox submission exactly one of two things must happen — the gate exists, or `technicalAndInteraction` comes out of the declaration.** Tracked as `DW-105`, deliberately paired with `DW-104` under the same deadline. The other three categories describe card sync and sign-in, are accurate, and are unaffected.
+
+The declaration itself is user-visible and is a legal statement, so it is Lev's — recorded as a question with the truthful declaration taken.
+
+#### Per-browser manifest differences: branches in the one function, and exactly two keys
+
+The `manifest` option in `wxt.config.ts` stays **a single function**, its argument widening from `({ mode })` to `({ mode, browser, manifestVersion })` — WXT's `ConfigEnv` carries exactly `mode`, `command`, `browser`, `manifestVersion` and nothing else. The per-browser difference is expressed as a branch at the two keys that genuinely differ, inside the object that is already the manifest's one definition site.
+
+**Exactly two keys differ, and the list is the decision:**
+
+| Key | Chrome | Firefox |
+|---|---|---|
+| `name` | unchanged, 47 chars | a 44-char variant — AMO caps the name at 45 |
+| `browser_specific_settings` | **absent** | `gecko: { id, strict_min_version, data_collection_permissions }` |
+
+Everything else is identical by construction, because it is written once and not branched. That is what makes A4's guarantee testable as a near-equality rather than as an argument about which differences were intended.
+
+`browser_specific_settings` is **removed from the Chrome manifest**, where it has always been inert. This is the one key Chrome loses, and it is deliberate: the alternative is a Chrome artifact carrying a stale `say-again@example.com` and `strict_min_version: 109.0` while the Firefox artifact carries the real values — two live values for one conceptual key, in one file, with the wrong one at the top. That is a second definition site for the add-on id, and it is the copy someone would find first.
+
+**Rejected: `hooks['build:manifestGenerated']`.** WXT offers it, and it would work. It is refused because it is a *second place the manifest is decided*, running after the first — so the answer to "what is in the Firefox manifest" would stop being readable in one file (§1.1). The same objection retires `transformManifest`, which WXT has deprecated anyway.
+
+**Rejected: a second config file per browser.** Fixed by the batch's public interface, and correct on its own merits for the same reason.
+
+**Not needed: `.env.firefox` and `PerBrowserOption`.** Both exist in WXT 0.19 and both were considered. The env-file layer would move the two differing values out of the manifest and into a file that does not look like a manifest; `PerBrowserOption` applies to entrypoint options, and no entrypoint option differs — `world: 'MAIN'` and `runAt: 'document_start'` are the same on both engines.
+
+#### The add-on id permanently pins one URL, and it is computable today
+
+`browser_specific_settings.gecko.id` becomes **`sayagain@say-again.app`** (Lev's call, on a domain he owns). It is not a cosmetic string: Gecko derives the OAuth redirect URL from it, in `toolkit/components/extensions/child/ext-identity.js`:
+
+```js
+const computeHash = str => {
+  let byteArr = new TextEncoder().encode(str);
+  let hash = new CryptoHash("sha1");
+  ...
+getRedirectURL: function (path = "") {
+  let hash = computeHash(extension.id);
+  let url = new URL(`https://${hash}.${redirectDomain}/`);
+```
+
+Lowercase-hex SHA-1 of the UTF-8 id, under `extensions.allizom.org`. So the URL is **stable, derived from the id, and derivable offline** — the survey's claim that Firefox produces a per-installation UUID is false, and MDN is right. For this id it is, permanently:
+
+```
+https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/
+```
+
+Changing the id later changes that URL and costs a re-registration. **Two things this closes:**
+
+- **No backend change is needed.** `packages/shared/src/auth.ts:26` already admits `^https://[a-z0-9-]+\.(chromiumapp\.org|extensions\.allizom\.org)/`, which this URL matches. Checked against the regex, not assumed from the comment above it.
+- **One console, not two.** The extension sends `redirectTo` to *our* backend, which passes it to Supabase's `signInWithOAuth` (`identity-provider.ts:153-161`). Google's registered redirect URI is Supabase's own `/auth/v1/callback` and never changes; **Google never sees this URL**. Only **Supabase's redirect allowlist** needs the new entry. The extension already asks `browser.identity.getRedirectURL()` for it (`auth/App.vue:211`) and hardcodes `chromiumapp.org` nowhere in production code, so nothing on our side is browser-specific at all.
+
+#### What was struck, and why saying so matters
+
+Three of the six reported runtime divergences do not exist. They are listed because the alternative is three defensive changes that nobody could later justify removing, each of which would have to be maintained forever against a problem that was never there:
+
+- **`-webkit-mask-image` with no unprefixed companion** (`SubtitleReel.vue:228`) — the unprefixed `mask-image` is on the very next line, 229. `-webkit-user-select` at 272 likewise has `user-select` at 273. Probed in Firefox 151: `mask-image`, `-webkit-mask-image`, `user-select`, `-webkit-user-select`, `display: -webkit-box`, `-webkit-box-orient` and `-webkit-line-clamp` are **all supported**, the clamp actually clamps, and the mask actually resolves. Nothing to fix.
+- **`browser.tabs.query({ url })`** (`background.ts:384`) — needs the `tabs` permission **or** a matching host permission, and `*://*.youtube.com/*` is a matching host permission. The comment at `:378-379` was already right. Nothing to fix.
+- **The shadow-CSS copy returning `''` and retrying forever** (`use-control-bar-host.ts:64-66`, `use-caption-layer-host.ts:8-9`) — this is not a Firefox question at all; it depends on the builder, not the engine. WXT 0.19.29 injects shadow CSS as a real `<style>` element with `.textContent`, through `@webext-core/isolated-element`, with **no `adoptedStyleSheets` branch anywhere** in `wxt/dist`. `querySelectorAll('style')` reaches it. The controls render styled on Firefox for the same reason they do on Chrome. Its *fragility* is real and is separately recorded (below), but it is not this batch's, and it is not Firefox's.
+
+#### Consequences, including what this does not do
+
+- **A Firefox user can revoke the host permission and the extension goes silently dead.** MV3 host permissions on Firefox are granted at install (127+) but stay revocable from `about:addons` — permanently unlike Chrome. With `*://*.youtube.com/*` revoked the content script never runs, so nothing of ours is present to notice or explain it; with the backend origin revoked, sync, translation and sign-in fail as network errors. No acceptance criterion covers this and nothing is built for it here. Recorded as deferred work; the shape of an answer is a `permissions.contains` check in the worker, which is the only context that still runs.
+- **`wxt dev -b firefox --mv3` throws** — WXT refuses the combination outright (`runners/web-ext.mjs:11-15`). Firefox has **no dev-mode/HMR path in this project**; every Firefox look is `wxt build` plus a manual load through `about:debugging`. This is a working-practice consequence, not a defect, and it is why item C's harness matters more here than its Chrome counterpart does.
+- **The two artifacts now carry two product names.** Q1 shortens the name for Firefox only, so a user-facing string has two homes — the exact shape DD-31 refused for `default_title`. It is accepted because AMO's 45-character ceiling leaves no third option that keeps Chrome's name, and it is named because the honest fix is to shorten the name for **both** stores, which collapses it back to one home and is Lev's to take.
+- **The release path stays Chrome-only, and it stays that way safely by name.** `STORE_ZIP_SUFFIX` / `CHROME_ZIP_SUFFIX` remain `-chrome.zip`. WXT's defaults do not collide with it: the Firefox artifact is `…-firefox.zip` and the sources archive AMO requires is `…-sources.zip` (and `zipSources` is already `true` by default for firefox), so neither is reachable by `newestZip()`. The comments in both scripts predicted exactly this and were written before any Firefox build existed; this decision does not change them, it makes them load-bearing.
+- **Nothing here publishes to AMO.** No `web-ext sign`, no AMO credentials, no upload script. WXT has no store-upload of its own and no `web-ext lint` integration either — the linter is a devDependency we add and run, not something the build does on its own.
+- **The shadow-CSS copy stays fragile, and this decision makes that visible without fixing it.** It works because a *transitive dependency* happens to insert a `<style>` node; nothing in WXT's public types promises one. When it does return `''` the two call sites retry on every animation frame, forever, with no bound and no signal — so the failure would present as permanently unstyled controls and a busy loop rather than as an error. Out of this batch's fence and recorded as deferred work; the direction is for the copy to have one owner rather than one per host.
+- **A future Gecko that follows the Selection specification turns capture off on Firefox rather than turning it wrong.** That is the best outcome the fixed signature allows and it is deliberately chosen, but it is still an outage with no telemetry behind it: `getSelectionWithin` returning `null` is indistinguishable from the user not having selected anything.
+- **`data_collection_permissions` is inert below Firefox 140**, so between the floor and 140 the install prompt says nothing about data at all. *(Corrected 2026-08-05: this line used to add "and the analytics gate never opens", which described the withdrawn gate — see above. There is no gate, so on every Firefox version analytics is sent regardless; below 140 the user is at least not shown a promise to the contrary, which is the one mercy in it. `DW-105`.)*
+- **Only Firefox 128+ is claimed, and only desktop.** Firefox for Android is not a target; nothing here was checked against it.
+
+**Rationale:** the reason this is one decision rather than four is that every part of it is the same failure repeated — *a property of a tool read as a property of the project*. WXT can build for Firefox, so the documents said the project did. `--mv3` can avoid MV2, so the plumbing looked like a flag. Gecko happens to pierce shadow roots, so three call sites relied on it without naming it. Firefox happens to have `browser.action` under MV3, so a module-scope dereference looked safe. In each case the capability was real and the claim about *us* was not, and the fix is the same in each: put the fact where it has one home — the config, the resolver, the single writer — so that what is true of the project is written down in the project rather than inferred from what its dependencies can do.
 
 ---
 

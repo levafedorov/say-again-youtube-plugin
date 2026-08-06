@@ -42,6 +42,14 @@ beforeEach(() => {
     getSelection: () => selection,
   }
   ;(globalThis as { document?: unknown }).document = {
+    // `contains` is what the selection seam (lib/platform/shadow-selection.ts, DD-33)
+    // asks the root, to verify that the selection it is about to hand back really lives
+    // in this document rather than in some other tree. The native-caption path passes
+    // the document as its root, so the stub has to be able to answer — and it answers
+    // yes, because in this file "which subtree" is the ADAPTER's question, decided by
+    // node identity in `makeAdapter`; the seam's document-level check is a strictly
+    // wider one that a real page passes for any real caption selection.
+    contains: () => true,
     addEventListener: (type: string, fn: Handler) => {
       docListeners[type] = fn
     },

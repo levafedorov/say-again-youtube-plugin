@@ -2,6 +2,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 import type { CaptionTimingSource } from './timing-source'
 import { expandRangeToWords } from './expand-selection'
+import { getSelectionWithin } from '../platform/shadow-selection'
 
 export interface SelectedPhrase {
   text: string
@@ -63,7 +64,16 @@ export function useSubtitleCapture(
     // selectable-caption CSS is also ad-scoped, but this backs up a selection begun
     // just before the ad (or via triple-click).
     if (adapter.isAdPlaying()) return
-    const selection = window.getSelection()
+    // Read through the one home for selection reads (lib/platform/shadow-selection.ts,
+    // DD-33). THIS path is the one that does not need the shadow behaviour at all —
+    // YouTube's own caption nodes are ordinary light DOM, so the root is the document
+    // and both engines already agree. It goes through the seam anyway for the reason
+    // the seam exists: the alternative is two ways of asking the same question in the
+    // same feature, and the next person has to work out which of them is the one that
+    // was thought about. What it costs here is one extra check — that the selection
+    // really is in this document — which the `isWithinSubtitle` guard below then
+    // narrows to the caption area proper.
+    const selection = getSelectionWithin(document)
     if (!selection || selection.isCollapsed) return
     const range = selection.getRangeAt(0)
     if (!adapter.isWithinSubtitle(range.commonAncestorContainer)) return

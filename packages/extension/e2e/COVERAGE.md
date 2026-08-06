@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-03
+**Updated:** 2026-08-05
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -9,6 +9,12 @@ All tests drive the **built extension** loaded into a real Chromium against a
 **local YouTube snapshot** (`pages/*.html`) served via route interception — no
 live YouTube. Storage assertions read/seed `chrome.storage.local` through the
 extension's service worker (in place of manual DevTools inspection).
+
+**Every spec below runs on Chromium and only on Chromium.** Firefox has its own,
+far smaller harness (`firefox/`), and what it does and does not cover is stated
+in its own section near the bottom of this file — including, outright, that **no
+Firefox test seeds state**, and why that is a property of the engine rather than
+a gap someone forgot to fill.
 
 Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
 starts automatically (`webServer` in the config) on `localhost:3100` — the port
@@ -917,6 +923,73 @@ one. What is genuinely out of reach here:
 | `GET /review-player.js` | The stub player itself: same `sayagain-review-player` channel and message shapes as the production relay, driving a `<div>` instead of a YouTube iframe. `reviewPlayer.mode` / `silentVideoId` are baked in **at load time**, so a mid-session config flip cannot reach an already-framed relay. |
 | `POST /billing/portal` | Customer Portal session; `billing.mode`: `ok` → `{ url }`; `not_found` → 404; `unavailable` → 503. |
 
+## Firefox — `firefox/run.mjs` (DD-33, batch `batch/firefox-support` item C)
+
+**One command, four checks, ~4 s headless:**
+`pnpm --filter @say-again/extension e2e:firefox` (build it first with
+`build:firefox`; first run also needs `playwright install firefox`). It loads the
+**production** Firefox add-on `.output/firefox-mv3` into a real Firefox 151 over
+Firefox's remote debugging protocol and drives it against the same local YouTube
+snapshots as the Chromium suite. Measured 2026-08-05 on Windows 11 /
+Playwright 1.61.1: **4 passed, 3.6–4.1 s.**
+
+**Nothing runs it for you.** It is a local command, on demand, and it has only
+ever been run on Windows. CI builds the Firefox add-on and runs AMO's validator
+over it and deliberately does **not** run this (`firefox-addon` job, which says
+why). So read the rows below as covered *when somebody runs them* — before a
+Firefox release, and after any change to mounting, the background or the build
+target.
+
+| # | The scenario, as a user would state it | Story | What a green proves |
+|---|---|---|---|
+| 1 | opens a YouTube watch page → SayAgain mounts on it | **1.1** (mounting & isolation) | the whole chain on Gecko: the add-on installed, Firefox matched `*://*.youtube.com/*`, the content script ran, the Vue app mounted (`<say-again-ui>` attached) |
+| 2 | the mounted UI carries the real compiled bundle | **1.1** | ~27 KB of compiled app CSS inside the shadow root — the built product, not an empty host element. The CSS-copy mechanism (`use-control-bar-host.ts`) reads exactly these `<style>` nodes, so an engine that stopped emitting them would surface here |
+| 3 | the page has no player → the user sees SayAgain say so | **1.1** | Vue **rendered**: "Subtitles not detected." — deliberately the same assertion `smoke.spec.ts` makes on Chromium, so red-here-green-there is a genuine engine difference and not a flaky snapshot |
+| 4 | the mounted UI reaches the background event page | **1.1**, and `DW-86`'s subject | the half of the add-on the page cannot show: settings hydration and the auth session both answer, so the background loaded and registered its listeners. Added by the item-C review after measuring the gap — with `background.js` replaced by a bare `throw`, checks 1–3 all passed. Its evidence is an **absence** (`[SayAgain] failed to …` never logged), so it is only as durable as that log wording — `firefox/README.md` says so at length |
+
+Exit codes: `0` pass, `1` a real failure, **`2` the run could not decide** (no
+Firefox build, a **stale** one, an **incomplete** one — a manifest naming files
+that are not on disk, the shape a Ctrl-C'd build leaves — Firefox not downloaded,
+or the snapshot itself never rendered). The build guard checks **currency, not
+existence** — an add-on built before your change reports the world as it was, and
+a pass from a stale folder is a lie (`DW-89`). Every failure names what did not
+happen and what to check; nothing in that runner prints a bare "timeout".
+
+### NO FIREFOX TEST SEEDS STATE — and it is the engine, not an oversight
+
+Every seeding helper in the table at the top of this file (`seedCards`,
+`seedSettings`, `seedSignedIn`, `seedUiState`, `storageSet`, `seedAnalyticsQueue`,
+`readActionState`, …) reaches `chrome.storage.local` **through the MV3 service
+worker**. Measured on Firefox MV3 (Playwright 1.61.1 / Firefox 151, 2026-08-05):
+
+- `context.serviceWorkers()` → **empty** — Firefox MV3 runs a background **event
+  page**, not a service worker;
+- `context.backgroundPages()` → **empty** as well;
+- Playwright **cannot navigate to a top-level `moz-extension://` URL** at all —
+  every `waitUntil` times out, while a `fetch()` of the same origin from an
+  ordinary page answers 200.
+
+So there is no context a Firefox test can reach in which to run
+`browser.storage.local.set`. **Any behaviour that needs seeded state — cards, a
+signed-in session, settings, the review deck, the free-card limit, the toolbar
+flag — is therefore untestable in `firefox/` today**, and nothing there may
+pretend otherwise. A state-seeding bridge is deferred with two candidate shapes
+(a hand-written modern RDP client, or a test-only bridge compiled into the
+`--mode e2e` build; the second is recommended, being browser-agnostic).
+
+### Where the Firefox-shaped risk IS covered — declared, not assumed (§10)
+
+| What could break on Firefox and not on Chrome | Where it is covered | Kind |
+|---|---|---|
+| The **manifest** AMO would reject: MV3 pin, `background.scripts` (not `service_worker`), the 45-character name ceiling, the gecko id, `strict_min_version` ≥ 128, the data-collection declaration | `src/build-targets.acceptance.test.ts` (unit, over the config **and** the built artifact) + `pnpm lint:firefox` — AMO's own validator, run on every push by the **`firefox-addon` CI job**, which builds the target first | automated |
+| The add-on **installs, injects, mounts and reaches its background** on Gecko | `firefox/run.mjs`, above | automated, but **run by hand** — not in CI, and proven on Windows only |
+| Engine-specific **runtime seams** — shadow-piercing selection for capture, the toolbar action surface, the Google sign-in redirect URL | unit tests in the extension's Vitest suite (item B of `batch/firefox-support`); the underlying engine behaviours were measured on a real Firefox 151 and the measurements are recorded in `docs/mvp/dd.md` **DD-33** | unit + measured |
+| Every **product flow** already covered above (capture → card → translate → review → billing) | the Chromium suite — the logic is engine-independent; what is engine-specific is the seams in the row above | automated (Chromium only) |
+| The same flows **actually working on Firefox end to end**, and anything needing seeded state | **Lev's manual check-list**, on a real Firefox with the real backend | **manual** |
+| A Firefox user **revoking the host permission** from `about:addons` (impossible on Chrome, permanent on Gecko — `srs.md` CON-12) | nothing yet — deferred, and it needs a user action no harness can perform | **manual / deferred** |
+| **AMO submission** itself — signing, review, the sources archive | not covered; AMO release automation is deferred with the batch | **manual** |
+| The **live-YouTube** half (`live/`) on Firefox | not ported, and not cheap to port: its load-bearing trick is Blink-specific (`--enable-automation` / `--disable-blink-features=AutomationControlled`, without which YouTube serves empty caption bodies) and has no Gecko equivalent | **manual** |
+
 ## Not automatable here (by design)
 
 These stay manual / canary / unit-tested — the harness can't meaningfully cover them:
@@ -975,3 +1048,13 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   age-gated video, an ad inside the embed), the browser's real autoplay-with-sound
   policy, and the 152/153 refusals themselves stay manual/canary — see
   `docs/temp/review-embedded-player-feasibility.md`.
+
+- **Every Firefox behaviour that needs seeded state** — a signed-in session, saved
+  cards, settings, the review deck, the free-card limit, the toolbar flag. Not a gap
+  someone forgot to fill: Firefox MV3 exposes no service worker and no background page to
+  Playwright, and a top-level `moz-extension://` URL cannot be navigated to, so there is
+  no context in which a Firefox test could write `browser.storage.local`. The **Firefox**
+  section above states what IS covered there (the add-on installs, injects, mounts and
+  renders), and the table beside it says where each uncovered piece is covered instead —
+  unit tests, `lint:firefox` in CI, or Lev's manual check-list. A state-seeding bridge is
+  deferred with its two candidate shapes.

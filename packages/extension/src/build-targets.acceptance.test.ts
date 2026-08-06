@@ -1,0 +1,521 @@
+/**
+ * Acceptance tests for item A of `batch/firefox-support` — "A Firefox build target exists and
+ * produces an add-on AMO would accept" (A1–A6), and DD-33.
+ *
+ * WRITTEN WITHOUT READING `wxt.config.ts` (DEV_RULES §13.6). Everything asserted here comes from
+ * the batch journal's acceptance + public interface and from `docs/mvp/dd.md` DD-33. The config is
+ * *called*, never read.
+ *
+ * WHY THIS FILE LIVES UNDER `src/` AND NOT BESIDE `wxt.config.ts`.
+ * `vitest.config.ts` has an explicit `include` allowlist — `['src/**\/*.test.ts',
+ * 'wxt.config.test.ts']`. A new file at the package root would be invisible, not merely unrun, and
+ * a test that never runs is worse than no test. Landing under `src/` is picked up by the existing
+ * glob and needs no configuration change. The subject is one directory up: `../wxt.config`.
+ *
+ * THE GOLDEN BELOW IS DATA, NOT A READING OF THE IMPLEMENTATION. `CHROME_MANIFEST_BEFORE` and
+ * `CHROME_MANIFEST_BEFORE_E2E` were produced by *executing* the pre-change config — the file at
+ * `e6477b7^` (`d6906a1`, the last commit before the Firefox work) was extracted with `git show`
+ * straight into a temp module, imported, its `manifest({ mode })` called, and the returned object
+ * printed as JSON. The source text was never opened. That is what makes A4 ("the Chrome manifest
+ * does not change") a real regression test with a before-picture, instead of a restatement of
+ * whatever the config happens to say today.
+ */
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+import config from '../wxt.config'
+
+// ── calling the one manifest definition site ─────────────────────────────────
+
+type Manifest = Record<string, unknown>
+type ManifestEnv = { mode: string; browser: string; manifestVersion: 2 | 3 }
+
+/**
+ * The public interface fixes this as a *single function* whose argument widened from `({ mode })`
+ * to `({ mode, browser, manifestVersion })`. If it ever stops being a function — a plain object, a
+ * per-browser record, a second config file — every guarantee below silently stops being checked,
+ * so that is an explicit failure rather than a cast.
+ */
+function manifestFor(env: ManifestEnv): Manifest {
+  const declared = config.manifest
+  if (typeof declared !== 'function') {
+    throw new Error(
+      `wxt.config.ts must declare \`manifest\` as ONE function of ({ mode, browser, manifestVersion }) ` +
+        `(batch public interface, DD-33 "branches in the one function"), but it is ${typeof declared}. ` +
+        `Nothing in this file can be checked while that is true.`,
+    )
+  }
+  return (declared as unknown as (e: ManifestEnv) => Manifest)(env)
+}
+
+const chromeProd = () => manifestFor({ mode: 'production', browser: 'chrome', manifestVersion: 3 })
+const firefoxProd = () => manifestFor({ mode: 'production', browser: 'firefox', manifestVersion: 3 })
+const chromeE2e = () => manifestFor({ mode: 'e2e', browser: 'chrome', manifestVersion: 3 })
+const firefoxE2e = () => manifestFor({ mode: 'e2e', browser: 'firefox', manifestVersion: 3 })
+
+function gecko(manifest: Manifest): Record<string, unknown> {
+  const bss = manifest.browser_specific_settings as Record<string, unknown> | undefined
+  expect(bss, 'the Firefox manifest must carry browser_specific_settings').toBeTruthy()
+  const g = bss?.gecko as Record<string, unknown> | undefined
+  expect(g, 'browser_specific_settings must carry a `gecko` block').toBeTruthy()
+  return g as Record<string, unknown>
+}
+
+function without(manifest: Manifest, ...drop: string[]): Manifest {
+  const copy = { ...manifest }
+  for (const key of drop) delete copy[key]
+  return copy
+}
+
+// ── the before-picture (see the file header for how it was obtained) ─────────
+
+const CHROME_MANIFEST_BEFORE: Manifest = {
+  name: 'SayAgain — Learn Languages by Shadowing YouTube',
+  description:
+    'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
+  permissions: ['storage', 'alarms', 'identity'],
+  action: {},
+  host_permissions: ['*://*.youtube.com/*', 'http://localhost:3000/*'],
+  browser_specific_settings: { gecko: { id: 'say-again@example.com', strict_min_version: '109.0' } },
+}
+
+const CHROME_MANIFEST_BEFORE_E2E: Manifest = {
+  ...CHROME_MANIFEST_BEFORE,
+  host_permissions: ['*://*.youtube.com/*', 'http://localhost:3100/*'],
+}
+
+// ── A1: MV3 is pinned, and MV2 is not reachable by any command ───────────────
+
+describe('A1 — the Firefox target is manifest version 3, and version 2 is unreachable', () => {
+  it('pins the manifest version in the config itself, so every command inherits it — including a hand-typed one', () => {
+    // DD-33: the pin is `manifestVersion: 3` in wxt.config.ts and deliberately NOT a `--mv3` flag
+    // repeated per script, "and it is wrong the first time someone types `wxt build -b firefox` by
+    // hand". WXT 0.19 otherwise resolves Firefox to MV2 (resolve-config.mjs:37), which is DW-86's
+    // collapse. This assertion is the whole difference between "unlikely" and "unreachable".
+    expect(config.manifestVersion).toBe(3)
+  })
+
+  it('leaves no command in the repository that could ask for a manifest-version-2 Firefox build', () => {
+    const offenders: string[] = []
+    for (const file of repoCommandFiles()) {
+      const text = readFileSync(file, 'utf8')
+      if (/--mv2\b|--manifest-version[= ]2\b|manifestVersion:\s*2\b/.test(text)) offenders.push(file)
+    }
+    expect(
+      offenders,
+      'a command asking for MV2 puts DW-86 back in reach: MV2 Firefox has no `browser.action`, ' +
+        'and `background.ts` dereferences it at module scope',
+    ).toEqual([])
+  })
+
+  it('keeps the output-folder contract item C builds on: firefox-mv3 in production, firefox-mv3-e2e under --mode e2e', () => {
+    // The public interface says this template is *relied on* by item C and must not change.
+    const template = config.outDirTemplate
+    expect(template).toBe('{{browser}}-mv{{manifestVersion}}{{modeSuffix}}')
+
+    const render = (browser: string, modeSuffix: string) =>
+      String(template)
+        .replaceAll('{{browser}}', browser)
+        .replaceAll('{{manifestVersion}}', String(config.manifestVersion))
+        .replaceAll('{{modeSuffix}}', modeSuffix)
+
+    expect(render('firefox', '')).toBe('firefox-mv3')
+    expect(render('firefox', '-e2e')).toBe('firefox-mv3-e2e')
+    expect(render('chrome', '')).toBe('chrome-mv3')
+    expect(render('chrome', '-e2e')).toBe('chrome-mv3-e2e')
+  })
+})
+
+// ── A3: the gecko block ──────────────────────────────────────────────────────
+
+describe('A3 — the Firefox manifest identifies the add-on with a real id, not a placeholder', () => {
+  it('carries the add-on id Lev registered on a domain he owns', () => {
+    expect(gecko(firefoxProd()).id).toBe('sayagain@say-again.app')
+  })
+
+  it('carries no placeholder address of any shape — the old say-again@example.com must be gone', () => {
+    // The negative direction: a red here means someone put a stand-in back, and AMO would either
+    // reject it or bind the listing to an address nobody controls.
+    const id = String(gecko(firefoxProd()).id)
+    expect(id).not.toMatch(/example\.(com|org|net|invalid)/i)
+    expect(id).not.toMatch(/\b(placeholder|todo|changeme|test)\b/i)
+    expect(id).toMatch(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i)
+  })
+
+  it('pins the OAuth redirect URL Google sign-in on Firefox will use, so a change to the id cannot pass unnoticed', () => {
+    // Gecko derives the redirect URL as lowercase-hex SHA-1 of the UTF-8 id under
+    // extensions.allizom.org (DD-33, ext-identity.js). Changing the id silently changes this URL
+    // and costs a re-registration in Supabase's redirect allowlist. Recomputed here from the id
+    // itself, so the two can never drift apart in silence.
+    const id = String(gecko(firefoxProd()).id)
+    const hash = createHash('sha1').update(Buffer.from(id, 'utf8')).digest('hex')
+    expect(`https://${hash}.extensions.allizom.org/`).toBe(
+      'https://f8b3bc69daf74e11dce2875a338143871fb212a1.extensions.allizom.org/',
+    )
+  })
+
+  it('accepts a raise of the minimum Firefox version but never a drop below 128 — the floor world:"MAIN" needs', () => {
+    // Deliberately an invariant, not an equality. 128 is a floor with a documented reason (the
+    // `world: "MAIN"` content-script key, bug 1736575, DW-9); a future raise to 140 for
+    // data_collection_permissions must stay green, a slide back to 109 must go red.
+    const raw = gecko(firefoxProd()).strict_min_version
+    expect(typeof raw, 'strict_min_version must be a string, the way AMO reads it').toBe('string')
+    expect(String(raw)).toMatch(/^\d+(\.\d+)*$/)
+    const major = Number.parseInt(String(raw).split('.')[0]!, 10)
+    expect(
+      major,
+      `strict_min_version is ${raw}; below 128 the timedtext sniffer's world:"MAIN" content script ` +
+        `is not injected at all, so there is no transcript, no strip and no capture`,
+    ).toBeGreaterThanOrEqual(128)
+  })
+})
+
+// ── A3: data collection, which is a legal statement ──────────────────────────
+
+describe('A3 — the data-collection declaration says what the extension actually sends', () => {
+  const collection = () =>
+    gecko(firefoxProd()).data_collection_permissions as { required?: unknown[]; optional?: unknown[] }
+
+  it('requires exactly one category — the subtitle phrase that goes out to be translated', () => {
+    expect(collection().required).toEqual(['websiteContent'])
+  })
+
+  it('offers the four account-shaped and analytics categories as optional, whatever order they are written in', () => {
+    expect([...(collection().optional ?? [])].sort()).toEqual(
+      [
+        'authenticationInfo',
+        'browsingActivity',
+        'personallyIdentifyingInfo',
+        'technicalAndInteraction',
+      ].sort(),
+    )
+  })
+
+  it('never requires technicalAndInteraction — Mozilla forbids requiring analytics, and a listing that does is refused', () => {
+    // The single loudest thing to guard: moving analytics from `optional` to `required` looks like
+    // tidying and is a policy breach. DD-33: "`technicalAndInteraction` cannot be required".
+    expect(collection().required).not.toContain('technicalAndInteraction')
+  })
+
+  it('declares no category the product does not collect — no payment, location, health, search or bookmark data', () => {
+    // Guards the other tidying failure: pasting Mozilla's full category list "to be safe" tells
+    // every installer we take their financial and health data. DD-33 lists these omissions as
+    // deliberate and checkable.
+    const declared = new Set([...(collection().required ?? []), ...(collection().optional ?? [])])
+    for (const never of [
+      'financialAndPaymentInfo',
+      'locationInfo',
+      'healthInfo',
+      'searchTerms',
+      'bookmarksInfo',
+      'personalCommunications',
+      'none',
+    ]) {
+      expect(declared, `${never} is declared but the extension does not collect it`).not.toContain(never)
+    }
+  })
+
+  it('carries nothing in the data-collection block beyond `required` and `optional`', () => {
+    expect(Object.keys(collection()).sort()).toEqual(['optional', 'required'])
+  })
+})
+
+// ── the AMO name ceiling, which is the reason this work exists ───────────────
+
+describe('A2/A3 — the Firefox name fits AMO’s ceiling', () => {
+  it('is at most 45 characters, which is the limit web-ext lint fails the build on', () => {
+    // The durable form of the test. Not "the name is this exact string" — the value may be
+    // rewritten — but "the name fits", which is the constraint AMO actually enforces and the one
+    // error that made `lint:firefox` exit non-zero before this work.
+    const name = String(firefoxProd().name)
+    expect(name.length, `Firefox name is ${name.length} characters: "${name}"`).toBeLessThanOrEqual(45)
+  })
+
+  it('still names the product, so shortening cannot turn into truncating', () => {
+    expect(String(firefoxProd().name)).toMatch(/SayAgain/i)
+    expect(String(firefoxProd().name).trim().length).toBeGreaterThan(10)
+  })
+
+  it('leaves the Chrome name alone — Chrome has no such limit and its store listing must not move', () => {
+    expect(chromeProd().name).toBe(CHROME_MANIFEST_BEFORE.name)
+  })
+})
+
+// ── A4: the Chrome regression that would cost a release ──────────────────────
+
+describe('A4 — the Chrome manifest is what it was, minus exactly one key', () => {
+  it('matches the manifest the previous commit produced, with browser_specific_settings the one and only loss', () => {
+    // The whole of A4 in one assertion, against a before-picture computed from d6906a1. Any Chrome
+    // key added, removed or re-valued shows up here as a diff naming the key.
+    expect(chromeProd()).toEqual(without(CHROME_MANIFEST_BEFORE, 'browser_specific_settings'))
+  })
+
+  it('does the same under --mode e2e, so the harness build cannot regress either', () => {
+    expect(chromeE2e()).toEqual(without(CHROME_MANIFEST_BEFORE_E2E, 'browser_specific_settings'))
+  })
+
+  it('carries no browser_specific_settings at all — not an empty one, not a stale one', () => {
+    expect(chromeProd()).not.toHaveProperty('browser_specific_settings')
+    expect(chromeE2e()).not.toHaveProperty('browser_specific_settings')
+  })
+
+  it('leaks no gecko value into the Chrome artifact — no add-on id, no minimum version, no placeholder', () => {
+    // Cross-target contamination, checked over the whole serialized manifest rather than one key,
+    // because the hazard DD-33 names is "two live values for one conceptual key, in one file, with
+    // the wrong one at the top".
+    const serialized = JSON.stringify(chromeProd())
+    for (const marker of ['gecko', 'sayagain@say-again.app', 'say-again@example.com', 'strict_min_version']) {
+      expect(serialized, `the Chrome manifest still mentions ${marker}`).not.toContain(marker)
+    }
+  })
+})
+
+// ── the divergence list is itself the decision (DD-33's table) ───────────────
+
+describe('the two build targets differ in exactly the two keys DD-33 decided, and no third', () => {
+  it('differs only in `name` and `browser_specific_settings`', () => {
+    // The test that screams when a third per-browser branch appears. DD-33: "Exactly two keys
+    // differ, and the list is the decision … that is what makes A4's guarantee testable as a
+    // near-equality rather than as an argument about which differences were intended."
+    const chrome = chromeProd()
+    const firefox = firefoxProd()
+    const keys = new Set([...Object.keys(chrome), ...Object.keys(firefox)])
+    const differing = [...keys]
+      .filter((key) => JSON.stringify(chrome[key]) !== JSON.stringify(firefox[key]))
+      .sort()
+    expect(differing).toEqual(['browser_specific_settings', 'name'])
+  })
+
+  it('gives the Firefox build the same permissions, host permissions and action as Chrome', () => {
+    const firefox = firefoxProd()
+    expect(firefox.permissions).toEqual(CHROME_MANIFEST_BEFORE.permissions)
+    expect(firefox.host_permissions).toEqual(CHROME_MANIFEST_BEFORE.host_permissions)
+    expect(firefox.action).toEqual(CHROME_MANIFEST_BEFORE.action)
+    expect(firefox.description).toEqual(CHROME_MANIFEST_BEFORE.description)
+  })
+
+  it('keeps the Firefox build’s only mode difference the backend it talks to', () => {
+    // --mode e2e must move the fake-backend host permission and nothing else, on Firefox exactly as
+    // on Chrome — otherwise item C's harness build is not the same add-on it ships.
+    expect(without(firefoxE2e(), 'host_permissions')).toEqual(without(firefoxProd(), 'host_permissions'))
+    expect(firefoxE2e().host_permissions).toEqual(CHROME_MANIFEST_BEFORE_E2E.host_permissions)
+  })
+
+  it('gives a Chromium-family target that is not Chrome no gecko settings either', () => {
+    // The branch must be "is this Firefox", not "is this something other than Chrome". An Edge or
+    // Opera build carrying a gecko id and a 44-character name would be wrong in both directions.
+    for (const browser of ['edge', 'opera']) {
+      const manifest = manifestFor({ mode: 'production', browser, manifestVersion: 3 })
+      expect(manifest, `${browser} must not receive browser_specific_settings`).not.toHaveProperty(
+        'browser_specific_settings',
+      )
+    }
+  })
+})
+
+// ── A1/A2: the commands themselves ───────────────────────────────────────────
+
+/**
+ * The scripts the package declared at `d6906a1`, the commit before the Firefox work. Same
+ * provenance as the manifest golden above: `git show e6477b7^:packages/extension/package.json`,
+ * parsed as JSON, never read as source. The public interface promises these keep "their exact
+ * current meaning (Chrome)".
+ */
+const SCRIPTS_BEFORE: Record<string, string> = {
+  dev: 'wxt',
+  build: 'wxt build',
+  typecheck: 'wxt prepare && tsc --noEmit',
+  test: 'vitest run --passWithNoTests',
+  e2e: 'playwright test -c e2e/playwright.config.ts',
+  'e2e:build': 'wxt build --mode e2e && playwright test -c e2e/playwright.config.ts',
+  'e2e:live': 'node e2e/live/run.mjs',
+  zip: 'wxt zip',
+}
+
+const packageJson = () =>
+  JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')) as {
+    scripts: Record<string, string>
+    devDependencies: Record<string, string>
+  }
+
+describe('A1/A2 — one command builds the add-on, one command validates it', () => {
+  it('adds build:firefox, zip:firefox and lint:firefox', () => {
+    const scripts = packageJson().scripts
+    for (const name of ['build:firefox', 'zip:firefox', 'lint:firefox']) {
+      expect(Object.keys(scripts), `\`${name}\` is missing`).toContain(name)
+    }
+  })
+
+  it('leaves every command that existed before word for word — build, zip and e2e still mean Chrome', () => {
+    // A Chrome release runs through these. A stray `-b firefox` appended to `build` would ship the
+    // wrong artifact to the Chrome Web Store without a single test noticing.
+    const scripts = packageJson().scripts
+    for (const [name, command] of Object.entries(SCRIPTS_BEFORE)) {
+      expect(scripts[name], `\`${name}\` changed meaning`).toBe(command)
+    }
+  })
+
+  it('builds and zips against the Firefox target', () => {
+    const scripts = packageJson().scripts
+    expect(scripts['build:firefox']).toMatch(/(-b|--browser)[= ]firefox/)
+    expect(scripts['zip:firefox']).toMatch(/(-b|--browser)[= ]firefox/)
+  })
+
+  it('points AMO’s validator at the folder the Firefox build actually writes', () => {
+    // A2 is only worth anything if the validator reads the artifact A1 produced. A lint command
+    // aimed at a stale or missing folder exits 0 and proves nothing.
+    const lint = packageJson().scripts['lint:firefox']!
+    expect(lint).toMatch(/web-ext\s+lint/)
+    expect(lint).toContain('.output/firefox-mv3')
+  })
+
+  it('has web-ext installed, so lint:firefox is a command that can actually run', () => {
+    expect(Object.keys(packageJson().devDependencies)).toContain('web-ext')
+  })
+})
+
+// ── built artifacts (A1, A6) ─────────────────────────────────────────────────
+//
+// These six need a real build, and `.output/` is not committed, so they are the only conditional
+// tests in the file. Everything a unit test can hold is held above.
+//
+// THE CONDITION IS CURRENCY, NOT EXISTENCE, and that distinction is the whole point. A folder that
+// merely exists proves nothing about the change under test: an artifact built before the change
+// reports the values from before the change. That fails loudly in the lucky case — which teaches
+// people to re-run instead of read, the lesson DW-89 already paid for — and in the unlucky case it
+// quietly PASSES, which is worse, because these six exist precisely to check what the config's
+// return value cannot tell you. A pass from a stale folder is a lie.
+//
+// So each artifact is compared against the files that decide what it contains, and an artifact
+// older than its inputs counts as NO EVIDENCE, not as evidence of failure: the suite skips and its
+// name says which command would produce the evidence. Same shape as `scripts/build-release.mjs`,
+// which records the moment it starts and refuses any artifact written before then.
+
+const packageRoot = fileURLToPath(new URL('..', import.meta.url))
+const outDir = join(packageRoot, '.output')
+const firefoxBuilt = join(outDir, 'firefox-mv3', 'manifest.json')
+const chromeBuilt = join(outDir, 'chrome-mv3', 'manifest.json')
+const readManifest = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as Manifest
+
+/**
+ * The files that decide what a built manifest says. STATTED, never read — `wxt.config.ts` is the
+ * implementation this file is deliberately blind to (§13.6), and a modification time is not its
+ * contents.
+ */
+const MANIFEST_INPUTS = [join(packageRoot, 'wxt.config.ts'), join(packageRoot, 'package.json')]
+
+/** `null` when the artifact is usable evidence; otherwise why it is not, and what to run. */
+function noEvidence(artifact: string, command: string): string | null {
+  if (!existsSync(artifact)) return `nothing built yet — run \`${command}\``
+  const builtAt = statSync(artifact).mtimeMs
+  const newer = MANIFEST_INPUTS.filter((input) => existsSync(input) && statSync(input).mtimeMs > builtAt)
+  if (newer.length > 0) {
+    return `the build predates ${newer.map((p) => basename(p)).join(' and ')}, so it describes the code as it was — run \`${command}\``
+  }
+  return null
+}
+
+const noted = (reason: string | null) => (reason === null ? '' : ` [NO EVIDENCE: ${reason}]`)
+
+const FIREFOX_BUILD = 'pnpm --filter @say-again/extension build:firefox'
+const CHROME_BUILD = 'pnpm --filter @say-again/extension build'
+const FIREFOX_ZIP = 'pnpm --filter @say-again/extension zip:firefox'
+
+const firefoxGap = noEvidence(firefoxBuilt, FIREFOX_BUILD)
+const chromeGap = noEvidence(chromeBuilt, CHROME_BUILD)
+const firefoxArchive = existsSync(outDir)
+  ? readdirSync(outDir).find((name) => name.endsWith('-firefox.zip'))
+  : undefined
+const zipGap =
+  firefoxArchive === undefined
+    ? `no Firefox archive in .output — run \`${FIREFOX_ZIP}\``
+    : noEvidence(join(outDir, firefoxArchive), FIREFOX_ZIP)
+
+// The reason has to reach a human, and the describe title is not enough on its own: Vitest 2.1's
+// reporters do not print skipped tests at all, so a silently skipped suite looks exactly like a
+// suite that ran. Saying it out loud on stderr is what makes the gap visible in `pnpm test`.
+for (const [what, gap] of [
+  ['the Firefox manifest checks', firefoxGap],
+  ['the Chrome manifest check', chromeGap],
+  ['the Firefox archive check', zipGap],
+] as const) {
+  if (gap !== null) {
+    console.warn(`build-targets.acceptance: SKIPPING ${what} — ${gap}`)
+  }
+}
+
+describe.skipIf(firefoxGap !== null)(`A1 — the built Firefox artifact${noted(firefoxGap)}`, () => {
+  it('is manifest version 3, never 2', () => {
+    expect(readManifest(firefoxBuilt).manifest_version).toBe(3)
+  })
+
+  it('has a background event page, never a service worker', () => {
+    // The shape Firefox needs. A `service_worker` here is a build that installs and then does
+    // nothing at all: no sync, no translation, no auth.
+    const background = readManifest(firefoxBuilt).background as Record<string, unknown>
+    expect(Array.isArray(background?.scripts)).toBe(true)
+    expect((background.scripts as unknown[]).length).toBeGreaterThan(0)
+    expect(background).not.toHaveProperty('service_worker')
+  })
+
+  it('carries no manifest-version-2 key that would prove the pin was lost', () => {
+    const manifest = readManifest(firefoxBuilt)
+    expect(manifest).not.toHaveProperty('browser_action')
+    expect(manifest).not.toHaveProperty('page_action')
+    expect(manifest).toHaveProperty('action')
+  })
+
+  it('ships the name and gecko block AMO will read, not just the ones the config computes', () => {
+    const manifest = readManifest(firefoxBuilt)
+    expect(String(manifest.name).length).toBeLessThanOrEqual(45)
+    const g = (manifest.browser_specific_settings as Record<string, Record<string, unknown>>).gecko
+    expect(g.id).toBe('sayagain@say-again.app')
+    expect(Number.parseInt(String(g.strict_min_version), 10)).toBeGreaterThanOrEqual(128)
+    expect(g.data_collection_permissions).toBeTruthy()
+  })
+})
+
+describe.skipIf(chromeGap !== null)(`A4 — the built Chrome artifact${noted(chromeGap)}`, () => {
+  it('is still a service-worker MV3 build with no gecko block', () => {
+    const manifest = readManifest(chromeBuilt)
+    expect(manifest.manifest_version).toBe(3)
+    expect(manifest.background).toHaveProperty('service_worker')
+    expect(manifest).not.toHaveProperty('browser_specific_settings')
+  })
+})
+
+describe.skipIf(zipGap !== null)(`A6 — zipping the Firefox target${noted(zipGap)}`, () => {
+  it('produces both the add-on zip and the sources zip AMO requires for review', () => {
+    // `wxt zip -b firefox` writes two archives; Mozilla will not review the add-on without the
+    // second one. The add-on archive is proven current above; the sources archive is written in the
+    // same command, so its presence beside it is the whole check.
+    const zips = readdirSync(outDir).filter((name) => name.endsWith('.zip'))
+    expect(zips.some((name) => name.endsWith('-firefox.zip'))).toBe(true)
+    expect(zips.some((name) => name.endsWith('-sources.zip'))).toBe(true)
+  })
+})
+
+// ── helper: every file in the repo that can start a build ────────────────────
+
+function repoCommandFiles(): string[] {
+  const repo = fileURLToPath(new URL('../../..', import.meta.url))
+  const files: string[] = []
+  const add = (path: string) => {
+    if (existsSync(path)) files.push(path)
+  }
+  add(join(repo, 'package.json'))
+  const packages = join(repo, 'packages')
+  if (existsSync(packages)) {
+    for (const entry of readdirSync(packages)) add(join(packages, entry, 'package.json'))
+  }
+  for (const dir of [join(repo, 'scripts'), join(repo, '.github', 'workflows')]) {
+    if (!existsSync(dir)) continue
+    for (const entry of readdirSync(dir)) {
+      if (/\.(mjs|js|yml|yaml)$/.test(entry)) files.push(join(dir, entry))
+    }
+  }
+  return files
+}

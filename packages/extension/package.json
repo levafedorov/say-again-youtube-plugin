@@ -5,12 +5,16 @@
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:build": "wxt build --mode e2e && playwright test -c e2e/playwright.config.ts",
     "e2e:live": "node e2e/live/run.mjs",
-    "zip": "wxt zip"
+    "e2e:firefox": "node e2e/firefox/run.mjs",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3"
   },
   "dependencies": {
     "@say-again/shared": "workspace:*",
@@ -23,8 +27,11 @@
   "devDependencies": {
     "@playwright/test": "^1.58.2",
     "@wxt-dev/module-vue": "^1.0.0",
+    "playwright-webextext": "0.0.5",
+    "tslib": "^2.8.1",
     "typescript": "^5.5.0",
     "vitest": "^2.0.0",
+    "web-ext": "^10.6.0",
     "wxt": "^0.19.0"
   }
 }

@@ -12,10 +12,72 @@ to `decision-log.md`, a debt to `deferred-work.md`, a defect that shipped to
 Keep it current as work moves. This file is what survives a lost context — if it is stale, the
 batch's state exists nowhere.
 
+## Intake (§13.3)
+
+Lev's message in session, 2026-08-06. `prod-reports/` holds no version folder — nothing there
+to read. No user complaints yet.
+
+Three items, and they are one thread: **every one of them is only visible to somebody
+installing SayAgain for the first time**, which is the one path nobody on this project walks.
+
 ## Items and acceptance
 
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
+| **item A1** | The bundled icon is still the old `SA` mark | Loading the built extension shows the SAME artwork Chrome Web Store shows on the listing — a black rounded square with the white double-`S` — in all four places Chrome draws an icon: the toolbar, the puzzle-piece menu, the `chrome://extensions` card, and the store listing. `packages/extension/src/public/icon/128.png` is **byte-identical** to `docs/store/icon-128.png`, and 16/32/48 are downscales of the same artwork at exactly 16×16, 32×32, 48×48. An automated check asserts the 128 equality and the three dimensions, so the store icon and the bundled icon can never drift apart again. | `fix/store-icon` |
+| **item B1** | The extension installs on a Chrome too old to run it, and then silently does nothing | The manifest declares a Chrome floor, and the floor is **derived from the APIs the bundle actually uses** rather than picked: `content_scripts[].world: "MAIN"` needs Chrome 111. On a Chrome below the floor the store shows *Not compatible* in place of the Install button, so nobody can reach the state where SayAgain is installed and inert. `wxt.config.test.ts` asserts the key is present in BOTH browser manifests and that its value matches the documented floor, with the reason named in the test so a later bump has to state a new one. | `fix/fresh-install-activation` |
+| **item B2** | The security banner on the outdated-Chrome laptop | **Not code, and deliberately so.** The banner is not identifiable from its description (Lev, 2026-08-06: «что-то типа не соответствует новым нормам безопасности»; absent on his own machine; the laptop ran an outdated Chrome). Chrome's only banner family with that wording is the **Manifest V2 deprecation** notice, which cannot be about SayAgain — the published bundle is `manifest_version: 3`, asserted by `build-targets.acceptance.test.ts`. Acceptance is therefore a **check-list step that identifies the banner's owner**: on that laptop, `chrome://extensions` → which card the banner sits on, and `chrome://settings/help` → the exact version. If it turns out to sit on SayAgain's own card, this item comes back as the first item of the next batch with a screenshot. | check-list only |
+| **item C1** | Installed, the switch reads ON, and nothing happens until the page is reloaded | Install (or update) the extension with a YouTube video already open in another tab, then switch to that tab **without reloading it**: within a couple of seconds the subtitle strip and the deck tab appear and a phrase can be captured — the same as on a freshly-opened video. Achieved by the worker injecting the content scripts into the YouTube tabs that are already open, MAIN-world sniffer first. Exactly ONE SayAgain UI is present afterwards — an update must not leave the old shadow host beside the new one. A tab that is not YouTube is untouched. The default of the switch does **not** change: it stays ON (see Q4). | `fix/fresh-install-activation` |
+| **item C2** | The answer to Lev's question, in writing | The explanation lands in the docs, not only in a chat message: why a reload was needed (Chrome injects `content_scripts` only into pages loaded AFTER the install), and why an off-by-default switch would have fixed nothing — the only thing in a page that reacts to the flag is the content script's own storage watch, which does not exist in a tab that never received one. | `fix/fresh-install-activation` |
+
+### Public interface, fixed before distribution (§13.4)
+
+`item C1` — a new module, so the test author has something to write against. Wiring stays in
+`background.ts`; the decision lives behind an injected seam, exactly as `drain.ts`,
+`uninstall-url.ts` and `action-projection.ts` already do, because nothing inside that
+entrypoint is reachable by a test.
+
+```ts
+// packages/extension/src/lib/install/activate-open-tabs.ts
+
+/** One content script as the manifest declares it — read from the manifest, never hardcoded,
+ *  so a WXT output rename fails the unit test instead of silently injecting nothing. */
+export interface DeclaredContentScript {
+  js?: string[]
+  matches?: string[]
+  world?: 'MAIN' | 'ISOLATED'
+}
+
+export interface ActivateOpenTabsDeps {
+  getContentScripts: () => DeclaredContentScript[]
+  queryTabs: (urlPatterns: string[]) => Promise<Array<{ id?: number }>>
+  injectScript: (opts: {
+    tabId: number
+    files: string[]
+    world: 'MAIN' | 'ISOLATED'
+  }) => Promise<void>
+  /** Per-tab failure is normal and never fatal — a tab may close mid-injection. */
+  onError: (err: unknown, tabId: number | undefined) => void
+}
+
+export interface ActivateOpenTabsResult {
+  tabsSeen: number
+  tabsActivated: number
+  tabsFailed: number
+}
+
+/** Injects every declared content script into every already-open matching tab, MAIN world
+ *  before ISOLATED, and never rejects. */
+export function activateOpenTabs(deps: ActivateOpenTabsDeps): Promise<ActivateOpenTabsResult>
+```
+
+Manifest additions (`item B1`, `item C1`), both browsers:
+
+```
+permissions:            [..., 'scripting']      // no permission warning → an update is NOT
+                                                // disabled pending user approval
+minimum_chrome_version: '111'                   // content_scripts[].world: 'MAIN'
+```
 
 ## Out and back
 
@@ -23,6 +85,8 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `fix/store-icon` | — | — | not cut yet |
+| `fix/fresh-install-activation` | — | — | not cut yet |
 
 ## Questions for Lev (§13.7)
 
@@ -30,6 +94,10 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **Q1 (item A1, visual).** The four bundled icons are regenerated from `docs/store/icon-source.png` — the artwork already in the store. At 16×16 a black rounded square with a white double-`S` is where it will be judged: the toolbar draws it that small, and it may read as a dark blob rather than a letter. | The store artwork is used unchanged, all four sizes derived from the one source. If the 16px reads badly, the fix is a separate simplified glyph for 16/32 — a drawing decision, not this batch's. |
+| **Q2 (item B1, reach).** `minimum_chrome_version: '111'` means a Chrome older than 111 (March 2023) shows *Not compatible* instead of Install, and an existing user on such a Chrome **silently stops receiving updates**. | Pinned anyway. Below 111 the MAIN-world sniffer never runs, so the extension installs and does nothing at all — which is worse than being told it is not compatible. |
+| **Q3 (item B2, diagnosis).** The banner cannot be identified from its description, and Lev does not have the exact text either. | Not guessed at. The real defect the old laptop exposed is fixed (Q2), and the check-list carries a 30-second step that names the banner's owner. If it is ours, it opens the next batch. |
+| **Q4 (item C1, what the user sees).** Lev asked whether the switch should default to OFF so that switching it on manually would start the extension without a reload. | The default stays ON. Off-by-default fixes nothing — the flag's only listener inside a page is the content script's own storage watch, and a tab that never received a content script has no watch to hear the flip. It would cost every new user a discovery step and still need the reload. |
 
 ## Deferred (§13.8)
 

@@ -407,6 +407,56 @@ tired orchestrator drops, and the journal is what survives a lost context.
 
 ---
 
+## REJECTED at the first checkpoint, 2026-08-06 — and the reason matters more than the defect
+
+Lev loaded the Firefox add-on, tried to save a phrase, and got no translation. **The batch's
+central claim — "the product works on Firefox" — was false**, and the machinery said green.
+
+**The defect, measured against the running dev backend:**
+
+```
+OPTIONS /translate  →  404 Not Found     ← what Firefox sends first
+POST    /translate  →  200 OK            ← what curl sent, which is why it looked fine
+```
+
+Firefox's own console, from Lev's session: `Cross-Origin Request Blocked … (Reason: CORS header
+'Access-Control-Allow-Origin' missing). Status code: 404.` The **404 is the signal**, not the CORS
+line — the request reached the backend and was answered by its default handler.
+
+**Cause.** The backend has **no CORS handling at all** — grep `packages/backend/src` for `cors`,
+`hono/cors`, `Access-Control`: nothing. It never needed any, because Chrome MV3's background is a
+**service worker** and a fetch from it under `host_permissions` bypasses CORS entirely, sending
+**no preflight**. Firefox MV3's background is an **event page** — an ordinary DOM context with a
+real `moz-extension://<uuid>` origin — so it preflights like any page, and the preflight 404s.
+**The backend has silently depended on a Chrome-specific exemption since it was written.** So on
+Firefox, translation, sync, sign-in and billing are all dead; the strip and phrase capture work,
+which is the smaller half and is exactly what made it look fine.
+
+**Why no automated check could have caught it — this is the lesson, not the excuse.**
+
+| Suite | Why it was blind |
+|---|---|
+| Firefox smoke (`e2e/firefox/`) | **never touches a backend** — it asserts mounting against a local page snapshot |
+| Chromium e2e (245) | a **fake** backend, and Chromium, which sends no preflight |
+| Live YouTube (4/4) | Chromium again |
+| Unit tests | the network is mocked |
+
+There was **no path** through any of it to this defect. It took five minutes of a human loading
+the add-on. That is what the manual check-list is for, and it is why §13.9 puts the checkpoint
+before the merge rather than after.
+
+**Two wrong diagnoses were offered to Lev before the right one**, and both were reasoned rather
+than measured: that Firefox never grants host permissions at install (false — it does since 127;
+only *temporary* add-ons loaded via `about:debugging` are not granted), and that the `:3000` port
+in the `host_permissions` pattern was to blame (Firefox genuinely does not support ports in match
+patterns — MDN, bugs 1362809/1468162 — but stripping it changed nothing). The lesson repeats the
+one from item B: measure first. A probe took one command and settled it.
+
+**Sent to:** `fix/firefox-backend-cors`, cut from the batch branch, as an ordinary participant
+(§13.9 — a defect belonging to no single track gets its own branch). **`main` is untouched.**
+
+---
+
 ## Batch-branch testing (§13.2 duty 2)
 
 **Final assembly, all three tracks merged, 2026-08-05:**

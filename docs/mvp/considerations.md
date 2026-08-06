@@ -231,7 +231,23 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 
 ### T-31 — Cross-origin access via `host_permissions`, not CORS
 
-- **MVP choice:** Backend cross-origin access via `host_permissions`, not CORS on `POST /translate` (Story 2.2). The background service-worker fetch to an origin listed in `host_permissions` is granted host access and bypasses CORS entirely — the backend ships no `Access-Control-Allow-Origin` header on this route. Chosen over adding `cors()` to the backend because it keeps the manifest scoped to one exact origin (NFR16) and requires no backend change.
+- **REVERSED — 2026-08-06 (batch `firefox-support`).** The backend now carries CORS middleware
+  (`packages/backend/src/http/middleware/cors.ts`), and this trade-off no longer describes the
+  product. **This entry's own "Revisit when" got the trigger wrong, and that is the useful part:**
+  it expected a *web or mobile client*, and named `host_permissions` as sufficient for the
+  extension. What actually broke it was the extension itself, on a second browser. The exemption
+  it relied on is not "extensions bypass CORS" but specifically **"a Chrome MV3 *service worker*
+  bypasses CORS and sends no preflight"**. Firefox MV3's background is an **event page** — an
+  ordinary DOM context with a `moz-extension://<uuid>` origin — so it preflights like any page,
+  and the preflight hit a router with no `OPTIONS` handler and got a 404. On Firefox that killed
+  translation, sync, sign-in and billing at once, while the strip and phrase capture kept working
+  — which is exactly why it survived every automated suite and was found by a human in five
+  minutes. **The lesson is the shape of the mistake, not the header:** a property of one browser's
+  implementation was recorded as a property of the extension, the same error `DD-01` and `DD-33`
+  were written to correct. The middleware reflects only `moz-extension:`/`chrome-extension:`
+  origins, sets no `Allow-Credentials` (the backend authenticates by bearer token, never cookies),
+  and leaves Chrome untouched — it sends no `Origin` on these calls at all.
+- **MVP choice *(historical — see above)*:** Backend cross-origin access via `host_permissions`, not CORS on `POST /translate` (Story 2.2). The background service-worker fetch to an origin listed in `host_permissions` is granted host access and bypasses CORS entirely — the backend ships no `Access-Control-Allow-Origin` header on this route. Chosen over adding `cors()` to the backend because it keeps the manifest scoped to one exact origin (NFR16) and requires no backend change.
 - **What we give up:** No CORS header on `POST /translate`; a future browser-based client (web app, mobile) that needs to call `/translate` directly would need `cors()` added to the backend route, since `host_permissions` only helps the extension's service worker.
 - **Full / target approach:** Add `cors()` to `/translate` when a non-extension browser client needs to call it directly.
 - **Revisit when:** A web or mobile client needs to call `POST /translate` from a browser context.

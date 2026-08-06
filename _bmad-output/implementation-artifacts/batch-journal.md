@@ -521,7 +521,7 @@ delta instead of the whole list (§13.9).
 | `pnpm test:scripts` | **144 pass, 0 fail** |
 | `e2e:firefox` (real Firefox 151) | **4 passed** |
 | Chromium e2e | **245 passed** (8.6m) |
-| `e2e:live` (real youtube.com) | re-running at time of writing |
+| `e2e:live` (real youtube.com) | **4 passed, 0 failed, 0 inconclusive** |
 | **Live dev backend, `OPTIONS /translate`** | **204** — was 404. Origin reflected, `authorization` allowed, `Vary: Origin` set |
 
 **The review's own measurements, kept because they are the evidence, not the claim:** Chrome was

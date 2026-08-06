@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-05 | **Status:** Approved
+**Updated:** 2026-08-06 | **Status:** Approved
 
 ---
 
@@ -559,6 +559,18 @@ two are not the same claim.)*
 - **Why the alternative was refused rather than deferred:** the only way to serve those versions is a **second capture path** that does not use the main world — reading caption appearance time out of the DOM instead of spoken time out of the json3 body. That is the deferred middle layer T-55 already describes, and pressing it into service here would make it load-bearing for one engine only. The two engines would then have **two different capture pipelines**, with different timing accuracy, drifting apart at the exact seam this document spends most of its length keeping single (DD-16's fallback floor, DD-33's one-home rule). A worse experience on one browser, permanently, to reach versions older than an ESR.
 - **Full / target approach:** none is wanted. The floor moves *up* over time, not down; the question is only whether it should move to **140**, where Firefox actually understands `data_collection_permissions` and the analytics consent prompt exists at all (CON-13). Between 128 and 139 that key is inert, so those users see no data prompt and send no analytics.
 - **Revisit when:** Firefox ESR passes 128 and the 128–139 band has emptied — at which point raising the floor to 140 costs almost nothing and closes the inert-consent gap, and 142 additionally closes T-71.
+
+---
+
+## Batch `fresh-install` trade-offs (2026-08-06)
+
+### T-73 — Chrome 88–110 is dropped by declaring the floor, and an existing user there stops receiving updates silently
+
+- **Choice:** `minimum_chrome_version: '111'` is declared in the manifest (DD-35, `srs.md` NFR18, CON-01, AC-112). The number is not chosen: phrase timing comes from a `world: "MAIN"` content script that reads the player's own timedtext response (`srs.md` §4.13, `dd.md` §4.3, `DW-9`), and Chrome honours `world` in the `content_scripts` manifest key only from **111**. Everything else the bundle uses is available at 88, including DD-34's `scripting.executeScript` injection path (Chrome 95) — so the activation fix does not raise the floor and removing it would not lower it.
+- **What we give up, in two unequal halves.** For a **new** user below 111 the Chrome Web Store shows *Not compatible* in place of Install: a clean refusal, and strictly better than what happens today, where the extension installs and every video looks like a video with no captions. For an **existing** user below 111 the cost is real and one-directional: Chrome stops offering them updates, **silently**, with no signal to them and none to us. They keep the copy they have — which never worked properly anyway — and they will never receive a fix. Google's own documentation recommends telling such users directly, and we have no channel to them: no e-mail list, no in-extension notice that could run (the content script is precisely what does not load), and the store page they would have to visit is the one that now says *Not compatible*.
+- **Why the alternatives were refused rather than deferred.** *Leaving the floor undeclared* is what we have now: the manifest claims to run anywhere from 88, the store lets those users install, and the product is inert with nothing on screen to explain it — an undeclared requirement is one the store cannot enforce and the user discovers by being disappointed. *Declaring 88 and detecting the version at runtime* would need a user-visible message drawn by the very content script that does not run below 111, so there is nowhere to draw it. *A second capture path that does not use the main world* — reading caption appearance time out of the DOM — is T-55's deferred middle layer, and pressing it into service for one browser band would give us two capture pipelines with different timing accuracy, permanently, which is exactly the trade T-72 already refused for Firefox 109–127. The symmetry is the point: the same constraint, the same one manifest key, the same answer on both engines.
+- **Full / target approach:** none is wanted for the lower bound — the floor moves **up** over time, never down. What is genuinely missing is a way to reach a user whose updates have stopped, and the only honest shape for it is outside the extension (a note on the store listing's description, which those users can still read even when the button says *Not compatible*). That is a listing edit, not code, and it is worth doing the next time the listing is submitted.
+- **Revisit when:** the store's own statistics show what fraction of installs sit below 111 — the first submission after this batch is the first chance to look — or when a floor raise is needed for another reason, at which point the same "who is stranded" question gets asked once for both numbers.
 
 ---
 

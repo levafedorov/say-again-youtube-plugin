@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-08-05 | **Status:** Approved
+**Updated:** 2026-08-06 | **Status:** Approved
 
 ---
 
@@ -44,7 +44,7 @@ Tiers:
 | UN-12 | I need to see a translation of the selected phrase in my native language as soon as the capture popup opens, so I understand its meaning without leaving the video. |
 | UN-22 | I need to configure my native language in settings so that all translations are displayed in the language I understand. |
 | UN-13 | I need my phrase collection to be available across all my devices. |
-| UN-14 | I need the extension to work in my preferred browser — Chrome or Firefox on desktop, behaving the same in both. (Firefox 128 or newer; Safari, Firefox for Android and mobile browsers are out of scope for the MVP — `srs.md` NFR18, CON-01.) |
+| UN-14 | I need the extension to work in my preferred browser — Chrome or Firefox on desktop, behaving the same in both. (Chrome 111 or newer, Firefox 128 or newer; Safari, Firefox for Android and mobile browsers are out of scope for the MVP — `srs.md` NFR18, CON-01.) |
 | UN-15 | I need the video to pause automatically when I hover over subtitles so I have time to read and select a phrase, and I need to be able to turn this behavior on or off. |
 | UN-16 | I need to see how many phrase cards I have left before reaching my limit. |
 | UN-17 | I need to be able to upgrade to a subscription to save unlimited phrase cards. |
@@ -66,6 +66,7 @@ Tiers:
 | UN-65 | I need subtitles to be there when I open a video that has them, without me hunting for the CC button and picking a track every time — and in the language actually being spoken, not a translation. If I do turn subtitles off myself, I need them to stay off. And while the extension is still fetching them, I need it to show me that it is working on it rather than telling me this video has no subtitles when it plainly does. |
 | UN-66 | I need to switch the extension off and back on from the browser toolbar, without going to the extensions page — so that when I just want to watch YouTube, SayAgain is out of my way in one click, and one click brings it back exactly as I left it. Installing it should still start it working by itself, without a first click. |
 | UN-67 | I need to know exactly what SayAgain reports back about my use of it, and I need that to be nothing about me and nothing about what I watch — no email, no video, no title, no address, no phrase — so that using it to learn a language does not also mean handing over a record of my viewing. And if I remove it and am asked why, that must be one optional question with a short list of answers to click, never a question about who I am. |
+| UN-68 | When I install SayAgain — or when it updates itself in the background — I need it to start working in the YouTube tabs I already have open, by itself. I should not have to know that a web page has to be reloaded before a browser extension reaches it, and I must not be left looking at a video with the extension installed, switched on, and nothing on the screen. And if my browser is too old to run it at all, I need to be told that **before** I install it, instead of installing something that then silently does nothing. |
 
 ---
 
@@ -184,6 +185,13 @@ Tiers:
 - As a learner, when I remove the extension a page opens that thanks me and asks one question about why I left, offering a short list of answers to click. It has no place to type and does not ask for my email, and I can close the tab without answering — and if I close it without answering, the random number that labels my counts never reaches them at all: it rides in the part of the address a browser keeps to itself and never sends to a server, so it travels only inside the answer, only if I choose to give one.
 - As a learner, this version gives me no switch to turn the counting off, so what I get instead is a plain, complete statement of what is counted and where it goes — and I can decide on that basis whether to install it at all.
 
+**Installing it while I am already watching**
+
+- As a learner, I install SayAgain with a YouTube video already open in another tab, switch to that tab, and it is working there — the subtitle strip and my cards are present and I can capture a phrase, without reloading the page and without losing my place in the video.
+- As a learner, when the extension updates itself in the background while I am watching, I do not end up with two of it on the screen, and YouTube's own subtitles are never left switched off with nothing in their place.
+- As a learner, the tabs that are not YouTube are left alone entirely.
+- As a learner, if my browser is too old to run SayAgain, the store tells me it is not compatible instead of letting me install something that would sit there doing nothing.
+
 ---
 
 ## 5. User-Facing Constraints
@@ -209,7 +217,8 @@ Deferred to later stages (see `docs/target/urs.md`):
 - Review statistics (UN-24)
 - 30-day card recovery / archival after cancellation (UN-18)
 - Live transcript panel with clickable words and search (UN-19, UN-20, UN-21)
-- Safari support, Firefox for Android, and Firefox older than 128 (desktop Chrome and desktop Firefox 128+ only in MVP — `srs.md` NFR18)
+- Safari support, Firefox for Android, Firefox older than 128 and **Chrome older than 111** (desktop Chrome 111+ and desktop Firefox 128+ only in MVP — `srs.md` NFR18; the Chrome floor is `considerations.md` T-73)
+- Starting up in an already-open tab after the extension is **re-enabled** from the browser's own extensions page — install and update are covered, a re-enable is not (`srs.md` §4.20, `dd.md` DD-34)
 - Telling a Firefox user that the extension has stopped working because they revoked its site permission (`srs.md` CON-12)
 
 Deferred from the minimalist redesign pass (see `considerations.md` T-52–T-53):

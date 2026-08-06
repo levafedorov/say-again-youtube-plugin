@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-04
+**Updated:** 2026-08-06
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -244,6 +244,7 @@ that it is always in the way.
 | `storage` | Saved phrases, the user's language settings and the offline queue are kept in local extension storage so the deck survives a browser restart and the extension keeps working with no network. Nothing else is stored. |
 | `alarms` | The background service worker is evicted by Chrome when idle. An alarm wakes it on a schedule to (a) sync saved cards with the user's account and (b) retry a translation that failed while the user was offline. Without alarms both would silently stop the moment the worker is unloaded. |
 | `identity` | Used only for the optional "Sign in with Google" flow, via `launchWebAuthFlow`. It opens Google's own consent page and returns an authorization code to the extension's `chromiumapp.org` redirect. The extension does not read the Chrome profile, the signed-in Chrome user, or any Google account data beyond the email address the user consents to share. |
+| `scripting` | Chrome injects declared content scripts only into pages that load *after* an install or an update, so a YouTube tab the user already had open contains none of the extension's code and shows nothing until it is reloaded. On `runtime.onInstalled` the extension injects its own content scripts — the exact files listed in this manifest, and no others — into the already-open tabs matching `*://*.youtube.com/*`, so it starts working there without asking the user to reload. It injects nothing into any other site, injects no code from a remote source, and is used at no other moment. |
 | `*://*.youtube.com/*` (host) | The extension's entire function is on YouTube watch pages: it reads the subtitle track the page already loads, draws the subtitle strip inside the player, and controls playback position to replay a phrase. It runs on no other site. |
 | `https://api.say-again.app/*` (host) | Our own backend. It performs the translation the user asks for, holds the account and the synced card deck, serves the small relay page the review card frames to replay a clip, and receives the anonymous usage counts described in our privacy policy — which it forwards on to our analytics provider from the server, so that no third party is ever contacted by the extension itself. It is the only remote origin the extension contacts. |
 
@@ -448,6 +449,16 @@ Recorded so nobody has to rediscover them mid-review.
 
 - **Two screenshots carry an unrelated sponsored ad** in YouTube's own sidebar. Reshoot
   in theater mode, which has no sidebar, when there is a reason to touch them.
+- **From this build the listing shows *Not compatible* instead of Install on Chrome
+  below 111**, because the manifest now declares `minimum_chrome_version: '111'` — the
+  version that first honours the `content_scripts` `world: "MAIN"` key the subtitle
+  transcript depends on (`docs/mvp/dd.md` DD-35). This is a dashboard-visible change
+  nobody made in the dashboard: like the name and the summary, it comes from the
+  manifest. The cost is on the other side of the same coin and has no channel to reach
+  it — **an existing user on a Chrome older than 111 stops receiving updates, silently**
+  (`docs/mvp/considerations.md` T-73). If a line in the detailed description is ever the
+  answer to that, this is where it goes: those users can still read the store page even
+  though they can no longer install from it.
 
 Closed since, kept only so the reasoning is not rediscovered: Google sign-in could not
 work before publication, because its OAuth redirect is

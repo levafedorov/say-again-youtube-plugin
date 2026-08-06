@@ -455,6 +455,26 @@ one from item B: measure first. A probe took one command and settled it.
 **Sent to:** `fix/firefox-backend-cors`, cut from the batch branch, as an ordinary participant
 (§13.9 — a defect belonging to no single track gets its own branch). **`main` is untouched.**
 
+**A delivery consequence Lev has to know, separate from the fix itself.** This defect lives in the
+**backend**, and the backend reaches users by a deploy, not by a store release. So even after the
+batch lands, **production Firefox stays broken until `deploy-backend.yml` is pressed.** That is
+not true of anything else in this batch, all of which ships inside the extension.
+
+Measured 2026-08-06 against the live production backend, because the test stage named the edge as
+its most serious unclosed risk:
+
+```
+curl -i -X OPTIONS https://api.say-again.app/translate -H 'Origin: moz-extension://…'
+→ HTTP/1.1 404 Not Found
+  x-cloud-trace-context: 0971d22af2e2918db57a5fba262dfd0c;o=1
+```
+
+**The 404 is ours, not Cloudflare's.** `x-cloud-trace-context` is set by Cloud Run, so the
+preflight travelled through the Cloudflare Worker and reached the service — the Worker is **not**
+short-circuiting `OPTIONS`. Had it been, this fix would not have reached production Firefox users
+at all and the answer would have been a Worker change instead. Worth re-verifying with the same
+command **after** the deploy: expect 204 with the origin reflected.
+
 ---
 
 ## Batch-branch testing (§13.2 duty 2)

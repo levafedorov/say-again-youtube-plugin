@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-04
+**Updated:** 2026-08-06
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -20,14 +20,25 @@ table, not by the name.
 | Small promo tile | 440×280 | `promo-440x280.png` |
 | Marquee promo tile | 1400×560 | not made — optional, only needed to be *featured* |
 
-`icon-source.png` (1024×1024) is the master, **not** an upload: the shipped
-`icon/16 32 48 128` and the store icon are cut from it.
+`icon-source.png` (534×534) is the master, **not** an upload: `icon-128.png` and the
+shipped `packages/extension/src/public/icon/{16,32,48}.png` all come from it — the
+three small ones as direct downscales of the 534, never of each other and never of
+the 128.
 
-The store icon is not simply the shipped 128 px icon. Google's rule: *"the actual
-icon size should be 96×96; an additional 16 pixels per side should be transparent
-padding, adding up to 128×128 total image size"* — because Chrome's own UI may add
-edges around it. The shipped icons stay full-bleed, where padding would only waste
-pixels at 16 px in the toolbar.
+**The shipped 128 px icon and the store icon are the same file, byte for byte.**
+`src/public/icon/128.png` is a copy of `icon-128.png`, and an automated check asserts
+the two are equal, because they have already drifted apart once: the artwork was
+reworked on 2026-08-05 and reached the store while every installed browser kept
+showing the previous mark. Re-cutting the 128 from the source instead of copying it
+would defeat that check — two encoders never produce identical bytes.
+
+Google's guidance for the store icon field is *"the actual icon size should be 96×96;
+an additional 16 pixels per side should be transparent padding, adding up to 128×128
+total image size"*, because Chrome's own UI may add edges around it. **This artwork
+does not follow it, at any size, deliberately:** the mark is a rounded square that is
+its own frame, so it is full-bleed edge to edge — 0 px padding in `icon-128.png` as
+uploaded, and the same in all four shipped sizes. Padding would only waste pixels at
+16 px in the toolbar, where the glyph is already at its legibility limit.
 
 The privacy policy is at
 `https://levafedorov.github.io/say-again-privacy-policy/` (repo

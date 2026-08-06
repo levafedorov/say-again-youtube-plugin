@@ -509,7 +509,49 @@ command **after** the deploy: expect 204 with the origin reflected.
 
 ---
 
-## Manual check-list for Lev (§13.9) — draft, finalised at the checkpoint
+## SECOND checkpoint — the DELTA check-list (§13.9)
+
+**Lev re-walks only what the fix could have touched.** Everything else is re-proved by machine —
+the full unit, script, Chromium-e2e, Firefox-smoke and live-YouTube suites are re-run on the batch
+branch before he is handed anything, exactly as on the first pass. That is the rule, and its point
+is that three rounds of fixes must not cost three full manual passes.
+
+**What the fix touched:** the backend, and only the backend — one new middleware and one line in
+`app.ts`. No extension file changed. So the delta is *everything that crosses the network*, on both
+browsers, and nothing else.
+
+### Δ1. Firefox — the thing that was broken
+
+- **Prepare:** the dev backend must be **restarted** so it carries the fix
+  (`pnpm --filter @say-again/backend dev`). Reload the add-on in `about:debugging` afterwards.
+- **Do:** select a phrase on a subtitled video and save it. Then sign in with Google.
+- **Must be visible:** the translation appears on the capture card — where it previously said
+  *Translation offline*. Sign-in completes and the card syncs.
+- **Confirm:** `about:debugging` → SayAgain → **Inspect** → Network. `POST http://localhost:3000/translate`
+  now succeeds. The `OPTIONS` before it returns **204**, not 404.
+
+### Δ2. Chrome — that the backend change did not disturb it
+
+- **Do:** the same two actions on Chrome.
+- **Must be visible:** identical to before. Chrome never sends a preflight, so it should notice
+  nothing at all.
+- **Why it is in the delta:** the change is in the backend, which both browsers share. This is the
+  only place a backend fix could regress the browser that actually ships.
+
+### Not in the delta, and why
+
+Firefox loading, the subtitle strip, phrase capture, the toolbar switch, the AMO validator, the
+Chrome manifest — none of them touches the network, and none of them shares a file with the fix.
+They are re-proved by the suites, not by Lev.
+
+**One thing that is not a check but must be said:** this defect is in the **backend**, which reaches
+users by a deploy rather than a store release. **Production Firefox stays broken until
+`deploy-backend.yml` is pressed**, even after this batch lands. Nothing else in the batch behaves
+that way.
+
+---
+
+## Manual check-list for Lev (§13.9) — the FIRST pass, kept for reference
 
 Format per `CLAUDE.md`: what to prepare (copy-pastable) → what to do → what must be
 **visible** → how to confirm. Agent-checkable steps are marked so Lev does not repeat them.

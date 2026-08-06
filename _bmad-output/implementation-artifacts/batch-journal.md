@@ -509,6 +509,42 @@ command **after** the deploy: expect 204 with the origin reflected.
 
 ---
 
+## Second-pass verification, after `fix/firefox-backend-cors` merged (2026-08-06)
+
+Re-run in full on the batch branch **before** Lev is handed anything, which is what buys him a
+delta instead of the whole list (§13.9).
+
+| | |
+|---|---|
+| `pnpm -r typecheck` | green |
+| `pnpm -r test` | shared 2, backend **26 files** (+2 CORS files), extension 90 — all green |
+| `pnpm test:scripts` | **144 pass, 0 fail** |
+| `e2e:firefox` (real Firefox 151) | **4 passed** |
+| Chromium e2e | **245 passed** (8.6m) |
+| `e2e:live` (real youtube.com) | re-running at time of writing |
+| **Live dev backend, `OPTIONS /translate`** | **204** — was 404. Origin reflected, `authorization` allowed, `Vary: Origin` set |
+
+**The review's own measurements, kept because they are the evidence, not the claim:** Chrome was
+proven byte-identical by building the pre-change `app.ts` alongside the new one and running
+**eleven** request shapes with no `Origin` through both — same status, same body, exactly one
+added header (`Vary`), none changed. 29 hostile origins refused. 8 production mutations, all red.
+
+**One of the review's findings is worth carrying past this batch.** The anti-header-injection
+guard — the byte-identical round-trip check — was held by **no test at all**: deleting it left
+168 CORS tests green. The reason is genuinely non-obvious: Node's `URL` parser **silently strips**
+tabs and CR/LF before parsing, so `moz-extension://ab\r\ncd` becomes a perfectly ordinary `abcd`
+and satisfies every other check. Only the byte comparison rejects it — and a tab, unlike CR,
+*does* reach the response header. Closed on the branch with four cases and the reasoning written
+beside them.
+
+**One claim of ours was measured and found too pessimistic**, which is worth recording because it
+runs the other way from the usual: the `Vary: Origin` cost was described as "two long-cached
+static routes now cache per-origin". Measured live — `CF-Cache-Status: DYNAMIC` — Cloudflare does
+not cache those pages at all, and browser-side both the iframe and the script load carry no
+`Origin`, so the cache key is unchanged. The cost is zero.
+
+---
+
 ## SECOND checkpoint — the DELTA check-list (§13.9)
 
 **Lev re-walks only what the fix could have touched.** Everything else is re-proved by machine —

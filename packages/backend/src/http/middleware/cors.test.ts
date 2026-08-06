@@ -138,6 +138,21 @@ describe('isExtensionOrigin — the origin rule', () => {
     // We ship no Safari artifact, so we grant no Safari origin.
     ['a Safari extension origin we do not build for', 'safari-web-extension://abc'],
     ['a scheme we simply do not know', 'ms-browser-extension://abc'],
+    // THE BYTE-EXACT ROUND TRIP, AND NOTHING ELSE, CATCHES THESE. Added by the
+    // 2026-08-06 review, which deleted that final `=== origin` line and watched all
+    // 168 CORS tests stay green — the guard the file calls load-bearing was held by
+    // nothing. The reason it is needed is not obvious: the WHATWG URL parser SILENTLY
+    // DELETES every tab, CR and LF from its input before parsing. So
+    // `moz-extension://ab\r\ncd` parses to the wholly ordinary host `abcd`, has no
+    // userinfo, no port, no path, and matches the host pattern — it clears every other
+    // guard. Echoing back what ARRIVED rather than what parsed would then put a
+    // carriage return inside a response header. No HTTP stack delivers such an Origin
+    // today (Node's parser refuses CR/LF and trims surrounding spaces), which is
+    // exactly why only a direct test can keep the guard alive.
+    ['CR/LF that the URL parser silently strips out', 'moz-extension://ab\r\ncd'],
+    ['a tab that the URL parser silently strips out', 'moz-extension://ab\tcd'],
+    ['leading whitespace that the URL parser silently trims', ' moz-extension://abc'],
+    ['trailing whitespace that the URL parser silently trims', 'moz-extension://abc '],
   ])('refuses %s', (_label, origin) => {
     expect(isExtensionOrigin(origin)).toBe(false)
   })

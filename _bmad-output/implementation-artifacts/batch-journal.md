@@ -120,6 +120,21 @@ Never a block. The option already taken is part of the entry.
 | **Q6 (item B1, what the user is told — the other side of Q2).** A user who already has SayAgain on a Chrome older than 111 stops receiving updates the moment the floor is declared, **silently**, and we have no channel to them: no mailing list, no in-page notice (the content script is precisely what does not load), and the store page they would visit now says *Not compatible*. The only surface they can still read is the listing's **detailed description**. | Nothing added to the description in this batch. The floor is the fix and the strand is its cost (`considerations.md` T-73); a sentence aimed at people who cannot act on it, sitting permanently at the top of a page every prospective user reads, looked like the worse trade. Where such a line would go is recorded in `docs/store/listing.md` §6 so the option is one edit away. |
 | **Q7 (item C1, what the user sees — a limit, not a choice).** On a tab activated mid-**ad**, the deck and capture-from-native-captions are there at once but the **subtitle strip is not**: the caption auto-enable deliberately holds off for the whole ad (up to ~120 s; a measured pre-roll ran 75 s — DD-16). So "within a couple of seconds" holds for a tab on the video and not for a tab on a pre-roll. | Accepted as-is and named in DD-34 rather than engineered around. Touching captions during an ad strands the real video on the ad's language and flickers the CC button — a worse, visible defect than a strip that arrives when the ad ends. |
 
+## Raw material for the manual check-list (§13.9)
+
+Collected as the tracks surface it, so the check-list at the checkpoint is assembled rather
+than remembered. Each line is something **no automated test in this repo can prove**, with the
+reason it cannot — a check-list step whose reason is "just to be safe" is the one Lev learns to
+skip.
+
+| What Lev must look at | Why no test can do it |
+|---|---|
+| The icon actually shown on the Chrome Web Store **listing page** | The store serves the icon uploaded through the developer dashboard, not one from this repo. Byte-equality with `docs/store/icon-128.png` proves the bundle matches what we put in `docs/` — it says nothing about what is loaded in the dashboard. If a third image sits there, the whole icon suite is green while the two still differ. |
+| The icon in all three browser-drawn places: toolbar, puzzle-piece menu, `chrome://extensions` card — **on both the light and the dark Chrome theme** | The toolbar is browser chrome, not page DOM, so Playwright cannot see it (which is why no e2e spec was written for it — it would be a green run proving nothing). The dark-theme half matters specifically: the artwork is a **black** rounded square, and Chrome's dark toolbar is near-black, so the icon may vanish into its background even where the white glyph survives. |
+| Whether the double-`S` is legible at 16×16 (Q1) | No test knows what is drawn. Measured and reported as **not legible** by both the implementation and the test stage; recorded as a drawing decision for Lev, not a defect to fix here. |
+| **item B2** — on the outdated-Chrome laptop: `chrome://extensions` → which card the banner sits on; `chrome://settings/help` → the exact version | The banner is browser chrome on a machine this repo cannot reach, and the whole item is a diagnosis rather than a change. |
+| On a tab activated **mid-ad**, that the subtitle strip arrives when the ad ends rather than in a couple of seconds (Q7) | A real pre-roll runs up to ~120 s and the live suite's third outcome (`INCONCLUSIVE`) exists for exactly this. Without this step written down, the expected behaviour reads as a failure. |
+
 ## Deferred (§13.8)
 
 Nothing from the acceptance criteria may appear here.

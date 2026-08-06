@@ -86,7 +86,12 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/store-icon` | item A1 — implementation done (`a1ff404`), tests in progress | — | — |
-| `fix/fresh-install-activation` | — | — | not cut yet — waiting on the architecture stage |
+| `fix/fresh-install-activation` | items B1 + C1 + C2 — cut from the batch, implementation in progress | — | — |
+
+**Hazard passed to `fix/store-icon`'s test author before it could bite:** `vitest.config.ts`
+collects `src/**/*.test.ts`, and `src/public/` is copied into the built extension verbatim — so
+a test placed beside the icons would both run AND ship inside the store package. The test goes
+beside `src/build-targets.acceptance.test.ts` instead.
 
 **`fix/store-icon` notes.** 128 is a byte copy of `docs/store/icon-128.png` (a re-encode would
 never be byte-equal and would defeat the drift check); 16/32/48 are independent downscales of

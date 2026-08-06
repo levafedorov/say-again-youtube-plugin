@@ -86,7 +86,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/store-icon` | item A1 — **done, reviewed, approved, merged into the batch** (`a1ff404` icons, `033b3eb` tests, `68c0074` review fix) | — | never returned |
-| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation landed (`e5f70d9`) and the returned guard closed (`64d6f1b`); `test-author` and `e2e-author` both running | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
+| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation (`e5f70d9`), returned guard (`64d6f1b`), 30 unit tests (`fe7b8b0`), e2e spec + COVERAGE. **In review.** | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
 
 **Corrected on the batch branch, not in a track** (`22e6276`), because both are shared documents
 (§13.2) and both were measured false by the implementation rather than argued:
@@ -117,6 +117,18 @@ rejected a DOM sweep on the merits — a sweep removes the shadow host without t
 teardown is what removes `RollingSubtitles`' page-level `<style>` elements, leaving YouTube's own captions
 hidden with nothing of ours drawing them — and accepted the internal dependency *on the condition that a
 test answer it instead of a comment*. That spec is that condition being met.
+
+**DD-34's condition is met, and the mutation that proves it is the interesting one.** The e2e spec
+(`e2e/install-activation.spec.ts`) drives the real `chrome.scripting.executeScript` from the worker with
+the manifest's own file list. Rebuilding the bundle with `onRemove(app){app?.unmount()}` gutted — the DOM
+sweep DD-34 rejected — left the **host count assertion passing** and failed the orphaned-style assertion
+instead: `sayagain-hide-native-captions` expected 0, received 1. That is exactly the failure a
+counting-only spec would have slept through, and it is why the spec asserts on YouTube's own captions
+coming back rather than merely on there being one host. Two further mutations bite: severing WXT's
+handshake in the built bundle → 2 hosts; removing the sniffer marker → 2 `timedtext-body` messages for one
+response. A fourth attempt is recorded as **not** clean rather than claimed: reassigning `ui.remove` in
+`content/index.ts` changes nothing, because WXT registers its own internal closure with
+`ctx.onInvalidated` — which is why the mutations had to be made in the built bundle.
 
 **Commissioned after the implementation flagged that nobody held them:** the three built-manifest
 assertions DD-34 assigns — `content_scripts` exists, **exactly one** entry declares

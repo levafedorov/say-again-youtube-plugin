@@ -55,15 +55,71 @@ describe('the Chrome manifest', () => {
   // Byte-for-byte what the function returned before Firefox existed as a target, minus the one
   // key that was deliberately removed. If a Firefox change reaches Chrome, this is where it
   // shows up — and it shows up as a diff naming the key, not as a mystery in the store.
-  it('is exactly what it was before the Firefox target existed, minus browser_specific_settings', async () => {
+  it('is exactly what it was before the Firefox target existed, minus browser_specific_settings and plus the fresh-install pair', async () => {
     expect(await manifestFor('chrome')).toEqual({
       name: 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
-      permissions: ['storage', 'alarms', 'identity'],
+      // `scripting` was added by batch/fresh-install (DD-34): the worker injects the content
+      // scripts into the YouTube tabs that were already open at install or update, because
+      // Chrome puts a `content_scripts` entry only into documents that begin loading
+      // afterwards. It is the only permission that batch added, and it adds no host — which is
+      // what keeps AC-104's promise: no permission warning, so an installed copy is not
+      // disabled pending the user re-accepting it.
+      permissions: ['storage', 'alarms', 'identity', 'scripting'],
       action: {},
       host_permissions: ['*://*.youtube.com/*', 'http://localhost:3000/*'],
+      // Also batch/fresh-install (DD-35). The dedicated floor test below is where the number
+      // itself is defended; here it only has to be present, so the equality keeps working as
+      // "every Chrome key, listed".
+      minimum_chrome_version: '111',
     })
+  })
+
+  // AC-112 / DD-35. Deliberately not an equality: the floor moves UP over time, so an at-least
+  // check stays green on a documented raise and goes red on a slide back — the shape
+  // `strict_min_version`'s test already uses.
+  it('floors at Chrome 111, the version that first honours the world:MAIN sniffer', async () => {
+    const raw = (await manifestFor('chrome')).minimum_chrome_version
+
+    // A string, the way the store reads it, and shaped like a version rather than a bare number.
+    expect(typeof raw, 'minimum_chrome_version must be a string').toBe('string')
+    expect(String(raw)).toMatch(/^\d+(\.\d+)*$/)
+    expect(
+      Number.parseInt(String(raw).split('.')[0]!, 10),
+      `minimum_chrome_version is ${raw}. The binding requirement is ONE manifest key — ` +
+        `content_scripts[].world: "MAIN", the timedtext sniffer — which Chrome honours from 111. ` +
+        `Below it that script never reaches the page's own JS world, so no transcript is ever ` +
+        `captured: every video looks like a video with no captions, with nothing to say why. ` +
+        `The three lower candidates a reader re-derives by accident do NOT bind — world on ` +
+        `scripting.executeScript is 95, the scripting API is 88, chrome.action/MV3 is 88 — so ` +
+        `DD-34's activation fix neither raises this floor nor would lowering it follow from ` +
+        `dropping the fix. Raising the number is allowed; name the new key that demands it.`,
+    ).toBeGreaterThanOrEqual(111)
+  })
+
+  // The key is INERT on Gecko — Firefox ignores an unknown top-level key and loads the add-on —
+  // and it is written once anyway. That is the point: an inert key does not earn a third
+  // `browser` branch, and writing it unbranched is what holds the difference list at the bottom
+  // of this file at exactly two keys (DD-33, DD-35). This is AC-112's "asserted in BOTH
+  // manifests", the Firefox half.
+  it('declares the same Chrome floor in the Firefox manifest, unbranched', async () => {
+    const chromeFloor = (await manifestFor('chrome')).minimum_chrome_version
+    const firefoxFloor = (await manifestFor('firefox')).minimum_chrome_version
+
+    // AN AT-LEAST CHECK HERE TOO, not `toBe('111')`. AC-112 asks for the floor to be asserted in
+    // both manifests as an at-least check precisely so that a DOCUMENTED RAISE stays green and
+    // only a slide back fails. A hardcoded '111' on this side would make a raise fail here while
+    // the Chrome check above passed — turning "we raised the floor and said why" into a red test
+    // in the one place that is only supposed to be about the key being UNBRANCHED.
+    expect(
+      Number.parseInt(String(firefoxFloor).split('.')[0]!, 10),
+      `the Firefox manifest declares minimum_chrome_version ${firefoxFloor}`,
+    ).toBeGreaterThanOrEqual(111)
+    // The half this test actually exists for: the same value on both targets, from one unbranched
+    // line in the config. A third `browser` branch is a decision to record in DD-33, not a quiet
+    // edit — and an inert key does not earn one (DD-35).
+    expect(firefoxFloor).toBe(chromeFloor)
   })
 
   // Not a duplicate of the equality above: `toEqual` treats a key holding `undefined` as

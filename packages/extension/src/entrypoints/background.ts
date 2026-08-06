@@ -39,6 +39,11 @@ import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
+import {
+  activateOpenTabs,
+  type ActivateOpenTabsDeps,
+  type DeclaredContentScript,
+} from '../lib/install/activate-open-tabs'
 import { resolveActionSurface } from '../lib/toolbar/action-state'
 import { getRetryState, setRetryState, clearRetryEntry } from '../lib/storage/translation-retry-repository'
 import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/shared'
@@ -456,6 +461,41 @@ const projectActionState: (resolveEnabled: () => boolean | Promise<boolean>) => 
         trackError('enabled_flag_read_failed')
       })
 
+// Wiring only for DD-34: the decision — WHICH files, into WHICH tabs, in WHICH order — lives
+// in `lib/install/activate-open-tabs.ts`, where a test can reach it. This object is the four
+// real browser calls it needs, and nothing else. Same shape and same reason as
+// `registerUninstallUrl`, `createAnalyticsFlusher` and `createActionProjection`: nothing inside
+// this entrypoint is reachable by a test, and here that matters twice over, because
+// `runtime.onInstalled` cannot be dispatched from a test AND Playwright cannot install or
+// update an extension (`DW-90`). The unit tests beside that module are the only automated thing
+// standing over the ordering.
+const activateOpenTabsDeps: ActivateOpenTabsDeps = {
+  // THE MANIFEST IS THE ONE LIST — never an array of paths written out here. WXT derives every
+  // output filename from its entrypoint's file name, so the manifest it generates already IS
+  // the definition site for "which files are our content scripts"; a second list would diverge
+  // on the first rename or added entrypoint, and it would diverge SILENTLY (the new entrypoint
+  // simply never gets injected). Reading the manifest carries `matches` and `world` along with
+  // the files, so the tab query and the MAIN-first ordering come from the same source too.
+  //
+  // The cast is the MV2/MV3 union in `@types/chrome`: `getManifest()` is typed as either, and
+  // only the MV3 arm declares `world`. Nothing is reshaped — the field names are the same three
+  // — and the thing a cast cannot see (a WXT output rename) is checked by the built-manifest
+  // assertions beside the build-target acceptance tests, not by this line.
+  getContentScripts: () =>
+    (browser.runtime.getManifest().content_scripts ?? []) as DeclaredContentScript[],
+  // Needs no `tabs` permission: `*://*.youtube.com/*` is already a host permission, which is
+  // what `query({ url })` reads — the same thing `broadcastSessionChanged` above relies on.
+  queryTabs: (urlPatterns) => browser.tabs.query({ url: urlPatterns }),
+  injectScript: async ({ tabId, files, world }) => {
+    await browser.scripting.executeScript({ target: { tabId }, files, world })
+  },
+  // A per-tab failure is ordinary — a tab closes, navigates, or is a page Chrome refuses to
+  // script — and costs that tab alone. A console line and nothing else: the counts are for a
+  // log and a test, never for the user, and there is nothing a user could do with this.
+  onError: (err, tabId) =>
+    console.error(`[SayAgain] failed to activate the open tab ${tabId ?? '(no id)'}`, err),
+}
+
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
     getPendingCards: async () => {
@@ -815,6 +855,39 @@ export default defineBackground(() => {
   // handler itself is the same idempotent projection every other trigger runs.
   browser.runtime.onStartup.addListener(() => {
     projectActionState(() => enabledRepo.getEnabled())
+  })
+
+  // The YouTube tabs the user ALREADY HAD OPEN (AC-111, DD-34). Chrome injects a
+  // `content_scripts` entry only into documents that begin loading AFTER an install or an
+  // update, so at this instant such a tab holds none of our code — no strip, no deck tab, no
+  // capture, and no storage watch, which is why flipping the toolbar switch there did nothing
+  // either. This listener is what puts the code in; the switch works in that tab afterwards.
+  //
+  // ONLY `install` AND `update`, filtered POSITIVELY BY NAME — and this is deliberately the
+  // OPPOSITE choice from the badge projection and the uninstall URL below, which both re-apply
+  // at every worker start. Their argument is sound for THEM: a badge and an uninstall URL are
+  // idempotent browser-process state. Injection is code entering a page and is none of those
+  // things. MV3 evicts an idle worker within seconds, so a worker start is what every alarm,
+  // every save and every message does — at every-start this would re-mount the interface in
+  // tabs that already hold a live one (the strip and the deck tab blink away and back, every
+  // store re-hydrates, and the fresh mount's auto-caption request flickers YouTube's own CC
+  // state), and it would wrap the MAIN-world sniffer's `fetch` patch on top of itself: N
+  // injections, N nested wrappers, N duplicate transcript messages per response. A ping-guard
+  // that would make every-start safe was considered and refused (DD-34): its failure mode is a
+  // false negative, and the only moment a matching tab can be WITHOUT a content script is the
+  // instant after an install or an update — which `onInstalled` names exactly. The event is not
+  // a proxy for the condition, it IS the condition.
+  //
+  // The positive filter is also what keeps this line correct on Gecko, whose reason set is
+  // `browser_update` / `shared_module_update` rather than Chrome's `chrome_update`: a browser
+  // upgrade does not clear a page's content scripts and must not trigger this.
+  //
+  // Registered synchronously at the top level, like every other listener here, because a
+  // revived worker must re-attach it before the event that woke it is delivered. Floating and
+  // un-awaited: `activateOpenTabs` never rejects, and nothing may wait on it.
+  browser.runtime.onInstalled.addListener((details) => {
+    if (details.reason !== 'install' && details.reason !== 'update') return
+    void activateOpenTabs(activateOpenTabsDeps)
   })
 
   // The worker's own projection of the flag: this is what updates the badge after a

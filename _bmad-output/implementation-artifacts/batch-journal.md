@@ -85,8 +85,21 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `fix/store-icon` | — | — | not cut yet |
-| `fix/fresh-install-activation` | — | — | not cut yet |
+| `fix/store-icon` | item A1 — implementation done (`a1ff404`), tests in progress | — | — |
+| `fix/fresh-install-activation` | — | — | not cut yet — waiting on the architecture stage |
+
+**`fix/store-icon` notes.** 128 is a byte copy of `docs/store/icon-128.png` (a re-encode would
+never be byte-equal and would defeat the drift check); 16/32/48 are independent downscales of
+the 534×534 source with alpha preserved. `docs/store/listing.md` carried two claims that were
+already false before this batch — the master called 1024×1024 when it is 534×534, and a claim
+that the store icon is padded and therefore not the shipped 128, when every file measures
+full-bleed. Corrected in the same track (§7.2).
+
+**Environment fact the whole batch needs.** The machine's active Node is v14 and cannot run
+this repo (`wt.mjs` crashes on `String.replaceAll`); `nvm use` needs elevation and silently
+does nothing. Every shell call must prefix `$env:PATH = "$env:APPDATA\nvm\v24.4.1;$env:PATH"`
+in the SAME call. Also: `@say-again/shared` is consumed as built `dist/`, so a fresh worktree
+needs `pnpm --filter @say-again/shared build` once before the extension will build.
 
 ## Questions for Lev (§13.7)
 
@@ -98,6 +111,9 @@ Never a block. The option already taken is part of the entry.
 | **Q2 (item B1, reach).** `minimum_chrome_version: '111'` means a Chrome older than 111 (March 2023) shows *Not compatible* instead of Install, and an existing user on such a Chrome **silently stops receiving updates**. | Pinned anyway. Below 111 the MAIN-world sniffer never runs, so the extension installs and does nothing at all — which is worse than being told it is not compatible. |
 | **Q3 (item B2, diagnosis).** The banner cannot be identified from its description, and Lev does not have the exact text either. | Not guessed at. The real defect the old laptop exposed is fixed (Q2), and the check-list carries a 30-second step that names the banner's owner. If it is ours, it opens the next batch. |
 | **Q4 (item C1, what the user sees).** Lev asked whether the switch should default to OFF so that switching it on manually would start the extension without a reload. | The default stays ON. Off-by-default fixes nothing — the flag's only listener inside a page is the content script's own storage watch, and a tab that never received a content script has no watch to hear the flip. It would cost every new user a discovery step and still need the reload. |
+| **Q5 (item A1, visual — reached independently by the architecture stage, and it agrees with the track).** `docs/store/listing.md` said the store icon carries Google's recommended 16 px transparent padding (96×96 art in a 128×128 canvas) while the shipped icons stay full-bleed — which, read as written, forbids exactly what A1's acceptance asks for. Measured from the PNG pixels rather than from the prose: **`icon-128.png` has no padding at all**, its opaque bounding box is the full 128×128, identical in shape to the bundled `icon/128.png`. | **A1's byte-identity acceptance stands unchanged**, and the doc correction stays in `fix/store-icon` where it already is (not duplicated on the batch branch — one writer per hunk). Google's padding guidance is knowingly not followed. If Lev wants the store icon re-cut with the inset, that is a drawing decision and the check then becomes *same artwork, different canvas* rather than byte-identity. Nothing in `docs/store/` was re-cut here. |
+| **Q6 (item B1, what the user is told — the other side of Q2).** A user who already has SayAgain on a Chrome older than 111 stops receiving updates the moment the floor is declared, **silently**, and we have no channel to them: no mailing list, no in-page notice (the content script is precisely what does not load), and the store page they would visit now says *Not compatible*. The only surface they can still read is the listing's **detailed description**. | Nothing added to the description in this batch. The floor is the fix and the strand is its cost (`considerations.md` T-73); a sentence aimed at people who cannot act on it, sitting permanently at the top of a page every prospective user reads, looked like the worse trade. Where such a line would go is recorded in `docs/store/listing.md` §6 so the option is one edit away. |
+| **Q7 (item C1, what the user sees — a limit, not a choice).** On a tab activated mid-**ad**, the deck and capture-from-native-captions are there at once but the **subtitle strip is not**: the caption auto-enable deliberately holds off for the whole ad (up to ~120 s; a measured pre-roll ran 75 s — DD-16). So "within a couple of seconds" holds for a tab on the video and not for a tab on a pre-roll. | Accepted as-is and named in DD-34 rather than engineered around. Touching captions during an ad strands the real video on the ad's language and flickers the CC button — a worse, visible defect than a strip that arrives when the ad ends. |
 
 ## Deferred (§13.8)
 

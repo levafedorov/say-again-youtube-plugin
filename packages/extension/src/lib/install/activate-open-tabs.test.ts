@@ -475,6 +475,12 @@ describe('one tab going wrong costs that tab and nothing else', () => {
 // silently switch the whole routine off — that failure would be invisible, would look exactly like
 // the original defect, and would be indistinguishable from "no tabs were open".
 //
+// SO THE FULL RULE IS: absent → inject; `'complete'` → inject; ANYTHING ELSE, recognised or not →
+// skip. The two directions are not an inconsistency, they are the same trade read at two different
+// scopes: an absent FIELD would cost every tab on that runtime, an unrecognised VALUE costs only the
+// tabs actually in that state. The asymmetry between skipping wrongly and injecting wrongly is
+// written out at the unrecognised-status case below, which is where it bites.
+//
 // A SKIPPED TAB IS OUTSIDE ALL THREE COUNTS. Not `tabsFailed`, because nothing failed; and not
 // `tabsSeen`, because a tab counted as seen and as neither activated nor failed would break the
 // invariant that is the only reason a genuinely dropped tab is visible at all.
@@ -514,6 +520,36 @@ describe('a tab that is still loading is left for Chrome to serve declaratively'
 
     expect(h.injections).toEqual([])
     expect(h.errors).toEqual([])
+    expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('leaves a tab reporting a status nobody recognises alone, exactly like a loading one', async () => {
+    // THE ONE PLACE IN THIS ROUTINE WHERE FAIL-OPEN IS THE WRONG INSTINCT, and the asymmetry is what
+    // this case is really about. Chrome has ALREADY injected declaratively into every tab that began
+    // loading after the install. So skipping a tab that was really finished merely forgoes a gain: it
+    // stays inert until a reload, which is precisely where it was before this batch — the old floor.
+    // Injecting into a tab that was really not finished DESTROYS something that was already right:
+    // both instances annihilate by position and the tab is left with no interface at all, including
+    // the working one Chrome had just put there. One mistake costs an improvement, the other costs the
+    // user a UI they already had. And a future unknown value is most plausibly another inactive or
+    // intermediate state (frozen, discarded, prerendering) — loading-like, not complete-like. Both
+    // arguments land on skip.
+    //
+    // An ABSENT field keeps the opposite answer (the next case), and that is not an inconsistency:
+    // absent means this runtime does not report the field at all, so skipping on it would switch the
+    // whole routine off everywhere. An unrecognised value costs only the tabs actually in that state.
+    const h = harness({ tabs: [{ id: 1, status: 'hypothetical-future-state' }] })
+
+    const result = await h.run()
+
+    expect(
+      h.injections,
+      'a tab reporting a status we do not recognise was injected into — an unknown state is far more ' +
+        'likely to be inactive or intermediate than finished, and injecting into one takes away the ' +
+        'interface Chrome had already put in that tab, which is worse than leaving it as it was',
+    ).toEqual([])
+    expect(h.errors, 'an unrecognised status is not an error, it is a reason not to touch the tab').toEqual([])
     expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
     expectCountsAddUp(result)
   })

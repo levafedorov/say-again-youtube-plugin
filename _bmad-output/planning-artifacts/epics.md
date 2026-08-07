@@ -22,7 +22,7 @@ redesignInputDocuments:
 
 # Say Again Youtube Plugin - Epic Breakdown
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-07
 
 ## Overview
 

@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-06
+**Updated:** 2026-08-07
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the

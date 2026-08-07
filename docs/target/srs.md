@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-07-31 | **Status:** Draft
+**Updated:** 2026-08-07 | **Status:** Draft
 
 ---
 

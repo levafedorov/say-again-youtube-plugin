@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-08-06 | **Status:** Approved
+**Updated:** 2026-08-07 | **Status:** Approved
 
 ---
 
@@ -381,6 +381,7 @@ The system shall start working in the YouTube tabs a user **already has open** w
 - The **default of the on/off switch does not change** — it stays on (§4.18, AC-97). The switch and this section answer different questions: a tab that never received the extension's page code has nothing in it that listens for the switch, so no default and no click could have reached it. Activating the tab is what gives the switch something to talk to.
 - The extension shall declare the **minimum Chrome version it can actually run on**, so a browser below it shows *Not compatible* in place of the Install button rather than accepting an extension that would then do nothing. The declared floor is derived from the browser features the bundle uses, not chosen (NFR18, AC-112, DD-35).
 - **Deliberate fence:** re-enabling the extension from the browser's own extensions page is **not** covered — that is not an install or an update, and an already-open tab there still needs a reload. The product's own off switch is the toolbar (§4.18), which never removes the page code, so this gap is not on any path the product asks a user to walk (DD-34).
+- **Second deliberate fence, and the one a real person is more likely to meet:** a tab that was **part-way through loading** at the moment of the install or update is **not** activated and stays inert until it is reloaded. Such a tab is skipped on purpose, because injecting into it can destroy the content script the browser had already placed there and leave the tab with nothing at all — and the browser reports no way to tell "started loading after the install", which the browser will serve, from "started loading before it", which it will not (DD-34). Skipping forgoes an improvement; injecting can take away a working page, so the uncertainty is resolved towards doing nothing.
 
 ---
 

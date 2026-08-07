@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-07
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point

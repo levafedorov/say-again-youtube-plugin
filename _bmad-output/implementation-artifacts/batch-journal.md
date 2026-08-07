@@ -189,7 +189,14 @@ deliberately, because it is what turns the one habitually-skipped check into a r
 | Chrome build / Firefox build / Firefox archive | all clean |
 | `node scripts/sprint-index.mjs --check` | up to date |
 | `node scripts/journal-local-ids.mjs` | **none outside the journal** — see below |
-| **`e2e/live/` on real youtube.com** | **4 passed, 0 failed, 0 inconclusive** (second pass — see below) |
+| `pnpm --filter @say-again/extension e2e:build` | **248 passed, 0 failed**, 10.0 m, exit 0 |
+| **`e2e/live/` on real youtube.com** | **4 passed, 0 failed, 0 inconclusive** (third pass — see below) |
+
+**The e2e number is the one that had to be re-earned, and it is why item C1 went home a second
+time.** The runs that exposed the loading-tab race were **6 failed**, then **5 failed**, then
+`settle.spec.ts` failing 3 times out of 3 on its own. Every failure was `say-again-ui` **absent** —
+never a teardown timeout, which is what told them apart from `DW-119`'s load noise. After the fix:
+248/0, with nothing skipped and nothing flaky.
 
 **The live run, in full, because it is the only evidence the modified sniffer works on the real
 thing.** First pass: 3 passed, **1 INCONCLUSIVE** — the capture check reported `playback never

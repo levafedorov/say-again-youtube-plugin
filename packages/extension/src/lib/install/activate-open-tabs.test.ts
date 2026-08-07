@@ -33,6 +33,10 @@
  *     listener would abandon every tab after the failing one, and nothing would say so.
  *   • the three counts, and the invariant `tabsSeen === tabsActivated + tabsFailed`, so a silent
  *     shortfall is not representable.
+ *   • a tab that has NOT finished loading is skipped, one whose status the runtime does not report is
+ *     injected into anyway, and a skipped tab sits outside all three counts — the last group in this
+ *     file, with the mechanism written out there. Injecting into a loading tab leaves that tab with no
+ *     content script at all, which is this item's own defect caused by its own fix.
  *
  * WHAT IS NOT HERE, deliberately (DD-34, "what a test can honestly prove"): that `onInstalled`
  * fires at all and carries `install` / `update`. No unit test can dispatch it and Playwright cannot
@@ -105,9 +109,19 @@ interface Harness {
   run: () => Promise<ActivateOpenTabsResult>
 }
 
+/**
+ * As the browser answers a tab query. `status` is Chrome's own `'loading' | 'complete' | 'unloaded'`,
+ * typed loosely on purpose: the point of the rule below is what happens when the runtime says
+ * something we did not plan for, including nothing at all.
+ */
+interface QueriedTab {
+  id?: number
+  status?: string
+}
+
 function harness(options: {
   scripts?: DeclaredContentScript[]
-  tabs?: Array<{ id?: number }>
+  tabs?: QueriedTab[]
   inject?: (injection: Injection) => Promise<void>
 }): Harness {
   const injections: Injection[] = []
@@ -118,7 +132,7 @@ function harness(options: {
   const run = () =>
     activateOpenTabs({
       getContentScripts: () => options.scripts ?? MANIFEST,
-      queryTabs: queryTabs as unknown as (patterns: string[]) => Promise<Array<{ id?: number }>>,
+      queryTabs: queryTabs as unknown as (patterns: string[]) => Promise<QueriedTab[]>,
       injectScript: (injection) => {
         injections.push(injection)
         order.push(`${injection.tabId}:${injection.world}`)
@@ -430,6 +444,182 @@ describe('one tab going wrong costs that tab and nothing else', () => {
     expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
     expect(h.injections).toEqual([])
     expect(h.errors).toEqual([])
+    expectCountsAddUp(result)
+  })
+})
+
+// ── a tab that has not finished loading is left to Chrome ────────────────────
+//
+// `queryTabs` answers with each tab's `status` as well as its id (an interface widening authorised at
+// the batch level; the journal's interface block carries it). The rule is: inject into a tab that is
+// finished, leave one that is not.
+//
+// WHY, IN THE USER'S TERMS, AND IT IS THE WORST FAILURE IN THIS ITEM. A tab that is still loading is
+// already being served declaratively by Chrome — that is what "loading" means. Injecting on top of it
+// puts two instances of the content script into one document in the SAME task, and WXT's
+// single-instance handshake cannot survive that: `ContentScriptContext` recognises its own
+// "script started" window message BY POSITION rather than by identity
+// (`listenForNewerScripts({ ignoreFirstEvent: true })`). Instance 2 registers its listener before
+// instance 1's message is delivered, swallows instance 1's message as "mine, ignore", then reads its
+// OWN message as "a newer script started" and invalidates itself — after having already invalidated
+// instance 1. Both die. The user switches to that tab and there is no strip, no deck tab and no
+// interface of any kind, until a reload — which is the exact defect this item exists to remove, now
+// caused by the fix for it. Nothing errors; the only symptom is absence.
+//
+// A discarded tab (`'unloaded'`) is skipped for the same reason from the other end: it has no renderer
+// at all, and activating it makes Chrome load it fresh — declaratively — so an injection now would
+// collide with that load exactly as above.
+//
+// AND THE THIRD RULE POINTS THE OTHER WAY, deliberately: `status` ABSENT means inject. It is the same
+// fail-open reasoning as `world ?? 'ISOLATED'`. A runtime that stops reporting the field must not
+// silently switch the whole routine off — that failure would be invisible, would look exactly like
+// the original defect, and would be indistinguishable from "no tabs were open".
+//
+// A SKIPPED TAB IS OUTSIDE ALL THREE COUNTS. Not `tabsFailed`, because nothing failed; and not
+// `tabsSeen`, because a tab counted as seen and as neither activated nor failed would break the
+// invariant that is the only reason a genuinely dropped tab is visible at all.
+
+describe('a tab that is still loading is left for Chrome to serve declaratively', () => {
+  it('injects into a tab that reports itself complete — the ordinary case', async () => {
+    const h = harness({ tabs: [{ id: 1, status: 'complete' }] })
+
+    const result = await h.run()
+
+    expect(h.order).toEqual(['1:MAIN', '1:ISOLATED'])
+    expect(result).toEqual({ tabsSeen: 1, tabsActivated: 1, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('injects nothing into a tab that is still loading, and counts it nowhere', async () => {
+    // Injected, this tab ends up with NO content script at all — both instances invalidate each
+    // other — and the user sees a YouTube page with nothing of ours in it and no way to know why.
+    const h = harness({ tabs: [{ id: 1, status: 'loading' }] })
+
+    const result = await h.run()
+
+    expect(
+      h.injections,
+      'a tab that Chrome is still serving declaratively was injected into — the two instances kill ' +
+        'each other and the tab is left with no interface at all',
+    ).toEqual([])
+    expect(h.errors, 'skipping a loading tab is not a failure and must not be reported as one').toEqual([])
+    expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('injects nothing into a discarded tab either — activating it starts a fresh declarative load', async () => {
+    const h = harness({ tabs: [{ id: 1, status: 'unloaded' }] })
+
+    const result = await h.run()
+
+    expect(h.injections).toEqual([])
+    expect(h.errors).toEqual([])
+    expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('injects into a tab whose status the runtime does not report — fail open, never fail silent', async () => {
+    // The dangerous inversion this pins: a filter written as "only if status is complete" turns the
+    // whole routine into a no-op on any runtime that omits the field. Every already-open tab stays
+    // dead, exactly as before the fix, and nothing anywhere says so.
+    const h = harness({ tabs: [{ id: 1 }] })
+
+    const result = await h.run()
+
+    expect(
+      h.order,
+      'a tab with no reported status was skipped — an absent field must not switch the routine off',
+    ).toEqual(['1:MAIN', '1:ISOLATED'])
+    expect(result).toEqual({ tabsSeen: 1, tabsActivated: 1, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('takes the finished tabs out of a mixed answer and leaves the rest, keeping MAIN before ISOLATED', async () => {
+    // The whole rule in one query answer. The ordering is re-asserted here on purpose: a skip
+    // implemented in the wrong place could filter correctly and reorder the worlds while doing it,
+    // and that failure is silent too (an empty strip for the life of the tab).
+    const h = harness({
+      tabs: [
+        { id: 1, status: 'complete' },
+        { id: 2, status: 'loading' },
+        { id: 3, status: 'complete' },
+        { id: 4, status: 'unloaded' },
+        { id: 5 },
+      ],
+    })
+
+    const result = await h.run()
+
+    for (const tabId of [1, 3, 5]) {
+      expect(
+        h.order.filter((entry) => entry.startsWith(`${tabId}:`)),
+        `tab ${tabId} should have been activated, sniffer first`,
+      ).toEqual([`${tabId}:MAIN`, `${tabId}:ISOLATED`])
+    }
+    for (const tabId of [2, 4]) {
+      expect(
+        h.order.filter((entry) => entry.startsWith(`${tabId}:`)),
+        `tab ${tabId} was not finished loading and should have been left alone`,
+      ).toEqual([])
+    }
+    expect(h.injections).toHaveLength(6)
+    expect(h.errors).toEqual([])
+    expect(result).toEqual({ tabsSeen: 3, tabsActivated: 3, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('keeps the failure accounting straight when a skipped tab and a failing tab arrive together', async () => {
+    // The two exclusions must not be confused with one another: one tab was never touched, the other
+    // was touched and went wrong. Merging them would either hide a real failure or invent one.
+    const boom = new Error('No tab with id: 3.')
+    const h = harness({
+      tabs: [
+        { id: 1, status: 'complete' },
+        { id: 2, status: 'loading' },
+        { id: 3, status: 'complete' },
+      ],
+      inject: (injection) => (injection.tabId === 3 ? Promise.reject(boom) : Promise.resolve()),
+    })
+
+    const result = await h.run()
+
+    expect(h.order.filter((entry) => entry.startsWith('2:'))).toEqual([])
+    expect(h.errors).toEqual([{ err: boom, tabId: 3 }])
+    expect(result).toEqual({ tabsSeen: 2, tabsActivated: 1, tabsFailed: 1 })
+    expectCountsAddUp(result)
+  })
+
+  it('reports zero of everything when every open tab is still loading', async () => {
+    // Indistinguishable from "no YouTube tab was open", and that is correct: in both cases there is
+    // nothing for this routine to do, and Chrome will serve those tabs itself.
+    const h = harness({
+      tabs: [
+        { id: 1, status: 'loading' },
+        { id: 2, status: 'loading' },
+      ],
+    })
+
+    const result = await h.run()
+
+    expect(h.injections).toEqual([])
+    expect(h.errors).toEqual([])
+    expect(result).toEqual({ tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 })
+    expectCountsAddUp(result)
+  })
+
+  it('still reports a tab with no id, which is a different thing from a tab that is not ready', async () => {
+    // A tab answered without an id is a failure to activate something we meant to activate; a loading
+    // tab is a decision not to. They must not collapse into each other.
+    const h = harness({
+      tabs: [{ status: 'complete' }, { id: 2, status: 'loading' }, { id: 3, status: 'complete' }],
+    })
+
+    const result = await h.run()
+
+    expect(h.order.filter((entry) => entry.startsWith('3:'))).toEqual(['3:MAIN', '3:ISOLATED'])
+    expect(h.errors).toHaveLength(1)
+    expect(h.errors[0]!.tabId).toBeUndefined()
+    expect(result).toEqual({ tabsSeen: 2, tabsActivated: 1, tabsFailed: 1 })
     expectCountsAddUp(result)
   })
 })

@@ -189,8 +189,19 @@ deliberately, because it is what turns the one habitually-skipped check into a r
 | Chrome build / Firefox build / Firefox archive | all clean |
 | `node scripts/sprint-index.mjs --check` | up to date |
 | `node scripts/journal-local-ids.mjs` | **none outside the journal** — see below |
-| `pnpm --filter @say-again/extension e2e:build` | **248 passed, 0 failed**, 10.0 m, exit 0 |
+| `pnpm --filter @say-again/extension e2e:build` | **248 passed, 0 failed**, 10.0 m — and after the third (comments-only) merge, **247 passed, 1 teardown timeout**; see below |
 | **`e2e/live/` on real youtube.com** | **4 passed, 0 failed, 0 inconclusive** (third pass — see below) |
+
+**The one failure on the last run is `DW-119`'s shape, and it was checked rather than waved
+through.** `review-player.spec.ts:214` failed with `Tearing down "context" exceeded the test
+timeout of 90000ms` — the ceiling exhausted on **closing the browser**, after the test body, never
+on an assertion. Three things establish the reading, all of them measured: the whole run took
+**35.2 minutes against 10.0** for the identical suite earlier, on a machine with 3.3 GB free and 31
+node processes; that spec file alone passes **14 of 14**; and the third merge — comments plus one
+`continue` in a *different* spec — does not touch it at all. This is exactly the discrimination the
+integration review insisted on and `DW-119` exists to remove: an assertion failure means the
+product misbehaved, a teardown timeout means the machine could not close Chromium, and today only
+the shape tells them apart.
 
 **The e2e number is the one that had to be re-earned, and it is why item C1 went home a second
 time.** The runs that exposed the loading-tab race were **6 failed**, then **5 failed**, then

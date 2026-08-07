@@ -248,9 +248,9 @@ function decodeBrightness(png: PngHeader, path: string): Float64Array {
   return out
 }
 
-// ── A1, first half: the bundled 128 IS the store's 128, byte for byte ────────
+// ── First half: the bundled 128 IS the store's 128, byte for byte ────────────
 
-describe('A1 — the icon in the bundle is the artwork the store listing shows', () => {
+describe('the icon in the bundle is the artwork the store listing shows', () => {
   it('is byte-identical to docs/store/icon-128.png, so the two can never say different things again', () => {
     // The single assertion the whole item turns on, and the only one that could have caught the
     // original bug on the day it happened. Compared as bytes, not as a size and not as a stored
@@ -273,9 +273,9 @@ describe('A1 — the icon in the bundle is the artwork the store listing shows',
   })
 })
 
-// ── A1, second half: the three downscales are the right size ────────────────
+// ── Second half: the three downscales are the right size ───────────────────
 
-describe('A1 — each bundled size really is the size its name claims', () => {
+describe('each bundled size really is the size its name claims', () => {
   for (const size of DECLARED_SIZES) {
     it(`draws ${size}.png at exactly ${size}×${size} pixels, read from the file's own header`, () => {
       // Read from the IHDR, never from the filename. Chrome picks the icon by the manifest key, not
@@ -306,7 +306,7 @@ describe('A1 — each bundled size really is the size its name claims', () => {
   })
 })
 
-// ── A1: the three downscales are the SAME ARTWORK, not merely the right size ─
+// ── The three downscales are the SAME ARTWORK, not merely the right size ────
 //
 // The dimension checks above would all pass on the exact bug this item fixes, one level down:
 // refresh `128.png` from the store, leave 16/32/48 as the old `SA` mark, and the store listing and
@@ -414,7 +414,7 @@ function correlation(a: number[], b: number[]): number {
   return covariance / Math.sqrt(varianceA * varianceB)
 }
 
-describe('A1 — the small icons are downscales of the store artwork, not leftovers of an older mark', () => {
+describe('the small icons are downscales of the store artwork, not leftovers of an older mark', () => {
   const reference = () => {
     const png = readPngHeader(storeIcon)
     return brightnessGrid(decodeBrightness(png, storeIcon), png.width, storeIcon)
@@ -442,9 +442,9 @@ describe('A1 — the small icons are downscales of the store artwork, not leftov
   }
 })
 
-// ── A1: the manifest half — the four sizes reach the browser, and only those ─
+// ── The manifest half — the four sizes reach the browser, and only those ────
 
-describe('A1 — the manifest points Chrome at these four files and declares them in one place only', () => {
+describe('the manifest points Chrome at these four files and declares them in one place only', () => {
   const manifestFor = async (browser: string) => {
     // Same guard as the two existing manifest suites: `manifest` is legally an object in WXT and is
     // a function here on purpose. If it is ever flattened, every assertion below stops testing
@@ -525,7 +525,7 @@ for (const target of TARGETS) {
   if (gap !== null) console.warn(`store-icon.acceptance: SKIPPING the built ${target.name} artifact — ${gap}`)
 
   describe.skipIf(gap !== null)(
-    `A1 — the built ${target.name} bundle${gap === null ? '' : ` [NO EVIDENCE: ${gap}]`}`,
+    `the built ${target.name} bundle${gap === null ? '' : ` [NO EVIDENCE: ${gap}]`}`,
     () => {
       const manifest = () => JSON.parse(readFileSync(join(target.dir, 'manifest.json'), 'utf8')) as Record<string, unknown>
 

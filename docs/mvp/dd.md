@@ -686,7 +686,7 @@ The `manifest` option in `wxt.config.ts` stays **a single function**, its argume
 | `name` | unchanged, 47 chars | a 44-char variant — AMO caps the name at 45 |
 | `browser_specific_settings` | **absent** | `gecko: { id, strict_min_version, data_collection_permissions }` |
 
-Everything else is identical by construction, because it is written once and not branched. That is what makes A4's guarantee testable as a near-equality rather than as an argument about which differences were intended.
+Everything else is identical by construction, because it is written once and not branched. That is what makes the "the Chrome manifest did not change" guarantee testable as a near-equality rather than as an argument about which differences were intended.
 
 `browser_specific_settings` is **removed from the Chrome manifest**, where it has always been inert. This is the one key Chrome loses, and it is deliberate: the alternative is a Chrome artifact carrying a stale `say-again@example.com` and `strict_min_version: 109.0` while the Firefox artifact carries the real values — two live values for one conceptual key, in one file, with the wrong one at the top. That is a second definition site for the add-on id, and it is the copy someone would find first.
 
@@ -815,6 +815,8 @@ Redundant is not the same as harmful, and it does **not** earn a branch — but 
   The mechanism, transcribed from WXT 0.19.29 and driven against a fake window rather than reasoned about: `ContentScriptContext` recognises its **own** `script-started` message **by position**, not by identity — `listenForNewerScripts({ ignoreFirstEvent: true })`. Delivered a task apart, the handshake behaves as designed and the newer instance survives. Constructed in the **same task** — which is exactly what Chrome's declarative injection plus ours amounts to — instance 2 registers its listener before instance 1's message is delivered, consumes instance 1's message as *mine, ignore*, then reads its **own** message as *a newer script started* and invalidates itself, having already invalidated instance 1. **Both die.** The tab holds no SayAgain code and no UI until a reload or an SPA navigation builds a fresh instance: the precise defect this decision exists to remove, reintroduced in a narrower window.
 
   So the routine injects only into tabs that have finished loading — `tabs.query`'s `status`, `'complete'` or absent. **A still-loading tab is the one tab that needs nothing from us**, because it began loading after the install and Chrome therefore serves it declaratively. Chrome's `'unloaded'` is skipped alongside `'loading'`: a discarded tab has no renderer, and activating it makes Chrome load it fresh and declaratively. An **absent** `status` injects — fail-open, the same reasoning as `world ?? 'ISOLATED'`: a runtime that stops reporting the field must not silently switch the whole routine off. A skipped tab sits **outside all three counts**, because nothing failed and because counting it as seen-but-neither would break the `tabsSeen === tabsActivated + tabsFailed` invariant that is what makes a genuinely dropped tab visible.
+
+  **An UNRECOGNISED status skips, and that is deliberately the opposite of the absent case.** The rule is `status === undefined || status === 'complete'` → inject, everything else → skip. Fail-open pulls the other way here and must be resisted, because the two mistakes are not symmetrical. Skip a tab that was really finished and we forgo an improvement: it stays inert until a reload, which is where it sat before this decision existed — the old floor. Inject into a tab that was really still loading and both instances annihilate, so the tab ends with **no interface at all, including the one Chrome's own declarative injection had already put there** and which would have worked had we done nothing. One forgoes a gain; the other destroys something that was already right, and our routine must never be the reason a UI that would have appeared does not. The likely shape of a future value agrees: Chrome documents `unloaded` / `loading` / `complete`, and a new one would most plausibly be another inactive or intermediate state (frozen, discarded, prerendering) — loading-like, not complete-like. This is not an inconsistency with the paragraph above it: an **absent field** means the runtime never reports it, so skipping on it would switch the routine off everywhere, a total loss; an **unrecognised value** costs only the tabs actually in that state.
 
   **This costs no permission, and that was verified rather than assumed** (both vendors' documentation, plus a runtime probe under our own manifest, 2026-08-07): the permission-gated `Tab` fields are `url` / `pendingUrl` / `title` / `favIconUrl` on Chrome and `url` / `title` / `favIconUrl` on Firefox. `status` is on neither list. It matters because `tabs` **does** carry a user-facing warning, so taking it would disable the extension for every existing user pending re-acceptance — losing the one property this decision relies on for `scripting`.
 
@@ -989,10 +991,10 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
 
 ### 4.10 UX Design Requirements (redesign)
 
-The UX Design Requirements **UX-DR-01…UX-DR-23** are defined in `docs/mvp/ux.md` (one
+The UX Design Requirements **UX-DR-01…UX-DR-24** are defined in `docs/mvp/ux.md` (one
 definition site), together with the mockup inventory and the "what to look at" map that
 used to live in `dd/MOCKUPS-MAP.md`. They complement the technical decisions
-(DD-01…DD-32) and the system features (SRS §4).
+(DD-01…DD-35) and the system features (SRS §4).
 
 **Theme:** anything over the dark video (player, subtitles, pills, capture popup, in-player cards) is always dark and does not switch theme. Page-level surfaces (the cards panel, the dashboard) **follow YouTube's own light/dark theme automatically** — no toggle of our own (DD-18, SRS §4.15; the mockups' "theme" button is a demo affordance only).
 

@@ -41,11 +41,11 @@ Per DEV_RULES §2, this document **defines no requirements — it cites them**. 
 > the failure mode is repairing one and leaving its neighbours. Last checked against the
 > registers 2026-07-31.
 
-- **FR1–FR40** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
+- **FR1–FR43** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
 - **NFR1–NFR20** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
-- **A-01…A-21** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
+- **A-01…A-24** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
-- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-22** (redesign) — `docs/mvp/ux.md`.
+- **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-24** (redesign) — `docs/mvp/ux.md`.
 - **UN-xx** (user needs) — `docs/mvp/urs.md`.
 - **DD-xx** (design decisions) — `docs/mvp/dd.md`.
 - **T-xx** (trade-offs/deferrals) — `docs/mvp/considerations.md`.

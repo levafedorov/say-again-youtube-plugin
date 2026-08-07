@@ -19,13 +19,13 @@ docs/
   DELIVERY.md         — delivery rules + runbook: CI, CD, dev/prod split, rollout
   delivery/           — diagrams and runbooks referenced by DELIVERY.md. A runbook is
                         written in the language of whoever executes it, not the repo's:
-                        prod-manual-check.md is Russian because Lev runs it by hand.
+                        prod-manual-check.md is Russian because Lev runs it by hand. The same holds for the operator-facing scripts he runs by hand — `scripts/manual-test.mjs`, `scripts/build-release.mjs`, `scripts/cws-upload.mjs`: their comments and console output are Russian for the same reason, and that is sanctioned rather than an oversight.
   process/            — diagrams referenced by DEV_RULES.md: batch-process.drawio (§13)
                         and fast-fix-process.drawio (§13.11). Same relationship as
                         delivery/ has to DELIVERY.md — pictures of a rulebook, never a
                         second copy of the rules.
   store/              — Chrome Web Store listing: the copy (listing.md) and the assets
-                        it is submitted with (icon source, screenshots). Stage-independent,
+                        it is submitted with (icon source, screenshots, promo tiles, listing fonts). Stage-independent,
                         like the rulebooks: it describes the shipped product, not a stage.
   target/             — full product vision, all planned functionality (not yet built)
   prototype/          — completed stage (frozen)
@@ -113,7 +113,7 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
    - `prod-reports/README.md`;
    - the registers under `_bmad-output/implementation-artifacts/` — `deferred-work.md` and `open-batches.md`;
    - the repo-root entry points — `README.md`, `project-context.md`, `CLAUDE.md`;
-   - the maintained documents that sit next to the code — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `packages/extension/e2e/COVERAGE.md`, `supabase/templates/README.md`.
+   - the maintained documents that sit next to the code — `packages/*/README.md`, `packages/extension/e2e/README.md`, `packages/extension/e2e/live/README.md`, `packages/extension/e2e/firefox/README.md`, `packages/extension/e2e/COVERAGE.md`, `supabase/templates/README.md`.
 
    **Where it does not, and why** — each of these already answers "how current is this?" some other way, so a header would be a second answer to maintain:
    - generated files (`sprint-status.yaml`) — regenerated, never edited (`DEV_RULES.md` §6);

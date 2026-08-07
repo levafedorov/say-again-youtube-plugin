@@ -49,6 +49,20 @@ export interface ActivateOpenTabsDeps {
   }) => Promise<void>
   /** Per-tab failure is normal and never fatal — a tab may close mid-injection. */
   onError: (err: unknown, tabId: number | undefined) => void
+  /**
+   * A trace of what this routine SAW and DECIDED, so that a run which does nothing becomes
+   * distinguishable from a run that never happened. Optional only so the shape stays
+   * back-compatible; production passes it.
+   *
+   * WHY IT EXISTS WHEN THE THREE COUNTS ARE ALREADY RETURNED: because the counts cannot say why
+   * they are zero. `tabsSeen: 0` is ambiguous between "no YouTube tab was open at all" and "tabs
+   * were open and every one of them was skipped as still loading" — skipped tabs sit outside all
+   * three counts by design (see the filter below). Those two readings have opposite fixes.
+   * DD-34's promise that the counts "are for a log and a test" bought nothing while no log
+   * existed: every failure on this path was indistinguishable from success from the outside,
+   * which is how a broken `item C1` reached Lev's checkpoint looking fine.
+   */
+  onDetail?: (step: string, data: Record<string, unknown>) => void
 }
 
 export interface ActivateOpenTabsResult {
@@ -148,13 +162,27 @@ export async function activateOpenTabs(deps: ActivateOpenTabsDeps): Promise<Acti
   // permission, which is what `tabs.query({ url })` reads.
   const urlPatterns = [...new Set(declared.flatMap((script) => script.matches ?? []))]
 
+  // What the manifest actually reported, before any of it is acted on. This is the line that
+  // separates "the manifest named no content scripts" and "a WXT rename left the file list
+  // empty" from every other way of doing nothing.
+  deps.onDetail?.('plan', {
+    declaredCount: declared.length,
+    batches: batches.map((batch) => ({ world: batch.world, files: batch.files })),
+    urlPatterns,
+  })
+
   // Nothing to inject, or nowhere that may be injected into. Both are returns rather than
   // errors, and the SECOND one is a safety rule rather than tidiness: `tabs.query({ url: [] })`
   // does not mean "no tabs", it means the filter is empty — so querying on an empty pattern
   // list would hand us tabs we have no business touching. The guard against a manifest that
   // stopped declaring content scripts at all is the built-manifest assertion beside the
   // build-target checks, not a runtime complaint nobody would read (DD-34).
-  if (batches.length === 0 || urlPatterns.length === 0) return { ...EMPTY }
+  if (batches.length === 0 || urlPatterns.length === 0) {
+    deps.onDetail?.('nothing-to-inject', {
+      why: batches.length === 0 ? 'no declared content script had any js file' : 'no match pattern',
+    })
+    return { ...EMPTY }
+  }
 
   let queried: Array<{ id?: number; status?: string }>
   try {
@@ -201,6 +229,21 @@ export async function activateOpenTabs(deps: ActivateOpenTabsDeps): Promise<Acti
   // then as neither activated nor failed would break the invariant that those three add up,
   // which is what makes a genuinely dropped tab visible.
   const tabs = queried.filter((tab) => tab.status === undefined || tab.status === 'complete')
+
+  // THE MOST IMPORTANT LINE IN THE TRACE, because it is the one the counts cannot reconstruct:
+  // every tab the query returned, with the `status` that decided its fate. `queried: 0` means no
+  // matching tab was open; `queried: 1, injectable: 0` means one was and we declined it, and the
+  // status says why. Those two look identical in the result (`tabsSeen: 0`) and have opposite
+  // fixes.
+  deps.onDetail?.('tabs', {
+    queried: queried.length,
+    injectable: tabs.length,
+    seen: queried.map((tab) => ({
+      id: tab.id,
+      status: tab.status ?? '(not reported)',
+      injecting: tab.status === undefined || tab.status === 'complete',
+    })),
+  })
 
   const outcomes = await Promise.all(
     tabs.map(async (tab) => {

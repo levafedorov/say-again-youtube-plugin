@@ -494,6 +494,20 @@ const activateOpenTabsDeps: ActivateOpenTabsDeps = {
   // log and a test, never for the user, and there is nothing a user could do with this.
   onError: (err, tabId) =>
     console.error(`[SayAgain] failed to activate the open tab ${tabId ?? '(no id)'}`, err),
+  // NOT gated behind `IS_DEV`, and that is a decision rather than an oversight — the instinct is
+  // to keep diagnostics out of a store build, so here is the argument against it.
+  //
+  // `IS_DEV` is FALSE in exactly the build that matters. Lev tests with `pnpm build`; the Chrome
+  // Web Store gets the same artifact. Gating these lines would have hidden every one of them from
+  // the only run that was actually broken — which is the position this item was in at the
+  // checkpoint: the report was "it does not work in Chrome" and nothing anywhere could say which
+  // of eight silent failures had occurred.
+  //
+  // The cost is bounded by construction: three lines, once, per install or update. Not per
+  // navigation, not per save, not per worker wake — this listener runs at one instant in the
+  // extension's life. That is less noise than a single `error_occurred`, and it is the only
+  // evidence that this path ever ran at all.
+  onDetail: (step, data) => console.log(`[SayAgain] activate-open-tabs/${step}`, data),
 }
 
 async function runPass() {
@@ -885,9 +899,53 @@ export default defineBackground(() => {
   // Registered synchronously at the top level, like every other listener here, because a
   // revived worker must re-attach it before the event that woke it is delivered. Floating and
   // un-awaited: `activateOpenTabs` never rejects, and nothing may wait on it.
+  //
+  // IT LOGS, ALWAYS, AND THE LOG IS PART OF THE FEATURE RATHER THAN A DEBUGGING LEFTOVER. DD-34
+  // said the counts "are for a log and a test" while no log existed, and the result was that all
+  // eight ways this can do nothing — worker never started, event never arrived, reason filtered
+  // out, no declared scripts, empty pattern union, zero tabs returned, every tab skipped by the
+  // status filter, injection fine but the content script did not mount — looked exactly alike
+  // from outside, i.e. exactly like success. That is not a diagnosis problem, it is a design
+  // hole: this is a one-shot, invisible, un-retried path whose failure the user experiences as
+  // "the extension does nothing" and which nothing else in the product can report on.
+  //
+  // Two lines are unconditional. The REASON line proves the event arrived and says what it
+  // carried, which is the only way to tell "no event" from "an event we chose to ignore" — and
+  // the ignored case is real and expected: a disable→enable from `chrome://extensions` fires
+  // nothing at all, while `chrome_update` / `browser_update` arrive and are deliberately dropped.
+  // The OUTCOME line carries the three counts even when all of them are zero, because zero is the
+  // answer that needs explaining and the one a reader will otherwise assume never happened.
   browser.runtime.onInstalled.addListener((details) => {
-    if (details.reason !== 'install' && details.reason !== 'update') return
-    void activateOpenTabs(activateOpenTabsDeps)
+    if (details.reason !== 'install' && details.reason !== 'update') {
+      console.log(
+        `[SayAgain] onInstalled reason=${details.reason} — not an install or an update, so the ` +
+          `already-open YouTube tabs are left alone (DD-34)`,
+      )
+      return
+    }
+    console.log(`[SayAgain] onInstalled reason=${details.reason} — activating the open YouTube tabs`)
+    void activateOpenTabs(activateOpenTabsDeps).then(async (result) => {
+      // The on/off flag is read HERE, for the LOG ONLY, and the injector above still never sees
+      // it — the flag keeps its single enforcement boundary in the content script's own gate
+      // (DD-31), and nothing about which tabs get activated depends on this read.
+      //
+      // It is on this line because it closes the last hole in the list this logging exists for:
+      // "the injection succeeded and the content script did not mount". If SayAgain is switched
+      // OFF, a perfectly successful activation is INVISIBLE by design — the freshly injected
+      // script mounts nothing and just takes up its storage watch. Without this value, that
+      // outcome and a genuinely broken injection produce the same report ("it did nothing") and
+      // the same log (`tabsActivated=1`), which is the ambiguity that cost this item a checkpoint.
+      const enabled = await enabledRepo.getEnabled().catch((err) => `unreadable (${String(err)})`)
+      console.log(
+        `[SayAgain] activate-open-tabs/done tabsSeen=${result.tabsSeen} ` +
+          `tabsActivated=${result.tabsActivated} tabsFailed=${result.tabsFailed} ` +
+          `extensionEnabled=${enabled}` +
+          (enabled === false
+            ? ' — SayAgain is switched OFF at the toolbar, so an activated tab deliberately shows' +
+              ' nothing until the switch is turned back on (DD-31). This is not a failure.'
+            : ''),
+      )
+    })
   })
 
   // The worker's own projection of the flag: this is what updates the badge after a

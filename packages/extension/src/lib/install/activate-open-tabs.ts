@@ -33,7 +33,15 @@ export interface DeclaredContentScript {
 
 export interface ActivateOpenTabsDeps {
   getContentScripts: () => DeclaredContentScript[]
-  queryTabs: (urlPatterns: string[]) => Promise<Array<{ id?: number }>>
+  /**
+   * `status` is the tab's loading state — `'complete'`, `'loading'` or (Chrome only)
+   * `'unloaded'`. It is NOT one of the permission-gated `Tab` fields: Chrome gates exactly
+   * `url`, `pendingUrl`, `title` and `favIconUrl` behind `tabs`/host permissions, and Gecko
+   * gates `url`, `title` and `favIconUrl`. So reading it costs no permission — which matters,
+   * because `tabs` DOES carry a user-facing warning and would disable every installed copy
+   * pending re-acceptance, the exact property `scripting` was chosen for not having.
+   */
+  queryTabs: (urlPatterns: string[]) => Promise<Array<{ id?: number; status?: string }>>
   injectScript: (opts: {
     tabId: number
     files: string[]
@@ -62,8 +70,9 @@ const WORLD_ORDER = ['MAIN', DEFAULT_WORLD] as const
 const EMPTY: ActivateOpenTabsResult = { tabsSeen: 0, tabsActivated: 0, tabsFailed: 0 }
 
 /**
- * Injects every declared content script into every already-open matching tab, MAIN world
- * before ISOLATED, and never rejects.
+ * Injects every declared content script into every already-open matching tab that has FINISHED
+ * LOADING, MAIN world before ISOLATED, and never rejects. A tab still loading is skipped, and
+ * see the note at the filter for why that is correctness rather than thrift.
  *
  * **Why the manifest is the file list.** WXT derives every output name from its entrypoint's
  * file name, so "which files are SayAgain's content scripts" already has a definition site:
@@ -135,13 +144,39 @@ export async function activateOpenTabs(deps: ActivateOpenTabsDeps): Promise<Acti
   // build-target checks, not a runtime complaint nobody would read (DD-34).
   if (batches.length === 0 || urlPatterns.length === 0) return { ...EMPTY }
 
-  let tabs: Array<{ id?: number }>
+  let queried: Array<{ id?: number; status?: string }>
   try {
-    tabs = await deps.queryTabs(urlPatterns)
+    queried = await deps.queryTabs(urlPatterns)
   } catch (err) {
     deps.onError(err, undefined)
     return { ...EMPTY }
   }
+
+  // A TAB THAT HAS NOT FINISHED LOADING IS THE ONE TAB THIS ROUTINE MUST LEAVE ALONE, and it is
+  // a correctness rule rather than an optimisation. Such a tab began loading AFTER the install,
+  // so Chrome is already injecting the declared scripts into it by definition — there is nothing
+  // for us to add. Injecting anyway lands a SECOND copy beside the declarative one, and when the
+  // two land in the same task WXT's single-instance handshake does not pick a winner, it
+  // annihilates both: `ContentScriptContext` identifies "my own started-message" by POSITION —
+  // `listenForNewerScripts({ ignoreFirstEvent: true })` — so the second instance consumes the
+  // first instance's message as its own, then reads its OWN message as "a newer script started"
+  // and invalidates itself, having already invalidated the first. Measured in the harness on
+  // 2026-08-07: two `content` starts 1 ms apart, and `say-again-ui` never appears again for the
+  // life of the tab. Not a blink and not a late mount — no interface at all, which is the very
+  // defect this item exists to remove, reintroduced in a narrower window.
+  //
+  // AN ABSENT `status` MEANS INJECT, deliberately fail-open — the same reasoning as
+  // `world ?? 'ISOLATED'` above. A runtime that does not report the field must not silently turn
+  // the whole routine off; the cost of injecting into a tab we could not classify is one
+  // remount, while the cost of skipping every tab is the bug we came to fix, in every tab.
+  // Chrome's `'unloaded'` (a discarded tab) is skipped along with `'loading'`: it has no
+  // renderer to inject into, and activating it makes Chrome load it fresh — declaratively.
+  //
+  // A SKIPPED TAB IS OUTSIDE ALL THREE COUNTS, which is why the filter runs before them. It is
+  // not a failure — nothing went wrong and nobody needs telling — and counting it as `seen` and
+  // then as neither activated nor failed would break the invariant that those three add up,
+  // which is what makes a genuinely dropped tab visible.
+  const tabs = queried.filter((tab) => tab.status === undefined || tab.status === 'complete')
 
   const outcomes = await Promise.all(
     tabs.map(async (tab) => {

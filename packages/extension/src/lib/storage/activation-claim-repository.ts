@@ -76,9 +76,18 @@ function enqueueWrite<T>(op: () => Promise<T>): Promise<T> {
  * means the NEXT worker revival finds no claim and activates again — and revivals come about once a
  * minute (measured). That is not one extra activation, it is one every minute for as long as the tab
  * is open: the strip and the deck tab blinking away and back, every store re-hydrating, YouTube's
- * own CC button flickering. A conspicuous defect with no end. Answering `false` costs that one tab
- * its activation and leaves it at the floor that existed before this feature — waiting for a reload.
- * Silent, but not visibly broken.
+ * own CC button flickering. A conspicuous defect with no end.
+ *
+ * WHAT ANSWERING `false` REALLY COSTS, stated precisely because the obvious version overstates it
+ * and this file should not be reassuring itself with a worse story than the truth. It is NOT
+ * simply "that tab waits for a reload". A `false` here means this worker start does not activate,
+ * and the next worker revival asks again — so a TRANSIENT write failure costs the tab about a
+ * minute, not a reload, because that revival finds no claim, writes it successfully, and
+ * activates. Only a PERSISTENT write failure costs the tab its activation outright, and that is
+ * the floor that existed before this feature: silent, and not visibly broken. Note that both
+ * directions lean on the same once-a-minute revival; what separates them is what a repeating
+ * failure produces — fail-open turns it into a remount every minute for ever, fail-closed into
+ * nothing happening, which is where the tab already was.
  *
  * An unexpected failure anywhere else takes the WRITE's direction, because a failure we cannot
  * classify might be one that repeats.

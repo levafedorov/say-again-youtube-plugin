@@ -189,6 +189,22 @@ deliberately, because it is what turns the one habitually-skipped check into a r
 | Chrome build / Firefox build / Firefox archive | all clean |
 | `node scripts/sprint-index.mjs --check` | up to date |
 | `node scripts/journal-local-ids.mjs` | **none outside the journal** — see below |
+| **`e2e/live/` on real youtube.com** | **4 passed, 0 failed, 0 inconclusive** (second pass — see below) |
+
+**The live run, in full, because it is the only evidence the modified sniffer works on the real
+thing.** First pass: 3 passed, **1 INCONCLUSIVE** — the capture check reported `playback never
+started (currentTime 4.59 → 1.24)`, i.e. YouTube restarted the video under it. Re-running that
+check alone made *both* of its cases inconclusive for the same reason. The third attempt, the
+whole suite again: **4/4, nothing inconclusive.** This is exactly the third outcome `e2e/live/`
+exists to have — not a failure, and the honest response is to re-run rather than to argue
+(`CLAUDE.md`). What the green pass actually proves, and no other gate can:
+- the strip drew from a **real** `/api/timedtext` body delivered in three parts, 6741 + 8325 +
+  32623 bytes — so the sniffer's `fetch` replacement is still catching YouTube's own request after
+  the idempotence marker was added to the top of `main()`;
+- a phrase dragged on that live strip opened the capture popup;
+- the deck jump landed on the saved moment **straight through a real ad** (`ad=true` at the 15 s
+  mark, then held paused at 120 s);
+- an abandoned jump did not yank the viewer later.
 
 **Zero skipped, and that is the point of running it here rather than trusting a track's number.**
 Every track run reported `1 skipped` — the conditional Firefox-archive check in

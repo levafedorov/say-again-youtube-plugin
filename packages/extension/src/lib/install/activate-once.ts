@@ -86,31 +86,57 @@ export function createActivateOnce(
   let doneInThisWorker = false
   let chain: Promise<unknown> = Promise.resolve()
 
-  return (trigger) => {
+  return async (trigger) => {
+    // THE WAIT LIVES HERE, INSIDE THE RETURNED FUNCTION, and it is asymmetric BY TRIGGER: the
+    // worker-start path waits, `install` and `update` never do. That asymmetry is the whole point —
+    // it is what makes "the lifecycle event names the reason when there is one" a rule this function
+    // enforces, rather than an accident of which of two timers a queue happens to run first.
+    //
+    // It was briefly wired in the entrypoint instead, and that was wrong in a way worth recording:
+    // the entrypoint is the one file nothing can test, so the wait was unreachable by any assertion,
+    // and dropping it would have left every visible behaviour intact while the activation record
+    // filed every install as a plain worker start — the only report of this path lying about every
+    // install, silently, for ever.
+    //
+    // DELIBERATELY BEFORE JOINING THE CHAIN, not inside it. The chain serialises, so waiting inside
+    // would make the worker-start call hold the queue for the whole grace and force `onInstalled` to
+    // wait behind it — the exact inversion of what the grace is for, and it would then activate under
+    // the wrong trigger anyway.
+    if (trigger === 'first-worker-start-since-enable') {
+      await new Promise<void>((resolve) => setTimeout(resolve, ACTIVATION_TRIGGER_GRACE_MS))
+    }
+
     const run = chain.then(async () => {
-      // Already activated by the other trigger in this same worker. This is the ordinary outcome
-      // on an install or an update, where `onInstalled` acts and the grace timer then finds
-      // nothing left to do.
-      if (doneInThisWorker) return
-
-      const won = await deps.claimActivation()
-
-      // An earlier worker in this enable-session already did it, so this is a worker REVIVAL —
-      // the one worker start that must not re-inject. `install` and `update` fall through
-      // regardless: see the note on both triggers above.
-      if (!won && trigger === 'first-worker-start-since-enable') return
-
-      // Set BEFORE awaiting the activation, so a second trigger arriving while it is still in
-      // flight cannot start a second one. The chain makes that safe to reason about.
-      doneInThisWorker = true
+      // ONE GUARD AROUND THE WHOLE BODY. Every failure goes to `onError` and the promise still
+      // resolves, because the callers are lifecycle handlers with nothing above them to catch: an
+      // escaping rejection would surface as an unhandled rejection in the worker and nothing else.
+      // It covers the CLAIM as well as the activation, and that is the point — the claim reaches
+      // `browser.storage`, which in a dying worker is simply `undefined`, so it throws
+      // SYNCHRONOUSLY, before any promise exists. `try` here catches both shapes. Relying on the
+      // storage seam's own "never rejects" promise would rest this protection on one comment in
+      // another file, and the first edit to that repository would turn a silent skip into an
+      // unhandled rejection.
       try {
+        // Already activated by the other trigger in this same worker. The ordinary outcome on an
+        // install or an update: `onInstalled` acts, and the grace timer then finds nothing to do.
+        if (doneInThisWorker) return
+
+        const won = await deps.claimActivation()
+
+        // An earlier worker in this enable-session already did it, so this is a worker REVIVAL —
+        // the one worker start that must not re-inject. `install` and `update` fall through
+        // regardless: see the note on both triggers above.
+        if (!won && trigger === 'first-worker-start-since-enable') return
+
+        // Set BEFORE awaiting the activation, so a second trigger arriving while it is still in
+        // flight cannot start a second one. The chain makes that safe to reason about.
+        doneInThisWorker = true
         await deps.activate(trigger)
       } catch (err) {
-        // The activation itself never rejects, so this is only reachable if the recording around
-        // it does. Either way the flag stays set: a failed activation is not retried, for the same
-        // reason the claim is written first — a retry loop on a once-a-minute revival would remount
-        // the interface in front of the user, and the un-retried failure is the floor that existed
-        // before this feature.
+        // Whatever failed, the flag's state is left as it is: an activation that got as far as
+        // being claimed is not retried, for the same reason the claim is written first — a retry
+        // loop on a once-a-minute revival would remount the interface in front of the user, and the
+        // un-retried failure is the floor that existed before this feature.
         deps.onError(err, trigger)
       }
     })

@@ -36,11 +36,7 @@ import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
 import { recordActivation } from '../lib/storage/activation-log-repository'
 import { claimActivation } from '../lib/storage/activation-claim-repository'
-import {
-  createActivateOnce,
-  ACTIVATION_TRIGGER_GRACE_MS,
-  type ActivationTrigger,
-} from '../lib/install/activate-once'
+import { createActivateOnce, type ActivationTrigger } from '../lib/install/activate-once'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
@@ -1061,14 +1057,15 @@ export default defineBackground(() => {
   // that MV3 performs about once a minute. That is the distinction DD-34 needed and could not get
   // from an event.
   //
-  // Deliberately delayed by `ACTIVATION_TRIGGER_GRACE_MS` so `onInstalled` — which arrives one or
-  // two milliseconds after this module is evaluated — gets to name the reason when there is one.
-  // Without the delay the feature still works and every install would be FILED as a plain worker
-  // start, burying the distinction the record exists to make. See that constant for the full
-  // argument. Un-awaited: nothing may wait on it, and it never rejects.
-  setTimeout(() => {
-    void activateOnce('first-worker-start-since-enable')
-  }, ACTIVATION_TRIGGER_GRACE_MS)
+  // A CALL AND NOTHING ELSE — no timer here, and no reading of the grace constant. `activateOnce`
+  // waits for THIS trigger and not for the lifecycle ones, so which trigger gets to name the reason
+  // is decided inside the seam a test can reach rather than by the order two timers come out of a
+  // queue. An earlier draft did the waiting here, which left it unreachable by any assertion:
+  // dropping it would have kept every visible behaviour intact while the activation record filed
+  // every install as a plain worker start, for ever, with nothing to notice.
+  //
+  // Un-awaited: nothing may wait on it, and it never rejects.
+  void activateOnce('first-worker-start-since-enable')
 
   // The worker's own projection of the flag: this is what updates the badge after a
   // click, in the very context that wrote the value (an item watch fires everywhere,

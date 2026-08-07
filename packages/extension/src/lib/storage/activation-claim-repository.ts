@@ -58,16 +58,52 @@ function enqueueWrite<T>(op: () => Promise<T>): Promise<T> {
  * costs one un-activated tab, which is the floor that existed before this feature at all. The
  * quiet failure is chosen over the loud one on purpose.
  *
- * Never rejects: a storage failure resolves `false`, so the caller declines to act rather than
- * acting on an unknown. Same direction as the ordering above.
+ * Never rejects, and THE TWO WAYS IT CAN FAIL ANSWER IN OPPOSITE DIRECTIONS. That reads as an
+ * inconsistency, so here is the argument. The deciding question is never "which answer is safer" but
+ * "what does being wrong cost each way, and does it repeat".
+ *
+ * A FAILED READ FAILS OPEN — write the claim, answer `true`, go ahead. In this contract `false`
+ * means somebody else holds the slot, so reporting "I could not find out" as `false` would report it
+ * as "the work is done": the injection never happens, the tab the user left open stays dead until
+ * they reload it, and the only symptom is ABSENCE — indistinguishable from the defect this whole
+ * item exists to remove. Answering `true` costs at worst ONE extra activation, and it self-corrects,
+ * because the write below still succeeded and the next revival does find the claim. Same direction
+ * as `activate-open-tabs.ts`'s absent `status`, for the same reason: a runtime that stops reporting
+ * something must not silently switch the routine off.
+ *
+ * A FAILED WRITE FAILS CLOSED — answer `false`. The asymmetry is earned rather than assumed, because
+ * the costs are not the same shape. If nothing recorded that the work was done, answering `true`
+ * means the NEXT worker revival finds no claim and activates again — and revivals come about once a
+ * minute (measured). That is not one extra activation, it is one every minute for as long as the tab
+ * is open: the strip and the deck tab blinking away and back, every store re-hydrating, YouTube's
+ * own CC button flickering. A conspicuous defect with no end. Answering `false` costs that one tab
+ * its activation and leaves it at the floor that existed before this feature — waiting for a reload.
+ * Silent, but not visibly broken.
+ *
+ * An unexpected failure anywhere else takes the WRITE's direction, because a failure we cannot
+ * classify might be one that repeats.
  */
 export async function claimActivation(): Promise<boolean> {
   try {
     return await enqueueWrite(async () => {
-      const held = await claimItem.getValue()
-      if (typeof held === 'string' && held !== '') return false
-      await claimItem.setValue(new Date().toISOString())
-      return true
+      let held: string | null = null
+      let readFailed = false
+      try {
+        held = await claimItem.getValue()
+      } catch {
+        // Fail OPEN — fall through to the write and take the slot.
+        readFailed = true
+      }
+      if (!readFailed && typeof held === 'string' && held !== '') return false
+
+      try {
+        await claimItem.setValue(new Date().toISOString())
+        return true
+      } catch {
+        // Fail CLOSED — nothing recorded that the work was done, so claiming it anyway would invite
+        // a re-activation on every revival, for ever.
+        return false
+      }
     })
   } catch {
     return false

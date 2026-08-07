@@ -783,6 +783,18 @@ What names the condition properly is the browser's own **`session:` storage**, w
 
 **The claim is written BEFORE the injection, not after,** and the trade is deliberate rather than careless: a crash between claiming and injecting leaves that tab un-activated, which is exactly the floor that existed before this decision — whereas claiming afterwards would leave the slot open, and the next revival (about one a minute, below) would inject again into a page that already has our code, remounting the interface in front of the user. The ordering that looks more cautious is the one that produces the visible defect.
 
+**The claim fails OPEN on a read and CLOSED on a write, and the asymmetry is the decision rather than an inconsistency.** It looks like one, so the reasoning is recorded here as well as in the code. The right question is never which direction is safer, but **what being wrong costs in each direction — and whether it repeats**:
+
+| The claim's storage | Answer | Cost of being wrong |
+|---|---|---|
+| the **read** fails | `true` — write the claim and proceed | *one* extra activation, and it self-corrects: the write succeeded, so the next revival finds the claim |
+| the **write** fails | `false` — leave that tab alone | that tab waits for a reload: the floor that existed before this decision |
+| both, or anything unclassifiable | `false` | takes the write's direction, because a failure we cannot classify may be one that repeats |
+
+The read case follows the same rule as an absent tab `status` above — *unable to find out* must not be reported as *already done*, which would silently switch the whole feature off. The write case cannot follow it, and this is where the symmetry genuinely breaks: with nothing recorded, answering `true` is not one extra activation but **one every minute for as long as the tab is open** — the strip and deck tab blinking, stores re-hydrating, YouTube's own CC button flickering, with no end. A repeating visible defect is worse than a silent return to the previous floor, and that is the only reason the two directions differ.
+
+*This was found by the test stage, which wrote 60 checks from the acceptance and turned 8 of them red against the first implementation: the read case had been fail-closed — the exact inversion of the `status` rule — the claim failure escaped as an unhandled rejection out of a lifecycle listener with nothing above it, and the grace delay had been left in `background.ts`, the one file the whole seam exists to keep decisions out of. The write direction was left open by the test author on the honest ground that the arguments genuinely diverge, and decided here.*
+
 **Why not simply act at every worker start — the opposite choice from DD-31 and `registerUninstallUrl`, deliberately.** Both of those re-apply at *every* worker start, and the argument there is sound: a badge and an uninstall URL are **browser-process state**, re-applying them is idempotent, and depending on knowing whether they survived is a guess that fails silently. Injection is none of those things. It is **code entering a page**, and it is not idempotent in the way that reasoning requires:
 
 - **MV3 evicted the worker roughly once a minute** — measured here, five distinct worker instances in four minutes, each reading the previous one's claim, with a fresh random id per instance as the proof of a real death rather than an idle. An earlier version of this line said "within seconds" as an adjective; the number is what makes the next sentence an argument. Injecting at each start would re-inject into tabs that already hold a **live** content script, dozens of times an hour.

@@ -109,9 +109,11 @@ async function activateOpenTabsFromWorker(context: BrowserContext): Promise<Inje
     }
     const manifest = chrome.runtime.getManifest() as unknown as { content_scripts?: Declared[] }
     const declared = manifest.content_scripts ?? []
-    // MAIN strictly before ISOLATED: the sniffer must have patched fetch/XHR before the app
-    // asks the player for auto-captions, because on an already-loaded page that forced
-    // re-request is the only timedtext body the tab will ever produce (DD-34).
+    // MAIN strictly before ISOLATED: the app POSTS its auto-caption request once, at mount, and a
+    // `postMessage` nobody is listening for is gone rather than queued — so if the sniffer is not
+    // in the page at that instant the request is lost for good and nothing re-issues it. On an
+    // already-loaded page the body that request produces is the only one the tab will ever
+    // produce (DD-34). The caption machinery itself is all in the sniffer, not here.
     const order = (['MAIN', 'ISOLATED'] as const)
       .map((world) => ({
         world,
@@ -125,6 +127,18 @@ async function activateOpenTabsFromWorker(context: BrowserContext): Promise<Inje
     let tabsInjected = 0
     for (const tab of tabs) {
       if (tab.id === undefined) continue
+      // THIS COPY IS OBLIGED TO MIRROR THE PRODUCT'S LOADING FILTER, and that obligation is the
+      // price of re-implementing the injection rather than importing it — a price worth paying for
+      // the independence (see the note at the top), but only if the mirror is kept. Skip anything
+      // not `complete`; an ABSENT `status` means inject, which is the product's fail-open rule.
+      // Without this line the helper is a trap rather than a witness: injecting into a page that
+      // is still loading lands a second content script beside Chrome's declarative one, and when
+      // both start in the same task WXT's handshake invalidates BOTH — so the spec would destroy
+      // the very `say-again-ui` it goes on to assert, and fail for a reason that has nothing to do
+      // with the product. Every test here happens to wait for the app before injecting, so today
+      // the tab is always `complete`; that is exactly the kind of harmless that stops being
+      // harmless the first time somebody adds a case that does not wait.
+      if (tab.status !== undefined && tab.status !== 'complete') continue
       for (const batch of order) {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },

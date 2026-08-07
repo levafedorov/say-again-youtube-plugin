@@ -83,18 +83,30 @@ const EMPTY: ActivateOpenTabsResult = { tabsSeen: 0, tabsActivated: 0, tabsFaile
  * `onError`. Reading the manifest also carries `matches` and `world` along with the files, so
  * the tab query and the ordering rule are derived from the same one source.
  *
- * **Why MAIN goes first, and why the order is the whole design.** The transcript path depends
- * on the sniffer having patched `window.fetch` and `XMLHttpRequest.prototype` BEFORE anything
- * asks the player for a caption body. On an already-loaded page the page has already made
- * whatever timedtext request it was going to make, so the sniffer's buffer is empty — and that
- * emptiness is exactly what makes the isolated side's `forceFreshFetch` fire: it self-gates on
- * the buffer, finds nothing, and performs the off→on caption toggle that makes YouTube
- * re-request `/api/timedtext` (DD-16). That forced re-request is the ONLY body this tab will
- * ever produce. Inject the isolated app first and the toggle can be issued into an unpatched
- * page: the response is fetched, the sniffer never sees it, and the strip stays empty for the
- * life of the tab with no error anywhere. So the injections are AWAITED in order, per tab.
- * Across tabs they run in parallel — the ordering rule is about one document, and serialising
- * tabs would buy nothing.
+ * **Why MAIN goes first, and why the order is the whole design.** On an already-loaded page the
+ * page has already made whatever timedtext request it was going to make, so the only body this
+ * tab will ever produce is the one YouTube makes when the caption track is re-selected — and the
+ * whole of that machinery (`autoEnableCaptions`, `forceFreshFetch`, the off→on toggle, the
+ * in-flight latch) lives in the SNIFFER, in the MAIN world, because only that world can call
+ * `#movie_player`'s methods. The isolated app's entire part is to POST a request for it:
+ * `requestAutoEnableCaptions` in `lib/capture/transcript-source-mainworld-body.ts` does nothing
+ * else.
+ *
+ * That is what makes the order load-bearing, and it is a LOST MESSAGE rather than an unpatched
+ * fetch. The app posts that request exactly ONCE, from `App.vue`'s `onMounted`, and there is
+ * exactly one call site of it in the codebase — grep `requestAutoEnableCaptions` to confirm that
+ * is still true before relying on it. A `postMessage` with no listener is not an error and is not
+ * queued — it
+ * is simply gone. So inject the app first and the request goes out into a page where no sniffer
+ * is listening yet: nothing toggles, no `/api/timedtext` is ever requested, no body is ever
+ * captured, and **nothing re-issues the request** — the strip stays empty for the life of that
+ * tab with nothing in any log. Note what does NOT happen, so nobody looks for it: there is no CC
+ * flicker (nothing toggled) and YouTube's own captions are not left hidden either, because the
+ * hiding is driven by our strip actually drawing (`RollingSubtitles.vue`'s `watch(active, …)` →
+ * `setNativeCaptionsHidden`) and it never draws. The failure is silent in both directions, which
+ * is exactly why the order must not be "simplified" by someone who has checked that no fetch is
+ * in flight. So the injections are AWAITED in order, per tab. Across tabs they run in parallel —
+ * the ordering rule is about one document, and serialising tabs would buy nothing.
  *
  * **Browser-blind and flag-blind, both deliberately.** No `browser` check: Gecko already
  * injects into already-open tabs itself, so this run is merely redundant there and is absorbed
@@ -153,9 +165,21 @@ export async function activateOpenTabs(deps: ActivateOpenTabsDeps): Promise<Acti
   }
 
   // A TAB THAT HAS NOT FINISHED LOADING IS THE ONE TAB THIS ROUTINE MUST LEAVE ALONE, and it is
-  // a correctness rule rather than an optimisation. Such a tab began loading AFTER the install,
-  // so Chrome is already injecting the declared scripts into it by definition — there is nothing
-  // for us to add. Injecting anyway lands a SECOND copy beside the declarative one, and when the
+  // a correctness rule rather than an optimisation.
+  //
+  // THE REASON IS AN ASYMMETRY OF COSTS, NOT A CLAIM ABOUT WHAT CHROME IS DOING. `status` says
+  // whether loading has finished; it does NOT say when loading BEGAN, so it cannot tell a tab
+  // that started loading after the install (Chrome will inject into it) from one that started
+  // before (Chrome will not). We therefore cannot know which case we are in — and do not need to,
+  // because the two mistakes are not the same size. Skipping a tab Chrome will not serve forgoes
+  // an improvement and leaves it as it was: inert until reloaded, exactly as before this item
+  // existed. Injecting into a tab Chrome IS serving DESTROYS the interface Chrome had already put
+  // there. So we skip on uncertainty, which is DD-34's argument. (The residual gap — a tab
+  // mid-load at the moment of install stays inert until a reload — is recorded in `srs.md` §4.20's
+  // fence and in DD-34; it is not restated here.)
+  //
+  // What destroying it looks like, since "a second copy is harmless" is the intuition to kill:
+  // the injection lands a SECOND copy beside the declarative one, and when the
   // two land in the same task WXT's single-instance handshake does not pick a winner, it
   // annihilates both: `ContentScriptContext` identifies "my own started-message" by POSITION —
   // `listenForNewerScripts({ ignoreFirstEvent: true })` — so the second instance consumes the

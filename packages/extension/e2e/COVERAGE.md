@@ -908,10 +908,21 @@ Chrome injects a `content_scripts` entry only into documents that **begin loadin
 install or an update, so a YouTube tab the user was already watching held **none** of our code —
 no strip, no deck tab, no capture, and no storage watch, which is why flipping the toolbar switch
 in that tab did nothing either. Since DD-34 the background worker injects every declared content
-script into every already-open matching tab on `runtime.onInstalled` (reasons `install` and
-`update` only), **`MAIN` world before `ISOLATED`**, with the file list, the worlds and the match
-patterns read from `runtime.getManifest().content_scripts`. **This feature touches no backend**,
-so nothing was added to `fake-backend/server.mjs` for it.
+script into every already-open matching tab, **`MAIN` world before `ISOLATED`**, with the file
+list, the worlds and the match patterns read from `runtime.getManifest().content_scripts`. **This
+feature touches no backend**, so nothing was added to `fake-backend/server.mjs` for it.
+
+**There are TWO triggers, and this file exercises neither of them.** The first is
+`runtime.onInstalled`, filtered to the reasons `install` and `update`. The second — added
+2026-08-07, after re-enabling the extension from `chrome://extensions` turned out to fire **no
+`onInstalled` at all** — is **the first worker start of an enable session**: every worker start
+calls the same routine, and a once-per-enable-session claim in `session:` storage
+(`session:activationClaimedAt`) is what stops the roughly-once-a-minute MV3 worker revivals from
+re-injecting into a tab that already holds a live content script. Its decision logic is
+**unit-tested**, in 60 cases beside `src/lib/install/activate-once.ts` and
+`src/lib/storage/activation-claim-repository.ts`: one activation per enable session however many
+worker starts, the two triggers never both running in either ordering, the claim taken before the
+work, the grace delay that lets the lifecycle event name the reason, and nothing ever rejecting.
 
 **What this spec proves, and what it deliberately does not.** It does **not** test the trigger:
 `runtime.onInstalled` cannot be dispatched from a test and Playwright can neither install nor
@@ -955,6 +966,20 @@ counting-only spec would have slept through; removing the sniffer's marker guard
   (that reports `update`) and switch back to the tab **without reloading it** — the strip and the
   deck tab must appear within a couple of seconds, capture must work, and the playback position
   must not have moved. Ten seconds, and it is the one binding no automated test reaches.
+- **That a disable → enable from `chrome://extensions` activates the open tabs** — the second
+  trigger, and the case that sent this item back from a checkpoint. Playwright cannot toggle an
+  extension off and on any more than it can install one (`DW-90`), and the mechanism it rests on is
+  the browser clearing `session:` storage on that toggle, which is a fact about the browser rather
+  than about our code. Note what makes this one different from the `onInstalled` step above: it is
+  **not** merely un-dispatchable, it is un-*reachable* — the harness loads the extension with the
+  browser and never changes its enabled state, so nothing here observes the claim path at all
+  beyond the incidental fact that every one of these runs takes the claim once and no run
+  re-injects. **Manual step:** with a YouTube video open and loaded, switch SayAgain **off** and
+  then **on** from its card at `chrome://extensions`, and return to the tab **without reloading
+  it** — the strip and the deck tab must appear within a couple of seconds and a phrase must be
+  capturable. Then leave that tab alone for five minutes: MV3 evicts and revives the worker roughly
+  once a minute, and the interface must **not** blink or remount even once, which is the half of
+  this that a wrong claim would break.
 - **A tab activated mid-ad.** The caption auto-enable deliberately holds off for the whole ad (up
   to ~120 s; a measured pre-roll ran 75 s — DD-16), so the deck and capture-from-native-captions
   are there at once but the **strip is not**. Snapshot pages have no ads at all; that behaviour

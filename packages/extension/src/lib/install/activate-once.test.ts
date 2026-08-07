@@ -1,11 +1,11 @@
 /**
- * `item C1-b` of `batch/fresh-install` — "turning SayAgain off and on again from its card in
- * `chrome://extensions` left every already-open YouTube tab dead until a reload" (AC-111, FR43,
- * A-24, DD-34).
+ * Re-enabling the extension brings an already-open tab back — "turning SayAgain off and on
+ * again from its card in `chrome://extensions` left every already-open YouTube tab dead until a
+ * reload" (AC-111, `srs.md` §4.20, FR43, A-24, DD-34).
  *
  * WRITTEN WITHOUT READING `activate-once.ts`, `activation-claim-repository.ts` OR THE
  * `onInstalled` / worker-start WIRING IN `background.ts` (DEV_RULES §13.6). Everything below
- * comes from the batch journal's acceptance row for `item C1-b`, from DD-34's amended trigger
+ * comes from the acceptance written before this work started, from DD-34's amended trigger
  * section, and from the fixed public interface — the type declarations of `ActivateOnceDeps`,
  * which are a contract. The module is *called*, never read.
  *
@@ -31,8 +31,8 @@
  *
  * WHY THERE ARE TWO ENTRY POINTS AND NOT ONE, since half this file is about them not colliding.
  * Whether the browser clears that storage on an **update** is documented and could NOT be measured
- * (a side-loaded build cannot be updated). A claim-only design bets item C1's *core* case on that
- * one unverified sentence: if it is wrong, the claim is found on an update, the work is skipped, and
+ * (a side-loaded build cannot be updated). A claim-only design bets the install-and-update case
+ * on that one unverified sentence: if it is wrong, the claim is found on an update, the work is skipped, and
  * the original defect returns silently. So `onInstalled` stays live as a second entry point and
  * install/update is treated as a positive signal — it activates even when the claim is already
  * there. Exactly one run under either reading of the documentation. That is what the third group
@@ -48,7 +48,16 @@
  * REAL TIMERS, ON PURPOSE. The grace delay is asserted through real time and the exported
  * `ACTIVATION_TRIGGER_GRACE_MS`, never a hardcoded number and never a faked clock: how the wait is
  * implemented is not this file's business, and a fake clock would quietly pass a wait built out of
- * something the fake does not patch. The whole file costs about a second of real time for it.
+ * something the fake does not patch.
+ *
+ * WHAT THAT COSTS, measured rather than guessed at, because an earlier version of this line said
+ * "about a second" and was wrong by a factor of eighteen: **this file runs for about 18 seconds**,
+ * and it is the slowest file in the extension's suite by an order of magnitude (the next is under
+ * 400 ms). Nearly every case pays one grace, and four of them pay several — the ten-call loop
+ * alone is 3.4 s and the five-instance loop 1.7 s. The bill is worth paying, because a faked clock
+ * here would assert against the fake instead of against the wait, and the wait is the whole
+ * subject. But it is named at its real size so that nobody later reads "about a second" and
+ * concludes the suite got slow somewhere else.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -304,9 +313,17 @@ describe('the install event and the first worker start cannot both activate', ()
   })
 
   it('runs once when both are fired in the same tick and the activation is still in flight', async () => {
-    // The inner window: if "already done" is only recorded after the injection finishes, two callers
-    // one microtask apart both find it undone and both inject. Held open here so the window is wide
-    // enough to see.
+    // The inner window: two callers one microtask apart, with the first activation held open so the
+    // window is as wide as it can be. Both must not inject.
+    //
+    // WHAT THIS ACTUALLY PINS, established by mutating the implementation rather than by reading it
+    // (review, 2026-08-07), because the obvious reading is wrong. Moving the "already done" flag to
+    // AFTER the injection finishes leaves this test GREEN — so it does not pin the flag's placement.
+    // It pins the SERIALISATION: with the two callers on one chain, no second caller can be inside
+    // the body while the first is still there, whichever side of the await the flag is set on.
+    // Remove the chain and this case goes red. Both properties are worth having, and only one of
+    // them is checked here, so the flag's placement rests on the argument in the implementation
+    // rather than on this assertion.
     const gate = deferred()
     const h = enableSession({ activate: () => gate.promise })
     const activateOnce = h.startWorker()
@@ -346,7 +363,8 @@ describe('the install event and the first worker start cannot both activate', ()
   it('runs once for two lifecycle reasons in the same tick, with the activation held open', async () => {
     // The inner window with no grace involved on either side, which is the strictest form of it:
     // both callers act immediately, one microtask apart, while the first activation is still in
-    // flight. An "already done" flag set only AFTER the injection finishes lets both through.
+    // flight. Same caveat as the case above, measured the same way: what keeps this green is the
+    // serialised chain, not where the "already done" flag is set relative to the await.
     const gate = deferred()
     const h = enableSession({ activate: () => gate.promise })
     const activateOnce = h.startWorker()
@@ -408,7 +426,7 @@ describe('the work happens exactly once whether or not the claim survived', () =
 
     expect(
       h.activated,
-      'an install was skipped because a claim from before the update was still in storage — item C1 ' +
+      'an install was skipped because a claim from before the update was still in storage — AC-111 ' +
         'returns and nothing says so',
     ).toEqual(['install'])
   })
@@ -551,7 +569,7 @@ describe('the grace delay exists so an install is recorded as an install', () =>
 
   it('is a small positive delay a person cannot notice', async () => {
     // Pinned as a property, not a value: it has to be long enough for an event 1–2 ms away, and
-    // short enough to stay inside item C1's promise that the strip appears within a couple of
+    // short enough to stay inside AC-111's promise that the strip appears within a couple of
     // seconds of switching to the tab.
     expect(ACTIVATION_TRIGGER_GRACE_MS).toBeGreaterThan(0)
     expect(Number.isFinite(ACTIVATION_TRIGGER_GRACE_MS)).toBe(true)

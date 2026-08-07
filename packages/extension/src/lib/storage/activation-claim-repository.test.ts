@@ -1,9 +1,9 @@
 /**
- * The once-per-enable-session activation claim — `item C1-b` of `batch/fresh-install` (AC-111,
- * FR43, DD-34).
+ * The once-per-enable-session activation claim, which is what makes re-enabling the extension
+ * bring an already-open tab back (AC-111, `srs.md` §4.20, FR43, DD-34).
  *
  * WRITTEN WITHOUT READING `activation-claim-repository.ts` OR `activate-once.ts` (DEV_RULES §13.6).
- * Everything below comes from the batch journal's acceptance for `item C1-b`, DD-34's amended
+ * Everything below comes from the acceptance written before this work started, DD-34's amended
  * trigger section, the one line of fixed interface (`session:activationClaimedAt` is the claim), and
  * the conventions its `lib/storage/` siblings hold to — one serialised chain, never rejecting, bare
  * unversioned items. The module is *called*, never read.
@@ -230,7 +230,8 @@ describe('the slot can be taken once, and only the caller that took it is told s
     expect(
       await after.claimActivation(),
       'a brand-new enable session was told the work was already done — the tab the user left open ' +
-        'stays dead until they reload it, which is the defect item C1-b exists to remove',
+        'stays dead until they reload it, which is the defect AC-111 and `srs.md` §4.20 exist ' +
+          'to remove',
     ).toBe(true)
   })
 })

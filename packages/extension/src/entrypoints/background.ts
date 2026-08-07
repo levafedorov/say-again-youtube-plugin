@@ -505,19 +505,24 @@ const activateOpenTabsDeps: ActivateOpenTabsDeps = {
   // log and a test, never for the user, and there is nothing a user could do with this.
   onError: (err, tabId) =>
     console.error(`[SayAgain] failed to activate the open tab ${tabId ?? '(no id)'}`, err),
-  // NOT gated behind `IS_DEV`, and that is a decision rather than an oversight — the instinct is
-  // to keep diagnostics out of a store build, so here is the argument against it.
+  // NOT gated behind a development-only flag, and that is a decision rather than an oversight —
+  // the instinct is to keep diagnostics out of a store build, so here is the argument against it.
   //
-  // `IS_DEV` is FALSE in exactly the build that matters. Lev tests with `pnpm build`; the Chrome
-  // Web Store gets the same artifact. Gating these lines would have hidden every one of them from
-  // the only run that was actually broken — which is the position this item was in at the
-  // checkpoint: the report was "it does not work in Chrome" and nothing anywhere could say which
-  // of eight silent failures had occurred.
+  // `import.meta.env.DEV` (the flag `App.vue` uses for its own dev-only affordances) is FALSE in
+  // exactly the build that matters. Lev tests with `pnpm build`; the Chrome Web Store gets the
+  // same artifact. Gating these lines would have hidden every one of them from the only run that
+  // was actually broken — which is the position this item was in at the checkpoint: the report
+  // was "it does not work in Chrome" and nothing anywhere could say which of eight silent
+  // failures had occurred.
   //
-  // The cost is bounded by construction: three lines, once, per install or update. Not per
-  // navigation, not per save, not per worker wake — this listener runs at one instant in the
-  // extension's life. That is less noise than a single `error_occurred`, and it is the only
-  // evidence that this path ever ran at all.
+  // The cost is bounded by construction: about five lines, ONCE PER ENABLE SESSION — an install,
+  // an update, an off→on from the extensions page, or a browser start — plus one per tab that
+  // fails. Not per navigation, not per save, and NOT per worker wake, which is the one that would
+  // matter: MV3 revives the worker roughly once a minute and none of those revivals prints
+  // anything, because `activateOnce` declines before reaching here. These are also the only
+  // `console.log` calls in the whole extension (everything else logs at `error` or `warn`), which
+  // is deliberate: they are the one path whose success and whose failure look identical from
+  // outside, so the log IS the feature rather than a leftover.
   onDetail: (step, data) => console.log(`[SayAgain] activate-open-tabs/${step}`, data),
 }
 
@@ -540,12 +545,27 @@ async function runActivation(trigger: ActivationTrigger): Promise<void> {
   // The trace is collected as well as printed, so the durable record carries the same detail as the
   // console. Per-run rather than on the module-scope deps, because two activations in one worker
   // lifetime must not pour their tabs into one another's record.
+  //
+  // FAILURES ARE COLLECTED THE SAME WAY, and for a sharper reason than the trace: `onError` used to
+  // reach the console ONLY, and the console is the thing this record exists because nobody can
+  // read. A manifest read that throws and a tab query that throws both happen before any count is
+  // taken, so without this the stored record reads exactly like the ordinary "no YouTube tab was
+  // open" — see the field's own note in the repository.
   const seenSteps: Record<string, Record<string, unknown>> = {}
+  const failures: string[] = []
   const result = await activateOpenTabs({
     ...activateOpenTabsDeps,
     onDetail: (step, data) => {
       activateOpenTabsDeps.onDetail?.(step, data)
       seenSteps[step] = data
+    },
+    onError: (err, tabId) => {
+      activateOpenTabsDeps.onError(err, tabId)
+      // `tabId` is absent for the two failures that are NOT about a tab — the manifest read and
+      // the tab query — so those are labelled by what they are rather than as "tab (no id)",
+      // which is the confusion this field was added to end.
+      const where = tabId === undefined ? 'before any tab' : `tab ${tabId}`
+      failures.push(`${where}: ${err instanceof Error ? err.message : String(err)}`)
     },
   })
 
@@ -590,6 +610,7 @@ async function runActivation(trigger: ActivationTrigger): Promise<void> {
     tabsSeen: result.tabsSeen,
     tabsActivated: result.tabsActivated,
     tabsFailed: result.tabsFailed,
+    errors: failures,
     extensionEnabled: enabled,
   })
 }
@@ -973,24 +994,38 @@ export default defineBackground(() => {
   // capture, and no storage watch, which is why flipping the toolbar switch there did nothing
   // either. This listener is what puts the code in; the switch works in that tab afterwards.
   //
-  // ONLY `install` AND `update`, filtered POSITIVELY BY NAME — and this is deliberately the
-  // OPPOSITE choice from the badge projection and the uninstall URL below, which both re-apply
-  // at every worker start. Their argument is sound for THEM: a badge and an uninstall URL are
-  // idempotent browser-process state. Injection is code entering a page and is none of those
-  // things. MV3 evicts an idle worker within seconds, so a worker start is what every alarm,
-  // every save and every message does — at every-start this would re-mount the interface in
-  // tabs that already hold a live one (the strip and the deck tab blink away and back, every
-  // store re-hydrates, and the fresh mount's auto-caption request flickers YouTube's own CC
-  // state), and it would wrap the MAIN-world sniffer's `fetch` patch on top of itself: N
-  // injections, N nested wrappers, N duplicate transcript messages per response. A ping-guard
-  // that would make every-start safe was considered and refused (DD-34): its failure mode is a
-  // false negative, and the only moment a matching tab can be WITHOUT a content script is the
-  // instant after an install or an update — which `onInstalled` names exactly. The event is not
-  // a proxy for the condition, it IS the condition.
+  // ONE OF TWO ENTRY POINTS, not the only one — and the sentence that used to stand here was the
+  // reason this shipped half fixed. It said: "the only moment a matching tab can be WITHOUT a
+  // content script is the instant after an install or an update, which `onInstalled` names
+  // exactly — the event is not a proxy for the condition, it IS the condition." THAT IS FALSE,
+  // and Lev disproved it by hand at the checkpoint: switching the extension off and on again from
+  // its card in `chrome://extensions` leaves every already-open tab dead too, and fires NO
+  // `onInstalled` of any kind (measured 2026-08-07). A browser restart is a fourth such moment.
+  // The condition is "the first worker start of this enable session", which the browser's own
+  // `session:` storage names; the event is one of the ways that condition arises. The other entry
+  // point is the `activateOnce` call further down, and `activate-once.ts` holds the whole
+  // argument for keeping both.
   //
-  // The positive filter is also what keeps this line correct on Gecko, whose reason set is
-  // `browser_update` / `shared_module_update` rather than Chrome's `chrome_update`: a browser
-  // upgrade does not clear a page's content scripts and must not trigger this.
+  // What survives of the old reasoning, because it is still right: this listener does NOT re-apply
+  // at every worker start, which is the OPPOSITE choice from the badge projection and the
+  // uninstall URL below. Their argument is sound for THEM — a badge and an uninstall URL are
+  // idempotent browser-process state. Injection is code entering a page and is none of those
+  // things. MV3 evicts the worker roughly ONCE A MINUTE (measured: five distinct worker instances
+  // in four minutes), so at every-start this would re-mount the interface in tabs that already
+  // hold a live one (the strip and the deck tab blink away and back, every store re-hydrates, and
+  // the fresh mount's auto-caption request flickers YouTube's own CC state), and it would wrap
+  // the MAIN-world sniffer's `fetch` patch on top of itself: N injections, N nested wrappers, N
+  // duplicate transcript messages per response. The worker-start entry point below is safe from
+  // exactly that because it does not act on the start, it acts on the CLAIM. A ping-guard is
+  // still refused (DD-34), but only on its surviving ground: its failure mode is a false negative
+  // — a page still loading has no listener yet, so it gets injected twice anyway.
+  //
+  // ONLY `install` AND `update`, filtered POSITIVELY BY NAME. That is also what keeps this line
+  // correct on Gecko, whose reason set is `browser_update` / `shared_module_update` rather than
+  // Chrome's `chrome_update`. Read the filter narrowly, though: it says this EVENT triggers
+  // nothing on a browser upgrade. It does not say the routine cannot run then — if the browser
+  // upgrade also reloaded the extension, session storage is empty and the worker-start path below
+  // activates, which is correct and is the case the ignored-reason record exists to make legible.
   //
   // Registered synchronously at the top level, like every other listener here, because a
   // revived worker must re-attach it before the event that woke it is delivered. Floating and
@@ -1038,6 +1073,10 @@ export default defineBackground(() => {
         tabsSeen: 0,
         tabsActivated: 0,
         tabsFailed: 0,
+        // Nothing ran, so nothing could fail. Present and empty rather than absent, for the same
+        // reason every other field is: a reader squinting at JSON must never have to wonder
+        // whether a missing key means "none" or means "we did not get that far".
+        errors: [],
         extensionEnabled: 'not read — nothing was injected',
       })
       return
@@ -1046,7 +1085,8 @@ export default defineBackground(() => {
     void activateOnce(details.reason)
   })
 
-  // THE OTHER TRIGGER, and the one that finishes what item C1 started. Two of the four moments a
+  // THE OTHER TRIGGER, and the one that finishes what the install-and-update path started
+  // (AC-111). Two of the four moments a
   // YouTube tab can be left holding none of our code report no `onInstalled` at all: a
   // disable → enable from `chrome://extensions`, and a browser restart. Both are measured facts, not
   // guesses — after the card's enable toggle a new worker starts and no `onInstalled` arrives.

@@ -22,7 +22,8 @@
 //
 // WHY BOTH TRIGGERS AND NOT THE MARKER ALONE — the single most important decision in this file.
 // A marker-only design is more elegant and would cover all four moments in one line. It also bets
-// item C1's original case on the ONE clause that could not be measured: "session storage is cleared
+// the ORIGINAL install-and-update case (AC-111) on the ONE clause that could not be measured:
+// "session storage is cleared
 // on reload and update" is Chrome's documentation, not an observation, because no test rig can
 // reload or update a flag-loaded extension. If that clause were wrong, the marker would be present
 // on an update, the routine would skip, and the defect this whole item exists to fix would come
@@ -110,12 +111,15 @@ export function createActivateOnce(
       // ONE GUARD AROUND THE WHOLE BODY. Every failure goes to `onError` and the promise still
       // resolves, because the callers are lifecycle handlers with nothing above them to catch: an
       // escaping rejection would surface as an unhandled rejection in the worker and nothing else.
-      // It covers the CLAIM as well as the activation, and that is the point — the claim reaches
-      // `browser.storage`, which in a dying worker is simply `undefined`, so it throws
-      // SYNCHRONOUSLY, before any promise exists. `try` here catches both shapes. Relying on the
-      // storage seam's own "never rejects" promise would rest this protection on one comment in
-      // another file, and the first edit to that repository would turn a silent skip into an
-      // unhandled rejection.
+      // It covers the CLAIM as well as the activation, and that is the point. A seam is free to
+      // fail before it returns a promise at all, so `try` here catches both shapes — a throw and
+      // a rejection. (The production claim seam happens not to reach the synchronous shape today:
+      // WXT builds its storage driver inside an `async` body, so "`browser.storage` is undefined
+      // in a dying worker" surfaces as a rejection rather than a throw. That is a fact about
+      // WXT's current internals, not about the contract, which is exactly why this guard does not
+      // depend on it.) Relying on the storage seam's own "never rejects" promise would rest this
+      // protection on one comment in another file, and the first edit to that repository would
+      // turn a silent skip into an unhandled rejection.
       try {
         // Already activated by the other trigger in this same worker. The ordinary outcome on an
         // install or an update: `onInstalled` acts, and the grace timer then finds nothing to do.
@@ -126,6 +130,21 @@ export function createActivateOnce(
         // An earlier worker in this enable-session already did it, so this is a worker REVIVAL —
         // the one worker start that must not re-inject. `install` and `update` fall through
         // regardless: see the note on both triggers above.
+        //
+        // THE CASE THIS FALL-THROUGH CREATES, named because it is the one the claim's own
+        // failure table does not cover. That table reasons about the worker-start path, where a
+        // `false` means "do not act". Here `false` has TWO possible meanings and we act on both:
+        // either an earlier worker holds the slot (the ordinary surviving-claim-on-update case,
+        // which is exactly why this line exists) or the claim's WRITE failed, so nothing is
+        // recorded at all. In the second case this worker activates and leaves the slot free, so
+        // the next revival — about a minute later — finds no claim, takes it, and activates a
+        // SECOND time: the user watching that tab sees the strip and the deck tab blink away and
+        // back, once. It stops there rather than repeating, because that revival's write is what
+        // finally records the claim. Accepted rather than engineered around: it needs a storage
+        // write to fail during the one second after an install, it costs one blink and not a
+        // loop, and the alternative — re-attempting the claim after the injection — is the
+        // claim-after-work ordering this whole design refuses, at which point a crash produces
+        // the repeating remount instead of a single one.
         if (!won && trigger === 'first-worker-start-since-enable') return
 
         // Set BEFORE awaiting the activation, so a second trigger arriving while it is still in

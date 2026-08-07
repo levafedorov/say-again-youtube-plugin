@@ -50,7 +50,11 @@ export interface DeclaredContentScript {
 
 export interface ActivateOpenTabsDeps {
   getContentScripts: () => DeclaredContentScript[]
-  queryTabs: (urlPatterns: string[]) => Promise<Array<{ id?: number }>>
+  /** `status` widened into the contract on 2026-08-07, after the integration run: a tab that has
+   *  not finished loading must NOT be injected into, because Chrome serves it declaratively and a
+   *  same-task double injection annihilates BOTH instances (DD-34). Ungated on both engines —
+   *  `tabs` is not required and must not be taken, it carries a user-facing warning. */
+  queryTabs: (urlPatterns: string[]) => Promise<Array<{ id?: number; status?: string }>>
   injectScript: (opts: {
     tabId: number
     files: string[]
@@ -86,7 +90,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `fix/store-icon` | item A1 — **done, reviewed, approved, merged into the batch** (`a1ff404` icons, `033b3eb` tests, `68c0074` review fix) | — | never returned |
-| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation (`e5f70d9`), returned guard (`64d6f1b`), 30 unit tests (`fe7b8b0`), e2e spec + COVERAGE. **In review.** | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
+| `fix/fresh-install-activation` | items B1 + C1 + C2 — implementation, sniffer guard, 30 unit tests, e2e spec, review fixes, same-matches tripwire, loading-tab filter (`3d1f907`). Reviewed and approved. | **item C1, sent home a second time — by the integration run, which is the only place this was visible** | The injection went into **every** matching tab, including one that had not finished loading. Chrome serves such a tab declaratively, so ours landed on top — and the consequence is not a duplicate. WXT's `ContentScriptContext` recognises its own start message **by position** (`ignoreFirstEvent: true`), so two instances constructed in the **same task** mutually annihilate: instance 2 eats instance 1's message as *mine*, then reads its own as *newer* and invalidates itself, having already invalidated instance 1. **The tab is left with no interface at all** — the very defect item C1 exists to remove. Evidence: 6 e2e failures, then 5, then `settle.spec.ts` 3 of 3, all `say-again-ui` **absent**, never a teardown timeout. Fixed by injecting only into `status === 'complete'` (or absent) tabs. `settle.spec.ts` then passed 3 of 3, full suite **248/0**. | **item C1, sent home once** | The implementation found that DD-34's safety claim covers the isolated app and **not** the `MAIN`-world sniffer: on an *update* the sniffer is the page's own JavaScript, survives, registers nothing on `onInvalidated`, and a second copy wraps the first. Duplicate transcript messages are harmless; two separate `autoEnableInFlight` guards are not — both instances answer one `request-auto-captions` and two caption toggle loops flicker YouTube's CC button. **A defect item C1 itself introduces, so not deferrable** (§13.8) and fixed inside the item, not registered as debt. Surface extended by the orchestrator to `src/entrypoints/timedtext-sniffer.content.ts` for that one guard. |
 
 **Corrected on the batch branch, not in a track** (`22e6276`), because both are shared documents
 (§13.2) and both were measured false by the implementation rather than argued:

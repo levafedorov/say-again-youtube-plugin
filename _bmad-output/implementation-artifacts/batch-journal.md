@@ -168,6 +168,38 @@ Never a block. The option already taken is part of the entry.
 | **Q6 (item B1, what the user is told — the other side of Q2).** A user who already has SayAgain on a Chrome older than 111 stops receiving updates the moment the floor is declared, **silently**, and we have no channel to them: no mailing list, no in-page notice (the content script is precisely what does not load), and the store page they would visit now says *Not compatible*. The only surface they can still read is the listing's **detailed description**. | Nothing added to the description in this batch. The floor is the fix and the strand is its cost (`considerations.md` T-73); a sentence aimed at people who cannot act on it, sitting permanently at the top of a page every prospective user reads, looked like the worse trade. Where such a line would go is recorded in `docs/store/listing.md` §6 so the option is one edit away. |
 | **Q7 (item C1, what the user sees — a limit, not a choice).** On a tab activated mid-**ad**, the deck and capture-from-native-captions are there at once but the **subtitle strip is not**: the caption auto-enable deliberately holds off for the whole ad (up to ~120 s; a measured pre-roll ran 75 s — DD-16). So "within a couple of seconds" holds for a tab on the video and not for a tab on a pre-roll. | Accepted as-is and named in DD-34 rather than engineered around. Touching captions during an ad strands the real video on the ad's language and flickers the CC button — a worse, visible defect than a strip that arrives when the ad ends. |
 
+## The combination, tested once here (§13.2)
+
+Both tracks merged with no conflict. Run on `batch/fresh-install`, in the **main worktree**,
+after building `shared`, both browser targets **and** the Firefox archive — the last one
+deliberately, because it is what turns the one habitually-skipped check into a real result.
+
+| Gate | Result |
+|---|---|
+| `pnpm -r typecheck` | shared / backend / extension — all `Done`, no errors |
+| `pnpm -r test` — shared | 2 files, **40 passed** |
+| `pnpm -r test` — backend | 26 files, **501 passed** |
+| `pnpm -r test` — extension | 93 files, **1394 passed, 0 skipped** |
+| `pnpm test:scripts` | **144 pass, 0 fail** |
+| `pnpm lint:firefox` | exit **0** — 0 errors, 0 notices, **4 warnings, all pre-existing** (2× `strict_min_version` vs `data_collection_permissions`, 2× `innerHTML`). Nothing about `minimum_chrome_version` or `scripting`. |
+| Chrome build / Firefox build / Firefox archive | all clean |
+| `node scripts/sprint-index.mjs --check` | up to date |
+| `node scripts/journal-local-ids.mjs` | **none outside the journal** — see below |
+
+**Zero skipped, and that is the point of running it here rather than trusting a track's number.**
+Every track run reported `1 skipped` — the conditional Firefox-archive check in
+`build-targets.acceptance.test.ts`, which reports *no evidence* rather than passing when
+`.output` holds no archive. Building the archive first turned it into a real assertion. It is
+also the local proof of what `DW-116` describes: these checks do not lie about a missing
+artifact, they simply never get one in CI.
+
+**Five journal-local citations were found and translated before close-out.** `item A1` / `item C1`
+appeared in four test files and in `DW-116`'s own text. The journal is deleted at close-out
+(§13.12), so each would have become a pointer to nothing — the failure §12.1 records having
+already happened in four batches, 219 citations in one. Each is now the permanent id it meant
+(`AC-111`, `DD-34`, `DD-31`) or plain words. `scripts/batches.mjs finish` would have refused the
+close-out otherwise, which is the guard doing exactly its job.
+
 ## Raw material for the manual check-list (§13.9)
 
 Collected as the tracks surface it, so the check-list at the checkpoint is assembled rather

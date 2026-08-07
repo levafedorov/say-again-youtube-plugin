@@ -34,6 +34,7 @@ import * as profileCacheRepo from '../lib/storage/profile-cache-repository'
 import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
+import { recordActivation } from '../lib/storage/activation-log-repository'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
@@ -54,6 +55,14 @@ import type { SupportedLanguageCode, GetProfileResponse } from '@say-again/share
 // `track` would auto-detect the same answer (a service worker has no `window`); saying it
 // here means the production answer is stated rather than inferred.
 declareAnalyticsWriter()
+
+// The moment this worker began, captured at module scope so it is the earliest thing this file
+// knows. Its only consumer is the activation record's `msSinceWorkerStart` (DD-34). A Reload or an
+// update starts a FRESH worker, so the delta between this and the activation finishing is
+// effectively the delay between the user's action and the injection landing — the measurement that
+// "the interface arrived fifteen seconds late" needs, and the one no console line could ever have
+// given, because the console that would show it is destroyed by the very event being timed.
+const WORKER_STARTED_AT = Date.now()
 
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
@@ -494,6 +503,20 @@ const activateOpenTabsDeps: ActivateOpenTabsDeps = {
   // log and a test, never for the user, and there is nothing a user could do with this.
   onError: (err, tabId) =>
     console.error(`[SayAgain] failed to activate the open tab ${tabId ?? '(no id)'}`, err),
+  // NOT gated behind `IS_DEV`, and that is a decision rather than an oversight — the instinct is
+  // to keep diagnostics out of a store build, so here is the argument against it.
+  //
+  // `IS_DEV` is FALSE in exactly the build that matters. Lev tests with `pnpm build`; the Chrome
+  // Web Store gets the same artifact. Gating these lines would have hidden every one of them from
+  // the only run that was actually broken — which is the position this item was in at the
+  // checkpoint: the report was "it does not work in Chrome" and nothing anywhere could say which
+  // of eight silent failures had occurred.
+  //
+  // The cost is bounded by construction: three lines, once, per install or update. Not per
+  // navigation, not per save, not per worker wake — this listener runs at one instant in the
+  // extension's life. That is less noise than a single `error_occurred`, and it is the only
+  // evidence that this path ever ran at all.
+  onDetail: (step, data) => console.log(`[SayAgain] activate-open-tabs/${step}`, data),
 }
 
 async function runPass() {
@@ -885,9 +908,104 @@ export default defineBackground(() => {
   // Registered synchronously at the top level, like every other listener here, because a
   // revived worker must re-attach it before the event that woke it is delivered. Floating and
   // un-awaited: `activateOpenTabs` never rejects, and nothing may wait on it.
+  //
+  // IT LOGS, ALWAYS, AND THE LOG IS PART OF THE FEATURE RATHER THAN A DEBUGGING LEFTOVER. DD-34
+  // said the counts "are for a log and a test" while no log existed, and the result was that all
+  // eight ways this can do nothing — worker never started, event never arrived, reason filtered
+  // out, no declared scripts, empty pattern union, zero tabs returned, every tab skipped by the
+  // status filter, injection fine but the content script did not mount — looked exactly alike
+  // from outside, i.e. exactly like success. That is not a diagnosis problem, it is a design
+  // hole: this is a one-shot, invisible, un-retried path whose failure the user experiences as
+  // "the extension does nothing" and which nothing else in the product can report on.
+  //
+  // Two lines are unconditional. The REASON line proves the event arrived and says what it
+  // carried, which is the only way to tell "no event" from "an event we chose to ignore" — and
+  // the ignored case is real and expected: a disable→enable from `chrome://extensions` fires
+  // nothing at all, while `chrome_update` / `browser_update` arrive and are deliberately dropped.
+  // The OUTCOME line carries the three counts even when all of them are zero, because zero is the
+  // answer that needs explaining and the one a reader will otherwise assume never happened.
   browser.runtime.onInstalled.addListener((details) => {
-    if (details.reason !== 'install' && details.reason !== 'update') return
-    void activateOpenTabs(activateOpenTabsDeps)
+    if (details.reason !== 'install' && details.reason !== 'update') {
+      console.log(
+        `[SayAgain] onInstalled reason=${details.reason} — not an install or an update, so the ` +
+          `already-open YouTube tabs are left alone (DD-34)`,
+      )
+      // The IGNORED case is written down too, and it is not bookkeeping for its own sake: it is
+      // the only thing that separates "the event never arrived" from "the event arrived carrying
+      // a reason we deliberately drop". Those two produce an identical absence of everything else
+      // and have completely different answers — one is a broken listener, the other is correct
+      // behaviour — and until this line neither left a trace.
+      void recordActivation({
+        at: new Date().toISOString(),
+        msSinceWorkerStart: Date.now() - WORKER_STARTED_AT,
+        reason: String(details.reason),
+        outcome: 'ignored',
+        declaredCount: 0,
+        urlPatterns: [],
+        tabs: [],
+        tabsSeen: 0,
+        tabsActivated: 0,
+        tabsFailed: 0,
+        extensionEnabled: 'not read — nothing was injected',
+      })
+      return
+    }
+    console.log(`[SayAgain] onInstalled reason=${details.reason} — activating the open YouTube tabs`)
+
+    // The trace is collected as well as printed, so the durable record carries the same detail the
+    // console lines do. Per-run deps rather than the module-scope object, because the collector has
+    // to be per-run: two activations in one worker lifetime (an install and then a Reload) must not
+    // pour their tabs into one another's record.
+    const seenSteps: Record<string, Record<string, unknown>> = {}
+    const deps: ActivateOpenTabsDeps = {
+      ...activateOpenTabsDeps,
+      onDetail: (step, data) => {
+        activateOpenTabsDeps.onDetail?.(step, data)
+        seenSteps[step] = data
+      },
+    }
+
+    void activateOpenTabs(deps).then(async (result) => {
+      // The on/off flag is read HERE, for the LOG ONLY, and the injector above still never sees
+      // it — the flag keeps its single enforcement boundary in the content script's own gate
+      // (DD-31), and nothing about which tabs get activated depends on this read.
+      //
+      // It is on this line because it closes the last hole in the list this logging exists for:
+      // "the injection succeeded and the content script did not mount". If SayAgain is switched
+      // OFF, a perfectly successful activation is INVISIBLE by design — the freshly injected
+      // script mounts nothing and just takes up its storage watch. Without this value, that
+      // outcome and a genuinely broken injection produce the same report ("it did nothing") and
+      // the same log (`tabsActivated=1`), which is the ambiguity that cost this item a checkpoint.
+      const enabled = await enabledRepo.getEnabled().catch((err) => `unreadable (${String(err)})`)
+      console.log(
+        `[SayAgain] activate-open-tabs/done tabsSeen=${result.tabsSeen} ` +
+          `tabsActivated=${result.tabsActivated} tabsFailed=${result.tabsFailed} ` +
+          `extensionEnabled=${enabled}` +
+          (enabled === false
+            ? ' — SayAgain is switched OFF at the toolbar, so an activated tab deliberately shows' +
+              ' nothing until the switch is turned back on (DD-31). This is not a failure.'
+            : ''),
+      )
+      // Same facts, kept. `local:activationLog` is readable long after this console is gone —
+      // which for a Reload or a store update is immediately (see the note in the repository).
+      void recordActivation({
+        at: new Date().toISOString(),
+        msSinceWorkerStart: Date.now() - WORKER_STARTED_AT,
+        reason: String(details.reason),
+        outcome: 'activated',
+        declaredCount: Number(seenSteps.plan?.declaredCount ?? 0),
+        urlPatterns: (seenSteps.plan?.urlPatterns as string[] | undefined) ?? [],
+        // `activateOpenTabs` reports each tab as `{ id, status, injecting }`; `id` may be absent
+        // there and is normalised to `null` so the stored record has no missing keys to puzzle over.
+        tabs: (
+          (seenSteps.tabs?.seen as Array<{ id?: number; status: string; injecting: boolean }>) ?? []
+        ).map((tab) => ({ id: tab.id ?? null, status: tab.status, injecting: tab.injecting })),
+        tabsSeen: result.tabsSeen,
+        tabsActivated: result.tabsActivated,
+        tabsFailed: result.tabsFailed,
+        extensionEnabled: enabled,
+      })
+    })
   })
 
   // The worker's own projection of the flag: this is what updates the badge after a

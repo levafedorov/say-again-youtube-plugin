@@ -1,6 +1,7 @@
 /**
- * `item C1` of `batch/fresh-install` — "installed, the switch reads ON, and nothing happens until
- * the page is reloaded" (AC-111, FR43, A-24, DD-34).
+ * AC-111 / FR43 / A-24 / DD-34 — "installed, the toolbar switch reads ON, and nothing happens
+ * until the page is reloaded", because Chrome injects a `content_scripts` entry only into
+ * documents that begin loading AFTER the install or update.
  *
  * WRITTEN WITHOUT READING `activate-open-tabs.ts` OR THE `onInstalled` WIRING (DEV_RULES §13.6).
  * Everything below comes from the batch journal's acceptance and its fixed public interface, from

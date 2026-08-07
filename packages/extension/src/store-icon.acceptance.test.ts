@@ -1,6 +1,10 @@
 /**
- * Acceptance tests for item A1 of `batch/fresh-install` — "the bundled icon is the artwork the
- * Chrome Web Store shows, in all four places Chrome draws an icon".
+ * Acceptance tests for the bundled icon: it must be the artwork the Chrome Web Store shows, in
+ * all four places Chrome draws an icon. Written 2026-08-06, after the storefront rework of
+ * 2026-08-05 reached the store listing and never reached the bundle — so the store showed the
+ * new mark while every user's browser showed the old one, for months, with nothing noticing.
+ * The four files are `src/public/icon/{16,32,48,128}.png`, which is where WXT derives the
+ * manifest's `icons` key from (DD-31).
  *
  * WRITTEN WITHOUT READING THE IMPLEMENTATION (DEV_RULES §13.6). Neither the diff that produced the
  * four PNGs nor the commit that carries them was opened. What IS read here — and has to be — is the

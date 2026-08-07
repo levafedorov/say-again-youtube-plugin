@@ -35,6 +35,12 @@ import * as enabledRepo from '../lib/storage/extension-enabled-repository'
 import * as analyticsQueueRepo from '../lib/storage/analytics-queue-repository'
 import { getInstallId } from '../lib/storage/install-id-repository'
 import { recordActivation } from '../lib/storage/activation-log-repository'
+import { claimActivation } from '../lib/storage/activation-claim-repository'
+import {
+  createActivateOnce,
+  ACTIVATION_TRIGGER_GRACE_MS,
+  type ActivationTrigger,
+} from '../lib/install/activate-once'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
 import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
@@ -519,6 +525,91 @@ const activateOpenTabsDeps: ActivateOpenTabsDeps = {
   onDetail: (step, data) => console.log(`[SayAgain] activate-open-tabs/${step}`, data),
 }
 
+// One activation, however it was triggered: inject, print, and write the durable record. Shared by
+// both entry points so an `install` and a `first-worker-start-since-enable` cannot drift into two
+// slightly different behaviours — the only thing that differs between them is the `trigger` they
+// report.
+//
+// LINE COMMENTS ONLY IN THIS FILE — not a style preference, a trap. Several comments here quote
+// the YouTube match pattern, which ends in a slash-star pair, so to a crude comment-stripper each
+// of them looks like the OPENING of a block comment. `background-action-guard.acceptance.test.ts`
+// strips comments exactly that way before judging the code, and this file survives only because it
+// contains no closing star-slash anywhere to pair with them. Add one JSDoc block and the stripper
+// silently swallows the real code between — measured: it took `resolveActionSurface(` out of that
+// test's view entirely and reddened three assertions, while the file itself compiled fine. So keep
+// every comment in this file to the double-slash form, and quote no closing marker in prose either.
+async function runActivation(trigger: ActivationTrigger): Promise<void> {
+  console.log(`[SayAgain] activating the open YouTube tabs — trigger=${trigger}`)
+
+  // The trace is collected as well as printed, so the durable record carries the same detail as the
+  // console. Per-run rather than on the module-scope deps, because two activations in one worker
+  // lifetime must not pour their tabs into one another's record.
+  const seenSteps: Record<string, Record<string, unknown>> = {}
+  const result = await activateOpenTabs({
+    ...activateOpenTabsDeps,
+    onDetail: (step, data) => {
+      activateOpenTabsDeps.onDetail?.(step, data)
+      seenSteps[step] = data
+    },
+  })
+
+  // The on/off flag is read HERE, for the LOG ONLY, and the injector still never sees it — the flag
+  // keeps its single enforcement boundary in the content script's own gate (DD-31), and nothing
+  // about which tabs are activated depends on this read.
+  //
+  // It closes the last hole in the list this logging exists for: "the injection succeeded and the
+  // content script did not mount". With SayAgain switched OFF a completely successful activation is
+  // INVISIBLE by design — the injected script mounts nothing and only takes up its storage watch.
+  // Without this value that outcome and a genuinely broken injection give the same report and the
+  // same `tabsActivated=1`, which is the ambiguity that cost this item a checkpoint.
+  const enabled = await enabledRepo.getEnabled().catch((err) => `unreadable (${String(err)})`)
+  console.log(
+    `[SayAgain] activate-open-tabs/done trigger=${trigger} tabsSeen=${result.tabsSeen} ` +
+      `tabsActivated=${result.tabsActivated} tabsFailed=${result.tabsFailed} ` +
+      `extensionEnabled=${enabled}` +
+      (enabled === false
+        ? ' — SayAgain is switched OFF at the toolbar, so an activated tab deliberately shows' +
+          ' nothing until the switch is turned back on (DD-31). This is not a failure.'
+        : ''),
+  )
+
+  // Same facts, kept. `local:activationLog` is readable long after this console is gone — which for
+  // a Reload, a disable → enable or a store update is immediately (see the repository's own note).
+  await recordActivation({
+    at: new Date().toISOString(),
+    msSinceWorkerStart: Date.now() - WORKER_STARTED_AT,
+    reason:
+      trigger === 'first-worker-start-since-enable'
+        ? 'no onInstalled event — first worker start since the extension was loaded'
+        : trigger,
+    trigger,
+    outcome: 'activated',
+    declaredCount: Number(seenSteps.plan?.declaredCount ?? 0),
+    urlPatterns: (seenSteps.plan?.urlPatterns as string[] | undefined) ?? [],
+    // `activateOpenTabs` reports each tab as `{ id, status, injecting }`; `id` may be absent there
+    // and is normalised to `null` so the stored record has no missing keys to puzzle over.
+    tabs: (
+      (seenSteps.tabs?.seen as Array<{ id?: number; status: string; injecting: boolean }>) ?? []
+    ).map((tab) => ({ id: tab.id ?? null, status: tab.status, injecting: tab.injecting })),
+    tabsSeen: result.tabsSeen,
+    tabsActivated: result.tabsActivated,
+    tabsFailed: result.tabsFailed,
+    extensionEnabled: enabled,
+  })
+}
+
+// The ONE gate in front of `runActivation`, deciding whether this worker start is one of the four
+// moments a YouTube tab can be holding none of our code. Both triggers below call it; it runs the
+// activation at most once per worker. Why it is a seam in `lib/install/` rather than an `if` here:
+// the same reason as every other decision in this file — nothing inside this entrypoint is
+// reachable by a test, and this one owns a race between two callers a millisecond apart.
+const activateOnce = createActivateOnce({
+  claimActivation,
+  activate: (trigger) => runActivation(trigger),
+  onError: (err, trigger) =>
+    console.error(`[SayAgain] activation failed (trigger=${trigger})`, err),
+})
+
 async function runPass() {
   const { pendingRemaining } = await runRetryPass({
     getPendingCards: async () => {
@@ -927,18 +1018,23 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener((details) => {
     if (details.reason !== 'install' && details.reason !== 'update') {
       console.log(
-        `[SayAgain] onInstalled reason=${details.reason} — not an install or an update, so the ` +
-          `already-open YouTube tabs are left alone (DD-34)`,
+        `[SayAgain] onInstalled reason=${details.reason} — not an install or an update, so this ` +
+          `event triggers nothing (DD-34)`,
       )
-      // The IGNORED case is written down too, and it is not bookkeeping for its own sake: it is
-      // the only thing that separates "the event never arrived" from "the event arrived carrying
-      // a reason we deliberately drop". Those two produce an identical absence of everything else
-      // and have completely different answers — one is a broken listener, the other is correct
-      // behaviour — and until this line neither left a trace.
+      // The IGNORED case is written down too, and it is not bookkeeping for its own sake: it is the
+      // only thing separating "the event never arrived" from "it arrived carrying a reason we
+      // deliberately drop". Those produce an identical absence of everything else and have
+      // completely different answers — one is a broken listener, the other is correct behaviour.
+      //
+      // Note what it no longer implies: an ignored reason does NOT mean the open tabs go
+      // unactivated. The worker-start trigger below covers the moments no event names, so a browser
+      // update — which arrives here as `browser_update` and is dropped — is followed by the ordinary
+      // first-worker-start activation if the extension was in fact reloaded.
       void recordActivation({
         at: new Date().toISOString(),
         msSinceWorkerStart: Date.now() - WORKER_STARTED_AT,
         reason: String(details.reason),
+        trigger: 'ignored-reason',
         outcome: 'ignored',
         declaredCount: 0,
         urlPatterns: [],
@@ -950,63 +1046,29 @@ export default defineBackground(() => {
       })
       return
     }
-    console.log(`[SayAgain] onInstalled reason=${details.reason} — activating the open YouTube tabs`)
-
-    // The trace is collected as well as printed, so the durable record carries the same detail the
-    // console lines do. Per-run deps rather than the module-scope object, because the collector has
-    // to be per-run: two activations in one worker lifetime (an install and then a Reload) must not
-    // pour their tabs into one another's record.
-    const seenSteps: Record<string, Record<string, unknown>> = {}
-    const deps: ActivateOpenTabsDeps = {
-      ...activateOpenTabsDeps,
-      onDetail: (step, data) => {
-        activateOpenTabsDeps.onDetail?.(step, data)
-        seenSteps[step] = data
-      },
-    }
-
-    void activateOpenTabs(deps).then(async (result) => {
-      // The on/off flag is read HERE, for the LOG ONLY, and the injector above still never sees
-      // it — the flag keeps its single enforcement boundary in the content script's own gate
-      // (DD-31), and nothing about which tabs get activated depends on this read.
-      //
-      // It is on this line because it closes the last hole in the list this logging exists for:
-      // "the injection succeeded and the content script did not mount". If SayAgain is switched
-      // OFF, a perfectly successful activation is INVISIBLE by design — the freshly injected
-      // script mounts nothing and just takes up its storage watch. Without this value, that
-      // outcome and a genuinely broken injection produce the same report ("it did nothing") and
-      // the same log (`tabsActivated=1`), which is the ambiguity that cost this item a checkpoint.
-      const enabled = await enabledRepo.getEnabled().catch((err) => `unreadable (${String(err)})`)
-      console.log(
-        `[SayAgain] activate-open-tabs/done tabsSeen=${result.tabsSeen} ` +
-          `tabsActivated=${result.tabsActivated} tabsFailed=${result.tabsFailed} ` +
-          `extensionEnabled=${enabled}` +
-          (enabled === false
-            ? ' — SayAgain is switched OFF at the toolbar, so an activated tab deliberately shows' +
-              ' nothing until the switch is turned back on (DD-31). This is not a failure.'
-            : ''),
-      )
-      // Same facts, kept. `local:activationLog` is readable long after this console is gone —
-      // which for a Reload or a store update is immediately (see the note in the repository).
-      void recordActivation({
-        at: new Date().toISOString(),
-        msSinceWorkerStart: Date.now() - WORKER_STARTED_AT,
-        reason: String(details.reason),
-        outcome: 'activated',
-        declaredCount: Number(seenSteps.plan?.declaredCount ?? 0),
-        urlPatterns: (seenSteps.plan?.urlPatterns as string[] | undefined) ?? [],
-        // `activateOpenTabs` reports each tab as `{ id, status, injecting }`; `id` may be absent
-        // there and is normalised to `null` so the stored record has no missing keys to puzzle over.
-        tabs: (
-          (seenSteps.tabs?.seen as Array<{ id?: number; status: string; injecting: boolean }>) ?? []
-        ).map((tab) => ({ id: tab.id ?? null, status: tab.status, injecting: tab.injecting })),
-        tabsSeen: result.tabsSeen,
-        tabsActivated: result.tabsActivated,
-        tabsFailed: result.tabsFailed,
-        extensionEnabled: enabled,
-      })
-    })
+    console.log(`[SayAgain] onInstalled reason=${details.reason}`)
+    void activateOnce(details.reason)
   })
+
+  // THE OTHER TRIGGER, and the one that finishes what item C1 started. Two of the four moments a
+  // YouTube tab can be left holding none of our code report no `onInstalled` at all: a
+  // disable → enable from `chrome://extensions`, and a browser restart. Both are measured facts, not
+  // guesses — after the card's enable toggle a new worker starts and no `onInstalled` arrives.
+  //
+  // `activateOnce` is what makes this safe to call at EVERY worker start: it acts only when the
+  // once-per-enable-session claim in `session:` storage is still unclaimed, which is true exactly
+  // once per install, update, enable or browser start, and false on the ordinary eviction-and-revival
+  // that MV3 performs about once a minute. That is the distinction DD-34 needed and could not get
+  // from an event.
+  //
+  // Deliberately delayed by `ACTIVATION_TRIGGER_GRACE_MS` so `onInstalled` — which arrives one or
+  // two milliseconds after this module is evaluated — gets to name the reason when there is one.
+  // Without the delay the feature still works and every install would be FILED as a plain worker
+  // start, burying the distinction the record exists to make. See that constant for the full
+  // argument. Un-awaited: nothing may wait on it, and it never rejects.
+  setTimeout(() => {
+    void activateOnce('first-worker-start-since-enable')
+  }, ACTIVATION_TRIGGER_GRACE_MS)
 
   // The worker's own projection of the flag: this is what updates the badge after a
   // click, in the very context that wrote the value (an item watch fires everywhere,

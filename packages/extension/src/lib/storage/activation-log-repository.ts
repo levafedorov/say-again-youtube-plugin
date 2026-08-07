@@ -62,8 +62,25 @@ export interface ActivationRecord {
    * interface still missing means the delay is downstream of this module.
    */
   msSinceWorkerStart: number
-  /** The `runtime.onInstalled` reason, verbatim and unmapped — including ones we ignore. */
+  /**
+   * The `runtime.onInstalled` reason, verbatim and unmapped — including ones we ignore. For a run
+   * that no event triggered, a note saying so rather than a fabricated event name.
+   */
   reason: string
+  /**
+   * WHY this run happened, which `reason` cannot say on its own. Two of the four moments a tab can
+   * be left without a content script report no `onInstalled` at all — a disable → enable from
+   * `chrome://extensions`, and a browser restart — and those arrive here as
+   * `first-worker-start-since-enable`. Without this field, "the extension was just re-enabled" and
+   * "the extension was just installed" collapse into one indistinguishable entry, which would be
+   * the same blind spot this whole record was added to remove, one level along.
+   *
+   * ONLY RUNS ARE RECORDED, NEVER SKIPS. A worker revival that correctly declines to inject writes
+   * nothing, and that is deliberate: eviction is roughly once a minute (measured), so recording
+   * declines would flush this five-slot ring within five minutes and leave it holding nothing but
+   * wake-ups. The ring holds activations. Do not "improve" it by logging the quiet path.
+   */
+  trigger: 'install' | 'update' | 'first-worker-start-since-enable' | 'ignored-reason'
   /**
    * `'ignored'` means the reason was neither `install` nor `update`, so nothing was injected and
    * that is correct (DD-34). Recording the ignored case is the point: it is the only thing that
@@ -130,6 +147,7 @@ function isRecord(value: unknown): value is ActivationRecord {
   return (
     typeof r.at === 'string' &&
     typeof r.reason === 'string' &&
+    typeof r.trigger === 'string' &&
     (r.outcome === 'activated' || r.outcome === 'ignored') &&
     typeof r.msSinceWorkerStart === 'number' &&
     Array.isArray(r.tabs)

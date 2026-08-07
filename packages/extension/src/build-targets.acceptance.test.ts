@@ -102,9 +102,13 @@ const CHROME_MANIFEST_BEFORE_E2E: Manifest = {
  *                                 disabled pending re-acceptance (AC-104's rule, honoured).
  *   • `minimum_chrome_version`  — DD-35, AC-112. Tied to one manifest key:
  *                                 `content_scripts[].world: "MAIN"`, the timedtext sniffer,
- *                                 which Chrome honours from 111. Its own at-least test lives in
- *                                 `wxt.config.test.ts`; here it only has to be present and
- *                                 identical on both targets.
+ *                                 which Chrome honours from 111.
+ *
+ * BOTH VALUES BELOW ARE PINNED EXACTLY, not merely checked for presence — the equalities that
+ * consume them compare values, which is what makes A4 total. So this is one of the THREE places a
+ * raise of the Chrome floor has to be edited, the others being `wxt.config.ts` itself and
+ * `wxt.config.test.ts`'s whole-manifest equality. The at-least checks in that file are there to
+ * catch a floor being LOWERED; they are not where a raise gets registered.
  */
 const FRESH_INSTALL_ADDITIONS: Manifest = {
   permissions: [...(CHROME_MANIFEST_BEFORE.permissions as string[]), 'scripting'],

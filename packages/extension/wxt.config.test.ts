@@ -69,16 +69,29 @@ describe('the Chrome manifest', () => {
       permissions: ['storage', 'alarms', 'identity', 'scripting'],
       action: {},
       host_permissions: ['*://*.youtube.com/*', 'http://localhost:3000/*'],
-      // Also batch/fresh-install (DD-35). The dedicated floor test below is where the number
-      // itself is defended; here it only has to be present, so the equality keeps working as
-      // "every Chrome key, listed".
+      // Also batch/fresh-install (DD-35). NOTE THAT THIS PINS THE VALUE, not merely the key's
+      // presence — `toEqual` compares it — and that is deliberate: the worth of this assertion is
+      // that it is TOTAL, "every Chrome key with its exact value", which is what catches a key
+      // nobody decided on. The cost is that RAISING THE FLOOR IS A THREE-PLACE EDIT, and all
+      // three are named here so the next person finds them instead of one red test at a time:
+      //   1. `wxt.config.ts`                          — the definition site
+      //   2. this literal
+      //   3. `src/build-targets.acceptance.test.ts`   — `FRESH_INSTALL_ADDITIONS`, which feeds
+      //                                                 the production AND the e2e comparison
+      // The two at-least checks below are NOT the place a raise is registered; they exist to stop
+      // a DROP slipping through, and they stay green through a raise by design.
       minimum_chrome_version: '111',
     })
   })
 
-  // AC-112 / DD-35. Deliberately not an equality: the floor moves UP over time, so an at-least
-  // check stays green on a documented raise and goes red on a slide back — the shape
+  // AC-112 / DD-35. Deliberately not an equality: this assertion's job is to catch a floor being
+  // LOWERED, so it goes red on a slide back and stays green through a raise — the shape
   // `strict_min_version`'s test already uses.
+  //
+  // It does NOT make a raise a one-line change, and reading it that way is the trap. The
+  // whole-manifest equality above pins the value too, on purpose; a raise is the three-place edit
+  // listed beside that literal. What an at-least check buys is not freedom to raise, it is that a
+  // DROP cannot pass by editing one number and calling it a correction.
   it('floors at Chrome 111, the version that first honours the world:MAIN sniffer', async () => {
     const raw = (await manifestFor('chrome')).minimum_chrome_version
 
@@ -94,7 +107,9 @@ describe('the Chrome manifest', () => {
         `The three lower candidates a reader re-derives by accident do NOT bind — world on ` +
         `scripting.executeScript is 95, the scripting API is 88, chrome.action/MV3 is 88 — so ` +
         `DD-34's activation fix neither raises this floor nor would lowering it follow from ` +
-        `dropping the fix. Raising the number is allowed; name the new key that demands it.`,
+        `dropping the fix. Raising the number is allowed — name the new key that demands it, and ` +
+        `expect to edit three places (wxt.config.ts, this file's whole-manifest equality, and ` +
+        `build-targets.acceptance.test.ts's FRESH_INSTALL_ADDITIONS), not just this check.`,
     ).toBeGreaterThanOrEqual(111)
   })
 
@@ -107,11 +122,12 @@ describe('the Chrome manifest', () => {
     const chromeFloor = (await manifestFor('chrome')).minimum_chrome_version
     const firefoxFloor = (await manifestFor('firefox')).minimum_chrome_version
 
-    // AN AT-LEAST CHECK HERE TOO, not `toBe('111')`. AC-112 asks for the floor to be asserted in
-    // both manifests as an at-least check precisely so that a DOCUMENTED RAISE stays green and
-    // only a slide back fails. A hardcoded '111' on this side would make a raise fail here while
-    // the Chrome check above passed — turning "we raised the floor and said why" into a red test
-    // in the one place that is only supposed to be about the key being UNBRANCHED.
+    // AN AT-LEAST CHECK HERE TOO, not `toBe('111')`, and for a narrower reason than "so a raise
+    // stays green" — the whole-manifest equality above pins the value regardless, so a raise is
+    // the three-place edit listed there whatever this line does. The reason is that THIS test is
+    // only supposed to be about the key being UNBRANCHED. A hardcoded '111' here would make it
+    // fail on a raise for a reason that has nothing to do with its subject, which is the kind of
+    // red that teaches people to edit numbers until the suite goes quiet.
     expect(
       Number.parseInt(String(firefoxFloor).split('.')[0]!, 10),
       `the Firefox manifest declares minimum_chrome_version ${firefoxFloor}`,

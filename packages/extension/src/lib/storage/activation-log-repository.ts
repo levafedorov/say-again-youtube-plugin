@@ -6,7 +6,7 @@
 // DevTools window inspecting it dies with it — so the lines are printed by the NEW worker, into a
 // console nobody is attached to. A store update is worse: it happens while the user is not
 // looking at all. The whole path is therefore un-observable in exactly the moments it matters,
-// which is how `item C1` reached a checkpoint reported as "does nothing" with no way to tell
+// which is how this path reached a checkpoint reported as "does nothing" with no way to tell
 // which of eight silent outcomes had occurred. Written to storage, the answer can be read
 // afterwards with no timing pressure at all.
 //

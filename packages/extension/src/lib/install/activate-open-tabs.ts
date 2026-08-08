@@ -60,7 +60,7 @@ export interface ActivateOpenTabsDeps {
    * three counts by design (see the filter below). Those two readings have opposite fixes.
    * DD-34's promise that the counts "are for a log and a test" bought nothing while no log
    * existed: every failure on this path was indistinguishable from success from the outside,
-   * which is how a broken `item C1` reached Lev's checkpoint looking fine.
+   * which is how a broken activation reached a checkpoint looking fine (AC-111).
    */
   onDetail?: (step: string, data: Record<string, unknown>) => void
 }

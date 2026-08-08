@@ -521,7 +521,7 @@ describe.skipIf(chromeGap !== null)(`A4 — the built Chrome artifact${noted(chr
   })
 })
 
-// ── item C1 / DD-34: the content-script list the worker will inject ──────────
+// ── AC-111 / DD-34: the content-script list the worker will inject ───────────
 //
 // DD-34 puts exactly three assertions here, and puts them HERE rather than beside the injection
 // seam, because the seam structurally cannot see them. `activate-open-tabs.ts` reads

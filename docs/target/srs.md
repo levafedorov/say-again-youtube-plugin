@@ -1,5 +1,5 @@
 # SRS — SayAgain YouTube Extension
-**Updated:** 2026-07-31 | **Status:** Draft
+**Updated:** 2026-08-07 | **Status:** Draft
 
 ---
 
@@ -387,7 +387,7 @@ The system's own surfaces shall behave as part of the page they sit in rather th
 - The extension must inform users that selected phrase text is sent to a third-party translation API for processing. This must be disclosed in the privacy policy.
 
 ### Compatibility
-- The extension must function correctly and identically on Chrome (MV3, desktop, minimum version 88) and Firefox (desktop, minimum version 109).
+- The extension must function correctly and identically on Chrome (MV3, desktop) and Firefox (MV3, desktop). **The binding minimum versions are stage-level and have one home** — `mvp/srs.md` NFR18 — because they are *derived* from the manifest keys and APIs the bundle actually uses (DD-35, DD-33) rather than chosen as an ambition. This line carried `88` and `109` until 2026-08-07; both were placeholders that predated the features which constrain them, and `88` had been impossible since the MAIN-world sniffer shipped.
 - Safari on macOS (minimum version 14) is a lower-priority target; all features must work identically but Safari support may ship after Chrome and Firefox.
 - Mobile browsers are out of scope.
 

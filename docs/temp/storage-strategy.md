@@ -8,7 +8,7 @@
 
 # Storage Strategy
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-07
 
 ## Decision
 
@@ -32,7 +32,7 @@ On first sign-in (or on upgrade to target architecture), migrate card data from 
 ## IndexedDB browser support
 
 Full support in all target browsers:
-- Chrome 88+ (MV3 minimum) ✓
+- Chromium-based browsers ✓ — IndexedDB is supported far below any floor this project declares. (This line used to read "Chrome 88+ (MV3 minimum)"; 88 was never the project's floor after the MAIN-world sniffer shipped, and the live number lives in `docs/mvp/srs.md` NFR18 — DD-35.)
 - Firefox 16+ ✓
 - Safari 10+ (modern Safari 12+ has no known issues) ✓
 

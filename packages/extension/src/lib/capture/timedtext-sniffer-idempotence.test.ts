@@ -1,6 +1,6 @@
 /**
- * `item C1` of `batch/fresh-install` — the half of DD-34 that only exists because of DD-34: the
- * MAIN-world sniffer must survive being injected into a page that already has one.
+ * AC-111 / DD-34 — the half of that decision which exists only because of it: the MAIN-world
+ * sniffer must survive being injected into a page that already has one.
  *
  * WRITTEN WITHOUT READING `timedtext-sniffer.content.ts` (DEV_RULES §13.6). The module is
  * *evaluated* and its behaviour observed; its source was never opened. Everything asserted comes

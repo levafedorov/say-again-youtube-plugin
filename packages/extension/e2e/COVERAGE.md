@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-06
+**Updated:** 2026-08-07
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -1071,7 +1071,7 @@ pretend otherwise. A state-seeding bridge is deferred with two candidate shapes
 
 | What could break on Firefox and not on Chrome | Where it is covered | Kind |
 |---|---|---|
-| The **manifest** AMO would reject: MV3 pin, `background.scripts` (not `service_worker`), the 45-character name ceiling, the gecko id, `strict_min_version` ≥ 128, the data-collection declaration | `src/build-targets.acceptance.test.ts` (unit, over the config **and** the built artifact) + `pnpm lint:firefox` — AMO's own validator, run on every push by the **`firefox-addon` CI job**, which builds the target first | automated |
+| The **manifest** AMO would reject: MV3 pin, `background.scripts` (not `service_worker`), the 45-character name ceiling, the gecko id, `strict_min_version` ≥ 128, the data-collection declaration, the **unbranched** `minimum_chrome_version` (inert on Gecko — `lint:firefox` reports nothing for it — so what is asserted is that it is present and identical in both manifests, not that AMO cares) and the four-entry `permissions` list including `scripting` | `src/build-targets.acceptance.test.ts` (unit, over the config **and** the built artifact) + `pnpm lint:firefox` — AMO's own validator, run on every push by the **`firefox-addon` CI job**, which builds the target first | automated |
 | The add-on **installs, injects, mounts and reaches its background** on Gecko | `firefox/run.mjs`, above | automated, but **run by hand** — not in CI, and proven on Windows only |
 | Engine-specific **runtime seams** — shadow-piercing selection for capture, the toolbar action surface, the Google sign-in redirect URL | unit tests in the extension's Vitest suite (item B of `batch/firefox-support`); the underlying engine behaviours were measured on a real Firefox 151 and the measurements are recorded in `docs/mvp/dd.md` **DD-33** | unit + measured |
 | Every **product flow** already covered above (capture → card → translate → review → billing) | the Chromium suite — the logic is engine-independent; what is engine-specific is the seams in the row above | automated (Chromium only) |

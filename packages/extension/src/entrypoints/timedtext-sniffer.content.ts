@@ -12,11 +12,120 @@
 // request: a freshly-mounted content script asks for the current video's buffered
 // transcript, and we answer with exactly the same `timedtext-body` message shape
 // it would have received live.
+// ── ONE SNIFFER PER DOCUMENT ────────────────────────────────────────────────
+//
+// Why this guard exists. Since DD-34 the background worker injects this script into the
+// YouTube tabs that were ALREADY OPEN when the extension was installed or updated. On an
+// UPDATE that lands in a page that already holds a sniffer, and this world is where "already
+// holds" is not cleaned up for us: an extension update invalidates the ISOLATED app's
+// extension context and WXT's handshake tears its UI down properly, but MAIN-world code is
+// PAGE JavaScript. Nothing kills it. This file registers its `window.fetch` replacement, its
+// `XMLHttpRequest.prototype` patches and its three `message` handlers directly on the page —
+// not through `ctx` — so an invalidated context is INERT for it and every one of them keeps
+// running. Injecting a second copy therefore does not replace the first, it stacks on it:
+// `fetch` wrapped on top of its own wrapper, two `timedtext-body` messages per response, and —
+// the part that reaches the user — TWO `request-auto-captions` handlers whose in-flight guards
+// are separate closure `Set`s (`autoEnableInFlight`, below), so one request starts two
+// overlapping off→on caption toggles on the same video. Worst interleaving leaves captions off
+// while the other loop believes it turned them on: a visible flicker of YouTube's own CC
+// button and a strip that fills in only once the retry loop wins.
+//
+// WHY THIS IS NOT THE PING-GUARD DD-34 REFUSED, which is the objection to answer first. That
+// one was the WORKER asking the PAGE "are you already there?" over a messaging channel, and it
+// was refused because its failure mode is a false negative — a page still loading has no
+// listener yet, answers nothing, and gets injected twice anyway — and because it reintroduces
+// a second delivery mechanism for a fact. This is neither. It is the page telling ITSELF,
+// synchronously, in the same JavaScript world, with no channel, no listener, no timing window
+// and no answer that can be wrong: by the time a second copy of this file runs, the first copy
+// either set the property or never existed. DD-34's argument does not reach it.
+//
+// 1. WHICH INSTANCE WINS, AND WHY THE OLD ONE IS SAFE TO LEAVE RUNNING. The early return means
+//    the FIRST sniffer in the document keeps serving, and the newly-injected copy does nothing.
+//    That is a claim worth stating so it can be checked, so: this file depends on NOTHING that
+//    an extension update takes away. It has no imports. It never touches `browser.*` or
+//    `chrome.*` — the only mention of either in the whole file is the comment at
+//    `getMoviePlayer` saying it has none. Everything it stands on is page state that an update
+//    does not disturb: `location`, `document`, `window.postMessage`/`addEventListener`,
+//    `setTimeout`, `ytInitialPlayerResponse`, the `#movie_player` element's own API, and the
+//    `origFetch`/`origOpen`/`origSend` references it captured before patching. Its per-video
+//    buffer, its patches and its three handlers all keep working indefinitely. So the surviving
+//    instance is not a crippled leftover — it is a complete, functioning sniffer, and the tab
+//    is strictly better off than before DD-34, when that tab had no sniffer at all until it was
+//    reloaded.
+//
+// 2. THE LIMITATION THE WINNER BEING OLD ACTUALLY COSTS, AND THE ONE THING THAT MUST NOT GO
+//    UNNOTICED. Deferring means an already-open tab runs the PREVIOUS version's sniffer against
+//    the NEW version's app until the page is reloaded. For a behaviour change inside this file
+//    — a retry budget, an ad-wait, a track-picking rule — that is an acceptable staleness: the
+//    tab keeps working, just not with today's improvement. For a change to the WINDOW-MESSAGE
+//    PROTOCOL between the two worlds it would not be acceptable at all: the old sniffer would
+//    answer the new app in a language it no longer speaks, and the symptom is an empty strip
+//    with nothing in any log, in every tab that happened to be open during the update. That is
+//    the silent-wrong-path failure this project keeps refusing, so the marker does not merely
+//    say "a sniffer is here" — it says WHICH PROTOCOL that sniffer speaks, and a copy speaking
+//    a different one installs itself instead of deferring.
+//
+//    ** IF YOU CHANGE THE PROTOCOL, BUMP `SNIFFER_PROTOCOL`. ** The protocol is the seven
+//    message types crossing `window.postMessage` between this file and
+//    `lib/capture/transcript-source-mainworld-body.ts`: out of here `timedtext-body`,
+//    `caption-tracks`, `subtitle-conflict`, `auto-captions-exhausted`; into here
+//    `request-timedtext`, `request-caption-tracks`, `request-auto-captions` — their names, their
+//    fields, or the meaning of either. Adding a message the new app REQUIRES counts; renaming a
+//    field counts; a change confined to this file's internal behaviour does not. The revision is
+//    hand-maintained rather than derived, and that is a real weakness — a protocol change that
+//    forgets to bump it lands us back in the paragraph above. It is written this way anyway
+//    because deriving it honestly would mean hoisting all seven literals into a list this file
+//    then reads instead of writing them at their use sites, which is a second definition site
+//    for the protocol and would go stale in the same direction for the same reason. The mitigation
+//    is placement, not machinery: the protocol cannot be changed without editing THIS file, since
+//    this file is the sender of four of the seven messages and the receiver of the other three.
+//    And forgetting the bump is never WORSE than having no revision at all — it degrades to the
+//    plain "one sniffer wins" guard, so the revision can only help.
+//
+//    Bumping it costs one CC flicker, on update, in tabs that were already open — the very
+//    defect above, deliberately accepted for the one case where the new sniffer genuinely must
+//    be the one serving. Visible and transient beats silent and permanent.
+//
+// 3. THE NAME, AND WHY IT IS NOT MORE ELABORATE. It is one string property on the page's own
+//    `window`, which YouTube and every other extension can read and write, so it has to be a
+//    name nothing picks by accident: the `__` prefix is the conventional "internal, not yours",
+//    and the rest names the owner and the role, which is also what makes it a useful thing to
+//    find in a debugger — reading `window.__sayAgainSnifferProtocol` in the console IS the
+//    diagnostic for "is a sniffer here, and which one", which is why this file still logs
+//    nothing. Three more elaborate shapes were considered and none earns its line.
+//    `Symbol.for()` is no less reachable — anyone can call `Symbol.for` with the same key — and
+//    buys only that `Object.keys(window)` does not list it. `Object.defineProperty` with
+//    `enumerable: false` buys the same and costs a line. A random or per-install suffix is
+//    actively wrong: two copies would never recognise each other, which is the entire point.
+//    Deliberately NOT namespaced per extension id, and that is a decision rather than an
+//    omission: two SayAgain installs in one browser — the store build plus a dev unpacked build,
+//    which is the ordinary state of this project's own machine — share the name and so the
+//    first one to arrive serves both apps. That is the RIGHT outcome, because both speak the
+//    same protocol and cross-talk on `source: 'sayagain-sniffer'` already; it turns two stacked
+//    sniffers into one.
+//
+// A failed write (a frozen `window`) leaves the marker unset and the next injection installs a
+// second copy — i.e. it degrades to exactly the behaviour that existed before this guard, which
+// is why there is no `try` around it.
+
+/** Which window-message protocol this sniffer speaks. See point 2 above before changing it. */
+const SNIFFER_PROTOCOL = 'sayagain-sniffer/1'
+
+/** The page's own `window`, with the one property this file puts on it. */
+type SniffedWindow = Window & { __sayAgainSnifferProtocol?: unknown }
+
 export default defineContentScript({
   matches: ['*://*.youtube.com/*'],
   world: 'MAIN',
   runAt: 'document_start',
   main() {
+    // FIRST, before any patch and before any listener — see the block comment above. A sniffer
+    // speaking THIS protocol is already installed in this document, so leave it serving and do
+    // nothing at all; one speaking a different one is replaced by falling through.
+    const page = window as unknown as SniffedWindow
+    if (page.__sayAgainSnifferProtocol === SNIFFER_PROTOCOL) return
+    page.__sayAgainSnifferProtocol = SNIFFER_PROTOCOL
+
     const isTimedtext = (u: unknown): u is string =>
       typeof u === 'string' && u.includes('/api/timedtext')
 

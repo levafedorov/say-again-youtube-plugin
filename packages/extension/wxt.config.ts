@@ -209,7 +209,14 @@ export default defineConfig({
         : 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
-      permissions: ['storage', 'alarms', 'identity'],
+      // `scripting` is DD-34's one cost: on install and on update the worker injects the
+      // content scripts into the YouTube tabs that were ALREADY OPEN, because Chrome injects a
+      // `content_scripts` entry only into documents that begin loading afterwards. It adds NO
+      // host permission — `tabs.query({ url })` and `scripting.executeScript` both work against
+      // the `*://*.youtube.com/*` grant below — and Chrome attaches no user-facing warning to
+      // it, which is what makes the update carrying this fix install itself for every existing
+      // user instead of sitting disabled pending re-acceptance (AC-104's rule, honoured).
+      permissions: ['storage', 'alarms', 'identity', 'scripting'],
       // The toolbar icon is SayAgain's on/off switch (DD-31). `browser.action.onClicked`
       // fires only when an `action` key is declared AND it has no `default_popup`
       // ("This event will not fire if the action has a popup"), so this key is what
@@ -226,6 +233,36 @@ export default defineConfig({
       // background service-worker fetch the backend without a CORS preflight. Scoped to
       // the backend origin only (NFR16); never <all_urls>.
       host_permissions: ['*://*.youtube.com/*', `${backendOrigin}/*`],
+      // THE FLOOR IS TIED TO ONE MANIFEST KEY, NOT PICKED (DD-35). 111 is the Chrome version
+      // that first honours `content_scripts[].world: "MAIN"` — and that key IS the timedtext
+      // sniffer (`src/entrypoints/timedtext-sniffer.content.ts`, DW-9). Below 111 the sniffer's
+      // script is never injected into the page's own JS world, so no transcript is ever
+      // captured: no rolling strip, no per-word capture, nothing to show on any video. The
+      // extension installed and was inert, with no error anywhere, which is the state this key
+      // exists to make unreachable — the store shows *Not compatible* instead of Install.
+      //
+      // DO NOT BUMP THIS NUMBER WITHOUT NAMING THE KEY THAT DEMANDS THE NEW ONE. The three
+      // other candidates a reader is most likely to re-derive by accident are all LOWER and
+      // none of them binds: `world` on `scripting.executeScript` (DD-34's injection) is Chrome
+      // 95, the `scripting` API itself is 88, and `chrome.action` / the MV3 service worker is
+      // 88. In particular DD-34 does NOT raise this floor — dropping the activation fix would
+      // not lower it. Firefox's equivalent is `strict_min_version: 128.0` above, the version
+      // that first honours the same key (T-72); the two engines each have one home for the
+      // number and there is no branch between them.
+      //
+      // UNBRANCHED ON PURPOSE, even though Gecko does not understand the key. Firefox ignores an
+      // unknown top-level key with a console warning and loads the add-on, and `addons-linter`
+      // says NOTHING WHATEVER about this key — MEASURED, not predicted: `pnpm lint:firefox` exits
+      // 0 with 0 errors and 4 warnings, and all four are pre-existing and about
+      // `strict_min_version` and `innerHTML` (2026-08-06). An earlier version of this comment
+      // predicted a `MANIFEST_FIELD_UNSUPPORTED` warning here; the prediction was wrong in the
+      // safe direction, DD-35 was corrected to the measurement, and the conclusion it supported
+      // is unchanged. Writing the key once keeps the `browser` exception list at
+      // exactly two keys (`name`, `browser_specific_settings`), which is what makes "the Chrome
+      // manifest did not change" checkable as a near-equality (DD-33, DD-35). If a future
+      // addons-linter starts reporting it, and reports it as an ERROR, a third branch becomes the
+      // right answer — and it is a decision to record in DD-33, not a quiet edit here.
+      minimum_chrome_version: '111',
       // Present on Firefox, ABSENT on Chrome — where this key has always been inert, and
       // where until 2026-08-05 it sat carrying `say-again@example.com` and
       // `strict_min_version: 109.0`. Leaving a stale copy in the Chrome artifact would give

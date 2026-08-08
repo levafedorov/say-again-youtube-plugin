@@ -55,15 +55,87 @@ describe('the Chrome manifest', () => {
   // Byte-for-byte what the function returned before Firefox existed as a target, minus the one
   // key that was deliberately removed. If a Firefox change reaches Chrome, this is where it
   // shows up — and it shows up as a diff naming the key, not as a mystery in the store.
-  it('is exactly what it was before the Firefox target existed, minus browser_specific_settings', async () => {
+  it('is exactly what it was before the Firefox target existed, minus browser_specific_settings and plus the fresh-install pair', async () => {
     expect(await manifestFor('chrome')).toEqual({
       name: 'SayAgain — Learn Languages by Shadowing YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
-      permissions: ['storage', 'alarms', 'identity'],
+      // `scripting` was added by batch/fresh-install (DD-34): the worker injects the content
+      // scripts into the YouTube tabs that were already open at install or update, because
+      // Chrome puts a `content_scripts` entry only into documents that begin loading
+      // afterwards. It is the only permission that batch added, and it adds no host — which is
+      // what keeps AC-104's promise: no permission warning, so an installed copy is not
+      // disabled pending the user re-accepting it.
+      permissions: ['storage', 'alarms', 'identity', 'scripting'],
       action: {},
       host_permissions: ['*://*.youtube.com/*', 'http://localhost:3000/*'],
+      // Also batch/fresh-install (DD-35). NOTE THAT THIS PINS THE VALUE, not merely the key's
+      // presence — `toEqual` compares it — and that is deliberate: the worth of this assertion is
+      // that it is TOTAL, "every Chrome key with its exact value", which is what catches a key
+      // nobody decided on. The cost is that RAISING THE FLOOR IS A THREE-PLACE EDIT, and all
+      // three are named here so the next person finds them instead of one red test at a time:
+      //   1. `wxt.config.ts`                          — the definition site
+      //   2. this literal
+      //   3. `src/build-targets.acceptance.test.ts`   — `FRESH_INSTALL_ADDITIONS`, which feeds
+      //                                                 the production AND the e2e comparison
+      // The two at-least checks below are NOT the place a raise is registered; they exist to stop
+      // a DROP slipping through, and they stay green through a raise by design.
+      minimum_chrome_version: '111',
     })
+  })
+
+  // AC-112 / DD-35. Deliberately not an equality: this assertion's job is to catch a floor being
+  // LOWERED, so it goes red on a slide back and stays green through a raise — the shape
+  // `strict_min_version`'s test already uses.
+  //
+  // It does NOT make a raise a one-line change, and reading it that way is the trap. The
+  // whole-manifest equality above pins the value too, on purpose; a raise is the three-place edit
+  // listed beside that literal. What an at-least check buys is not freedom to raise, it is that a
+  // DROP cannot pass by editing one number and calling it a correction.
+  it('floors at Chrome 111, the version that first honours the world:MAIN sniffer', async () => {
+    const raw = (await manifestFor('chrome')).minimum_chrome_version
+
+    // A string, the way the store reads it, and shaped like a version rather than a bare number.
+    expect(typeof raw, 'minimum_chrome_version must be a string').toBe('string')
+    expect(String(raw)).toMatch(/^\d+(\.\d+)*$/)
+    expect(
+      Number.parseInt(String(raw).split('.')[0]!, 10),
+      `minimum_chrome_version is ${raw}. The binding requirement is ONE manifest key — ` +
+        `content_scripts[].world: "MAIN", the timedtext sniffer — which Chrome honours from 111. ` +
+        `Below it that script never reaches the page's own JS world, so no transcript is ever ` +
+        `captured: every video looks like a video with no captions, with nothing to say why. ` +
+        `The three lower candidates a reader re-derives by accident do NOT bind — world on ` +
+        `scripting.executeScript is 95, the scripting API is 88, chrome.action/MV3 is 88 — so ` +
+        `DD-34's activation fix neither raises this floor nor would lowering it follow from ` +
+        `dropping the fix. Raising the number is allowed — name the new key that demands it, and ` +
+        `expect to edit three places (wxt.config.ts, this file's whole-manifest equality, and ` +
+        `build-targets.acceptance.test.ts's FRESH_INSTALL_ADDITIONS), not just this check.`,
+    ).toBeGreaterThanOrEqual(111)
+  })
+
+  // The key is INERT on Gecko — Firefox ignores an unknown top-level key and loads the add-on —
+  // and it is written once anyway. That is the point: an inert key does not earn a third
+  // `browser` branch, and writing it unbranched is what holds the difference list at the bottom
+  // of this file at exactly two keys (DD-33, DD-35). This is AC-112's "asserted in BOTH
+  // manifests", the Firefox half.
+  it('declares the same Chrome floor in the Firefox manifest, unbranched', async () => {
+    const chromeFloor = (await manifestFor('chrome')).minimum_chrome_version
+    const firefoxFloor = (await manifestFor('firefox')).minimum_chrome_version
+
+    // AN AT-LEAST CHECK HERE TOO, not `toBe('111')`, and for a narrower reason than "so a raise
+    // stays green" — the whole-manifest equality above pins the value regardless, so a raise is
+    // the three-place edit listed there whatever this line does. The reason is that THIS test is
+    // only supposed to be about the key being UNBRANCHED. A hardcoded '111' here would make it
+    // fail on a raise for a reason that has nothing to do with its subject, which is the kind of
+    // red that teaches people to edit numbers until the suite goes quiet.
+    expect(
+      Number.parseInt(String(firefoxFloor).split('.')[0]!, 10),
+      `the Firefox manifest declares minimum_chrome_version ${firefoxFloor}`,
+    ).toBeGreaterThanOrEqual(111)
+    // The half this test actually exists for: the same value on both targets, from one unbranched
+    // line in the config. A third `browser` branch is a decision to record in DD-33, not a quiet
+    // edit — and an inert key does not earn one (DD-35).
+    expect(firefoxFloor).toBe(chromeFloor)
   })
 
   // Not a duplicate of the equality above: `toEqual` treats a key holding `undefined` as

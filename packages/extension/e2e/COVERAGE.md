@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-05
+**Updated:** 2026-08-07
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -762,7 +762,7 @@ the one place that claim is observable at all.
 | analytics › the client cannot label its own events: `environment` is whatever the server is configured with | AC-109, driven at the endpoint with **no extension in the picture**, because the claim is about a caller we do not control — the route is public and unauthenticated by design. A body carrying `environment: 'prod'` (top level *and* inside the props) still records `dev`; re-configuring the backend to `prod` and re-posting the same forged body records `prod`. The value tracks the server's configuration, never the request. |
 | analytics › with analytics unconfigured on the backend, nothing on screen changes and the client cannot tell | AC-105 — the state the store build is in until a key is set, and the state a developer running the stack without one stays in. `analytics: 'unconfigured'` → the phrase saves, the translation arrives, no "Server problem" and no "Offline"; nothing is forwarded; and yet the client behaves exactly as in the configured case: the planted events are **dropped** from the queue rather than retried, the ingest count then **stops moving** across a further 3 s (no retry into a hole — counted as "stops climbing" rather than "exactly one request", because a capture raises its own events and how many drains carry them is not what this is about), and no page-side console error mentions analytics. |
 | analytics › while the analytics endpoint is down a save still saves, and the events wait rather than disappear | AC-106 + AC-107 from both sides at once. `analytics: 'unavailable'` (503) → the save is untouched, including its on-screen "Saved!"; the drain really tried (the ingest count moves) and really failed (nothing forwarded); **both** planted events are still on disk, in the order they went in. Then the backend returns, the next save carries them out, and they leave the queue. A transport that treated a 503 as "sent" would pass every other test in this file and lose every event of every outage. |
-| analytics › no new browser permission: the built manifest asks for exactly what it asked for before | AC-104, and the acceptance test DD-32 names for its own central decision. Reads `.output/chrome-mv3-e2e/manifest.json`: `permissions` is exactly `alarms`/`identity`/`storage` and `host_permissions` exactly `*://*.youtube.com/*` + the backend origin — the values in `wxt.config.ts` as of the last commit that touched it (`a3fcb1f`, the DD-31 batch), i.e. before this batch existed. Plus a sweep for `posthog` anywhere in the manifest. A new host entry on a published item **disables the extension for every existing install until each user re-accepts it**, which is why this cheap read is worth a test of its own. |
+| analytics › no new browser permission: the built manifest asks for exactly what it asked for before | AC-104, and the acceptance test DD-32 names for its own central decision. Reads `.output/chrome-mv3-e2e/manifest.json`: `permissions` is exactly `alarms`/`identity`/`scripting`/`storage` and `host_permissions` exactly `*://*.youtube.com/*` + the backend origin. Plus a sweep for `posthog` anywhere in the manifest. A new host entry on a published item **disables the extension for every existing install until each user re-accepts it**, which is why this cheap read is worth a test of its own. **`scripting` joined the list in `batch/fresh-install` (DD-34) and does not weaken this test:** AC-104 is about the permission WARNING a new entry raises, Chrome attaches none to `scripting`, and no host was added — the `host_permissions` half is untouched and is the half that carries DD-32's decision. |
 | goodbye › it asks one question, offers a fixed set of answers, and gives nobody anywhere to type | AC-108 on the real page's bytes, in a real browser, at `/goodbye.html#id=<the minted install id>`: the heading, the one question, exactly five answer **buttons** with their exact labels — and **zero** `input`, `textarea`, `select` or `contenteditable` anywhere. That absence is the enforcement, not the courtesy: a page with nothing to type into is a route that cannot receive prose and therefore cannot receive a leak. The visible text also contains no "email", no "@", and not the id itself. |
 | goodbye › one tap records the reason against the anonymous id and thanks the person | One click → the thank-you is shown and the question is hidden **immediately and unconditionally** (this is the last screen we ever show somebody, so it is never a spinner and never an error), and `POST /a/uninstall` receives a body whose keys are exactly `install_id` + `reason`, with the id — which got here in the answer's BODY, having never been in a request line — and one enum value. Nothing else has a way into that body. |
 | goodbye › opening the page tells us nothing: the id is in the fragment, so only an answer sends it | The property the fragment buys, as a person meets it. Somebody removes SayAgain, reads the question and closes the tab: the address bar really does carry `#id=<uuid>` (the page can read it), and the server's recorded request line is **`/goodbye.html`** — not "no `id=`" but no query string at all, so a future parameter cannot creep back in beside it unnoticed — and nothing is ever recorded against them. Then the case that follows from the fragment rather than from any clause of AC-108, which says nothing about it: a person who arrives with **no fragment at all** (a bookmark, a shared link, a browser that dropped it) still gets the question and the same five answers rather than an error, is still thanked for tapping one, and **nothing is recorded** — an answer we cannot attach to an install is not an answer. |
@@ -902,6 +902,96 @@ one. What is genuinely out of reach here:
   here can install a second extension; a spec could delete the element and drive a
   navigation, which proves the detector but not that the signature belongs to a rival.
 
+### The tab that was already open when SayAgain arrived — `install-activation.spec.ts` (DD-34, AC-111)
+
+Chrome injects a `content_scripts` entry only into documents that **begin loading after** an
+install or an update, so a YouTube tab the user was already watching held **none** of our code —
+no strip, no deck tab, no capture, and no storage watch, which is why flipping the toolbar switch
+in that tab did nothing either. Since DD-34 the background worker injects every declared content
+script into every already-open matching tab, **`MAIN` world before `ISOLATED`**, with the file
+list, the worlds and the match patterns read from `runtime.getManifest().content_scripts`. **This
+feature touches no backend**, so nothing was added to `fake-backend/server.mjs` for it.
+
+**There are TWO triggers, and this file exercises neither of them.** The first is
+`runtime.onInstalled`, filtered to the reasons `install` and `update`. The second — added
+2026-08-07, after re-enabling the extension from `chrome://extensions` turned out to fire **no
+`onInstalled` at all** — is **the first worker start of an enable session**: every worker start
+calls the same routine, and a once-per-enable-session claim in `session:` storage
+(`session:activationClaimedAt`) is what stops the roughly-once-a-minute MV3 worker revivals from
+re-injecting into a tab that already holds a live content script. Its decision logic is
+**unit-tested**, in 60 cases beside `src/lib/install/activate-once.ts` and
+`src/lib/storage/activation-claim-repository.ts`: one activation per enable session however many
+worker starts, the two triggers never both running in either ordering, the claim taken before the
+work, the grace delay that lets the lifecycle event name the reason, and nothing ever rejecting.
+
+**What this spec proves, and what it deliberately does not.** It does **not** test the trigger:
+`runtime.onInstalled` cannot be dispatched from a test and Playwright can neither install nor
+update an extension (`DW-90`), so "the event fires and carries `install` / `update`" is a manual
+step (see below). What it proves is the **consequence** — the spec drives the real
+`chrome.scripting.executeScript` from the service worker, `MAIN` first, with the file list read
+from the extension's **own manifest** (never a hardcoded path list, or a WXT output rename would
+inject nothing and the spec would keep passing). The seam's logic — the ordering, the
+match-pattern union, a tab with no id, per-tab failures, the counts — is **unit-tested** beside
+`src/lib/install/activate-open-tabs.ts`, and the built-manifest assertions live with the
+build-target acceptance checks; neither is repeated here.
+
+**Why the file exists at all, in one sentence:** the single-interface guarantee after an update is
+**WXT's** content-script invalidation handshake, not ours — the new context posts a window
+message, the older instance matches it by entrypoint name and invalidates itself, and
+`createShadowRootUi`'s `onInvalidated(remove)` runs the Vue teardown (`app.unmount()`) **before**
+taking the host out of the document. That order is load-bearing: `RollingSubtitles`'
+`onBeforeUnmount` is what removes the page-level `<style>` elements hiding YouTube's own caption
+line, so a host removed *without* it leaves the viewer with YouTube's captions hidden and nothing
+of ours drawing them. DD-34 rejected a DOM sweep for exactly that reason and accepted a
+dependence on a WXT internal **on condition that a test, not a comment, answers for it**.
+Fixture: `youtube-watch-player-cards`.
+| Test | Verifies |
+|---|---|
+| install-activation › an update lands in the open tab: one SayAgain interface, YouTube's own captions handed back, and a phrase can still be saved | With the strip live (so `sayagain-hide-native-captions` really is in the page — there is something to orphan), the worker injects both scripts into the tab. Then: the arriving UI is waited for **by its own evidence** (a host that is not the one marked before the injection — a bare count is satisfied by the gap between the old one leaving and the new one arriving, and would stay green through a doubled UI), and `say-again-ui` is then exactly **1**; both adapter-owned hide sheets (`sayagain-hide-native-captions`, `sayagain-hide-skip-ahead`) are **gone** and YouTube's own caption line is visible again; the gate-owned `say-again-subtitle-styles` is present exactly **once** (zero is a real hazard — the retiring instance removes it by id while the arriving one injects it by id); and the survivor is **alive**, not a corpse: the deck badge reads the seeded count out of storage and a real drag-select → Save writes a third card. |
+| install-activation › the activated tab holds ONE sniffer, not two: a caption response still arrives once, and the strip draws it | The `MAIN`-world sniffer is page JavaScript, so an update kills none of it and a second copy would wrap its own `fetch` wrapper. After the injection (the second copy), `window.__sayAgainSnifferProtocol` reads `sayagain-sniffer/1` and **one** routed `/api/timedtext` response produces exactly **one** `timedtext-body` message — the count of those messages IS the number of sniffers. Two would mean two `request-auto-captions` handlers with separate in-flight guards, i.e. two overlapping off→on caption toggles on one video (a visible flicker of YouTube's own CC button). The strip then draws that transcript, which is the other half: the surviving sniffer is a **working** one, so deferring to it costs the tab nothing. |
+| install-activation › a tab that is not YouTube is left alone — the worker never injects into it | A second tab on the fake backend's own origin (its `/__test/health`, not the goodbye page, which records every request it gets). The tab query returns **one** tab, one is injected, and the other page holds no `say-again-ui` and none of our styles. This is **Chrome's own match-pattern filtering**, which no unit test can stand in for: the seam's union of `matches` is asserted beside the module, but whether the browser then hands back only the matching tabs is the browser's answer, and this is where it is read. |
+
+**Proved to bite (three mutations, run against this spec).** A green test here would be worse than
+none, so each assertion was made to fail on purpose: severing WXT's handshake in the built bundle
+(`stopOldScripts` returning early) → `say-again-ui` **Expected: 1, Received: 2**; removing the Vue
+teardown (`onRemove` no longer unmounting — the DOM-sweep model) → `sayagain-hide-native-captions`
+**Expected: 0, Received: 1** *while the host count still passed*, which is exactly the failure a
+counting-only spec would have slept through; removing the sniffer's marker guard →
+`timedtext-body` messages **Expected: 1, Received: 2**.
+
+**Not automatable here (DEV_RULES §10).** Three things this file does not claim:
+- **That `onInstalled` fires, and carries `install` / `update`** (`DW-90`). Nothing in Playwright
+  can install, update or reload an extension, and the reason set is the browser's. **Manual step:**
+  open a YouTube video, then press **Reload** on the unpacked extension at `chrome://extensions`
+  (that reports `update`) and switch back to the tab **without reloading it** — the strip and the
+  deck tab must appear within a couple of seconds, capture must work, and the playback position
+  must not have moved. Ten seconds, and it is the one binding no automated test reaches.
+- **That a disable → enable from `chrome://extensions` activates the open tabs** — the second
+  trigger, and the case that sent this item back from a checkpoint. Playwright cannot toggle an
+  extension off and on any more than it can install one (`DW-90`), and the mechanism it rests on is
+  the browser clearing `session:` storage on that toggle, which is a fact about the browser rather
+  than about our code. Note what makes this one different from the `onInstalled` step above: it is
+  **not** merely un-dispatchable, it is un-*reachable* — the harness loads the extension with the
+  browser and never changes its enabled state, so nothing here observes the claim path at all
+  beyond the incidental fact that every one of these runs takes the claim once and no run
+  re-injects. **Manual step:** with a YouTube video open and loaded, switch SayAgain **off** and
+  then **on** from its card at `chrome://extensions`, and return to the tab **without reloading
+  it** — the strip and the deck tab must appear within a couple of seconds and a phrase must be
+  capturable. Then leave that tab alone for five minutes: MV3 evicts and revives the worker roughly
+  once a minute, and the interface must **not** blink or remount even once, which is the half of
+  this that a wrong claim would break.
+- **A tab activated mid-ad.** The caption auto-enable deliberately holds off for the whole ad (up
+  to ~120 s; a measured pre-roll ran 75 s — DD-16), so the deck and capture-from-native-captions
+  are there at once but the **strip is not**. Snapshot pages have no ads at all; that behaviour
+  belongs to the live suite (`live/`), which DD-34 puts on its mandatory-run list for a second
+  reason too: the sniffer's `fetch` patch is a replacement rather than a prototype patch, so a
+  page script holding its own earlier reference to `fetch` would bypass it — and only real YouTube
+  can answer whether it does.
+- **A surviving-but-dead interface, synthesised exactly.** The liveness assertions above are not
+  vacuous (a build whose app never mounts into the host fails them), but the harness cannot
+  produce a state where the host count and the styles are all correct **and** the one remaining UI
+  is a corpse: a real extension update is what invalidates a context, and that is `DW-90` again.
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -981,7 +1071,7 @@ pretend otherwise. A state-seeding bridge is deferred with two candidate shapes
 
 | What could break on Firefox and not on Chrome | Where it is covered | Kind |
 |---|---|---|
-| The **manifest** AMO would reject: MV3 pin, `background.scripts` (not `service_worker`), the 45-character name ceiling, the gecko id, `strict_min_version` ≥ 128, the data-collection declaration | `src/build-targets.acceptance.test.ts` (unit, over the config **and** the built artifact) + `pnpm lint:firefox` — AMO's own validator, run on every push by the **`firefox-addon` CI job**, which builds the target first | automated |
+| The **manifest** AMO would reject: MV3 pin, `background.scripts` (not `service_worker`), the 45-character name ceiling, the gecko id, `strict_min_version` ≥ 128, the data-collection declaration, the **unbranched** `minimum_chrome_version` (inert on Gecko — `lint:firefox` reports nothing for it — so what is asserted is that it is present and identical in both manifests, not that AMO cares) and the four-entry `permissions` list including `scripting` | `src/build-targets.acceptance.test.ts` (unit, over the config **and** the built artifact) + `pnpm lint:firefox` — AMO's own validator, run on every push by the **`firefox-addon` CI job**, which builds the target first | automated |
 | The add-on **installs, injects, mounts and reaches its background** on Gecko | `firefox/run.mjs`, above | automated, but **run by hand** — not in CI, and proven on Windows only |
 | Engine-specific **runtime seams** — shadow-piercing selection for capture, the toolbar action surface, the Google sign-in redirect URL | unit tests in the extension's Vitest suite (item B of `batch/firefox-support`); the underlying engine behaviours were measured on a real Firefox 151 and the measurements are recorded in `docs/mvp/dd.md` **DD-33** | unit + measured |
 | Every **product flow** already covered above (capture → card → translate → review → billing) | the Chromium suite — the logic is engine-independent; what is engine-specific is the seams in the row above | automated (Chromium only) |
@@ -1032,6 +1122,15 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   exactly like `DW-84`. The same section lists the four other analytics cases that stay
   unit-tested or backend-tested (AC-106's actual eviction, the queue cap, the vendor forward, and
   exactly-once delivery).
+- **`runtime.onInstalled` firing at all** (DD-34, `DW-90`) — Playwright can neither install nor
+  update nor reload an extension, so the one binding between "the user installs or updates
+  SayAgain" and the injection that activates their open tabs is a **manual** ten-second step (the
+  `chrome://extensions` Reload button reports `update`). The **consequence** of that injection IS
+  automated — `install-activation.spec.ts` drives the real `chrome.scripting.executeScript` from
+  the worker and asserts the single interface, the absence of orphaned page styles and the single
+  sniffer — and the seam behind it is unit-tested. See that section for the other two cases it
+  does not claim (a tab activated mid-ad, which is live territory, and a surviving-but-dead
+  interface, which needs a real update to synthesise).
 - **Stripe webhook** (4.1) — backend-only; covered by the backend integration test.
 - **Upgrade → Payment Link tab** (4.2 happy path) — needs a build with
   `WXT_STRIPE_PAYMENT_LINK` set; only the "unavailable" path is covered here.

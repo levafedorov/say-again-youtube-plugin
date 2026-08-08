@@ -87,6 +87,39 @@ const CHROME_MANIFEST_BEFORE_E2E: Manifest = {
   host_permissions: ['*://*.youtube.com/*', 'http://localhost:3100/*'],
 }
 
+/**
+ * What `batch/fresh-install` deliberately adds to BOTH manifests, kept SEPARATE from the golden
+ * above rather than folded into it. The golden is a captured before-picture — data, not a
+ * description of today — and editing it to match the present would quietly retire A4's whole
+ * guarantee. Written out here instead, the two additions read as a short, reviewable list, and
+ * the equality below still fails on a THIRD key nobody decided on.
+ *
+ *   • `scripting`               — DD-34. The worker injects the content scripts into the YouTube
+ *                                 tabs that were already open at install or update; Chrome puts
+ *                                 a `content_scripts` entry only into documents that begin
+ *                                 loading afterwards. No host permission is added with it, so
+ *                                 there is no permission warning and no installed copy is
+ *                                 disabled pending re-acceptance (AC-104's rule, honoured).
+ *   • `minimum_chrome_version`  — DD-35, AC-112. Tied to one manifest key:
+ *                                 `content_scripts[].world: "MAIN"`, the timedtext sniffer,
+ *                                 which Chrome honours from 111.
+ *
+ * BOTH VALUES BELOW ARE PINNED EXACTLY, not merely checked for presence — the equalities that
+ * consume them compare values, which is what makes A4 total. So this is one of the THREE places a
+ * raise of the Chrome floor has to be edited, the others being `wxt.config.ts` itself and
+ * `wxt.config.test.ts`'s whole-manifest equality. The at-least checks in that file are there to
+ * catch a floor being LOWERED; they are not where a raise gets registered.
+ */
+const FRESH_INSTALL_ADDITIONS: Manifest = {
+  permissions: [...(CHROME_MANIFEST_BEFORE.permissions as string[]), 'scripting'],
+  minimum_chrome_version: '111',
+}
+
+/** The golden, minus the key Firefox support removed, plus the two this batch added. */
+function chromeExpected(before: Manifest): Manifest {
+  return { ...without(before, 'browser_specific_settings'), ...FRESH_INSTALL_ADDITIONS }
+}
+
 // ── A1: MV3 is pinned, and MV2 is not reachable by any command ───────────────
 
 describe('A1 — the Firefox target is manifest version 3, and version 2 is unreachable', () => {
@@ -246,15 +279,16 @@ describe('A2/A3 — the Firefox name fits AMO’s ceiling', () => {
 
 // ── A4: the Chrome regression that would cost a release ──────────────────────
 
-describe('A4 — the Chrome manifest is what it was, minus exactly one key', () => {
+describe('A4 — the Chrome manifest is what it was, minus one key and plus the two this batch decided', () => {
   it('matches the manifest the previous commit produced, with browser_specific_settings the one and only loss', () => {
-    // The whole of A4 in one assertion, against a before-picture computed from d6906a1. Any Chrome
-    // key added, removed or re-valued shows up here as a diff naming the key.
-    expect(chromeProd()).toEqual(without(CHROME_MANIFEST_BEFORE, 'browser_specific_settings'))
+    // The whole of A4 in one assertion, against a before-picture computed from d6906a1, now with
+    // batch/fresh-install's two deliberate additions listed beside it. Any OTHER Chrome key
+    // added, removed or re-valued shows up here as a diff naming the key.
+    expect(chromeProd()).toEqual(chromeExpected(CHROME_MANIFEST_BEFORE))
   })
 
   it('does the same under --mode e2e, so the harness build cannot regress either', () => {
-    expect(chromeE2e()).toEqual(without(CHROME_MANIFEST_BEFORE_E2E, 'browser_specific_settings'))
+    expect(chromeE2e()).toEqual(chromeExpected(CHROME_MANIFEST_BEFORE_E2E))
   })
 
   it('carries no browser_specific_settings at all — not an empty one, not a stale one', () => {
@@ -291,7 +325,7 @@ describe('the two build targets differ in exactly the two keys DD-33 decided, an
 
   it('gives the Firefox build the same permissions, host permissions and action as Chrome', () => {
     const firefox = firefoxProd()
-    expect(firefox.permissions).toEqual(CHROME_MANIFEST_BEFORE.permissions)
+    expect(firefox.permissions).toEqual(FRESH_INSTALL_ADDITIONS.permissions)
     expect(firefox.host_permissions).toEqual(CHROME_MANIFEST_BEFORE.host_permissions)
     expect(firefox.action).toEqual(CHROME_MANIFEST_BEFORE.action)
     expect(firefox.description).toEqual(CHROME_MANIFEST_BEFORE.description)
@@ -486,6 +520,179 @@ describe.skipIf(chromeGap !== null)(`A4 — the built Chrome artifact${noted(chr
     expect(manifest).not.toHaveProperty('browser_specific_settings')
   })
 })
+
+// ── AC-111 / DD-34: the content-script list the worker will inject ───────────
+//
+// DD-34 puts exactly three assertions here, and puts them HERE rather than beside the injection
+// seam, because the seam structurally cannot see them. `activate-open-tabs.ts` reads
+// `runtime.getManifest().content_scripts` and injects whatever it finds; if WXT renamed an output
+// file, or dropped the `world` key, or stopped emitting `content_scripts` at all, the seam would
+// faithfully inject nothing — or inject the isolated app into a page with no sniffer in it — and no
+// unit test could tell, because a unit test hands the seam its own list. The failure would be
+// silent: an already-open tab that stays dead exactly as it did before the fix.
+//
+//   1. `content_scripts` exists.
+//   2. EXACTLY ONE entry declares `world: "MAIN"` — that is the timedtext sniffer, and it is what
+//      the injection order is about. Zero means the sniffer stopped being a MAIN-world script and
+//      there is no transcript on any page; two means an entry was duplicated and the page's `fetch`
+//      gets wrapped twice.
+//   3. Every `js` path named there is a file that actually EXISTS in the output folder. This is the
+//      WXT-output-rename guard: `scripting.executeScript` with a path that is not in the package
+//      fails per tab, and the whole activation of that tab is lost.
+//
+// Both artifacts are checked. The Chrome one is where the defect lives (Gecko injects into
+// already-open tabs by itself, DD-34), but the file list and the world are unbranched, so a rename
+// that reached only one of the two outputs is worth hearing about.
+
+/**
+ * The entrypoint sources decide the FILE NAMES in `content_scripts`, so for these three checks an
+ * artifact older than any of them is no evidence either — the same rule the manifest inputs already
+ * follow above, applied to the inputs that actually decide this part of the manifest. Statted,
+ * never read (§13.6).
+ */
+const ENTRYPOINT_INPUTS = (function collect(dir: string): string[] {
+  if (!existsSync(dir)) return []
+  const out: string[] = []
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry)
+    if (statSync(path).isDirectory()) out.push(...collect(path))
+    else out.push(path)
+  }
+  return out
+})(join(packageRoot, 'src', 'entrypoints'))
+
+function contentScriptsGap(artifact: string, command: string): string | null {
+  const manifestReason = noEvidence(artifact, command)
+  if (manifestReason !== null) return manifestReason
+  const builtAt = statSync(artifact).mtimeMs
+  const newer = ENTRYPOINT_INPUTS.filter((input) => statSync(input).mtimeMs > builtAt)
+  if (newer.length > 0) {
+    return `the build predates ${newer.length} entrypoint source(s), starting with ${basename(
+      newer[0]!,
+    )}, so its content-script file list describes the code as it was — run \`${command}\``
+  }
+  return null
+}
+
+for (const [target, artifact, command] of [
+  ['Chrome', chromeBuilt, CHROME_BUILD],
+  ['Firefox', firefoxBuilt, FIREFOX_BUILD],
+] as const) {
+  const gap = contentScriptsGap(artifact, command)
+  if (gap !== null) {
+    console.warn(`build-targets.acceptance: SKIPPING the ${target} content-script checks — ${gap}`)
+  }
+
+  describe.skipIf(gap !== null)(
+    `AC-111 — what the worker will find in the built ${target} manifest and inject${noted(gap)}`,
+    () => {
+      const scripts = () => {
+        const declared = readManifest(artifact).content_scripts
+        expect(
+          Array.isArray(declared),
+          'the built manifest declares no `content_scripts` array at all — the injection seam reads ' +
+            'this list and would activate nothing, in every already-open tab, silently',
+        ).toBe(true)
+        return declared as Array<{ js?: unknown; world?: unknown; matches?: unknown }>
+      }
+
+      it('declares its content scripts, which is the list the injection reads', () => {
+        expect(scripts().length).toBeGreaterThan(0)
+      })
+
+      it('declares exactly one main-world script — the timedtext sniffer, and nothing else', () => {
+        const main = scripts().filter((entry) => entry.world === 'MAIN')
+        expect(
+          main.length,
+          `${main.length} entries declare world "MAIN". None means the sniffer is no longer a ` +
+            `main-world script, so it cannot patch the page's fetch and no video has a transcript; ` +
+            `two means one page would get its fetch wrapped twice.`,
+        ).toBe(1)
+      })
+
+      it('names no world it does not mean — every entry is MAIN, ISOLATED, or silent', () => {
+        // DD-34 accepts that `getManifest()` is trusted to report `world`. A value outside these two
+        // is read by the seam as "not MAIN", which quietly demotes the sniffer to second place and
+        // collapses the ordering the whole decision rests on.
+        for (const entry of scripts()) {
+          expect(
+            entry.world === undefined || entry.world === 'MAIN' || entry.world === 'ISOLATED',
+            `an entry declares world ${JSON.stringify(entry.world)}`,
+          ).toBe(true)
+        }
+      })
+
+      it('names only files that are really in the package, so no injection can fail on a bad path', () => {
+        const outputFolder = join(artifact, '..')
+        const named: string[] = []
+        for (const entry of scripts()) {
+          expect(Array.isArray(entry.js) || entry.js === undefined).toBe(true)
+          for (const file of (entry.js as string[] | undefined) ?? []) named.push(file)
+        }
+        expect(
+          named.length,
+          'no content-script file is named at all, so this check would pass vacuously',
+        ).toBeGreaterThan(0)
+
+        const missing = named.filter((file) => !existsSync(join(outputFolder, ...file.split('/'))))
+        expect(
+          missing,
+          `the manifest names ${missing.join(', ')}, which is not in the built package — WXT derives ` +
+            `every output name from its entrypoint's file name, so a rename lands here first. ` +
+            `executeScript would fail per tab and the tab would stay dead.`,
+        ).toEqual([])
+      })
+
+      it('declares the same match patterns on every entry, because the injection cannot keep them apart', () => {
+        // WHY THIS IS RED WHEN IT IS RED, written for whoever meets it: you have almost certainly just
+        // added a legitimate third content script for a different site, and nothing you did is wrong.
+        // The problem is one level down. `activate-open-tabs.ts` builds ONE union of the match patterns
+        // of ALL declared content scripts, queries the tabs matching that union, and then injects EVERY
+        // declared script into EVERY tab it gets back (DD-34). The association between "which files"
+        // and "which tabs" is not kept. While every entry declares the same patterns those two readings
+        // are identical, which is why this has cost nothing so far.
+        //
+        // The moment they differ, a script is injected into a site that never declared it — and the
+        // loudest example is the `MAIN`-world timedtext sniffer, which replaces `window.fetch` and
+        // patches `XMLHttpRequest.prototype` in the page's own world. On a site that never asked for it
+        // nothing breaks, nothing is visible and nothing errors: a silent overreach, findable only by
+        // reading the injector.
+        //
+        // So this test does not decide anything; it stops the decision being made by accident. The full
+        // argument is `DW-117`.
+        const entries = scripts()
+        const patternsOf = (entry: { matches?: unknown }) =>
+          [...new Set(((entry.matches as string[] | undefined) ?? []).map(String))].sort()
+        const nameOf = (entry: { js?: unknown }) =>
+          ((entry.js as string[] | undefined) ?? ['(an entry that names no js)']).join(', ')
+
+        const first = patternsOf(entries[0]!)
+        expect(
+          first.length,
+          'the first content-script entry declares no match patterns at all, so this comparison would ' +
+            'pass vacuously',
+        ).toBeGreaterThan(0)
+
+        for (const entry of entries.slice(1)) {
+          expect(
+            patternsOf(entry),
+            `\`${nameOf(entry)}\` declares match patterns that differ from \`${nameOf(entries[0]!)}\`'s, ` +
+              `and the injection that activates already-open tabs cannot tell the two apart: it queries ` +
+              `ONE union of every declared pattern and injects EVERY declared script into EVERY tab in ` +
+              `that union (DD-34, activate-open-tabs.ts). Differing patterns therefore mean at least one ` +
+              `script reaching a site that never declared it — including the MAIN-world timedtext ` +
+              `sniffer, which replaces window.fetch and patches XMLHttpRequest.prototype in the page's ` +
+              `own world, on a page it was never meant to touch, with nothing visible and nothing ` +
+              `thrown. This is a DECISION and has to be written down rather than silenced here: EITHER ` +
+              `make the injector query per script and inject only that script's own files — which ` +
+              `changes DD-34 and must be recorded there — OR confirm that injecting every script into ` +
+              `the whole union is intended for this case, and say so. The full argument is DW-117.`,
+          ).toEqual(first)
+        }
+      })
+    },
+  )
+}
 
 describe.skipIf(zipGap !== null)(`A6 — zipping the Firefox target${noted(zipGap)}`, () => {
   it('produces both the add-on zip and the sources zip AMO requires for review', () => {

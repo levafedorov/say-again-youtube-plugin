@@ -1,6 +1,6 @@
 # SayAgain
 
-**Updated:** 2026-08-05
+**Updated:** 2026-08-07
 
 Browser extension for language learners. On a YouTube video, select a phrase from
 the subtitles → replay or loop it → save it as a card. Cards are stored locally and,
@@ -65,6 +65,11 @@ Flags: `--no-tunnel` (offline; review player stays black, everything else works)
   a second release: `build:firefox` produces a loadable MV3 add-on and `lint:firefox`
   runs AMO's own validator over it, but nothing publishes to addons.mozilla.org yet.
   Firefox 128 is the floor — see `docs/mvp/considerations.md` T-72 for what that costs.
+  **Chrome's floor is 111**, and it is declared in the manifest rather than merely true:
+  `content_scripts[].world: "MAIN"` needs it, so below 111 the extension used to install and
+  do nothing at all (`DD-35`; the cost of dropping Chrome 88–110 is T-73). Both floors have
+  one definition site — `docs/mvp/srs.md` NFR18 — and are derived from what the bundle uses,
+  never chosen here.
 - Backend secrets (Supabase / Google / Stripe) in `packages/backend/.env`, and the
   extension build vars (`WXT_BACKEND_URL`, `WXT_STRIPE_PAYMENT_LINK`, plus the **optional**
   `WXT_REVIEW_RELAY_URL`) — see `packages/extension/.env.example`. Without a backend the

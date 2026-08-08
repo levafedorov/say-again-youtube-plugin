@@ -518,8 +518,22 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     // `wxt.config.ts` as of the last commit that touched it, `a3fcb1f` (the DD-31 toolbar
     // batch) — i.e. before this batch existed. `--mode e2e` only swaps the backend origin
     // in for the production one; the SHAPE of the list is what this pins.
+    //
+    // 2026-08-06 (batch/fresh-install): `scripting` joins the list. It is NOT a loosening of
+    // AC-104 — that criterion is about the permission WARNING a new entry raises, and Chrome
+    // attaches none to `scripting`, so no installed copy is disabled pending re-acceptance. It
+    // is also not a host: the tab query and the injection both run against the
+    // `*://*.youtube.com/*` grant already below, which is why THAT list is unchanged and is the
+    // half of this test that actually guards DD-32's decision. Added because on install and on
+    // update the worker has to reach the YouTube tabs the user already had open (DD-34, AC-111);
+    // without it that tab holds none of our code until it is reloaded.
     const manifest = JSON.parse(fs.readFileSync(path.join(EXTENSION_PATH, 'manifest.json'), 'utf8'))
-    expect(manifest.permissions.slice().sort()).toEqual(['alarms', 'identity', 'storage'])
+    expect(manifest.permissions.slice().sort()).toEqual([
+      'alarms',
+      'identity',
+      'scripting',
+      'storage',
+    ])
     expect(manifest.host_permissions.slice().sort()).toEqual([
       '*://*.youtube.com/*',
       'http://localhost:3100/*',

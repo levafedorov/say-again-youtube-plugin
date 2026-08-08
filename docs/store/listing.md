@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-07
+**Updated:** 2026-08-08
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -17,8 +17,18 @@ table, not by the name.
 |---|---|---|
 | Store icon | 128×128 | `icon-128.png` |
 | Screenshots (1–5) | 1280×800 | `screenshots/1280x800/*.png` |
-| Small promo tile | 440×280 | `promo-440x280.png` |
-| Marquee promo tile | 1400×560 | `promo-1400x560.png` — made 2026-08-05, not uploaded: optional, only needed to be *featured* |
+| Small promo tile | 440×280 | `promo-440x280.png` — artwork replaced 2026-08-08; sizes verified 440×280 |
+| Marquee promo tile | 1400×560 | `promo-1400x560.png` — artwork replaced 2026-08-08 (first made 08-05); sizes verified 1400×560. Optional: only needed to be *featured*, and it has never been uploaded |
+
+**Promo tiles reach the store by hand and by no other route.** There is no manifest
+field for them and no build step that reads them — the extension manifest carries
+only the name, the description, the version and `icons`, which WXT derives from
+`src/public/icon/{16,32,48,128}.png`. The one asset in this directory with a
+mechanical tie to the shipped bundle is the icon (`store-icon.acceptance.test.ts`
+asserts `icon-128.png` and `src/public/icon/128.png` are byte-identical, because
+they drifted apart once). Replacing a promo tile in this repository therefore
+changes nothing anybody can see until it is uploaded in the Developer Dashboard —
+listing images are not writable through the API at all (`DELIVERY.md` §8).
 
 `icon-source.png` (534×534) is the master, **not** an upload: `icon-128.png` and the
 shipped `packages/extension/src/public/icon/{16,32,48}.png` all come from it — the

@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-05
+**Updated:** 2026-08-08
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -15,11 +15,15 @@ Visual companions in `docs/delivery/` (styled for the dark drawio theme):
 `ai-automation-map.drawio` (§10). Related IDs elsewhere: DD-27 (review relay),
 T-65 (review audio depends on the relay), `dd.md` §5.5 (env-var contract).
 
-**Status (2026-07-30): the §8 rollout is finished — all eleven steps.** Prod exists
-and answers: `https://api.say-again.app/health` returns 200 and a real translation
-round-trips through it; `1.0.1` is published to the Chrome Web Store (unlisted);
+**Status (2026-07-30; store state refreshed 2026-08-08): the §8 rollout is finished
+— all eleven steps.** Prod exists and answers: `https://api.say-again.app/health`
+returns 200 and a real translation round-trips through it; **the published build is
+`1.1.0` and the listing is PUBLIC and searchable as of 2026-08-08** — the first
+build, `1.0.1`, was published unlisted on purpose and that period is over;
 both sign-in paths are verified against prod; Stripe is live and has taken a real
-charge. Nothing in §8 is outstanding. **Defects found in production from here on go
+charge. **Two entries in the debt register were resting on the unlisted state and
+no longer are — DW-72 (the prod database has no backups) and DW-99 (`/translate`
+is billable by any web page); read them before the next quiet week.** Nothing in §8 is outstanding. **Defects found in production from here on go
 through the batch process (`DEV_RULES.md` §13) — they are not added back into that
 table**, which is a record of a finished bootstrap, not a live to-do list.
 Sentences below written in the future tense about prod are older than this line —
@@ -600,13 +604,19 @@ SQL). Follows the official Supabase multi-environment flow.
      category and the Privacy practices answers are dashboard-only. This is not a
      limitation to work around — it coincides exactly with what was already Lev's.
    - **The Store listing and Privacy tabs must be filled in by hand before an item can
-     be published through the API at all.** Already satisfied: `1.0.1` is published.
+     be published through the API at all.** Already satisfied: the listing was filled
+     in by hand and published — `1.0.1` first, `1.1.0` current.
    - **A visibility change resets the API's permission to publish.** The API cannot
      publish at a visibility that has never been published manually — so the release
      that takes the listing from `unlisted` to public must be submitted by hand, and
      automated submission, if it is ever wanted, could only begin with the release
      *after* that one. Since submission is Lev's regardless this costs nothing today;
      it is recorded because it is invisible until the day it fails.
+     **The listing went public on 2026-08-08.** Whether that spent this constraint
+     depends on something not recorded here: the API's permission unlocks only if a
+     release was *submitted by hand at the new visibility*, which is not the same act
+     as flipping visibility on an already-published item. Verify before relying on it
+     — the failure mode is a rejected automated publish, not a wrong build.
 
    **The token CI holds can publish, and no narrower one exists.** Upload, publish
    and `fetchStatus` all take the single scope
@@ -700,7 +710,7 @@ Each step is labeled **agent** (executable by the coding agent) or **manual (Lev
 | 6 | **Prod Supabase project** — create in Frankfurt; auth settings (email templates with `{{ .Token }}`, redirect list, Google OAuth, **Resend SMTP**); create the CLI access token; store token + DB password + project ref in GitHub | **manual (Lev)**, agent supplies exact settings | **done 2026-07-28** except the GitHub secrets, which fold into step 7 |
 | 7 | **One-time GCP setup** (§5.2), including WIF and the hand-created Cloud Run service; GitHub secrets + variables | **manual (Lev)**, console only — `gcloud` is not installed locally | **done 2026-07-28** — WIF pool + OIDC provider carrying the `assertion.repository` condition, the deployer and runtime service accounts, the Artifact Registry repo, the hand-created Cloud Run service, and the GitHub variables/secrets the workflow reads (`deploy-backend.yml` resolves `vars.GCP_WIF_PROVIDER` on every run). Step 8 could not have happened without it. |
 | 8 | **Press the deploy button**; then point `api.say-again.app` at the deployed service (§2.1) | Lev's button; the agent verifies | **done 2026-07-28** — `https://api.say-again.app/health` → 200, `/review-player.html` → 200 |
-| 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — `1.0.1` is published but **unlisted**: it opens by link and is not searchable, so there is a real store build in the world without a public audience yet. It carries the live payment link (§6.2). |
+| 9 | **CWS registration** + first submission, using the zip from `pnpm release:extension` (§6) | **manual (Lev)** | **done** — the first submission was `1.0.1`, published **unlisted** on purpose: it opened by link and was not searchable, so a real store build existed with no public audience while the review pipeline was proved. **That period ended 2026-08-08: the listing is now public and searchable, and the published build is `1.1.0`.** It carries the live payment link (§6.2). |
 | 10 | Post-publish: prod extension ID → OAuth/redirect updates → full prod pass | mixed | **done 2026-07-29/30** — the prod extension ID is registered, both sign-in paths verified against prod (Google **and** email), and the full journey walked through: capture → translate → **review a card with audio**, the one leg no harness can reach (DD-27's relay, end to end, confirmed by ear). Defects found during the pass go through the §13 batch process, not into this table. |
 | 11 | **Stripe live mode**: live keys, live Payment Link, webhook endpoint → `https://api.say-again.app/webhooks/stripe`, portal config; then swap the two Cloud Run vars and rebuild the extension with `WXT_STRIPE_PAYMENT_LINK` | **manual (Lev)** | **done 2026-07-29** — verified end to end with a real EUR 4.99 charge: Pro activated, the portal opened from the extension, cancelling and then ending the subscription flipped the profile back, and the charge was refunded |
 | 12 | **PostHog project** (DD-32): create it **in the EU region**, set a **billing / event cap** on it, then add `POSTHOG_API_KEY`, `POSTHOG_HOST=https://eu.i.posthog.com` **and `POSTHOG_ENVIRONMENT=prod`** to the Cloud Run service. **In that order.** Forgetting the third stamps every production event `dev` and the production dashboards read zero — recoverable, since the events are still there to relabel, but only once somebody notices. | **manual (Lev)**, console only | **pending** — see the three notes below |

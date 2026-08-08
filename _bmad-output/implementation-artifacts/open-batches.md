@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-06
+**Updated:** 2026-08-08
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/fresh-install` | 2026-08-06 | What a brand-new install looks like: the bundled icon is still the old one, an outdated Chrome shows a security banner, and the extension does nothing in tabs that were already open |

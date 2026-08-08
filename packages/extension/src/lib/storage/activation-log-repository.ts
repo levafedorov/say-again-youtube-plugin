@@ -6,7 +6,7 @@
 // DevTools window inspecting it dies with it — so the lines are printed by the NEW worker, into a
 // console nobody is attached to. A store update is worse: it happens while the user is not
 // looking at all. The whole path is therefore un-observable in exactly the moments it matters,
-// which is how this path reached a checkpoint reported as "does nothing" with no way to tell
+// which is how this feature (AC-111) reached a checkpoint reported as "does nothing" with no way to tell
 // which of eight silent outcomes had occurred. Written to storage, the answer can be read
 // afterwards with no timing pressure at all.
 //
@@ -62,8 +62,25 @@ export interface ActivationRecord {
    * interface still missing means the delay is downstream of this module.
    */
   msSinceWorkerStart: number
-  /** The `runtime.onInstalled` reason, verbatim and unmapped — including ones we ignore. */
+  /**
+   * The `runtime.onInstalled` reason, verbatim and unmapped — including ones we ignore. For a run
+   * that no event triggered, a note saying so rather than a fabricated event name.
+   */
   reason: string
+  /**
+   * WHY this run happened, which `reason` cannot say on its own. Two of the four moments a tab can
+   * be left without a content script report no `onInstalled` at all — a disable → enable from
+   * `chrome://extensions`, and a browser restart — and those arrive here as
+   * `first-worker-start-since-enable`. Without this field, "the extension was just re-enabled" and
+   * "the extension was just installed" collapse into one indistinguishable entry, which would be
+   * the same blind spot this whole record was added to remove, one level along.
+   *
+   * ONLY RUNS ARE RECORDED, NEVER SKIPS. A worker revival that correctly declines to inject writes
+   * nothing, and that is deliberate: eviction is roughly once a minute (measured), so recording
+   * declines would flush this five-slot ring within five minutes and leave it holding nothing but
+   * wake-ups. The ring holds activations. Do not "improve" it by logging the quiet path.
+   */
+  trigger: 'install' | 'update' | 'first-worker-start-since-enable' | 'ignored-reason'
   /**
    * `'ignored'` means the reason was neither `install` nor `update`, so nothing was injected and
    * that is correct (DD-34). Recording the ignored case is the point: it is the only thing that
@@ -80,6 +97,27 @@ export interface ActivationRecord {
   tabsSeen: number
   tabsActivated: number
   tabsFailed: number
+  /**
+   * Every failure the run reported, as text, newest last — empty when nothing failed.
+   *
+   * WITHOUT THIS THE RECORD LIES IN THE TWO WORST CASES, which is how it came to be added. The
+   * injector reports failures through `onError`, and `onError` only ever reached the console —
+   * the console this whole module exists because nobody can read. Two of those failures happen
+   * BEFORE anything is counted: the manifest read throwing, and the tab query throwing. Both then
+   * produce a record reading `declaredCount: 0, tabsSeen: 0, tabs: []` with `outcome:
+   * 'activated'` — which is indistinguishable from the perfectly ordinary "the routine ran and no
+   * YouTube tab was open". One of those needs a fix and the other needs nothing, and the durable
+   * half of the diagnostic could not tell them apart. The third case is per-tab: `tabsFailed: 1`
+   * says a tab was lost and never said why, and "a tab closed mid-injection" and "Chrome refuses
+   * to script this document" are different answers.
+   *
+   * Text rather than the error object, because this is stored: an `Error` does not survive
+   * structured cloning into `chrome.storage` with anything but its own enumerable fields, so a
+   * stored one reads as `{}`. It stays on the device, so unlike an analytics field there is no
+   * rule against carrying the message itself (SRS §4.19's ban on free-text error data is about
+   * what LEAVES the browser).
+   */
+  errors: string[]
   /**
    * The on/off switch at the moment of the run. Read for this record ONLY — the injector itself
    * is flag-blind (DD-31) and nothing about which tabs are activated depends on it. It is here
@@ -130,9 +168,16 @@ function isRecord(value: unknown): value is ActivationRecord {
   return (
     typeof r.at === 'string' &&
     typeof r.reason === 'string' &&
+    typeof r.trigger === 'string' &&
     (r.outcome === 'activated' || r.outcome === 'ignored') &&
     typeof r.msSinceWorkerStart === 'number' &&
-    Array.isArray(r.tabs)
+    Array.isArray(r.tabs) &&
+    // Records written before `errors` existed are dropped rather than read with the field
+    // missing, which is the versioning note above being applied rather than restated: these
+    // records describe events that have already happened, so the right treatment of an older
+    // shape is to discard it. In practice this costs at most the five entries on a developer
+    // profile, once.
+    Array.isArray(r.errors)
   )
 }
 

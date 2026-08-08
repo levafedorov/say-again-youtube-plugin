@@ -177,6 +177,45 @@ Never a block. The option already taken is part of the entry.
 | **Q6 (item B1, what the user is told — the other side of Q2).** A user who already has SayAgain on a Chrome older than 111 stops receiving updates the moment the floor is declared, **silently**, and we have no channel to them: no mailing list, no in-page notice (the content script is precisely what does not load), and the store page they would visit now says *Not compatible*. The only surface they can still read is the listing's **detailed description**. | Nothing added to the description in this batch. The floor is the fix and the strand is its cost (`considerations.md` T-73); a sentence aimed at people who cannot act on it, sitting permanently at the top of a page every prospective user reads, looked like the worse trade. Where such a line would go is recorded in `docs/store/listing.md` §6 so the option is one edit away. |
 | **Q7 (item C1, what the user sees — a limit, not a choice).** On a tab activated mid-**ad**, the deck and capture-from-native-captions are there at once but the **subtitle strip is not**: the caption auto-enable deliberately holds off for the whole ad (up to ~120 s; a measured pre-roll ran 75 s — DD-16). So "within a couple of seconds" holds for a tab on the video and not for a tab on a pre-roll. | Accepted as-is and named in DD-34 rather than engineered around. Touching captions during an ad strands the real video on the ad's language and flickers the CC button — a worse, visible defect than a strip that arrives when the ad ends. |
 
+## Second checkpoint — the numbers after the rejection (§13.9)
+
+Lev rejected the first checkpoint: the card's on/off toggle left an already-open tab dead.
+`item C1-b` was commissioned, item C1 went home **three more times**, and everything below was
+re-earned on the merged batch branch in the main worktree.
+
+| Gate | Result |
+|---|---|
+| `pnpm -r typecheck` | shared / backend / extension — all `Done` |
+| `pnpm -r test` | shared **40** · backend **501** · extension **1463 passed, 0 skipped** (95 files) |
+| `pnpm test:scripts` | **144 pass, 0 fail** |
+| `pnpm lint:firefox` | exit **0** — 0 errors, 0 notices, **4 warnings, all pre-existing** |
+| Chrome / Firefox builds / Firefox archive | clean |
+| `pnpm --filter @say-again/extension e2e:build` | **248 passed, 0 failed**, 8.8 m |
+| **`e2e/live/` on real youtube.com** | **4 passed, 0 failed, 0 inconclusive** — strip drew from a real `/api/timedtext` body, and the deck jump landed straight through a **real ad** (`ad=true` at the 15 s mark) |
+| `journal-local-ids`, `sprint-index --check`, `batches check` | clean |
+
+**The extension count moved 1403 → 1463: sixty new checks, and every one of them was written
+from the acceptance by an agent that had not read the code.** They turned **8 red** against the
+first implementation of the re-enable trigger — the claim failing *closed* on a read (the exact
+inversion of the rule this batch had already settled for an absent tab `status`), a storage
+failure escaping as an unhandled rejection out of a lifecycle listener with nothing above it,
+and the grace delay left in `background.ts`, the one file the whole seam exists to keep
+decisions out of.
+
+**Five findings came from stages that had not written the code. None came from the author.**
+Two from the integration review, three from the test stage, and six more from the review of the
+late addition — of which the sharpest was the sentence Lev had disproved **by hand** still
+sitting in `background.ts`, twenty-five lines above the trigger that exists because it is false.
+A reader would reasonably have concluded the second entry point was redundant and deleted it,
+putting the product back at the rejected checkpoint. **Its mechanical cause was the
+orchestrator's**: the daily forward-merge (§13.10.4) was never once done, so the track sat 30
+commits behind and its author read the retracted claim out of its own branch's copy of DD-34.
+
+**`DD-34` was corrected seven times in this batch, every time against a measurement** — the
+handshake's safety, the `addons-linter` prediction, the Firefox cost, the derivation of the
+floor, the ordering rule's mechanism, the trigger itself, and the failed-write cost. That count
+is the batch's real finding, and it belongs in `decision-log.md` rather than here.
+
 ## The combination, tested once here (§13.2)
 
 Both tracks merged with no conflict. Run on `batch/fresh-install`, in the **main worktree**,

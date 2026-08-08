@@ -109,144 +109,120 @@ costs its own review cycle.
 
 ## 3. Detailed description
 
-> You already watch YouTube in the language you are learning. SayAgain brings
-> shadowing right into the player and turns that time into speaking practice.
+> Tired of apps that make you learn the app first? Come in.
 >
-> You hear a phrase from a native speaker, you say it out loud, and you repeat it
-> until it sounds like theirs. Actors and interpreters train this way. It works.
+> SayAgain is a small, quiet shadowing tool built into YouTube. It turns the
+> videos you already watch into speaking practice.
 >
-> The hard part was always the rewinding. You drag the bar, you miss the line, you
-> try again — and the video stops being fun.
+> No dashboard. No streaks. No hundred features hiding the one you wanted. One
+> subtitle strip, one button, one panel. Nothing to set up.
 >
+> And no player of our own — you stay in YouTube's. Speaker too fast? Set
+> YouTube's speed to 0.75× once and it stays there — in the video, in the loop,
+> and later in review.
+>
+> You hear a phrase, you say it back, you repeat it until it sounds like theirs —
+> the way actors and interpreters train. The hard part was always the rewinding;
 > SayAgain gives you the phrase in one move.
+>
+> It stays small on purpose, and it grows in one direction only: to make
+> shadowing comfortable at every level.
 >
 >
 > WHAT YOU GET
 >
 > • Subtitles switch on by themselves, in the language people are speaking
-> • A clean subtitle strip inside the player, lighting up word by word
+> • A clean subtitle strip inside the player, lighting up as it is spoken
 > • Select any phrase and see the translation right there
 > • Replay that one phrase — not the whole scene
 > • Loop it with a pause, so you can say it back
+> • Set YouTube's playback speed once — it follows you everywhere, review included
 > • Save it as a card that keeps the video, the moment and the voice
 > • Review by ear: the real clip and the real voice, not text
-> • Review works offline — two minutes on a break is a real session
-> • Turn SayAgain off and on from the toolbar whenever you want
 > • 100 phrases free, no account needed
 >
 >
-> PICK ANY PHRASE FROM THE SUBTITLES
+> YOUR LANGUAGES
 >
-> Subtitles become a clean strip inside the player. Each word lights up as it is
-> spoken. (On videos with hand-written captions, the whole line lights up.)
+> Shadow any language YouTube has subtitles for. There is no list for that side —
+> if the video has captions, you can work with it.
 >
-> Select the words you want, the way you select any text. The translation opens
-> right there, in your language. You never leave the video.
+> Translations come back in the language you pick:
 >
-> Captions turn on by themselves, in the language people are speaking. You never
-> look for the CC button.
+> English • Russian • Spanish • French • German • Italian • Portuguese • Polish •
+> Ukrainian • Turkish • Arabic • Hindi • Chinese • Japanese • Korean • Dutch •
+> Swedish • Czech
 >
-> Like the phrase? One tap saves it. It becomes a card that remembers the video,
-> the moment, and the voice.
+> The list keeps growing.
+>
+>
+> PICK ANY PHRASE
+>
+> Each word lights up as it is said (on hand-made captions, the whole line).
+> Select the words you want, like any text — no buttons, no menus.
 >
 >
 > HEAR IT. SAY IT. AGAIN.
 >
-> One tap plays that phrase again — only that phrase, not the whole scene.
->
-> Turn on Loop and it comes back with a short pause each time. The speaker says it.
-> Then you say it. The words light up as they are spoken, so you always know where
-> you are.
->
-> You need nothing but your voice.
->
-> Three rounds, and a phrase you could not catch this morning is yours.
+> The speaker says it. Then you say it. Then again. Three rounds, and a phrase
+> you could not catch this morning is yours.
 >
 >
 > IT COMES BACK TO YOU
 >
-> Saved phrases return on a schedule. Hard ones come back soon. Easy ones come back
-> later. You spend your time where it helps.
->
-> And they come back as sound, not as text: the real clip, the real speaker, the
-> exact moment you first heard it. You listen, you say it, and you tell it how it
-> felt — Again, Hard, Good, Easy. The schedule adjusts itself.
->
-> A session runs inside the panel. Phrases from ten different videos, no reloads
-> and no new tabs.
->
->
-> SIMPLE ON PURPOSE
->
-> SayAgain lives inside the YouTube player and stays quiet until you need it. One
-> subtitle strip. One button. One panel with your cards. Nothing to set up.
->
-> It works on youtube.com and nowhere else.
->
-> Open a video you wanted to watch anyway. Start picking phrases.
+> Days later it finds you again — as sound, not text: the real clip, the real
+> voice, the exact moment you first heard it.
 >
 >
 > FREE TO START
 >
-> Your first 100 phrases are free. No account needed. Sign in and your cards follow
-> you to any computer. Go Pro when you need more.
+> Your first 100 phrases are free. No account needed. Sign in and your cards
+> follow you to any computer. Go Pro when you need more.
 
 **This section is a dashboard field, not a repo artifact.** Changing the text above
 is a **listing update** in the Chrome Web Store dashboard — no rebuild, no new
-version, no code change. It must be pasted in **before or together with** the build
-that ships analytics; a live listing still promising "No tracking" while the shipped
-extension counts anything is the precise disagreement between listing, policy and
-manifest that the store's own review looks for.
+version, no code change. It lives here so the repository and the storefront cannot
+drift apart the way the icon did.
 
-**Rewritten 2026-08-03 (Lev), and three of the changes are decisions rather than edits.**
+**Rewritten 2026-08-08 (Lev's brief, drafted with the agent).** The frame is no
+longer only *what shadowing is* but *who this is for*: someone tired of tools that
+have to be learned before they can be used. The copy is roughly half the length of
+the 08-03 version, and the cuts were the point rather than a side effect — a
+maximalist description under a minimalist promise argues against itself.
 
-- **Shadowing became the frame.** The previous copy described the *mechanism* — select,
-  translate, replay, save. This one names the *method*: shadowing is how interpreters and
-  actors train, it has a name and a reputation, and it answers "why does this work" rather
-  than only "what do I press".
-- **The reading level came down to match the product.** `ux.md` requires the extension's own
-  UI text to be friendly, simple English (A2); the store copy was written at a much higher
-  level, for an audience that is by definition still learning the language it is written in.
-  Long sentences were split, and `polyglots`, `scrubber`, `overshooting` and
-  `spaced-repetition` were replaced with plain equivalents. The design is minimal; the copy
-  now reads that way too.
-- **The paragraph explaining the analytics count was removed, deliberately.** Marketing copy
-  is not where a data disclosure belongs — it kills the read and buries the thing it is
-  trying to be honest about. **The obligation is unchanged and is met elsewhere:** §4's
-  privacy tab (user-visible on the store page) and the published policy both describe the
-  counts in full. Nothing in this copy now claims anything untrue about data — the old
-  "No tracking" and "nothing … except" clauses, which *were* false from the moment analytics
-  shipped, are gone rather than softened.
+- **The opening still carries `SayAgain`, `shadowing` and `speaking practice` in the
+  first two lines** (the 08-04 decision). Everything added above them — the welcome
+  — is one short question, deliberately, so those three words did not move down.
+- **The integration is now sold, not implied.** *No player of our own — you stay in
+  YouTube's* is the paragraph Lev asked for first: a learner who needs a slower
+  speaker uses YouTube's own speed control, and it persists into the loop and into
+  review. This is true because **the extension never sets the playback rate** — the
+  only reference in the whole source is a read (`youtube-player-adapter.ts`
+  `getPlaybackRate`). That it carries into the review card was **verified by hand
+  (Lev, 2026-08-08)**; no automated test reaches that path, because the review card
+  plays through the relay's embedded player.
+- **Three things were removed on Lev's call**, recorded so nobody restores them
+  believing they were forgotten: the `SIMPLE ON PURPOSE` block (it repeated the new
+  opening), and the bullets for offline review and the toolbar on/off switch.
+- **`It works on youtube.com and nowhere else` was dropped.** The earlier note kept
+  it partly as an answer to a reviewer; that answer is not its job. The permission
+  justification in §4 is the field a reviewer actually reads, and it says the same
+  thing at length.
+- **The word-by-word claim moved and softened.** The bullet now says *lighting up as
+  it is spoken*, which is true on every video; the per-word promise and its
+  hand-made-caption caveat live together in `PICK ANY PHRASE`, or not at all.
+- **`YOUR LANGUAGES` states two lists, and the asymmetry is the selling point.** The
+  language you *watch* in is unrestricted — the backend passes no source language to
+  Google, so detection is automatic (`translation-provider.ts`, `client.translate(text,
+  targetLang)`). The language you *translate into* is the 18 of
+  `packages/shared/src/languages.ts`. Written the unrestricted way first on purpose:
+  lead with the eighteen and a learner of Hebrew or Norwegian stops reading, though
+  the product serves them fully.
 
-Two things were kept against the instinct to cut them, and the reason is the same for both:
-they are the claims the store's review checks against behaviour. The word-by-word highlight
-carries its caveat — it is line-by-line on hand-written captions, and an unconditional
-promise there is one a video can falsify. And "It works on youtube.com and nowhere else" is
-kept because it reads as focus to a user while quietly answering "why does it want access to
-a site" for a reviewer.
-
-**The opening was tightened 2026-08-04**, after a suggestion to rewrite it for search. The
-suggestion's instinct was right and is taken: `shadowing`, `SayAgain` and `speaking practice`
-now all appear in the **first two lines** instead of the fourth, and the limp "It uses
-shadowing" is gone. Two things in the proposed wording were **not** taken, and the reason is
-worth keeping because both would have been invisible losses. It dropped "in the language you
-are learning" — which is not scene-setting but a **filter**: it is how a reader decides in
-half a second whether this is for them, and for a product whose entire audience is defined by
-that one question, losing it costs relevance as well as clarity. And it opened with "Turn the
-YouTube you already watch into…", a noun phrase carrying an embedded clause, which is harder
-to parse than the plain sentence it replaced — a step back from the reading level this copy
-was deliberately brought down to two days earlier, and awkward English besides (`the YouTube
-you already watch`). **Honest about the motive on both sides:** whether the store weights the
-detailed description in search at all, let alone the position of a word inside it, is unknown
-— unlike the title, where the store's own guidance is explicit. A speculative gain is not
-worth paying for with something concrete.
-
-**A bullet list was added at the top**, for the majority who will not read prose. Two of its
-lines were never in any earlier copy and were being given away for nothing: **review works
-offline** (`UN-25` — the queue, the schedule and the ratings all compute from the local
-cache, which is the difference between a real session on a train and none), and **the toolbar
-on/off switch** (`DD-31`), which answers the standing objection to any YouTube extension —
-that it is always in the way.
+**The language list now exists in two places** — `packages/shared/src/languages.ts`
+and the text above — and no test can bind them, because the second copy lives in a
+dashboard field. `languages.ts` carries a comment pointing here. Adding a language
+means an extension release (T-16), a listing edit, and a paste into the dashboard.
 
 ## 4. Privacy tab
 

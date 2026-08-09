@@ -154,6 +154,30 @@ tracks the same files).
 Shared documents (`dd.md`, `srs.md`, `urs.md`, maps) are the batch branch's, not any track's
 (§13.2 duty 3).
 
+## Integration state — everything below was run ON THE BATCH BRANCH, after all merges
+
+| What | Result |
+|---|---|
+| Backend unit suite | **542 passed / 27 files** |
+| Extension unit suite | **1489 passed, 26 skipped / 98 files** |
+| Typecheck, both packages | clean |
+| e2e suite (run in 3 shards; a single run outlives the harness's background limit) | **250 passed, 0 failed** (85 + 84 + 81) |
+| Live YouTube — `capture` | **2 passed** on the second attempt; the first returned one INCONCLUSIVE (playback never started), which is the harness's documented third outcome, not a failure |
+| Live YouTube — `deck-jump` | **2 passed**, including landing on the saved moment after waiting out a real ad |
+| Translation-budget atomicity probe (dev database) | **32 passed**, negative control genuinely losing the race |
+| `node scripts/journal-local-ids.mjs` | exit 0 — no journal-local id survives outside the journal |
+| `node scripts/batches.mjs check` | ok (1 open) |
+
+Merged into the batch in this order: `fix/translate-cost-guard`, `fix/translation-pass-single-flight`,
+`fix/hydration-outbox-recheck`, then `fix/translate-cost-guard` again (the id cleanup sent home
+after review), then `fix/hydration-chase-e2e` (the cross-track seam, cut off the batch per §13.9).
+No conflicts at any merge — the surface fences held.
+
+Shared documents corrected on the batch branch across five commits: `deferred-work.md`
+(DW-51/52/99 retired to Resolved, DW-56 widened, DW-126…131 added), `dd.md` (DD-29's adjacent
+windows), `known-issues.md`, `docs/README.md`, `epics.md`, `DELIVERY.md` (§3 env row, the status
+block, and §9 step 8's RPC list — which named three functions while the backend calls five).
+
 ## Out and back
 
 Who holds what, and what came back. A returned item names the track it went home to and why.

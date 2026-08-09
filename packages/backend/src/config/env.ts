@@ -25,6 +25,10 @@
 // answers 204 and nothing is forwarded — which is the state the store build is in until
 // Lev sets a key, and is also what protects a developer running the stack without one.
 
+// DD-36: TRANSLATE_DAILY_CHAR_BUDGET follows the same "not required, but fatal if
+// unreadable" shape — absent means the documented default, a value nobody can parse is a
+// startup failure. It is the one variable here whose accepted range INCLUDES zero.
+
 import type { AnalyticsEnvironment } from '@say-again/shared'
 
 export interface BackendConfig {
@@ -64,6 +68,21 @@ export interface BackendConfig {
    * other unlisted property.
    */
   analyticsEnvironment: AnalyticsEnvironment
+  /**
+   * How many characters `POST /translate` may send to the paid vendor in one UTC day,
+   * across every instance of this service (DD-36, NFR21). From
+   * `TRANSLATE_DAILY_CHAR_BUDGET`; absent or blank means {@link DEFAULT_TRANSLATE_DAILY_CHAR_BUDGET}.
+   *
+   * It is NOT in `REQUIRED_VARS` — an unset value has a safe, deliberate meaning and a
+   * deploy that never sets it must still boot. A value that is PRESENT but unreadable is
+   * the opposite case and is fatal (the treatment `PORT` gets): a spending guard nobody
+   * can parse must not start quietly with a number the operator did not choose.
+   *
+   * **`0` is valid and is the kill switch** — it means "call the vendor for nothing
+   * today", enforced by the same reservation, and it needs a configuration change rather
+   * than a code deploy on the day abuse actually starts.
+   */
+  translateDailyCharBudget: number
 }
 
 const REQUIRED_VARS = [
@@ -77,6 +96,24 @@ const REQUIRED_VARS = [
 ] as const
 
 const DEFAULT_PORT = 3000
+
+/**
+ * The default daily character budget for `POST /translate` (DD-36).
+ *
+ * THE SINGLE DEFINITION SITE of this number — it exists here and nowhere else. Not in
+ * SQL (the function takes it as `p_budget`, so the database enforces the count and never
+ * owns the number), not in the service, not in the route.
+ *
+ * 20 000 is sized against measured live usage of ~74 characters a day and Google's
+ * 500 000-characters-a-month free allowance: burned in full every single day of a month
+ * it is 600 000 characters, i.e. roughly two dollars of overage — which is what a cap is
+ * for. It is ~270× real usage, so it does not bind an honest user, and it is ~1/150 of
+ * what Google's own minimum quota would permit per minute.
+ */
+export const DEFAULT_TRANSLATE_DAILY_CHAR_BUDGET = 20_000
+
+/** An absurd value is far more likely to be a typo than an intention; refuse it loudly. */
+const MAX_TRANSLATE_DAILY_CHAR_BUDGET = 1_000_000_000
 
 // Thrown when one or more required env vars are absent/blank. Carries the list
 // so callers (and tests) can assert on exactly which variables were missing.
@@ -132,6 +169,28 @@ function resolvePort(raw: string | undefined): number {
   return port
 }
 
+// Same strictness as resolvePort, and for a stronger reason: this number is a spending
+// cap. `Number()` alone would read '0x1F' as 31, '1e9' as a billion and ' 12 ' as 12, so
+// a base-10-digits-only test decides first and the numeric value is only trusted after it.
+// A leading '-' therefore fails the regex rather than producing a negative budget.
+//
+// ZERO IS DELIBERATELY INSIDE THE ACCEPTED RANGE (DD-36): it is the kill switch. `>= 0`
+// rather than `> 0` is the one place this differs from resolvePort, where 0 is not a port.
+function resolveTranslateDailyCharBudget(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_TRANSLATE_DAILY_CHAR_BUDGET
+  const trimmed = raw.trim()
+  const budget = Number(trimmed)
+  if (
+    !/^\d+$/.test(trimmed) ||
+    !Number.isSafeInteger(budget) ||
+    budget < 0 ||
+    budget > MAX_TRANSLATE_DAILY_CHAR_BUDGET
+  ) {
+    throw new EnvValidationError([`TRANSLATE_DAILY_CHAR_BUDGET (invalid value "${raw}")`])
+  }
+  return budget
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig {
   const missing = REQUIRED_VARS.filter((key) => {
     const value = source[key]
@@ -163,5 +222,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     posthogApiKey: blankToUndefined(source.POSTHOG_API_KEY),
     posthogHost: blankToUndefined(source.POSTHOG_HOST),
     analyticsEnvironment: resolveAnalyticsEnvironment(source.POSTHOG_ENVIRONMENT),
+    translateDailyCharBudget: resolveTranslateDailyCharBudget(
+      source.TRANSLATE_DAILY_CHAR_BUDGET,
+    ),
   }
 }

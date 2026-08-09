@@ -144,6 +144,24 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| — (architecture) | 2026-08-09 — `architect`, item A2 design → `DD-xx` in `dd.md` + the public interface for track A | | |
+| B `fix/translation-pass-single-flight` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
+| C `fix/hydration-outbox-recheck` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
+| A — not yet cut | waits for the architecture stage, which fixes its public interface | | |
+
+Implementation and tests run **concurrently** inside each track, deliberately: the test author
+cannot mirror an implementation that does not exist yet, so §13.6's blindness is enforced by
+the clock rather than by a promise.
+
+## Environment obstacle found while cutting the tracks (not batch content)
+
+The machine's default `node` is **v14.21.3** — `C:\Program Files\nodejs` symlinks to it — while
+this repo declares `"engines": { "node": ">=24" }`. It breaks `scripts/wt.mjs` (`replaceAll is
+not a function`) and `pnpm` outright. `nvm use 24.4.1` does nothing without elevation.
+**Workaround in use everywhere, including in every agent's instructions:** make
+`$env:Path = "C:\Users\flsfe\AppData\Roaming\nvm\v24.4.1;" + $env:Path` the first statement of
+each PowerShell command — verified to be inherited by pnpm's child scripts. **The real fix is
+Lev's:** one elevated `nvm use 24.4.1`. Carried to the checkpoint, not fixed here.
 
 ## Questions for Lev (§13.7)
 

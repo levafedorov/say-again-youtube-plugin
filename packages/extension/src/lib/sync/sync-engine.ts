@@ -160,6 +160,20 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
       // the trailing re-run that fires the moment this pass returns (background.ts). The
       // re-run is gated on the pass having SUCCEEDED — which is exactly why a
       // hydration-skipped pass still reports `status: 'flushed'`; see the return below.
+      //
+      // What this does NOT close, said plainly because a comment this long otherwise reads
+      // as "solved": a save landing AFTER this read, but before the hydration write below
+      // has finished persisting, is still wiped. The window is not gone, it is shrunk — from
+      // a whole network round-trip (which is the entire complaint in DW-51) to the few
+      // milliseconds between this read and that write. That shrinking is the whole
+      // user-visible difference: the card no longer disappears for a minute, it flickers,
+      // because the enqueue that lost the race also armed the trailing pass, which puts the
+      // card straight back. Reading more carefully cannot close the rest — `chrome.storage`
+      // has no compare-and-swap, so nothing here can make "read the queue" and "replace the
+      // card list" one atomic step. That needs the single long-lived store shared across
+      // contexts (T-29, T-14). DW-21/T-33 is the pre-existing sibling of exactly this
+      // family — the same few-millisecond lost-update window, on the card cache rather than
+      // the outbox, accepted for the same reason — and the two close together or not at all.
       const stillQueued = await deps.getOutbox()
       // Re-read the epoch IMMEDIATELY before the write, not the session (DW-49): "there is
       // a session now" would wave through the case where the user signed out and straight

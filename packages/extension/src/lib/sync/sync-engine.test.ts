@@ -95,6 +95,9 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
   it('failed op: op stays queued and hydrate is SKIPPED (AC5/AC6)', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
+      // Constant fake, not `outboxFake`, and that is correct HERE: the flush fails, so the
+      // pass stops at the `failedCount === 0` gate and never reaches the second outbox read
+      // (DW-51). Nothing this fake says about the queue after a dequeue can be observed.
       getOutbox: vi.fn(async () => [createOp]),
       postCard: vi.fn(async () => ({ ok: false as const, code: 'service_unavailable' as const })),
     })
@@ -108,6 +111,7 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
   it('401 on flush: op stays queued, no refresh attempted (AC12)', async () => {
     const deleteOp: OutboxOp = { kind: 'delete', id: CARD.id }
     const deps = makeDeps({
+      // Constant fake is fine here too: the flush fails, so the second read never happens.
       getOutbox: vi.fn(async () => [deleteOp]),
       deleteCard: vi.fn(async () => ({ ok: false as const, code: 'unauthenticated' as const })),
     })
@@ -119,6 +123,10 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
   it('delete op: calls deleteCard and dequeues on success (AC3)', async () => {
     const deleteOp: OutboxOp = { kind: 'delete', id: CARD.id }
     const deps = makeDeps({
+      // The one constant fake whose pass DOES reach the second read — and it is still fine,
+      // for the other reason: this test is about the UP direction only and asserts nothing
+      // about hydration, so which branch the pass takes afterwards is not its business.
+      // Anything asserting a hydrate must use `outboxFake` (DW-51).
       getOutbox: vi.fn(async () => [deleteOp]),
     })
     await runSyncPass(deps)
@@ -129,6 +137,7 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
   it('network error: op stays queued (AC6)', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
+      // Constant fake is fine here: the flush throws, so the second read never happens.
       getOutbox: vi.fn(async () => [createOp]),
       postCard: vi.fn(async () => { throw new Error('network failure') }),
     })
@@ -216,6 +225,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
 
   it('keeps the rating queued when the network is down (offline → deliver later)', async () => {
     const deps = makeDeps({
+      // Constant fake is fine here: the flush fails, so the second read never happens.
       getOutbox: vi.fn(async () => [reviewOp]),
       postReview: vi.fn(async () => ({ ok: false as const, code: 'network_error' as const })),
     })
@@ -261,6 +271,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
   it('KEEPS a rejected create — dropping it would let the hydrate erase a card the user saved', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
+      // Constant fake is fine here: the flush fails, so the second read never happens.
       getOutbox: vi.fn(async () => [createOp]),
       postCard: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
     })
@@ -274,7 +285,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
   it('sends ratings alongside creates and deletes, in queue order', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deleteOp: OutboxOp = { kind: 'delete', id: 'other' }
-    const deps = makeDeps({ getOutbox: vi.fn(async () => [createOp, reviewOp, deleteOp]) })
+    const deps = makeDeps({ ...outboxFake([createOp, reviewOp, deleteOp]) })
     const result = await runSyncPass(deps)
     expect(deps.postCard).toHaveBeenCalled()
     expect(deps.postReview).toHaveBeenCalled()
@@ -465,6 +476,10 @@ describe('runSyncPass — no sign-out, no behaviour change (DD-29)', () => {
   it('the drain gate is untouched: a transient failure still skips the hydrate', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
+      // Constant fake ON PURPOSE: this is the negative control for the `failedCount === 0`
+      // gate, and the gate must be what stops the hydrate. The flush fails, so the pass
+      // never reaches the second outbox read — if that ever stops being true, this test has
+      // started proving DW-51's skip instead of the gate it is named for.
       getOutbox: vi.fn(async () => [createOp]),
       postCard: vi.fn(async () => ({ ok: false as const, code: 'service_unavailable' as const })),
     })

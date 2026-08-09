@@ -223,7 +223,10 @@ async function scenarioNegativeControl(day: string, budget: number, chars: numbe
   )
 }
 
-/** AC-A2.5 — the literal criterion, at the edge of the budget. */
+/**
+ * THE LOAD-BEARING ONE: N reservations arriving at the same instant with room for exactly
+ * one must consume that room once, and the day must never end past its budget (DD-36).
+ */
 async function scenarioEdgeRace(day: string, budget: number, chars: number, label: string) {
   console.log(`\n▸ ${label}: ${PARALLEL} simultaneous reservations of ${chars} with only ${chars} left of ${budget}`)
   await resetTo(day, budget - chars)
@@ -235,31 +238,31 @@ async function scenarioEdgeRace(day: string, budget: number, chars: number, labe
   const final = await storedTotal(day)
   check(
     `exactly one of ${PARALLEL} simultaneous reservations is granted, the rest are refused`,
-    'AC-A2.5',
+    'DD-36',
     granted === 1 && refused === PARALLEL - 1,
     `granted=${granted} refused=${refused} (max ${maxInFlight} calls in flight at once)`,
   )
   check(
     `the day never exceeds its budget of ${budget}`,
-    'AC-A2.5',
+    'DD-36',
     final === budget,
     `characters recorded afterwards = ${final} (budget ${budget})`,
   )
   check(
     'every granted answer reports the day total INCLUDING its own reservation',
-    'AC-A2.5',
+    'DD-36',
     results.filter((r) => r.granted).every((r) => r.used === budget),
     `granted answers reported used = [${results.filter((r) => r.granted).map((r) => r.used).join(', ')}]`,
   )
   check(
     'every refusal reports the day total UNCHANGED by it',
-    'AC-A2.5',
+    'DD-36',
     results.filter((r) => !r.granted).every((r) => r.used === budget),
     `refused answers reported used = [${results.filter((r) => !r.granted).map((r) => r.used).join(', ')}]`,
   )
 }
 
-/** AC-A2.5 again, with room for several: the budget is spent exactly, not approximately. */
+/** The same race with room for several: the budget is spent exactly, not approximately. */
 async function scenarioPartialRoom(day: string, budget: number, chars: number, room: number) {
   console.log(`\n▸ ${PARALLEL} simultaneous reservations of ${chars} into room for exactly ${room} of them`)
   await resetTo(day, budget - room * chars)
@@ -270,19 +273,19 @@ async function scenarioPartialRoom(day: string, budget: number, chars: number, r
   const final = await storedTotal(day)
   check(
     `exactly ${room} of ${PARALLEL} are granted — no more, and no fewer`,
-    'AC-A2.5',
+    'DD-36',
     granted === room,
     `granted=${granted} of ${PARALLEL} (max ${maxInFlight} in flight)`,
   )
   check(
     'the day lands exactly on the budget, never past it',
-    'AC-A2.5',
+    'DD-36',
     final === budget,
     `characters recorded afterwards = ${final} (budget ${budget})`,
   )
 }
 
-/** AC-A2.2 / DD-36: "zero rows returned means refused AND nothing was written". */
+/** DD-36: "zero rows returned means refused AND nothing was written" — taken literally. */
 async function scenarioRefusalWritesNothing(day: string, budget: number) {
   console.log(`\n▸ A refusal must write NOTHING — the counter and its updated_at both untouched`)
   await resetTo(day, budget)
@@ -297,22 +300,22 @@ async function scenarioRefusalWritesNothing(day: string, budget: number) {
     .select('characters_used, updated_at')
     .eq('usage_date', day)
     .maybeSingle()
-  check('a reservation at the cap is refused', 'AC-A2.2', !answer.granted, `granted = ${answer.granted}`)
+  check('a reservation at the cap is refused', 'DD-36', !answer.granted, `granted = ${answer.granted}`)
   check(
     'the stored counter is untouched by the refusal',
-    'AC-A2.2',
+    'DD-36',
     Number(after.data?.characters_used) === budget,
     `characters_used = ${after.data?.characters_used} (budget ${budget})`,
   )
   check(
     'and the row was not even re-stamped — updated_at is identical, so no write happened',
-    'AC-A2.2',
+    'DD-36',
     before.data?.updated_at === after.data?.updated_at,
     `updated_at before = ${before.data?.updated_at}, after = ${after.data?.updated_at}`,
   )
   check(
     'the refusal still reports the day and the total, so the log line needs no second read',
-    'AC-A2.8',
+    'DD-36',
     answer.day === day && answer.used === budget && answer.budget === budget,
     `decision = ${JSON.stringify(answer)}`,
   )
@@ -331,19 +334,19 @@ async function scenarioBiggerThanTheWholeBudget(day: string) {
   const row = await storedTotal(day)
   check(
     'a 101-character request against a budget of 100 is refused on a day with no row yet',
-    'AC-A2.5',
+    'DD-36',
     !answer.granted,
     `granted = ${answer.granted} — a "true" here means the empty-day branch is unguarded`,
   )
   check(
     'and it created no row at all',
-    'AC-A2.5',
+    'DD-36',
     row === null,
     `row for ${day} present = ${row !== null} (characters_used = ${row})`,
   )
   check(
     'the refusal still reports today and a zero total',
-    'AC-A2.8',
+    'DD-36',
     answer.day === day && answer.used === 0,
     `decision = ${JSON.stringify(answer)}`,
   )
@@ -374,25 +377,25 @@ async function scenarioNonPositiveReservation(day: string, budget: number) {
   const afterZero = await storedTotal(day)
   check(
     'a negative reservation against a FULL day is refused',
-    'review',
+    'range',
     !negative.granted,
     `granted = ${negative.granted} — a "true" here means the day can be un-spent by its own caller`,
   )
   check(
     'and it did not move the counter, let alone drive it negative',
-    'review',
+    'range',
     afterNegative === budget,
     `characters_used = ${afterNegative} (budget ${budget}); before the fix this read ${budget - 500}`,
   )
   check(
     'a zero-character reservation is refused too — it buys nothing and must not answer granted',
-    'review',
+    'range',
     !zero.granted,
     `granted = ${zero.granted}`,
   )
   check(
     'and the counter is still exactly where it was',
-    'review',
+    'range',
     afterZero === budget,
     `characters_used = ${afterZero} (budget ${budget})`,
   )
@@ -410,19 +413,23 @@ async function scenarioZeroAgainstTheKillSwitch(day: string) {
   const row = await storedTotal(day)
   check(
     'a zero-character reservation against a budget of 0 is refused',
-    'review',
+    'range',
     !answer.granted,
     `granted = ${answer.granted} — the kill switch must never answer granted, for any input`,
   )
   check(
     'and no usage row was created by it',
-    'review',
+    'range',
     row === null,
     `row for ${day} present = ${row !== null} (characters_used = ${row})`,
   )
 }
 
-/** AC-A2.7 kill switch: budget 0 means the vendor is never reached, by the same path. */
+/**
+ * The kill switch (NFR21: the budget is configuration, not a constant in code). A budget
+ * of 0 means the vendor is never reached that day, enforced by this same path rather than
+ * by a special case anywhere above it.
+ */
 async function scenarioKillSwitch(day: string) {
   console.log(`\n▸ A budget of 0 is the kill switch — nothing is ever granted and nothing is written`)
   await resetTo(day, 0)
@@ -431,14 +438,18 @@ async function scenarioKillSwitch(day: string) {
   const row = await storedTotal(day)
   check(
     'every reservation against a budget of 0 is refused',
-    'AC-A2.7',
+    'NFR21',
     results.every((r) => !r.granted),
     `granted = ${results.filter((r) => r.granted).length} of ${results.length}`,
   )
-  check('and no usage row was written', 'AC-A2.7', row === null, `row present = ${row !== null}`)
+  check('and no usage row was written', 'NFR21', row === null, `row present = ${row !== null}`)
 }
 
-/** AC-A2.6 / AC-A2.4: the day is the DATABASE's, and it is a real UTC calendar date. */
+/**
+ * The day is the DATABASE's and it is a real UTC calendar date (NFR21: "the day boundary
+ * is UTC"). No caller passes a day and none can, so a container with a skewed clock
+ * cannot write into yesterday.
+ */
 async function scenarioDayComesFromTheDatabase(day: string) {
   console.log(`\n▸ The day belongs to the database — no caller passes one and none can`)
   await resetTo(day, 0)
@@ -447,28 +458,29 @@ async function scenarioDayComesFromTheDatabase(day: string) {
   const utcNow = new Date().toISOString().slice(0, 10)
   check(
     'the decision carries the UTC day, as YYYY-MM-DD',
-    'AC-A2.6',
+    'NFR21',
     /^\d{4}-\d{2}-\d{2}$/.test(answer.day),
     `day = ${answer.day}`,
   )
   check(
     "the database's day agrees with this machine's UTC day",
-    'AC-A2.6',
+    'NFR21',
     answer.day === utcNow,
     `database = ${answer.day}, this machine (UTC) = ${utcNow}` +
       (answer.day === utcNow ? '' : ' — expected within a second of midnight UTC, otherwise a real clock disagreement'),
   )
   check(
     'both reservations landed on that one day, and it accumulated',
-    'AC-A2.4',
+    'NFR21',
     second.day === answer.day && (await storedTotal(answer.day)) === 10,
     `second decision day = ${second.day}; characters_used for ${answer.day} = ${await storedTotal(answer.day)} (expected 10)`,
   )
 }
 
 /**
- * AC-A2.4 — durable and SHARED. Two separately-constructed budgets, exactly as two Cloud
- * Run instances would build them, must draw down ONE counter rather than one each.
+ * Durable and SHARED — the half of NFR21 that an in-memory counter could never satisfy:
+ * two separately-constructed budgets, exactly as two Cloud Run instances would build
+ * them, must draw down ONE counter rather than getting one each.
  */
 async function scenarioSharedAcrossInstances(day: string, budget: number) {
   console.log(`\n▸ Two independently-built budgets (two "instances") share ONE counter`)
@@ -486,13 +498,13 @@ async function scenarioSharedAcrossInstances(day: string, budget: number) {
   const c = await instanceB.reserve(1)
   check(
     "the second instance sees the first instance's spend, not a fresh budget",
-    'AC-A2.4',
+    'NFR21',
     a.granted && !b.granted && c.granted,
     `A(${budget - 1}) granted=${a.granted}; B(2) granted=${b.granted}; B(1) granted=${c.granted} — B must be refused the 2 and allowed the 1`,
   )
   check(
     'the counter is one number in one row, not one per process',
-    'AC-A2.4',
+    'NFR21',
     (await storedTotal(day)) === budget,
     `characters_used = ${await storedTotal(day)} (budget ${budget})`,
   )

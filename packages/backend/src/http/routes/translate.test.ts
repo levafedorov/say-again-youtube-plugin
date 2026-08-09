@@ -223,13 +223,13 @@ describe('POST /translate', () => {
   })
 })
 
-// DW-99 / AC-A1.x. The hole this closes: a browser treats `text/plain` as a
+// DW-99. The hole this closes: a browser treats `text/plain` as a
 // "simple" request, so any web page in the world can POST a JSON body to this
 // endpoint from its own JavaScript with NO preflight, nobody asked, and Google
 // bills us for the translation. Requiring a declared JSON media type puts the
 // preflight back, and CORS then refuses the stranger's page.
-describe('POST /translate — the request must declare itself as JSON (AC-A1)', () => {
-  it('AC-A1.1: a text/plain body — the no-preflight attack shape — is refused with 400 and never reaches the vendor', async () => {
+describe('POST /translate — the request must declare itself as JSON (DW-99)', () => {
+  it('DW-99: a text/plain body — the no-preflight attack shape — is refused with 400 and never reaches the vendor', async () => {
     const provider = makeProvider()
     const budget = makeBudget()
     const res = await postWithContentType(
@@ -247,7 +247,7 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
     expect(budget.reserve).not.toHaveBeenCalled()
   })
 
-  it('AC-A1.1: the other two CORS-simple media types are refused the same way', async () => {
+  it('DW-99: the other two CORS-simple media types are refused the same way', async () => {
     for (const type of [
       'text/plain;charset=UTF-8',
       'application/x-www-form-urlencoded',
@@ -261,7 +261,7 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
     }
   })
 
-  it('AC-A1.2: plain application/json is accepted', async () => {
+  it('the gate is not over-tight: plain application/json is accepted', async () => {
     const provider = makeProvider({ translate: vi.fn(async () => 'кот') })
     const res = await postWithContentType(
       buildApp(provider, makeCache()),
@@ -273,7 +273,7 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
     expect(await res.json()).toEqual({ translation: 'кот' })
   })
 
-  it('AC-A1.2: parameters and casing are tolerated — a charset must not break a real client', async () => {
+  it('parameters and casing are tolerated — a charset must not break a real client', async () => {
     for (const type of [
       'application/json; charset=utf-8',
       'application/json;charset=UTF-8',
@@ -288,7 +288,7 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
     }
   })
 
-  it('AC-A1.3: no Content-Type header at all → 400, vendor never called', async () => {
+  it('DW-99: no Content-Type header at all → 400, vendor never called', async () => {
     const provider = makeProvider()
     const res = await postWithContentType(buildApp(provider, makeCache()), null, VALID_BODY)
 
@@ -297,7 +297,7 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
     expect(provider.translate).not.toHaveBeenCalled()
   })
 
-  it('AC-A1.4: the message is the safe field-level style — no stack, no SDK text', async () => {
+  it('the message is the safe field-level style this route already uses — no stack, no SDK text', async () => {
     const res = await postWithContentType(buildApp(makeProvider(), makeCache()), 'text/plain', VALID_BODY)
     const body = await res.json()
 
@@ -331,12 +331,12 @@ describe('POST /translate — the request must declare itself as JSON (AC-A1)', 
   })
 })
 
-// DW-99 / AC-A2.2. The refusal must be INDISTINGUISHABLE on the wire from a vendor
+// DD-36. The refusal must be INDISTINGUISHABLE on the wire from a vendor
 // failure: the client has handled that answer since Story 2.2, so nothing new
 // reaches the screen — the card still saves as `pending` and a later retry fills
 // the translation in (FR15, AC-59).
-describe('POST /translate — the daily character budget on the wire (AC-A2)', () => {
-  it('AC-A2.2: budget exhausted → 503 translation_unavailable, vendor never called', async () => {
+describe('POST /translate — the daily character budget on the wire (DD-36, NFR21)', () => {
+  it('DD-36: budget exhausted → 503 translation_unavailable, vendor never called', async () => {
     const provider = makeProvider()
     const cache = makeCache()
     const budget = makeBudget({ reserve: vi.fn(async () => ({ ...REFUSED })) })
@@ -353,7 +353,7 @@ describe('POST /translate — the daily character budget on the wire (AC-A2)', (
     expect(cache.put).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.2: the refusal is byte-identical to a vendor failure — no new code, no new status', async () => {
+  it('DD-36: the refusal is byte-identical to a vendor failure — no new code, no new status', async () => {
     const refused = await postJson(
       buildApp(makeProvider(), makeCache(), makeBudget({ reserve: vi.fn(async () => ({ ...REFUSED })) })),
       { text: 'cat', targetLang: 'ru' },
@@ -388,7 +388,7 @@ describe('POST /translate — the daily character budget on the wire (AC-A2)', (
     expect(provider.translate).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.1: a cache hit answers 200 without spending a single character of the day', async () => {
+  it('DD-36: a cache hit answers 200 without spending a single character of the day', async () => {
     const budget = makeBudget()
     const res = await postJson(
       buildApp(makeProvider(), makeCache({ get: vi.fn(async () => 'кот') }), budget),
@@ -400,7 +400,7 @@ describe('POST /translate — the daily character budget on the wire (AC-A2)', (
     expect(budget.reserve).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.1: a cache miss reserves the characters of the text before the vendor is called', async () => {
+  it('DD-36: a cache miss reserves the characters of the text before the vendor is called', async () => {
     const budget = makeBudget()
     const res = await postJson(buildApp(makeProvider(), makeCache(), budget), {
       text: 'cat',

@@ -29,11 +29,34 @@ export async function backendState(
     analyticsForwarded?: ForwardedAnalyticsEvent[]
     uninstall?: Array<Record<string, unknown>>
     goodbyeRequests?: string[]
+    /** Server-clock arrival time (ms) of every `GET /cards`, in order. */
+    cardsGetAt?: number[]
+    /** Server-clock time (ms) of every `POST /__test/release-cards`, in order. */
+    cardsGetReleasedAt?: number[]
   }
   cardIds: string[]
   cards?: Array<Record<string, unknown>>
+  /** How many `GET /cards` the backend is holding open right now (`cardsGet.mode: 'hold'`). */
+  cardsGetHeld?: number
 }> {
   const res = await request.get(`${FAKE_BACKEND}/__test/state`)
+  return res.json()
+}
+
+/**
+ * Let go of every `GET /cards` the fake backend is holding open, and put the route back to
+ * answering normally. Returns how many were released and the SERVER's clock reading at the
+ * instant it let go — the reference point for "how long until the next fetch arrived",
+ * which has to come from the same clock as `received.cardsGetAt` to mean anything.
+ *
+ * Pair with `configureBackend(request, { cardsGet: { mode: 'hold' } })`. Together they are
+ * the only way a spec can stage a user action INSIDE a sync pass's network round trip —
+ * see `hydration-chase.spec.ts`.
+ */
+export async function releaseHeldCards(
+  request: APIRequestContext,
+): Promise<{ released: number; at: number }> {
+  const res = await request.post(`${FAKE_BACKEND}/__test/release-cards`)
   return res.json()
 }
 

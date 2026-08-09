@@ -1,6 +1,6 @@
 # E2E harness (Playwright + loaded extension)
 
-**Updated:** 2026-08-05
+**Updated:** 2026-08-09
 
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
@@ -139,6 +139,13 @@ mapped to the MVP story, plus the helper/fixture reference.
   **pending-translation retry backoff** (alarm-driven over minutes) and the
   **steady-state SyncEngine** offline-outbox upload / cloud hydrate (also
   alarm-driven, so not observable in an e2e window) — both unit-tested instead.
+  The second of those is **narrower than it used to be**: an outbox enqueue wakes
+  the worker immediately, so the outbox-driven pass IS drivable here, and
+  `hydration-chase.spec.ts` uses the fake backend's `cardsGet: { mode: 'hold' }` to
+  put a real save inside a pass's `GET /cards` round trip — the card must not
+  disappear, and the follow-up sync must go out in seconds rather than at the next
+  minute (DW-51 / AC-C.4). What is still out of reach is the *clock*: a pass nothing
+  but the alarm could have started.
   (Token refresh on 401, cloud settings sync, and upgrade/portal tabs are already
   covered — `refresh.spec.ts`, `settings-window.spec.ts`, `billing.spec.ts`.)
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —

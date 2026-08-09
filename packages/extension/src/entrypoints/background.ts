@@ -747,6 +747,18 @@ export default defineBackground(() => {
       // than the work. The one thing it never meant and still does not is "translated":
       // the pass may have attempted this card and failed, exactly as before.
       //
+      // A PASS THAT FAILED OUTRIGHT ALSO ANSWERS `ok: true`, and that is worth stating
+      // because the `ok: false` branch below makes it look otherwise. `trigger()` never
+      // rejects and the pass's own error is caught and logged inside the seam's `run`, so
+      // nothing about a failed pass can reach this reply; `ok: false` now survives for one
+      // case only — `clearRetryEntry` itself failing, i.e. the reset never even landed. The
+      // reason to say it out loud is DW-53, the open debt that proposes showing the user a
+      // notice when Retry fails: whoever implements it will read this handler, see a false
+      // branch already wired, and hang a user-visible "translation failed" notice on a
+      // response that cannot tell a failed pass from a successful one — a notice that would
+      // simply never appear. That signal has to be built from the pass's own outcome, which
+      // means widening what `run` reports, not from this reply.
+      //
       // The sidebar does not read it either way — `onCardsRetry` in `content/App.vue` is
       // fire-and-forget and lets the card's own state speak: the retry-state watch flips it
       // out of "Translation failed" the moment the entry is cleared, and then the card list

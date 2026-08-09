@@ -236,7 +236,14 @@ still sees the file as unseen. Production untouched. The migration header record
 
 ### Open at the integration stage — two things the tracks cannot close themselves
 
-1. **AC-C.4 has no owner and no coverage (cross-track seam).** Track C proved the *second half*
+1. **AC-C.4 has no owner and no coverage — CONFIRMED by track C's review, and it is NOT deferrable.**
+   It is written into the acceptance criteria, and §13.8 forbids deferring anything that is.
+   **Decision: an `e2e-author` spec on the batch branch, after tracks B and C are both merged** —
+   the fake backend delays `GET /cards`, the test saves a card into that window, and asserts both
+   that the card never disappears from the screen AND that the second `GET /cards` goes out within
+   seconds rather than at the next minute alarm. It must be e2e rather than a unit test because the
+   trailing chase lives in `background.ts`, which no unit test can reach — and it must outlive
+   track B's edits to that very file. Track C proved the *second half*
    — the next pass uploads first and only then replaces the list — but "the next pass happens
    promptly, not a minute later" is produced by `background.ts:284-294`'s trailing chase, which
    belongs to **track B**. Neither track may test the seam. The risk is concrete: a skipped
@@ -319,4 +326,5 @@ Nothing from the acceptance criteria may appear here.
 | **A hung translate request now stalls every subsequent translation pass, not just its own** (track B review). | The inherent cost of a latch, and the project already knows this shape: `DW-56` says exactly this about the sync path. Not deferring the *knowledge* — `DW-56` is being extended to name the translation path and the cure (a `fetch` timeout in `request-translation.ts`). The cure itself is in the network layer, outside every track's fence in this batch. |
 | **The e2e fake backend accepts any content type on `/translate`, so the harness can never catch a client that drops the JSON header** (track A review). The trap it sets: someone edits the extension's translate call months from now, the whole suite stays green, it ships, and only a live user finds "Translation unavailable" for ever — which will be investigated as a flaky test rather than as a missing check. | The file is `packages/extension/e2e/fake-backend/server.mjs` — another track's territory in this batch, and reaching across a fence for tidiness is what §13.10 forbids. It is the same disease as the already-recorded **DW-114** (the fake has no preflight handler), one line away in the same file. Becomes a `DW-xx` marked "do in one go with DW-114". |
 | **The card-limit probe's documented run command does not work as written** (`--env-file=.env` from the repo root → `node: .env: not found`). | Track A's own new block is being fixed on its branch; the identical breakage in the OLDER card-limit block predates this batch and is not track A's surface. A `DW-xx` so both instructions get the same fix once, rather than one of them drifting. |
+| **Under a dense stream of enqueues, hydration can be postponed for as long as the stream lasts** (track C review). A hundred-phrase import, each finished translation queueing another op, means nearly every pass finds the outbox non-empty and skips the download — so cards saved on the user's OTHER device do not arrive until the import settles. | Nothing is lost and it self-clears; at ordinary pace (a phrase every few seconds) the gaps between passes are ample. The two alternatives are both worse right now: a "hydrate anyway after N skips" counter reintroduces the exact card-wiping bug on the Nth pass, and the full-merge variant (server list + pending creates − pending deletes) is a second, cleverer copy of reconciliation rules `applyHydration` already owns (DD-26) — in the one place where being wrong costs a lost card. Both the author and the reviewer rejected it on those grounds. `DW-xx` naming the full merge as the escape. |
 | `runSync`'s bespoke in-flight latch is not converted to item B's shared seam | Two copies of a subtle concurrency primitive is a real smell, but `runSync`'s copy carries extra conditions (`passSucceeded`, the analytics flush, the trailing outbox check) and rewriting a **working** latch buys the user nothing while risking the sync path. Outside item B's fence (§7). Recorded as a `DW-xx` candidate at close-out. |

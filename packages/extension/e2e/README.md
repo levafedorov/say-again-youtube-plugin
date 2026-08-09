@@ -81,6 +81,18 @@ pnpm --filter @say-again/extension exec playwright install firefox   # first tim
   is a **local stub** that speaks the real relay's `sayagain-review-player`
   protocol while driving a `<div>` instead of a YouTube iframe — so no spec
   touches real YouTube. See the review-player harness notes in `COVERAGE.md`.
+- **Cards seeded into the fake CLOUD need real uuids — `makeCard`'s `seed-0001`
+  ids silently disable hydration.** Seeding those ids into *local* storage is fine;
+  nothing validates what is already on disk. But `listCards` validates every item of
+  the `GET /cards` response against `CardSchema`, whose `id` is `z.uuid()`, and **one**
+  invalid item fails the **whole list** — the pass then skips hydration and says so only
+  in a `console.warn` inside the service worker. A spec that seeds the cloud with
+  `makeCard` / `makeDueCards` is therefore testing a hydration that never happens, and
+  it goes green. Two rules follow: give cloud seeds real uuids, and give any spec that
+  depends on a hydrate a **positive control** — a cloud-only card that must appear on
+  screen — so an empty hydration cannot pass for a working one. Counting `cardsGet` is
+  not that control: it proves the list was *fetched*, never that it was *applied*.
+  (`DW-131` tracks the specs still carrying this.)
 
 ## Structure
 

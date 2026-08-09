@@ -165,6 +165,38 @@ Who holds what, and what came back. A returned item names the track it went home
 | C `fix/hydration-outbox-recheck` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
 | A `fix/translate-cost-guard` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind), after the architecture stage fixed its interface | | |
 
+### FINDING — track B's fix breaks the manual Retry button (AC-B.4). Goes home to track B.
+
+Found by track B's **test author**, blind, and measured rather than argued — which is the whole
+reason §13.6 keeps the two agents apart.
+
+**What the user does.** A card whose translation failed six times in a row is parked forever on
+"Translating…"; the Retry button in the panel is its ONLY way out, because the alarm no longer
+wakes it. The user presses Retry. The button answers "accepted" and **nothing happens**. Press
+again and it sometimes works — the difference being only whether a background pass happened to
+be running at that moment (one runs every minute, and after every phrase saved).
+
+**Cause.** `runRetryPass` reads the WHOLE retry-bookkeeping table at the start
+(`lib/translation/retry-pending.ts:53`) and writes the WHOLE table back at the end
+(`setRetryState(nextState)`). The Retry handler clears that card's entry while the pass is in
+flight, and the pass's stale snapshot writes it straight back. Measured directly: right after
+the press the table is `{}`; once the running pass finishes it is
+`{"stuck":{"attempts":6,"nextAttemptAt":…}}`. The trailing pass then reads the resurrected
+entry, sees "attempts exhausted", and skips the card. Worse, such a card is not counted in
+`pendingRemaining`, so the alarm is cleared too and nothing is left to wake it at all.
+
+**This is a regression the fix itself introduces.** Before it, the button's pass ran in parallel
+and got its request out. Serialising the passes fixes the double-billing and closes the only
+door a stuck card had. It is in the acceptance criteria (AC-B.4) and it leaves a user on a
+broken path, so it is **not deferrable** (§13.8).
+
+**Same disease as DW-51, different table** — read once at the start, write the whole thing back
+at the end. Preferred cure, and the one that matches what track C is doing: re-read the state
+immediately before `setRetryState` and merge per card — the pass's outcome wins for cards it
+acted on this pass, the fresh value wins for cards it skipped, so a Retry that landed mid-pass
+survives. This widens track B's fence by exactly one file, `lib/translation/retry-pending.ts`.
+That is not the item growing (§7): it is the item's own acceptance criterion being met.
+
 ### Open at the integration stage — two things the tracks cannot close themselves
 
 1. **AC-C.4 has no owner and no coverage (cross-track seam).** Track C proved the *second half*

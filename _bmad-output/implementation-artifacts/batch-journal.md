@@ -148,7 +148,7 @@ tracks the same files).
 | Track | Owns | Must not touch |
 |---|---|---|
 | A | `packages/backend/**` (translate route, service, provider seam, migration, backend docs it alone invalidates) | anything under `packages/extension/` |
-| B | `packages/extension/src/entrypoints/background.ts` (translation-pass area only) + the new `lib/` single-flight seam | `lib/sync/sync-engine.ts`, backend |
+| B | `packages/extension/src/entrypoints/background.ts` (translation-pass area only) + the new seam `lib/single-flight.ts` + **`lib/translation/retry-pending.ts`** (widened 2026-08-09 — AC-B.4 cannot be met from the entrypoint alone; no other track owns the file, so disjointness holds, and the reviewer must see it as a widening) | `lib/sync/sync-engine.ts`, backend |
 | C | `packages/extension/src/lib/sync/sync-engine.ts` + its tests | `background.ts`, backend |
 
 Shared documents (`dd.md`, `srs.md`, `urs.md`, maps) are the batch branch's, not any track's
@@ -165,7 +165,22 @@ Who holds what, and what came back. A returned item names the track it went home
 | C `fix/hydration-outbox-recheck` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
 | A `fix/translate-cost-guard` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind), after the architecture stage fixed its interface | | |
 
-### FINDING — track B's fix breaks the manual Retry button (AC-B.4). Goes home to track B.
+### FINDING — CLOSED IN TRACK B, 2026-08-09, commit `47f9032`. Kept as the record of how.
+
+Closed by track B's own implementer before the orchestrator sent it back: `runRetryPass` now
+**re-reads the bookkeeping at write time and lays only its own edits on top** — entries for the
+cards it actually attempted, removals for the ones that succeeded — with the AC-10 pruning
+applied to that fresh read so the map still cannot grow, and `pendingRemaining` read off the
+merged map so a card reset mid-pass keeps the alarm armed. Exactly the cure named below, in
+`lib/translation/retry-pending.ts`. The extension suite is green, 1464 passed / 0 failed,
+including the blind author's failing test.
+
+Worth keeping for the retrospective: the implementer first solved it inside `background.ts`
+with an in-memory replay queue, and it was the **blind test author's** model — `pressRetry` =
+clear the map, then trigger, which is what the real handler does — that proved no arrangement of
+the entrypoint alone could save it. The separation earned its keep on its first outing.
+
+### FINDING (original text) — track B's fix breaks the manual Retry button (AC-B.4).
 
 Found by track B's **test author**, blind, and measured rather than argued — which is the whole
 reason §13.6 keeps the two agents apart.
@@ -236,6 +251,7 @@ Never a block. The option already taken is part of the entry.
 | Какой ставить суточный потолок символов у переводчика? Ты делегировал цифру мне («ставлю с запасом и называю на чекпойнте»). | **20 000 символов в сутки**, настраивается переменной окружения. Это ~270× нынешнего живого расхода (измерено: ~74 символа/сутки), а худший случай — около $2 переплаты в месяц, если потолок выжигать полностью каждый день. |
 | Если наша база на минуту станет недоступна, переводчик должен продолжать работать (и мы платим без счётчика) или временно отключиться? | **Временно отключиться** (fail closed). Пока счётчик не читается, перевод отвечает «временно недоступен»: карточка всё равно сохраняется и перевод подставится позже. В этот момент синхронизация и профиль уже не работают, то есть человек почти ничего не теряет дополнительно; обратный вариант оставлял бы дыру ровно в том единственном, ради чего работа делается. |
 | Если вызов к Google не удался, возвращать ли списанные символы обратно в дневной лимит? | **Не возвращать.** Возврат — вторая запись на пути ошибки, которая сама может не пройти, и он прямо неверен в реальном случае: мы обрываем вызов по таймауту в 2 секунды, а Google мог его выполнить и выставить счёт. Цена сказана вслух: в день, когда вендор лежит, лимит может выгореть на неоплаченных вызовах — видимых последствий нет, в полночь UTC всё обнуляется. |
+| Кнопка «Повторить»: отвечать сразу «принято» или отвечать, когда работа реально сделана? Сегодня человек не видит разницы — панель этот ответ вообще не читает (`entrypoints/content/App.vue:846`), состояние карточки приходит из хранилища. | **Отвечать, когда работа сделана** (строгий вариант). Приёмка допускала и слабый — ответить сразу, — но слепой автор тестов потребовал строгого, а он никогда не врёт. Цена всплывёт только если кнопку когда-нибудь заставят крутить спиннер до ответа: крутиться будет дольше (до двух заходов), зато честно. Обратно — одна строка в `single-flight.ts` и правка одного теста. |
 | Выставлять ли `TRANSLATE_DAILY_CHAR_BUDGET` руками в проде? | **Нет.** В коде уже 20 000 — то самое число. Переменная нужна только чтобы сдвинуть его, а **`0` — это рубильник**: перевод перестаёт звать вендора вообще, без выката кода. |
 
 ## Trade-offs accepted by the architecture stage — carry these to the checkpoint

@@ -28,6 +28,9 @@ describe('loadEnv', () => {
       posthogApiKey: undefined,
       posthogHost: undefined,
       analyticsEnvironment: 'dev',
+      // DD-36: optional too, with a default in code — a deploy that has never heard
+      // of this variable still boots, and still has a spending cap.
+      translateDailyCharBudget: 20000,
     })
   })
 
@@ -171,5 +174,60 @@ describe('loadEnv', () => {
   it('rejects an invalid PORT value', () => {
     expect(() => loadEnv({ ...FULL_ENV, PORT: 'not-a-port' })).toThrow(EnvValidationError)
     expect(() => loadEnv({ ...FULL_ENV, PORT: '0' })).toThrow(EnvValidationError)
+  })
+
+  // AC-A2.7 / DD-36. The daily character budget for POST /translate. It is optional
+  // (an existing deploy that has never set it must keep booting) but a value that is
+  // present and unparseable is fatal, exactly like PORT: a spending guard configured
+  // by a number nobody can read must not boot quietly.
+  describe('TRANSLATE_DAILY_CHAR_BUDGET (DD-36)', () => {
+    it('defaults to 20000 when the variable is absent — it is NOT a required var', () => {
+      expect(() => loadEnv({ ...FULL_ENV })).not.toThrow()
+      expect(loadEnv({ ...FULL_ENV }).translateDailyCharBudget).toBe(20000)
+    })
+
+    it('defaults to 20000 when the variable is present but blank', () => {
+      // Cloud Run and .env files both make it easy to leave a key present and empty.
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '' }).translateDailyCharBudget).toBe(20000)
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '   ' }).translateDailyCharBudget).toBe(20000)
+    })
+
+    it('honours a valid value, surrounding whitespace and all', () => {
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '5000' }).translateDailyCharBudget).toBe(5000)
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: ' 5000 ' }).translateDailyCharBudget).toBe(5000)
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '1000000000' }).translateDailyCharBudget).toBe(
+        1_000_000_000,
+      )
+    })
+
+    it('accepts 0 — the kill switch: the vendor is never called, and it ships as configuration', () => {
+      // The lever to pull the day the endpoint is actually abused, with no code deploy.
+      expect(() => loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '0' })).not.toThrow()
+      expect(loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '0' }).translateDailyCharBudget).toBe(0)
+    })
+
+    it('refuses to boot on a value that is not a plain non-negative integer', () => {
+      // Number() would silently coerce hex/float/exponent, binding a budget nobody
+      // intended — the same trap resolvePort avoids.
+      for (const bad of ['abc', '-1', '12.5', '1e3', '0x20', '1_000', '20 000', '20,000', 'Infinity']) {
+        expect(() => loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: bad })).toThrow(EnvValidationError)
+      }
+    })
+
+    it('refuses to boot on a value beyond the sane ceiling', () => {
+      expect(() => loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: '1000000001' })).toThrow(EnvValidationError)
+    })
+
+    it('names the variable and the offending value, in the PORT style', () => {
+      try {
+        loadEnv({ ...FULL_ENV, TRANSLATE_DAILY_CHAR_BUDGET: 'abc' })
+        expect.unreachable('loadEnv should have thrown')
+      } catch (err) {
+        expect(err).toBeInstanceOf(EnvValidationError)
+        expect((err as EnvValidationError).missing).toEqual([
+          'TRANSLATE_DAILY_CHAR_BUDGET (invalid value "abc")',
+        ])
+      }
+    })
   })
 })

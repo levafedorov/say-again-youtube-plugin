@@ -165,6 +165,22 @@ Who holds what, and what came back. A returned item names the track it went home
 | C `fix/hydration-outbox-recheck` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
 | A `fix/translate-cost-guard` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind), after the architecture stage fixed its interface | | |
 
+### Open at the integration stage — two things the tracks cannot close themselves
+
+1. **AC-C.4 has no owner and no coverage (cross-track seam).** Track C proved the *second half*
+   — the next pass uploads first and only then replaces the list — but "the next pass happens
+   promptly, not a minute later" is produced by `background.ts:284-294`'s trailing chase, which
+   belongs to **track B**. Neither track may test the seam. The risk is concrete: a skipped
+   hydration is the price of C's fix, so if the chase does not fire the user waits the same
+   minute as before, only for a new reason. **Owner: the integration stage on the batch branch**,
+   once B and C are both in — either a test at the seam or an explicit manual-check item.
+2. **Track C's implementer is editing `sync-engine.test.ts`, which the test author does not own.**
+   Legitimate on its face — the old fakes are unrealistic (`dequeueOp` never removes anything,
+   so a second outbox read wrongly still shows the op) — but this is exactly where §13.6's
+   separation quietly rots: the code author adjusting someone else's older tests until they go
+   green. **Must be read line by line at review: were only the fakes made realistic, or were
+   assertions moved too?**
+
 Implementation and tests run **concurrently** inside each track, deliberately: the test author
 cannot mirror an implementation that does not exist yet, so §13.6's blindness is enforced by
 the clock rather than by a promise.

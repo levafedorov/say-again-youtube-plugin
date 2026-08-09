@@ -21,9 +21,13 @@ returns 200 and a real translation round-trips through it; **the published build
 `1.1.0` and the listing is PUBLIC and searchable as of 2026-08-08** — the first
 build, `1.0.1`, was published unlisted on purpose and that period is over;
 both sign-in paths are verified against prod; Stripe is live and has taken a real
-charge. **Two entries in the debt register were resting on the unlisted state and
-no longer are — DW-72 (the prod database has no backups) and DW-99 (`/translate`
-is billable by any web page); read them before the next quiet week.** Nothing in §8 is outstanding. **Defects found in production from here on go
+charge. **One entry in the debt register is still resting on the unlisted state that
+has ended — DW-72: the prod database has no backups, and the free tier takes none.
+Read it and act on it in the next quiet week.** It being the only one left makes it
+easier to forget, not harder, which is why it is still named here. *(This line named
+two until 2026-08-09. The other, DW-99 — `/translate` billable by any web page — was
+fixed in the batch `translate-cost-and-hydration` and is in `deferred-work.md`'s
+**Resolved** section; it is closed, not dropped.)* Nothing in §8 is outstanding. **Defects found in production from here on go
 through the batch process (`DEV_RULES.md` §13) — they are not added back into that
 table**, which is a record of a finished bootstrap, not a live to-do list.
 Sentences below written in the future tense about prod are older than this line —

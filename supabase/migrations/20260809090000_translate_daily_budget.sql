@@ -92,9 +92,18 @@
 --
 -- The reset needs no job and no cron: a new UTC day simply finds no row and takes the
 -- insert branch below.
+--
+-- THE `check` IS NOT DECORATION. The counter is only ever moved by the function below,
+-- which ADDS a reserved amount to it, so a negative total is not a state this system has
+-- any way to want — and a stored negative would be worse than a merely wrong number: it
+-- is BORROWED BUDGET, quietly funding part of tomorrow's spend as well as all of today's,
+-- and it would clear itself only at the next midnight, having already paid for it. The
+-- constraint sits here rather than only in the function's argument check for exactly the
+-- reason the revoke/grant, the RLS and the pinned `search_path` are here: the guarantee
+-- should rest on the database, not on the honesty of whatever calls it next.
 create table if not exists public.translation_usage (
   usage_date      date        primary key,
-  characters_used bigint      not null default 0,
+  characters_used bigint      not null default 0 check (characters_used >= 0),
   updated_at      timestamptz not null default now()
 );
 
@@ -134,13 +143,30 @@ declare
 begin
   v_day := (now() at time zone 'utc')::date;
 
-  -- A single request larger than the WHOLE budget must be refused without writing.
-  -- Without this the INSERT branch would grant it: on a day with no row yet there is no
-  -- conflict, so the `DO UPDATE … WHERE` never runs and nothing checks the ceiling.
-  -- (The backend's own guards already keep one request to ≤ 1000 characters — the 16 KB
-  -- body cap and the Zod length cap — so in practice this only bites when p_budget is
-  -- set very low, including the deliberate kill-switch value 0.)
-  if p_characters > p_budget then
+  -- BOTH ENDS OF THE RANGE, refused without writing.
+  --
+  -- The upper end: a single request larger than the WHOLE budget. Without this the INSERT
+  -- branch would grant it — on a day with no row yet there is no conflict, so the
+  -- `DO UPDATE … WHERE` never runs and nothing checks the ceiling. (The backend's own
+  -- guards already keep one request to ≤ 1000 characters — the 16 KB body cap and the Zod
+  -- length cap — so in practice this only bites when p_budget is set very low, including
+  -- the deliberate kill-switch value 0.)
+  --
+  -- The lower end: `p_characters <= 0`. A NEGATIVE reservation would pass the ceiling test
+  -- trivially and then SUBTRACT from the day's total — it does not merely fail to spend
+  -- budget, it hands budget back, and on a full day it reopens the vendor and borrows into
+  -- tomorrow's. A reservation of exactly ZERO is refused too: it buys nothing, and on an
+  -- empty day it would create a row and answer `granted` even when p_budget is 0, which is
+  -- the documented kill switch meaning "do not go to the vendor at all today" — the one
+  -- answer that setting must never produce.
+  --
+  -- Neither is reachable through the shipped caller: only service_role may execute this,
+  -- and the backend passes `text.length` for a string the shared Zod schema has already
+  -- required to hold at least one non-whitespace character. That is precisely why this is
+  -- a cheap two-word guard and not an architecture: it moves the defence off the honesty
+  -- of the calling code and onto the database, where the rest of this file's defences
+  -- already live. The `check` constraint on the table is the second half of the same move.
+  if p_characters <= 0 or p_characters > p_budget then
     select u.characters_used into v_total
       from public.translation_usage u
      where u.usage_date = v_day;
@@ -179,7 +205,7 @@ end;
 $$;
 
 comment on function public.reserve_translation_budget(integer, integer) is
-  'Reserves p_characters against the CURRENT UTC day''s translation budget of p_budget, deciding and writing in one statement so concurrent callers at the edge of the budget cannot both pass (DD-36). Returns one row: granted=true means the characters are already recorded (used_characters is the day''s new total); granted=false means refused and NOTHING was written (used_characters is the day''s unchanged total). The day is computed here from now() — there is no day argument. p_budget is passed in, never known here: its single home is the backend configuration. Called by the backend as service_role via PostgREST rpc.';
+  'Reserves p_characters against the CURRENT UTC day''s translation budget of p_budget, deciding and writing in one statement so concurrent callers at the edge of the budget cannot both pass (DD-36). Returns one row: granted=true means the characters are already recorded (used_characters is the day''s new total); granted=false means refused and NOTHING was written (used_characters is the day''s unchanged total). p_characters must be strictly positive and no larger than p_budget — zero and negative amounts are refused rather than treated as a reservation, so no caller can hand budget back or reopen a spent day. The day is computed here from now() — there is no day argument. p_budget is passed in, never known here: its single home is the backend configuration. Called by the backend as service_role via PostgREST rpc.';
 
 -- Only the backend (service role) may call this. anon/authenticated must not be able to
 -- pass an arbitrary p_budget straight to the database — that would be the cap itself

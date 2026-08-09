@@ -2,10 +2,16 @@
  * DW-99 / DD-36 — the concurrency proof for the daily translation character budget.
  *
  * ===========================================================================
- * HOW TO RUN
+ * HOW TO RUN — from `packages/backend`, NOT from the repository root:
  *
- *   pnpm --filter @say-again/backend exec tsx --env-file=.env \
- *     scripts/verify-translate-budget-atomicity.mts
+ *   cd packages/backend
+ *   pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts
+ *
+ * The `pnpm --filter @say-again/backend exec …` spelling used elsewhere in this repo does
+ * not work here, and the failure is not obvious: `--env-file` is resolved by node against
+ * the SHELL's working directory rather than against the filtered package, so run verbatim
+ * from the root it dies with `node: .env: not found` — in both PowerShell and Bash, and
+ * with no hint that the path was the problem. Hence the `cd`.
  *
  * It needs REAL dev credentials — `SUPABASE_URL` and `SUPABASE_SECRET_KEY` from
  * `packages/backend/.env` — and it needs `reserve_translation_budget` from
@@ -34,9 +40,12 @@
  *
  * It also carries the assertions the service suite cannot keep now that the decision
  * lives in SQL: that a REFUSAL WRITES NOTHING, that the day comes from the DATABASE and
- * not from a caller, and that a request larger than the whole budget is refused on an
- * empty day (the one case the plain `insert … on conflict` would otherwise grant,
- * because with no conflicting row the `DO UPDATE … WHERE` never runs).
+ * not from a caller, and that BOTH ENDS of the reservation's range are refused: a request
+ * larger than the whole budget (the one case the plain `insert … on conflict` would
+ * otherwise grant, because with no conflicting row the `DO UPDATE … WHERE` never runs)
+ * and a zero-or-negative one (which would otherwise SUBTRACT from the day, handing budget
+ * back and reopening a spent day — found by the track-A review, measured at
+ * `characters_used = -400` on a day whose budget was 100).
  *
  * Everything below is written against the published interface only
  * (`createSupabaseTranslationBudget().reserve`, DEV_RULES §13.6) — with the single,
@@ -340,6 +349,79 @@ async function scenarioBiggerThanTheWholeBudget(day: string) {
   )
 }
 
+/**
+ * The other end of the range, found by the track-A review.
+ *
+ * A NEGATIVE reservation passes a ceiling test trivially and then SUBTRACTS from the
+ * day's total. It does not merely fail to spend budget — it hands budget back, and on a
+ * full day it reopens the vendor and borrows into tomorrow's spending. Measured on this
+ * same dev project before the fix: with the day full at 100 of 100,
+ * `reserve(-500)` answered granted and left `characters_used = -400`.
+ *
+ * It is not reachable through the shipped caller (only service_role may execute the
+ * function, and the backend passes `text.length` for a string Zod has already required to
+ * hold a non-whitespace character), which is why the fix is two words rather than an
+ * architecture. This scenario is what keeps those two words from being deleted as
+ * redundant by someone who checks only the caller.
+ */
+async function scenarioNonPositiveReservation(day: string, budget: number) {
+  console.log(`\n▸ A negative or zero reservation must be refused — it must never hand budget BACK`)
+  await resetTo(day, budget) // the day is full: a subtraction here would reopen the vendor
+  const b = createSupabaseTranslationBudget(clients[0], budget)
+  const negative = await b.reserve(-500)
+  const afterNegative = await storedTotal(day)
+  const zero = await b.reserve(0)
+  const afterZero = await storedTotal(day)
+  check(
+    'a negative reservation against a FULL day is refused',
+    'review',
+    !negative.granted,
+    `granted = ${negative.granted} — a "true" here means the day can be un-spent by its own caller`,
+  )
+  check(
+    'and it did not move the counter, let alone drive it negative',
+    'review',
+    afterNegative === budget,
+    `characters_used = ${afterNegative} (budget ${budget}); before the fix this read ${budget - 500}`,
+  )
+  check(
+    'a zero-character reservation is refused too — it buys nothing and must not answer granted',
+    'review',
+    !zero.granted,
+    `granted = ${zero.granted}`,
+  )
+  check(
+    'and the counter is still exactly where it was',
+    'review',
+    afterZero === budget,
+    `characters_used = ${afterZero} (budget ${budget})`,
+  )
+}
+
+/**
+ * The smallest version of the same bug, and the one that contradicted a documented
+ * promise: `reserve(0)` against a budget of 0 used to answer GRANTED and create a row,
+ * even though 0 is the kill switch meaning "do not go to the vendor at all today".
+ */
+async function scenarioZeroAgainstTheKillSwitch(day: string) {
+  console.log(`\n▸ reserve(0) against the kill switch must be refused, and must create no row`)
+  await resetTo(day, 0)
+  const answer = await createSupabaseTranslationBudget(clients[0], 0).reserve(0)
+  const row = await storedTotal(day)
+  check(
+    'a zero-character reservation against a budget of 0 is refused',
+    'review',
+    !answer.granted,
+    `granted = ${answer.granted} — the kill switch must never answer granted, for any input`,
+  )
+  check(
+    'and no usage row was created by it',
+    'review',
+    row === null,
+    `row for ${day} present = ${row !== null} (characters_used = ${row})`,
+  )
+}
+
 /** AC-A2.7 kill switch: budget 0 means the vendor is never reached, by the same path. */
 async function scenarioKillSwitch(day: string) {
   console.log(`\n▸ A budget of 0 is the kill switch — nothing is ever granted and nothing is written`)
@@ -444,6 +526,8 @@ async function main() {
     await scenarioPartialRoom(day, 1000, 100, 3)
     await scenarioRefusalWritesNothing(day, 500)
     await scenarioBiggerThanTheWholeBudget(day)
+    await scenarioNonPositiveReservation(day, 100)
+    await scenarioZeroAgainstTheKillSwitch(day)
     await scenarioKillSwitch(day)
     await scenarioDayComesFromTheDatabase(day)
     await scenarioSharedAcrossInstances(day, 50)

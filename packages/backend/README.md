@@ -114,9 +114,14 @@ is not reproducing on that machine and every pass after it is unproven, not prov
 ### The translation-budget atomicity probe (not part of `test`)
 
 ```bash
-pnpm --filter @say-again/backend exec tsx --env-file=.env \
-  scripts/verify-translate-budget-atomicity.mts
+cd packages/backend
+pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts
 ```
+
+The `cd` is load-bearing, and its absence fails in a way that does not point at itself:
+`--env-file` is resolved by node against the **shell's** working directory rather than
+against the package `--filter` selected, so the `pnpm --filter … exec` spelling run from
+the repository root dies with `node: .env: not found` — in both PowerShell and Bash.
 
 **When it is mandatory** (same rule, same reason as the probe above):
 
@@ -135,7 +140,9 @@ read-total-then-write shape, at the same parallelism, must visibly overshoot; if
 overshooting, every pass after it is unproven. It also carries the assertions the service
 suite cannot keep now the decision lives in SQL: that a refusal writes **nothing** (the
 row's `updated_at` is not even re-stamped), that the day comes from the **database**, and
-that a request larger than the whole budget is refused on a day with no row yet.
+that **both ends** of the reservation's range are refused — a request larger than the whole
+budget on a day with no row yet, and a zero-or-negative one, which would otherwise subtract
+from the day and hand budget back.
 
 It needs `SUPABASE_URL` / `SUPABASE_SECRET_KEY` from `packages/backend/.env` and the
 `*_translate_daily_budget.sql` migration applied to that project, and it refuses to run

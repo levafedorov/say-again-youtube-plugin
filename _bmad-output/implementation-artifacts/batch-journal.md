@@ -12,10 +12,131 @@ to `decision-log.md`, a debt to `deferred-work.md`, a defect that shipped to
 Keep it current as work moves. This file is what survives a lost context — if it is stale, the
 batch's state exists nowhere.
 
+## Intake (§13.3)
+
+Lev's message in session, 2026-08-09: the three debts discussed immediately before the batch
+was cut, scope confirmed by him (all three; DW-99 with **both** of its steps).
+`prod-reports/` contributed nothing to this batch. No user complaints in intake.
+
+**Measured before acceptance was written** (prod `translations` table, 2026-08-09): 42 cached
+phrases ever, **890 characters total** since 2026-07-28, 596 of them in the last 7 days —
+about **74 characters a day**. Cache rows count vendor MISSES, so this is a close proxy for
+what we are actually billed for. Google's free allowance is 500 000 characters/month
+(≈16 100/day). This number is what the item-A budget is sized against.
+
 ## Items and acceptance
 
-| # | Item | Acceptance — the observable behaviour that decides it | Track |
-|---|---|---|---|
+Acceptance was written before any distribution (§13.4) and fixes the public interface, not the
+implementation. `AC-A1.x` etc. are batch-local labels; they are not project identifiers and die
+with this journal.
+
+### Item A — DW-99: an unauthenticated `/translate` lets any web page spend our vendor money
+
+Two parts, one track (both live in the backend translate path; splitting them would give two
+tracks the same files).
+
+**A1 — reject a body that is not declared JSON.**
+
+- **AC-A1.1** `POST /translate` with `Content-Type: text/plain` and a syntactically valid JSON
+  body answers **400 `validation_failed`** and the translation vendor is **never called**.
+- **AC-A1.2** `Content-Type: application/json` is accepted. So are parameters and casing:
+  `application/json; charset=utf-8` and `APPLICATION/JSON` are accepted.
+- **AC-A1.3** A request with **no** `Content-Type` header answers 400 `validation_failed`,
+  vendor never called.
+- **AC-A1.4** The rejection message is the safe, field-level style already used on this route
+  (no stack, no SDK text): `Content type must be application/json.`
+- **AC-A1.5** The extension's own client is unaffected: `requestTranslation` already sends
+  `application/json` (`packages/extension/src/lib/translation/request-translation.ts:36`), and
+  a real capture still returns a translation end to end.
+- **Public interface:** unchanged. `createTranslateRoute(service, rateLimit?)` keeps its
+  signature; no new error code (`ErrorCode` in `@say-again/shared` is not extended); the gate
+  runs after the existing rate-limit middleware and before the body is parsed.
+
+**A2 — a daily character budget on our side.**
+
+- **AC-A2.1** Characters are counted **only when the vendor is actually called**. A cache hit
+  costs nothing against the budget.
+- **AC-A2.2** When a request would take the day's total past the budget, the vendor is **not**
+  called and the route answers with the **existing** `translation_unavailable` code and its
+  existing status — no new code, no new status.
+- **AC-A2.3** Because of AC-A2.2 the user-visible behaviour is the one that already shipped
+  and is already covered by tests (FR15, AC-59): the card **still saves**, with
+  `translation_status = 'pending'`, and the translation is filled in by a later retry pass.
+  Nothing on screen is new. Proved end to end against the e2e harness, not only by unit test.
+- **AC-A2.4** The count is **durable and shared**: it survives a process restart and a cold
+  start, and two instances counting at once do not each get their own budget. (Cloud Run scales
+  to zero — an in-memory counter would reset before it ever bound anything, which would make
+  the whole item decorative. This is the load-bearing criterion of A2.)
+- **AC-A2.5** The count is **atomic**: N concurrent requests at the edge of the budget consume
+  the budget once each, never overshoot it. Proved by a negative control — a concurrent run
+  that fails against the pre-fix code and passes after — the way DD-28 proved the card limit.
+- **AC-A2.6** The budget resets on a **UTC** day boundary.
+- **AC-A2.7** The budget is configured by env (`TRANSLATE_DAILY_CHAR_BUDGET`), with a default
+  in code, and the default is documented where the other backend env vars are documented.
+- **AC-A2.8** When the budget blocks a call, the server logs it once per day at minimum
+  (enough to tell "we are growing" from "we are being abused"). No user text, no card content.
+- **Public interface:** the architecture stage fixes it (§13.5) and it is written back here
+  before fan-out. The route's own signature does not change.
+- **Budget value:** `20000` characters/day. Basis: ~270× the measured live usage above, and a
+  worst case of 600 000 characters/month against a 500 000 free allowance — i.e. about **$2**
+  of overage a month if the cap is burned in full every single day, which is the point of a cap.
+  Named to Lev at the checkpoint (he delegated the number, see Questions).
+
+### Item B — DW-52: the translation retry pass has no in-flight latch, so we pay the vendor twice
+
+- **AC-B.1** Two triggers arriving together (the alarm firing while the cards watcher fires on
+  the pass's own write) produce **one** pass. For one pending card the backend receives
+  **exactly one** `POST /translate`.
+- **AC-B.2** A card that becomes pending **while** a pass is running is still picked up
+  promptly — by exactly one trailing pass — not left to wait for the next alarm. N triggers
+  during one pass cost exactly one extra pass, not N (the trailing-coalesce shape `runSync`
+  already uses, `background.ts:186-195`).
+- **AC-B.3** Retry bookkeeping (`attempts` / `nextAttemptAt`) is written by one pass at a time:
+  no pass overwrites another's counters.
+- **AC-B.4** The manual **Retry** button still works and still answers truthfully. If a pass is
+  already running when `translate/retry` arrives, the card is still attempted (on the trailing
+  pass) and the response means *accepted*, not *finished*; the sidebar must not be left showing
+  a permanently stuck "Translating…" because the response arrived early.
+- **AC-B.5** Alarm bookkeeping is unchanged: when nothing is left pending the retry alarm is
+  cleared; while something is pending it stays armed.
+- **Public interface:** the latch is **not** written inline in `background.ts` — nothing in that
+  entrypoint is reachable by a test (its own comment says so, `:620-622`). It is a seam in
+  `packages/extension/src/lib/`, in the shape of `lib/install/activate-once.ts`:
+  `createSingleFlight({ run: () => Promise<void> }): { trigger(): Promise<void> }`, with the
+  trailing-coalesce semantics of AC-B.2, unit-tested on its own. `runPass()` in `background.ts`
+  keeps its signature; every existing caller keeps calling the same thing.
+- **Out of the fence:** `runSync`'s own bespoke latch is **not** converted to the new seam in
+  this item (see Deferred).
+
+### Item C — DW-51: a card saved during an in-flight hydration vanishes for up to a minute
+
+- **AC-C.1** A `create` enqueued **while `listCards` is in flight** survives the pass: the card
+  is not removed from the local list, and the user never sees it disappear.
+- **AC-C.2** Same for the mirror case: a `delete` enqueued during the fetch does not make the
+  deleted card flicker back.
+- **AC-C.3** The mechanism is the outbox re-read: immediately before `applyHydration` the
+  outbox is read **again**; if it is non-empty the pass **skips hydration** and returns
+  `hydrated: false`. The next pass flushes up first and then hydrates normally.
+- **AC-C.4** The skipped hydration is followed promptly by a real one — the user does not wait
+  a minute for their card to reach the cloud and back.
+- **AC-C.5** Nothing already load-bearing in this function regresses, each proved by its own
+  test: the DW-49 sign-out epoch re-check still runs and still drops a late write; the
+  align-on-403 case (a `limit_reached` create dropped, outbox therefore empty) still hydrates;
+  the `failedCount === 0` gate still applies.
+- **Public interface:** `SyncPassDeps` and `SyncPassResult` are **unchanged** — `getOutbox` is
+  already injected, so the re-read needs no new dependency and no wiring change in
+  `background.ts`. This is what keeps items B and C on disjoint surfaces.
+
+## Surfaces (§13.6 disjointness)
+
+| Track | Owns | Must not touch |
+|---|---|---|
+| A | `packages/backend/**` (translate route, service, provider seam, migration, backend docs it alone invalidates) | anything under `packages/extension/` |
+| B | `packages/extension/src/entrypoints/background.ts` (translation-pass area only) + the new `lib/` single-flight seam | `lib/sync/sync-engine.ts`, backend |
+| C | `packages/extension/src/lib/sync/sync-engine.ts` + its tests | `background.ts`, backend |
+
+Shared documents (`dd.md`, `srs.md`, `urs.md`, maps) are the batch branch's, not any track's
+(§13.2 duty 3).
 
 ## Out and back
 
@@ -30,6 +151,7 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| Какой ставить суточный потолок символов у переводчика? Ты делегировал цифру мне («ставлю с запасом и называю на чекпойнте»). | **20 000 символов в сутки**, настраивается переменной окружения. Это ~270× нынешнего живого расхода (измерено: ~74 символа/сутки), а худший случай — около $2 переплаты в месяц, если потолок выжигать полностью каждый день. |
 
 ## Deferred (§13.8)
 
@@ -37,3 +159,4 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| `runSync`'s bespoke in-flight latch is not converted to item B's shared seam | Two copies of a subtle concurrency primitive is a real smell, but `runSync`'s copy carries extra conditions (`passSucceeded`, the analytics flush, the trailing outbox check) and rewriting a **working** latch buys the user nothing while risking the sync path. Outside item B's fence (§7). Recorded as a `DW-xx` candidate at close-out. |

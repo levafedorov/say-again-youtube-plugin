@@ -75,8 +75,24 @@ tracks the same files).
   in code, and the default is documented where the other backend env vars are documented.
 - **AC-A2.8** When the budget blocks a call, the server logs it once per day at minimum
   (enough to tell "we are growing" from "we are being abused"). No user text, no card content.
-- **Public interface:** the architecture stage fixes it (§13.5) and it is written back here
-  before fan-out. The route's own signature does not change.
+- **Public interface — fixed by the architecture stage, `DD-36` in `docs/mvp/dd.md`** (plus
+  `NFR21` in `srs.md`; `T-17`/`T-30` amended in `considerations.md`; the env row added to
+  `DELIVERY.md` §3). Summary, which is what both the implementer and the test author work from:
+  new seam `packages/backend/src/providers/translation-budget.ts` —
+  `TranslationBudget.reserve(characters): Promise<{ granted, day, used, budget }>`, throwing on
+  a store failure, built by `createSupabaseTranslationBudget(client, budget)` over the rpc
+  `reserve_translation_budget(p_characters, p_budget)`. `TranslationServiceDeps` gains a
+  **required** `budget`; `translate()` keeps its signature; the ORDER is the contract — cache
+  hit returns with the budget untouched, then `reserve`, then the vendor. A refusal, and a
+  `reserve` that throws, both **fail closed** into the existing `translationUnavailable()`, so
+  the wire answer is byte-identical to a vendor failure (503, code `translation_unavailable`)
+  and `ErrorCode` is not extended. Config `TRANSLATE_DAILY_CHAR_BUDGET`, default `20000` in
+  `env.ts`, `0` meaning "never call the vendor" (a kill switch). Migration
+  `supabase/migrations/20260809090000_translate_daily_budget.sql` — table `translation_usage`,
+  one-statement `insert … on conflict … do update … where` reservation, no advisory lock (DD-36
+  argues why this differs from DD-28). Probe
+  `packages/backend/scripts/verify-translate-budget-atomicity.mts`, negative control first.
+  The route's own signature does not change.
 - **Budget value:** `20000` characters/day. Basis: ~270× the measured live usage above, and a
   worst case of 600 000 characters/month against a 500 000 free allowance — i.e. about **$2**
   of overage a month if the cap is burned in full every single day, which is the point of a cap.
@@ -147,7 +163,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | — (architecture) | 2026-08-09 — `architect`, item A2 design → `DD-xx` in `dd.md` + the public interface for track A | | |
 | B `fix/translation-pass-single-flight` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
 | C `fix/hydration-outbox-recheck` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind) | | |
-| A — not yet cut | waits for the architecture stage, which fixes its public interface | | |
+| A `fix/translate-cost-guard` | 2026-08-09 — `story-dev` (implementation) and `test-author` (tests, in parallel and blind), after the architecture stage fixed its interface | | |
 
 Implementation and tests run **concurrently** inside each track, deliberately: the test author
 cannot mirror an implementation that does not exist yet, so §13.6's blindness is enforced by
@@ -170,6 +186,33 @@ Never a block. The option already taken is part of the entry.
 | Question | Option taken |
 |---|---|
 | Какой ставить суточный потолок символов у переводчика? Ты делегировал цифру мне («ставлю с запасом и называю на чекпойнте»). | **20 000 символов в сутки**, настраивается переменной окружения. Это ~270× нынешнего живого расхода (измерено: ~74 символа/сутки), а худший случай — около $2 переплаты в месяц, если потолок выжигать полностью каждый день. |
+| Если наша база на минуту станет недоступна, переводчик должен продолжать работать (и мы платим без счётчика) или временно отключиться? | **Временно отключиться** (fail closed). Пока счётчик не читается, перевод отвечает «временно недоступен»: карточка всё равно сохраняется и перевод подставится позже. В этот момент синхронизация и профиль уже не работают, то есть человек почти ничего не теряет дополнительно; обратный вариант оставлял бы дыру ровно в том единственном, ради чего работа делается. |
+| Если вызов к Google не удался, возвращать ли списанные символы обратно в дневной лимит? | **Не возвращать.** Возврат — вторая запись на пути ошибки, которая сама может не пройти, и он прямо неверен в реальном случае: мы обрываем вызов по таймауту в 2 секунды, а Google мог его выполнить и выставить счёт. Цена сказана вслух: в день, когда вендор лежит, лимит может выгореть на неоплаченных вызовах — видимых последствий нет, в полночь UTC всё обнуляется. |
+| Выставлять ли `TRANSLATE_DAILY_CHAR_BUDGET` руками в проде? | **Нет.** В коде уже 20 000 — то самое число. Переменная нужна только чтобы сдвинуть его, а **`0` — это рубильник**: перевод перестаёт звать вендора вообще, без выката кода. |
+
+## Trade-offs accepted by the architecture stage — carry these to the checkpoint
+
+Not deferrals: decisions taken on their merits, with the cost named out loud.
+
+- **Reserve before the vendor call, not record after.** Overshoot: zero. The cost is that
+  characters spent on a vendor call that then FAILS are not returned — bounded by the per-IP
+  limiter and the 1000-character cap, and cleared at 00:00 UTC. Written into DD-36.
+- **The budget is global, not per-caller.** One abuser can spend the day and leave real users on
+  the "translation arrives later" path until midnight UTC. That is a denial of *timeliness*, not
+  of function, and it is the price of bounding the bill against a caller spread over many
+  addresses. It stays open as the per-caller half of **T-17 / DW-7** — deliberately no new
+  `T-xx`, because a second home would split one fact.
+- **No advisory lock, unlike DD-28**, and DD-36 argues why at length: DD-28's predicate counted
+  rows in *another* table, invisible to the statement's snapshot; here the predicate reads the
+  very row the statement locks. If the probe's negative control ever stops reproducing, that
+  paragraph is the first thing to re-open.
+- **One row per day is a global write hotspot.** Free at this traffic (42 vendor calls in the
+  product's whole life). The escape — sharding the day into N rows and summing — is named in
+  DD-36 and not built.
+- **Deploy order is load-bearing:** migration BEFORE backend. A backend deployed first gets
+  `PGRST202`, fails closed, and refuses every translation until the function exists. The deploy
+  button already runs `supabase db push` before the image (`DELIVERY.md` §5.5), so the ordinary
+  path is correct by construction — a hand-rolled deploy is not.
 
 ## Deferred (§13.8)
 

@@ -166,7 +166,7 @@ describe('translation service', () => {
 // CALLS and only vendor calls, because that is the only count that matches an
 // invoice. Everything below pins one step of that rule.
 describe('translation service — the daily character budget (DD-36)', () => {
-  it('AC-A2.1: a cache hit costs nothing — the budget is never even consulted', async () => {
+  it('DD-36: a cache hit costs nothing — the budget is never even consulted', async () => {
     const cache = makeCache({ get: vi.fn(async () => 'кот') })
     const budget = makeBudget()
     const service = createTranslationService({
@@ -180,7 +180,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(budget.reserve).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.1: a cache MISS reserves exactly the characters of the text about to be sent', async () => {
+  it('DD-36: a cache MISS reserves exactly the characters of the text about to be sent', async () => {
     const budget = makeBudget()
     const service = createTranslationService({
       cache: makeCache(),
@@ -241,7 +241,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(order).toEqual(['reserve', 'vendor'])
   })
 
-  it('AC-A2.2: when the day is spent the vendor is NOT called and the existing translation_unavailable is thrown', async () => {
+  it('DD-36: when the day is spent the vendor is NOT called and the existing translation_unavailable is thrown', async () => {
     const budget = refusingBudget()
     const provider = makeProvider()
     const cache = makeCache()
@@ -260,7 +260,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(cache.put).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.2: a budget of zero refuses everything — the kill switch needs no code deploy', async () => {
+  it('NFR21: a budget of zero refuses everything — the kill switch needs no code deploy', async () => {
     const budget = refusingBudget({ granted: false, day: '2026-08-09', used: 0, budget: 0 })
     const provider = makeProvider()
     const service = createTranslationService({
@@ -349,7 +349,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(cache.put).not.toHaveBeenCalled()
   })
 
-  it('AC-A2.8: a refusal is logged once, with four numbers and a date and nothing else', async () => {
+  it('DD-36: a refusal is logged once, with four numbers and a date and nothing else', async () => {
     const logger = makeLogger()
     const budget = refusingBudget()
     const service = createTranslationService({
@@ -370,7 +370,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     })
   })
 
-  it('AC-A2.8: the log line carries no user text — not the phrase, not the translation', async () => {
+  it('DD-36: the log line carries no user text — not the phrase, not the translation', async () => {
     const logger = makeLogger()
     const service = createTranslationService({
       cache: makeCache(),
@@ -386,7 +386,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(logged).not.toContain('секретный')
   })
 
-  it('AC-A2.8: two refusals on the SAME day produce exactly one log line', async () => {
+  it('DD-36: two refusals on the SAME day produce exactly one log line', async () => {
     const logger = makeLogger()
     const service = createTranslationService({
       cache: makeCache(),
@@ -401,7 +401,7 @@ describe('translation service — the daily character budget (DD-36)', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-A2.8/AC-A2.6: a refusal on the NEXT UTC day logs again — the latch is per day, not forever', async () => {
+  it('DD-36: a refusal on the NEXT UTC day logs again — the latch is per day, not forever', async () => {
     const logger = makeLogger()
     const days = ['2026-08-09', '2026-08-09', '2026-08-10']
     let call = 0

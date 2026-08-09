@@ -176,7 +176,7 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...FULL_ENV, PORT: '0' })).toThrow(EnvValidationError)
   })
 
-  // AC-A2.7 / DD-36. The daily character budget for POST /translate. It is optional
+  // DD-36 / NFR21. The daily character budget for POST /translate. It is optional
   // (an existing deploy that has never set it must keep booting) but a value that is
   // present and unparseable is fatal, exactly like PORT: a spending guard configured
   // by a number nobody can read must not boot quietly.

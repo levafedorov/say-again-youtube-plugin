@@ -212,6 +212,28 @@ acted on this pass, the fresh value wins for cards it skipped, so a Retry that l
 survives. This widens track B's fence by exactly one file, `lib/translation/retry-pending.ts`.
 That is not the item growing (§7): it is the item's own acceptance criterion being met.
 
+### AC-A2.5 is PROVED — the atomicity probe ran against the dev database, 26/26
+
+The load-bearing evidence, because a mock can only show that a method was called:
+
+```
+Negative control (the naive read-then-write shape):
+  10 of 10 granted against a budget of 1000 → 1900 characters actually sent to the vendor
+  stored counter 1000 vs 1900 granted — the lost update, reproduced
+Real path, 10 simultaneous reservations of 1000 with 1000 left of 20000:
+  granted=1 refused=9, counter afterwards exactly 20000
+```
+
+Also proved by the probe: a refusal writes nothing at all (not even `updated_at`); a request
+larger than the whole budget is refused on an empty day and creates no row — that early check is
+**load-bearing, not defensive**, because with no row there is no conflict and `DO UPDATE … WHERE`
+never runs, so the bare statement would have granted it; budget `0` refuses everything; the day
+comes from the database; two independently-built budget objects share one counter.
+
+Applied to **dev** with `execute_sql` rather than `apply_migration`, deliberately: migration 010
+set that precedent so `supabase/migrations/` stays the source of truth and `supabase db push`
+still sees the file as unseen. Production untouched. The migration header records this.
+
 ### Open at the integration stage — two things the tracks cannot close themselves
 
 1. **AC-C.4 has no owner and no coverage (cross-track seam).** Track C proved the *second half*

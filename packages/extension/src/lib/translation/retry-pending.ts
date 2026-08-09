@@ -1,6 +1,6 @@
 import type { SupportedLanguageCode, ErrorCode } from '@say-again/shared'
 import type { StoredCard } from '../storage/card'
-import type { TranslationRetryState } from '../storage/translation-retry-repository'
+import type { RetryEntry, TranslationRetryState } from '../storage/translation-retry-repository'
 import type { TranslateMessageResponse } from '../messaging/translate-message'
 
 // Exponential backoff constants (AC 4 / T-34).
@@ -63,6 +63,14 @@ export async function runRetryPass(deps: RetryPassDeps): Promise<{ pendingRemain
 
   const successIds = new Set<string>()
 
+  // What THIS pass decided, kept apart from the snapshot it decided against (DW-52).
+  // `nextState` above is the pass's working view — the snapshot, pruned — and it is what the
+  // per-card decisions below are made against. These two are the pass's own edits to it, and
+  // they are what actually gets written at the end. See the merge below for why the difference
+  // matters.
+  const wroteEntry = new Map<string, RetryEntry>()
+  const droppedEntry = new Set<string>()
+
   for (const card of pendingCards) {
     // AC 7: no target language → skip (Story 2.4 resolves the null case).
     if (card.translation_lang === null) continue
@@ -94,12 +102,14 @@ export async function runRetryPass(deps: RetryPassDeps): Promise<{ pendingRemain
           translation_lang: card.translation_lang,
         })
         delete nextState[card.id]
+        droppedEntry.add(card.id)
         successIds.add(card.id)
       } else if (NON_RETRYABLE_CODES.has(result.code)) {
         // Non-retryable failure: park at the cap so it's skipped on every future
         // pass and the alarm can quiesce — no point spending the backoff budget
         // on a request that can never succeed (card stays `pending`, T-34).
         nextState[card.id] = { attempts: MAX_ATTEMPTS, nextAttemptAt: nowMs }
+        wroteEntry.set(card.id, nextState[card.id])
       } else {
         // Transient failure: increment attempts and advance next-due time.
         const newAttempts = entry.attempts + 1
@@ -107,20 +117,50 @@ export async function runRetryPass(deps: RetryPassDeps): Promise<{ pendingRemain
           attempts: newAttempts,
           nextAttemptAt: nowMs + backoff(newAttempts),
         }
+        wroteEntry.set(card.id, nextState[card.id])
       }
     } catch (err) {
       console.error('[SayAgain] retry for card failed', card.id, err)
     }
   }
 
-  await deps.setRetryState(nextState)
+  // THE WRITE IS A MERGE, NOT A REPLACEMENT (DW-52), and this is the line that keeps the manual
+  // Retry button honest. The pass builds its picture of the bookkeeping when it STARTS and
+  // finishes some seconds later, with a network round-trip per card in between. Writing that
+  // whole picture back at the end silently undoes anything that touched the map meanwhile — and
+  // there is exactly such a writer: `clearRetryEntry`, the manual Retry button's reset. A person
+  // whose card had burned all six automatic attempts presses Retry while a pass happens to be in
+  // the air; the reset is written, and this line used to put the exhausted entry straight back,
+  // so the next pass skipped the card as "out of attempts" and the button looked broken for ever.
+  //
+  // So the state is re-read here and only THIS pass's own edits are laid on top: the entries it
+  // wrote for the cards it actually attempted, and the removals for the ones that succeeded.
+  // Everything else is taken from whatever is in storage now rather than from the snapshot. The
+  // pruning of entries whose card is no longer pending (AC 10) is applied to that fresh read, so
+  // the map still cannot grow without bound.
+  //
+  // The pass's own edits win over the fresh read where both have an opinion, and that is the
+  // right way round: an attempt this pass genuinely made is newer than the count that was in
+  // storage when it began. The only case it costs anything is Retry pressed on the very card the
+  // pass is attempting in that instant — and that card is by definition not the stuck one the
+  // button is offered for, and it is retried on the next pass regardless.
+  const storedNow = await deps.getRetryState()
+  const merged: TranslationRetryState = {}
+  for (const [id, entry] of Object.entries(storedNow)) {
+    if (pendingIds.has(id) && !droppedEntry.has(id)) merged[id] = entry
+  }
+  for (const [id, entry] of wroteEntry) merged[id] = entry
+
+  await deps.setRetryState(merged)
 
   // Count cards still eligible for future retries so the caller can manage the
-  // alarm cadence (AC 9): stop when nothing is left to retry.
+  // alarm cadence (AC 9): stop when nothing is left to retry. Read off the map that was
+  // actually written, so a card whose backoff someone reset mid-pass counts as work to do and
+  // the alarm stays armed for it.
   const pendingRemaining = pendingCards.filter((c) => {
     if (c.translation_lang === null) return false
     if (successIds.has(c.id)) return false
-    const entry = nextState[c.id] ?? { attempts: 0 }
+    const entry = merged[c.id] ?? { attempts: 0 }
     return entry.attempts < MAX_ATTEMPTS
   }).length
 

@@ -42,6 +42,25 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
   }
 }
 
+/**
+ * A fake outbox that behaves like the real repository: an op that has been dequeued is
+ * really gone from it. The pass reads the outbox TWICE (once to flush, once immediately
+ * before the hydration), so a plain `async () => [op]` would tell the second read that an
+ * op the pass had just flushed and dequeued was still sitting in the queue — something the
+ * repository can never do. `onDequeue` is for the tests that also want to observe the
+ * dequeue (call ordering, a sign-out landing on it).
+ */
+function outboxFake(initial: OutboxOp[], onDequeue?: (op: OutboxOp) => void) {
+  let queue = [...initial]
+  return {
+    getOutbox: vi.fn(async () => [...queue]),
+    dequeueOp: vi.fn(async (op: OutboxOp) => {
+      queue = queue.filter((o) => o !== op)
+      onDequeue?.(op)
+    }),
+  }
+}
+
 describe('runSyncPass — inactive without session (AC12)', () => {
   it('returns inactive and makes no API calls when no session', async () => {
     const deps = makeDeps({ getSession: vi.fn(async () => null) })
@@ -65,9 +84,8 @@ describe('runSyncPass — flush-before-hydrate ordering (AC5)', () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const callOrder: string[] = []
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp], () => { callOrder.push('dequeue') }),
       postCard: vi.fn(async () => { callOrder.push('post'); return { ok: true as const } }),
-      dequeueOp: vi.fn(async () => { callOrder.push('dequeue') }),
       applyHydration: vi.fn(async () => { callOrder.push('hydrate') }),
     })
     await runSyncPass(deps)
@@ -126,7 +144,7 @@ describe('runSyncPass — limit_reached backstop (Story 4.2, AC6 — align-on-40
     // Server rejects the create (already at the free cap) and its authoritative
     // list does NOT contain the rejected card.
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp]),
       postCard: vi.fn(async () => ({ ok: false as const, code: 'limit_reached' as const })),
       listCards: vi.fn(async () => ({ ok: true as const, cards: [] })),
     })
@@ -146,7 +164,7 @@ describe('runSyncPass — limit_reached backstop (Story 4.2, AC6 — align-on-40
     const okOp: OutboxOp = { kind: 'create', card: CARD }
     const limitOp: OutboxOp = { kind: 'create', card: CARD_2 }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [okOp, limitOp]),
+      ...outboxFake([okOp, limitOp]),
       postCard: vi.fn(async (_t, card) =>
         card.id === CARD_2.id
           ? ({ ok: false as const, code: 'limit_reached' as const })
@@ -207,7 +225,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
 
   it('DROPS the rating when the card is gone (404) — retrying can never succeed', async () => {
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [reviewOp]),
+      ...outboxFake([reviewOp]),
       postReview: vi.fn(async () => ({ ok: false as const, code: 'not_found' as const })),
     })
     const result = await runSyncPass(deps)
@@ -218,7 +236,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
 
   it('DROPS the rating when the server rejects the payload (400) — the identical bytes can only be rejected again', async () => {
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [reviewOp]),
+      ...outboxFake([reviewOp]),
       postReview: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
     })
     const result = await runSyncPass(deps)
@@ -232,7 +250,7 @@ describe('runSyncPass — review ops (Epic 12)', () => {
   it('DROPS a rejected delete too — the card is already gone on this device', async () => {
     const deleteOp: OutboxOp = { kind: 'delete', id: 'not-a-uuid' }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [deleteOp]),
+      ...outboxFake([deleteOp]),
       deleteCard: vi.fn(async () => ({ ok: false as const, code: 'validation_failed' as const })),
     })
     const result = await runSyncPass(deps)
@@ -313,7 +331,7 @@ describe('runSyncPass — a sign-out landing mid-pass (DD-29)', () => {
     let epoch = 0
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp]),
       postCard: vi.fn(async () => {
         epoch += 1
         return { ok: true as const }
@@ -331,8 +349,7 @@ describe('runSyncPass — a sign-out landing mid-pass (DD-29)', () => {
     let epoch = 0
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
-      dequeueOp: vi.fn(async () => {
+      ...outboxFake([createOp], () => {
         epoch += 1
       }),
       getSignOutEpoch: () => epoch,
@@ -423,9 +440,8 @@ describe('runSyncPass — no sign-out, no behaviour change (DD-29)', () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const callOrder: string[] = []
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp], () => { callOrder.push('dequeue') }),
       postCard: vi.fn(async () => { callOrder.push('post'); return { ok: true as const } }),
-      dequeueOp: vi.fn(async () => { callOrder.push('dequeue') }),
       applyHydration: vi.fn(async () => { callOrder.push('hydrate') }),
     })
     await runSyncPass(deps)
@@ -435,7 +451,7 @@ describe('runSyncPass — no sign-out, no behaviour change (DD-29)', () => {
   it('align-on-403 is untouched: a limit_reached create is dropped and the pass still hydrates', async () => {
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp]),
       postCard: vi.fn(async () => ({ ok: false as const, code: 'limit_reached' as const })),
       listCards: vi.fn(async () => ({ ok: true as const, cards: [] })),
     })
@@ -472,7 +488,7 @@ describe('runSyncPass — a dropped write is silent (DD-29)', () => {
     let epoch = 0
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp]),
       listCards: vi.fn(async () => {
         epoch += 1
         return { ok: true as const, cards: [CARD] }
@@ -495,7 +511,7 @@ describe('runSyncPass — a dropped write is silent (DD-29)', () => {
     let epoch = 0
     const createOp: OutboxOp = { kind: 'create', card: CARD }
     const deps = makeDeps({
-      getOutbox: vi.fn(async () => [createOp]),
+      ...outboxFake([createOp]),
       listCards: vi.fn(async () => {
         epoch += 1
         return { ok: true as const, cards: [CARD] }

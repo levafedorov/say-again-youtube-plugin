@@ -8,6 +8,11 @@ import type { CardApiResult, CardListResult } from './cards-api'
 
 export interface SyncPassDeps {
   getSession(): Promise<AuthSession | null>
+  /** Called TWICE per pass and it must be a fresh read both times (DW-51): once to take
+   *  the queue this pass will flush, and once immediately before the hydration, to find
+   *  out whether the user queued anything while the download was in flight. A cached or
+   *  memoised implementation would answer the second question with the first answer and
+   *  silently restore the vanishing-card defect. */
   getOutbox(): Promise<OutboxOp[]>
   dequeueOp(op: OutboxOp): Promise<void>
   postCard(token: string, card: Card): Promise<CardApiResult>
@@ -128,19 +133,58 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
     // refresh + retry inside the injected listCards; a malformed body surfaces as
     // a non-401 failure and simply skips hydration (no session loss).
     const listResult = await deps.listCards(token)
-    // Re-read the epoch IMMEDIATELY before the write, not the session (DW-49): "there is
-    // a session now" would wave through the case where the user signed out and straight
-    // back in as ANOTHER account — a session exists, but not this download's. The epoch
-    // answers the question that actually matters: has a sign-out happened at all since
-    // this pass started? If it has, drop the write silently — no notice, no retry; the
-    // first pass after a fresh sign-in hydrates normally.
-    if (listResult.ok && deps.getSignOutEpoch() === signOutEpochAtStart) {
-      await deps.applyHydration(listResult.cards)
-      hydrated = true
+    if (listResult.ok) {
+      // Re-read the OUTBOX immediately before the write, for the same reason the epoch is
+      // re-read below: the snapshot taken at the top of this pass is a whole network
+      // round-trip old by now, and the user keeps using the product during that round-trip
+      // (DW-51). A card saved while `listCards` was in flight is not in that snapshot, is
+      // not yet on the server, and is therefore not in the list about to REPLACE the local
+      // one — so hydrating here deletes a card the user just watched appear. It comes back
+      // on its own, on the next pass about a minute later; what the user saw in between was
+      // "I saved it and it vanished". The mirror case is a card deleted mid-fetch flickering
+      // back to life. T-33 acknowledges millisecond windows; this one is a network trip.
+      //
+      // Anything still queued at this point is by definition an op this pass did NOT send:
+      // the `failedCount === 0` gate above means every op in the start snapshot was either
+      // flushed or deliberately dropped, and both of those dequeue. So a non-empty read
+      // means "the user changed something while we were downloading" — and the whole point
+      // of the flush-before-hydrate ordering (AC5) is that such a change travels UP before
+      // anything comes DOWN. So skip the hydration for this pass. Deliberately NOT a
+      // hand-rolled merge of the server list with the queue: that would be a second, subtler
+      // copy of the reconciliation rules `applyHydration` already owns (DD-26), living in
+      // the one place where getting them wrong loses a card.
+      //
+      // Skipping costs the user nothing, because the pass that does hydrate is immediate
+      // rather than a minute away: the enqueue that put this op here also woke the worker
+      // (`outboxRepo.watch` → `runSync`), and that call, finding this pass in flight, armed
+      // the trailing re-run that fires the moment this pass returns (background.ts). The
+      // re-run is gated on the pass having SUCCEEDED — which is exactly why a
+      // hydration-skipped pass still reports `status: 'flushed'`; see the return below.
+      const stillQueued = await deps.getOutbox()
+      // Re-read the epoch IMMEDIATELY before the write, not the session (DW-49): "there is
+      // a session now" would wave through the case where the user signed out and straight
+      // back in as ANOTHER account — a session exists, but not this download's. The epoch
+      // answers the question that actually matters: has a sign-out happened at all since
+      // this pass started? If it has, drop the write silently — no notice, no retry; the
+      // first pass after a fresh sign-in hydrates normally.
+      if (stillQueued.length === 0 && deps.getSignOutEpoch() === signOutEpochAtStart) {
+        await deps.applyHydration(listResult.cards)
+        hydrated = true
+      }
     }
   }
 
   return {
+    // 'flushed' means what it has always meant, and a pass that skipped the hydration
+    // (DW-51) reports it too: the status describes the UP direction — nothing failed,
+    // nothing is stuck — and `hydrated` is the field that describes the DOWN one. Two
+    // reasons, both load-bearing. It is the truth: the outbox really did drain, and
+    // calling that 'partial' would claim an op failed when none did. And the worker
+    // treats 'flushed' as "this pass succeeded", which is the condition on the trailing
+    // re-run that chases the ops which arrived mid-pass (background.ts) — downgrading the
+    // status here would disarm the very re-run that makes the skip harmless, and the user
+    // would end up waiting for the one-minute alarm after all. Alarm behaviour is
+    // untouched either way: only 'inactive' clears the sync alarm.
     status: failedCount > 0 ? 'partial' : 'flushed',
     flushedCount,
     failedCount,

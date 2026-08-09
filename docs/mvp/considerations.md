@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-07 | **Status:** Approved
+**Updated:** 2026-08-09 | **Status:** Approved
 
 ---
 
@@ -128,12 +128,13 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 - **Full / target approach:** Backend fetches and caches the language list from the translation API and serves it to the extension (e.g. `GET /languages`), with a bundled offline fallback.
 - **Revisit when:** Google Cloud Translation's (DD-13) supported-language set changes often enough that shipping a release to update the list becomes a real cost.
 
-### T-17 — `/translate` is public with bounded abuse protection
+### T-17 — `/translate` is public, and the cap is on the bill rather than on the caller *(narrowed 2026-08-09 by DD-36 — the spend is bounded, the caller is not)*
 
-- **MVP choice:** `/translate` is public — translation is offered to anonymous users, so the endpoint needs no account. Protection: a capped input length, the `translations` cache, a vendor-side monthly spend cap + alert (DD §5, §6, §9), and — since the Epic 3 security audit (2026-07-02) — an app-level **per-IP fixed-window rate limit** (30/min, `rate_limited` 429) shared with all public routes.
-- **What we give up:** A determined attacker can still slowly burn translation-API budget within those bounds (and a distributed attack across many IPs is only weakly bounded); no per-account quota.
-- **Full / target approach:** Per-account quotas, edge/gateway-level throttling (see DW-7), or requiring an account for translation.
-- **Revisit when:** Abuse or translation spend becomes a real problem.
+- **MVP choice:** `/translate` is public — translation is offered to anonymous users, so the endpoint needs no account. Protection: a capped input length, the `translations` cache, an app-level **per-IP fixed-window rate limit** (30/min, `rate_limited` 429) shared with all public routes since the Epic 3 security audit (2026-07-02), and — since DD-36 — **our own daily character budget**, reserved in Postgres between the cache miss and the vendor call, which answers `translation_unavailable` for the rest of the UTC day once it is spent.
+- **The half that is now closed.** The original entry named "a vendor-side monthly spend cap + alert" as the outer bound. There is no such cap: Google's per-project quota cannot be set below 3 000 000 characters per minute — six times the entire monthly free allowance, per minute — and a Cloud Budget only sends email (verified 2026-08-03, DW-99). So the bill was bounded by nothing at all until DD-36, and the alert remains a notification rather than a bound.
+- **What we still give up:** the budget bounds **our bill, not each caller**. A single determined caller — or a distributed one, which the per-IP limiter barely touches — can spend the day's characters and leave real users on the pending path until 00:00 UTC. That is a denial of *timeliness*: cards still save, translations still fill in on a later retry (FR15, AC-59). There is still no per-account quota, and translation still needs no account.
+- **Full / target approach:** Per-account and per-caller quotas underneath the global cap, edge/gateway-level throttling (see DW-7), or requiring an account for translation.
+- **Revisit when:** the day budget is actually hit by something other than growth — i.e. the log line of DD-36 appears on a day the usage table says the traffic was concentrated — or when honest usage approaches the cap and raising it stops being free.
 
 ### T-18 — No external error-reporting service *(narrowed 2026-08-02 by DD-32 — counting exists, diagnosis does not)*
 
@@ -225,7 +226,8 @@ Scope: trade-offs and stage-specific risks only, one `### T-NN` section per trad
 ### T-30 — `translations` cache is best-effort on `POST /translate`
 
 - **MVP choice:** The `translations` cache is best-effort on `POST /translate` (Story 2.1, DD §5.4). A cache **read** error falls through to the vendor (still translates) and a cache **write** error is logged but does not fail the request (the translation is already computed and returned) — so a public, paid endpoint keeps working when only the cache DB hiccups.
-- **What we give up:** A cache outage silently costs vendor calls (no cache hits) and may translate the same text repeatedly until the cache recovers — extra spend, bounded by the same input cap + vendor spend cap as T-17. A genuine store outage is not surfaced to the client on this endpoint.
+- **What we give up:** A cache outage silently costs vendor calls (no cache hits) and may translate the same text repeatedly until the cache recovers — extra spend, now bounded by the daily character budget of DD-36 rather than by the vendor-side cap this line used to claim (T-17). A genuine store outage is not surfaced to the client on this endpoint.
+- **The budget takes the opposite rule on purpose (DD-36).** `POST /translate` now touches the same Postgres twice — the cache, and the day's character ledger — and a store error means *fall through* on the first and *refuse* on the second. That is not an inconsistency: the cache is an optimization, so ignoring it preserves correctness, while the budget is the policy, and ignoring it discards the only thing it delivers. Worth stating here because the two lines sit four statements apart in one function and will read as a contradiction to whoever meets them next.
 - **Full / target approach:** Strict cache-failure → 503 if abuse/spend during a cache outage becomes a concern; `service_unavailable` stays reserved for the auth/cards paths where the store *is* the source of truth.
 - **Revisit when:** Translation spend during a cache outage becomes a real problem, or the cache is promoted to a hard dependency.
 
@@ -590,4 +592,4 @@ Former trade-off rows whose recorded limitation has since been fixed. Kept as on
 
 - The driving constraint behind most of these is the MVP time target (a few days, up to a week). Each trade-off exchanges completeness for speed while keeping a clean seam so the full approach can be added later without a rewrite.
 - T-1 / T-2 / T-3 are a connected set: the Node-as-boundary decision is what moves authorization into our code and keeps Supabase swappable. Treat them together when revisiting the backend.
-- **T-17 history:** `POST /translate` shipped public in Story 2.1 with no auth middleware and no per-IP rate limiting — bounded only by the Zod input cap (1000 chars), the `translations` cache (T-30), and the vendor-side spend cap (DD-13). The Epic 3 security audit (2026-07-02) added an app-level per-IP fixed-window rate limiter across all public routes (`/translate` 30/min, `rate_limited` 429). Per-account quotas and moving the coarse throttle to an edge/gateway layer remain deferred (DW-7).
+- **T-17 history:** `POST /translate` shipped public in Story 2.1 with no auth middleware and no per-IP rate limiting — bounded only by the Zod input cap (1000 chars), the `translations` cache (T-30), and a vendor-side spend cap that was believed to exist and did not (DW-99). The Epic 3 security audit (2026-07-02) added an app-level per-IP fixed-window rate limiter across all public routes (`/translate` 30/min, `rate_limited` 429). On 2026-08-09 DD-36 added the first real bound on spend — a daily character budget of our own, reserved in the database before each vendor call. Per-account quotas and moving the coarse throttle to an edge/gateway layer remain deferred (DW-7).

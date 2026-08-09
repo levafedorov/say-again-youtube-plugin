@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-08-07 | **Status:** Approved
+**Updated:** 2026-08-09 | **Status:** Approved
 
 ---
 
@@ -1104,7 +1104,7 @@ The extension is local-first (§4.5), so **no failure loses user data** — writ
 The UX Design Requirements **UX-DR-01…UX-DR-24** are defined in `docs/mvp/ux.md` (one
 definition site), together with the mockup inventory and the "what to look at" map that
 used to live in `dd/MOCKUPS-MAP.md`. They complement the technical decisions
-(DD-01…DD-35) and the system features (SRS §4).
+(DD-01…DD-36) and the system features (SRS §4).
 
 **Theme:** anything over the dark video (player, subtitles, pills, capture popup, in-player cards) is always dark and does not switch theme. Page-level surfaces (the cards panel, the dashboard) **follow YouTube's own light/dark theme automatically** — no toggle of our own (DD-18, SRS §4.15; the mockups' "theme" button is a demo affordance only).
 
@@ -1277,6 +1277,15 @@ Card limit is derived: `active` → unlimited; otherwise 100. Per-user isolation
 
 Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults this cache before calling the vendor and writes back on a miss (§5). Translations are immutable for a given `(text, language)`, so a hit never needs revalidation. This is a standalone cache, intentionally outside the user graph — it has no foreign keys.
 
+**`translation_usage`** (backend spend ledger — shared, no `user_id`, no relationships)
+| Column | Type | Notes |
+|---|---|---|
+| usage_date | date PK | one row per **UTC** day, created by the first vendor call of that day; the day is computed by the database, never by a process (DD-36) |
+| characters_used | bigint | characters reserved against that day; only vendor calls are counted, never cache hits |
+| updated_at | timestamptz | |
+
+Written by exactly one thing: `public.reserve_translation_budget(p_characters, p_budget)`, which decides and increments in a single statement so concurrent requests at the edge of the budget cannot overshoot it (DD-36). Never pruned — one small row per day is also the only record of daily vendor spend we have.
+
 ---
 
 ## 7. Key Flows
@@ -1325,7 +1334,7 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 - **Two new public, unauthenticated write endpoints on the production backend (DD-32).** `POST /a/e` and `POST /a/uninstall` are open by design — they carry no account data and a token would attach an identity to the one thing built not to have one. The residual is not a data risk but a **noise and quota** risk: a determined caller can forge install ids and push junk into our own PostHog project. Bounded by the shared 16 KB body cap, a per-request event cap, the closed event-name union, the property allowlist, the `INSTALL_ID_RE` check and the per-IP limiter — and ultimately by a **billing cap on the PostHog project**, which is not something code can set and is therefore Lev's, not the design's.
 - **Auth confirmation/reset use OTP codes (resolved), but require email-template config.** Email-confirmation and password-reset links cannot open a `chrome-extension://…/auth.html` URL — browsers block navigation to extension pages from the open web, and Supabase has no hosted "set new password" UI. We sidestep this with **6-digit OTP codes** entered in the auth page (DD-05, T-22), so no hosted page is needed. The one requirement: the Supabase "Confirm signup" and "Reset password" email templates must be edited to emit the code (`{{ .Token }}`) instead of the default link — confirm this during setup.
 - **OAuth web-auth-flow parity.** Google sign-in relies on `identity.launchWebAuthFlow` (CON-10). Chrome and Firefox both support it, but the redirect URL shape differs slightly per browser; validate both early and confirm each redirect is in Supabase's allowlist.
-- **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable. For MVP, cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), a **per-IP fixed-window rate limit** (30/min, `rate_limited` 429 — Epic 3 security audit, 2026-07-02), and a **monthly spend cap + billing alert on the translation vendor account** (Google Cloud Budgets, DD-13). Per-account quotas and edge-layer throttling are deferred (considerations T-17, DW-7).
+- **`/translate` is a public, paid endpoint.** Translation is offered to anonymous users, so the endpoint is callable without an account and its URL is discoverable — and since the store listing went public on 2026-08-08, the origin sits in plain text inside a bundle anybody may download (DW-99). Cost/abuse is bounded by: a capped input length (Zod, DD-12), the backend `translations` cache (§6), a **per-IP fixed-window rate limit** (30/min, `rate_limited` 429 — Epic 3 security audit, 2026-07-02), and **our own daily character budget, enforced in the database before the vendor is called (DD-36)**. *(This bullet used to name "a monthly spend cap + billing alert on the translation vendor account" as the outer bound. That was wrong on both halves and is corrected rather than softened: Google's per-project quota cannot be set below 3 000 000 characters per minute — six times the whole monthly free allowance, per minute — and a Cloud Budget sends email without capping anything. Verified 2026-08-03, DW-99. The billing alert stays worth having as a **notification**; it was never a bound.)* What remains deferred is the per-caller half: per-account quotas and edge-layer throttling (considerations T-17, DW-7). The residual the day-budget accepts is stated in DD-36 — it bounds our bill, not each attacker, so one caller can spend the day's budget and leave real users on the pending path until 00:00 UTC.
 - **The review embed is a third-party surface we do not control (DD-27).** YouTube already refuses to play its embed when the parent document is `youtube.com` or a `chrome-extension://` page — hence the relay page (A-21) — and the codes it uses (152 / 153) are undocumented and could change. It may additionally refuse a given video (owner opt-out, region, age gate), or show an ad inside the embed, which would spoil the "listen first" moment. All three are contained by the same fallback floor: playback is optional, rating is not. Belongs in the deferred canary-test plan (DD-11); re-check triggers are listed in `docs/temp/review-embedded-player-feasibility.md`.
 - **Review audio depends on the backend being reachable.** The video streams from YouTube, but the ~2 KB relay page comes from us, so a backend outage downgrades review to text-only rather than breaking it. This is the same dependency class as translation and sync, and it is the accepted price of keeping the listen-first card (DD-27). The *narrower* version of this risk — a healthy backend that is merely asleep — is closed: the relay is warmed when the review session opens and the backend when the strip first goes active, both fire-and-forget (DD-27, T-65). What is left is a genuine outage, and the only thing that would remove the cold path itself rather than hide it is paying for a always-warm instance (`DELIVERY.md` §5.4).
 - **The rolling strip does not draw on non-json3 tracks (DD-16, T-55).** On tracks where json3 is unavailable (some manual/old subtitles, cache-served tracks) the floor falls straight through to YouTube's native captions — the guarantee holds, but our strip/karaoke/capture-from-strip are absent on those videos. The deferred middle DOM-source layer (T-55) would close this.
@@ -1341,7 +1350,7 @@ Primary key: composite `(target_lang, text_hash)`. `POST /translate` consults th
 | `03-replay-flow.drawio` | Flowchart | Same-video seek · in-page `yt-navigate` from a watch page (DD-23) · full load with `?t=` from a page with no player |
 | `04-signin-sync-flow.drawio` | Sequence | Three sign-in methods (email sign-in; email sign-up + OTP-code confirmation; Google OAuth) and the first-time local→cloud upload with dedup |
 | `05-subscription-stripe-flow.drawio` | Sequence | Upgrade → Payment Link → webhook → status update, plus manage/cancel via the Stripe Customer Portal |
-| `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards` (including the SRS columns added by `20260725070326_cards_srs_state.sql` and `phrase_end_seconds` by `20260725181218_cards_phrase_end_seconds.sql`), `profiles`, `translations` cache |
+| `06-data-model.drawio` | ER | `auth.users`, `videos`, `cards` (including the SRS columns added by `20260725070326_cards_srs_state.sql` and `phrase_end_seconds` by `20260725181218_cards_phrase_end_seconds.sql`), `profiles`, `translations` cache. The `translation_usage` ledger (DD-36, §6) is deliberately **not** drawn: it has no foreign keys and no edge to anything, so an ER diagram can only restate its column list, which §6 already carries. |
 | `07-subscription-user-mapping.drawio` | Flowchart | How a payment maps to a user: sign-in gate, `client_reference_id` on first payment, `stripe_customer_id` lookup on later events |
 | `08-backend-architecture.drawio` | Component | Backend layers (HTTP → service → provider), the Supabase / Translation API / Stripe boundaries, and the review-player relay as the one route that stops at the HTTP layer (§5.1) |
 | `09-review-session-flow.drawio` | Flowchart | Review session: local due queue → relay-framed playback → rate → local write → `review` outbox op → conditional `POST /cards/:id/review` → merging hydration (DD-24…DD-27) |

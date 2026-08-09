@@ -804,10 +804,10 @@ start taking dumps.
   later — the first button press applies the migrations.)
 - **Step 8:** the deploy run is green **including the migration step**; the prod
   Supabase dashboard shows the full schema — `translations`, `profiles`, `videos`,
-  `cards` with its six `srs_*` / `phrase_end_seconds` columns, and the three
-  database functions the backend calls. Confirm those with a query rather than by
-  reading the dashboard — a missing function is the one failure this whole list
-  otherwise sails past:
+  `cards` with its six `srs_*` / `phrase_end_seconds` columns, the `translation_usage`
+  ledger (DD-36), and the five database functions the backend calls. Confirm those
+  with a query rather than by reading the dashboard — a missing function is the one
+  failure this whole list otherwise sails past:
 
   ```sql
   select distinct proname from pg_proc p
@@ -815,22 +815,36 @@ start taking dumps.
    where n.nspname = 'public'
      and proname in ('apply_card_review',
                      'create_card_within_limit',
-                     'bulk_create_cards_within_limit');
+                     'bulk_create_cards_within_limit',
+                     'merge_profile_settings',
+                     'reserve_translation_budget');
   ```
 
-  (`distinct` because `pg_proc` holds one row per overload — without it, three rows
+  (`distinct` because `pg_proc` holds one row per overload — without it, five rows
   could in principle be reached with one function missing and another overloaded.)
 
-  **Fewer than three rows means the backend is ahead of its migrations — stop the
-  deploy.** Nothing else in this checklist can see that state: tables are present,
-  `/health` answers 200, translation works, and meanwhile every card save gets
-  `PGRST202` → `503`. The extension reads `503` as transient and retries forever,
+  **The rule this list states is "every RPC the backend calls", and keeping it true
+  belongs to whoever adds one: a change that introduces a `.rpc(…)` call adds its
+  name here, in the same branch.** That sentence is here because its absence is what
+  let the list drift **twice** — `merge_profile_settings` was missing from the day
+  the query was written, and `reserve_translation_budget` from the day the daily
+  translation budget shipped (DD-36); both were added on 2026-08-09. `handle_new_user`
+  is deliberately not in the list: it is a trigger (T-37), not something the backend
+  calls.
+
+  **Fewer than five rows means the backend is ahead of its migrations — stop the
+  deploy.** Nothing else in this checklist can see that state: the tables are all
+  present and `/health` answers 200, while every path that needs the absent function
+  answers `503` — card saves on `PGRST202`, and translation the same way when it is
+  `reserve_translation_budget` that is missing, because the budget fails closed by
+  design (DD-36). The extension reads `503` as transient and retries forever,
   and because hydration only runs on a fully drained outbox, the user's cards
   silently stop arriving from their other devices — with nothing red on screen.
   To be clear about what this failure is and is not: a missing function means
   **`503` on that path**, never silent unlimited operation. A backend without
   `create_card_within_limit` does not save cards past the cap — it does not save
-  cards at all.
+  cards at all; one without `reserve_translation_budget` does not translate past
+  the day's budget — it does not translate at all.
   Then `curl https://<cloud-run>/health` → 200; a
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;

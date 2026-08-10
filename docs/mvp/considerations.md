@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-09 | **Status:** Approved
+**Updated:** 2026-08-10 | **Status:** Approved
 
 ---
 
@@ -573,6 +573,18 @@ two are not the same claim.)*
 - **Why the alternatives were refused rather than deferred.** *Leaving the floor undeclared* is what we have now: the manifest claims to run anywhere from 88, the store lets those users install, and the product is inert with nothing on screen to explain it — an undeclared requirement is one the store cannot enforce and the user discovers by being disappointed. *Declaring 88 and detecting the version at runtime* would need a user-visible message drawn by the very content script that does not run below 111, so there is nowhere to draw it. *A second capture path that does not use the main world* — reading caption appearance time out of the DOM — is T-55's deferred middle layer, and pressing it into service for one browser band would give us two capture pipelines with different timing accuracy, permanently, which is exactly the trade T-72 already refused for Firefox 109–127. The symmetry is the point: the same constraint, the same one manifest key, the same answer on both engines.
 - **Full / target approach:** none is wanted for the lower bound — the floor moves **up** over time, never down. What is genuinely missing is a way to reach a user whose updates have stopped, and the only honest shape for it is outside the extension (a note on the store listing's description, which those users can still read even when the button says *Not compatible*). That is a listing edit, not code, and it is worth doing the next time the listing is submitted.
 - **Revisit when:** the store's own statistics show what fraction of installs sit below 111 — the first submission after this batch is the first chance to look — or when a floor raise is needed for another reason, at which point the same "who is stranded" question gets asked once for both numbers.
+
+---
+
+## Batch `trust-the-suite` trade-offs (2026-08-10)
+
+### T-74 — The built-ins floor check is a floor check, not a compatibility proof
+
+- **Choice:** the bundle scan that backs `minimum_chrome_version` / `strict_min_version` (DD-35, `srs.md` AC-112) looks for a **closed, classified set of names** in the emitted `.js`, not for everything the compatibility data knows about. Names that are safe to find in minified output are searched for — statics and globals such as `Object.groupBy`, `Array.fromAsync`, `Promise.withResolvers`, and distinctive prototype methods such as `toSorted`. Names that are not are classified `unchecked` **with a reason** in a committed file, because a bundled Vue application is full of `.map(`, `.filter(`, `.take(` and `.find(` and the Iterator-helper family owns all four — a property-name match there would produce noise, and a check that cries wolf is a check people switch off.
+- **What we give up:** the scan is blind to computed access (`obj['toSorted']()`), to a feature-detected call, to every name on the `unchecked` list, and to everything outside `javascript.builtins` — DOM and extension APIs are the manifest-key half of DD-35 and are reasoned about by hand. So a green run means *no known, checkable built-in above the declared floor was found*, which is a great deal more than the nothing that existed before and materially less than a guarantee. The residual failure is the one DD-35 describes: a dependency reaches for something new, we do not see it, and a user below the real floor installs an extension that dies on its first mount.
+- **Why the alternative was refused rather than deferred:** the honest full answer needs type information — knowing that the receiver of `.take(` is an Iterator and not an array — which means an AST pass with types over a **minified vendor bundle**, where the types have been erased twice over. The nearest packaged tool, `eslint-plugin-compat`, does not help either way: it lints source and skips `node_modules`, which is exactly the blind spot this exists for, and no linter is configured in this repository at all (`DELIVERY.md` §4 defers that as its own task). Shipping the partial check now is what makes the *next* `Object.groupBy` loud; waiting for the complete one is how DD-35's rule stayed unenforced for a year.
+- **Full / target approach:** a real compatibility pass over the bundle — either type-aware analysis, or the browser-vendors' Baseline tooling once it can be pointed at built output rather than at source. Either would subsume the `unchecked` list entirely, and the list is deliberately shaped as the input to that work: it is the exact inventory of what a better tool would have to buy us.
+- **Revisit when:** a linter is configured for the monorepo (the same task that unblocks the AST route), **or** the first time a floor violation reaches a user despite a green scan — at which point the `unchecked` list names the suspects on day one instead of the investigation starting from nothing.
 
 ---
 

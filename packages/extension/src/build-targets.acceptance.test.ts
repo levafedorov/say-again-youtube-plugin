@@ -363,8 +363,15 @@ const SCRIPTS_BEFORE: Record<string, string> = {
   build: 'wxt build',
   typecheck: 'wxt prepare && tsc --noEmit',
   test: 'vitest run --passWithNoTests',
-  e2e: 'playwright test -c e2e/playwright.config.ts',
-  'e2e:build': 'wxt build --mode e2e && playwright test -c e2e/playwright.config.ts',
+  // The two e2e commands changed on purpose, and this is the one place that has to say so.
+  // They used to invoke Playwright (and the build) directly, which meant the e2e port, the
+  // build folder and the backend origin were fixed for the whole machine — so two runs on
+  // one machine silently corrupted each other. Both now go through one launcher that owns
+  // this worktree's port and takes an exclusive lock (dd.md DD-37). What the promise here
+  // guarded is untouched: they are still ONE command each, still Chrome, still the
+  // `--mode e2e` build, and `e2e:live` below still means what it always did.
+  e2e: 'node e2e/run.mjs',
+  'e2e:build': 'node e2e/run.mjs --build',
   'e2e:live': 'node e2e/live/run.mjs',
   zip: 'wxt zip',
 }

@@ -1,6 +1,6 @@
 # E2E harness (Playwright + loaded extension)
 
-**Updated:** 2026-08-09
+**Updated:** 2026-08-10
 
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
@@ -11,10 +11,15 @@ hand). See `fake-backend/server.mjs` and `COVERAGE.md`.
 
 **The e2e stack is fully isolated from your dev stack** so both can run at the
 same time: the e2e build (`--mode e2e`) goes to its own folder
-`.output/chrome-mv3-e2e` and talks to the fake backend on **:3100**, while your
-real dev backend stays on **:3000** with the production build in
+`.output/chrome-mv3-e2e` and talks to a fake backend on **its own port**, while
+your real dev backend stays on **:3000** with the production build in
 `.output/chrome-mv3`. Running e2e never needs you to stop a dev backend, and never
 overwrites the bundle you loaded for manual testing.
+
+**And it is isolated from the OTHER copies of this repository on your machine —
+one worktree, one port, one build, one run at a time.** That rule is `DD-37`, it
+is enforced by `run.mjs`, and the section below is the one to read when a run
+refuses to start.
 
 ## Run it
 
@@ -30,6 +35,23 @@ pnpm --filter @say-again/extension e2e
 
 # watch it happen in a visible browser:
 HEADED=1 pnpm --filter @say-again/extension e2e
+```
+
+Both are still **one command with nothing to launch by hand** — they now go through
+one launcher, `run.mjs`, which picks this worktree's port, takes its lock, builds
+against that port and starts Playwright. It prints both facts on its first line, so
+two consoles side by side are tellable apart:
+
+```
+e2e: port 3183 · output C:\…\say-again-chore-e2e-occupancy\packages\extension\.output\chrome-mv3-e2e
+```
+
+Playwright's own arguments still work — put them after a `--`, which pnpm strips on
+the way through:
+
+```sh
+pnpm --filter @say-again/extension e2e -- --grep "capture"
+pnpm --filter @say-again/extension e2e -- e2e/capture.spec.ts
 ```
 
 First-time only, download the browser used to load extensions:
@@ -48,8 +70,71 @@ pnpm --filter @say-again/extension e2e:firefox        # headless, ~4 s
 pnpm --filter @say-again/extension exec playwright install firefox   # first time only
 ```
 
+## When a run refuses to start (occupancy — DD-37)
+
+**The trap this replaced, because it is the reason the rule exists.** The port
+(`:3100`) and the build folder (`.output/chrome-mv3-e2e`) used to be fixed for the
+whole machine, and the port is **compiled into the build** (`host_permissions` and
+`BACKEND_URL` both come from `WXT_BACKEND_URL`). So any two runs anywhere on the
+machine shared one server and one folder — and none of that announced itself.
+Measured: a run died with `Built e2e extension not found` because another agent's
+`e2e:build` deleted the directory under it; two more never started, on *port 3100
+already used*; and an **orphaned** runner from a dead session kept POSTing
+`/__test/reset` into a live run — dozens of resets inside one test, one spec failing
+reproducibly when run in isolation. That last one is the expensive part: **every one
+of those failures reads as product breakage**, so a red run stops meaning anything
+and everybody learns to re-run instead of read.
+
+The rule now: **the worktree is the unit of occupancy.**
+
+- **One port per worktree.** The primary clone keeps **`:3100`**. Every linked
+  worktree (`git worktree`, i.e. every track under `../say-again-<slug>`) derives its
+  own port in **3101–3190** from its absolute path and remembers it in
+  `.output/.e2e-port`, so it never moves and `pnpm e2e` reuses the build `e2e:build`
+  made.
+- **One run at a time per worktree,** held by an exclusive lock at
+  `.output/.e2e-lock` that names its holder. It does not queue and it does not slide
+  to another port.
+
+Two runs in one worktree are **not** made safe by giving them separate ports: they
+would be compiling one working tree that somebody else is editing, which is
+nondeterministic *without saying so* — strictly worse than a collision, because a
+collision at least announces itself. The way to run two suites at once is a second
+worktree, which is the shape a batch already has.
+
+**What to do when you see one of these:**
+
+| Exit | What it means | What to do |
+|---|---|---|
+| **2** — `e2e: BUSY — this worktree's e2e stack is held by pid N (started Xm ago, running e2e:build, from …)` | Another run in **this same folder** is live. It is not a bug and it is not your build being broken. | Wait for it, or run yours in a **second worktree** (`node scripts/wt.mjs new …`), which gets its own port and its own lock for free. A lock left by a process that has since **died** is broken automatically on the next attempt — you never have to delete it by hand. |
+| **3** — `e2e: PORT N IS OCCUPIED but no live run holds this worktree's lock …` | Something is sitting on this worktree's port while holding no lock: an orphaned `fake-backend/server.mjs` from a session that was killed, a hand-typed `playwright test`, or an unrelated program. | Find it with the command the message prints (`netstat -ano | findstr :N`, then `tasklist /FI "PID eq <pid>"`; on macOS/Linux `lsof -i :N`) and stop it. **The launcher deliberately never slides to the next free port** — sliding past an orphan is exactly how this condition stayed invisible. |
+| **1** | The suite (or the build) genuinely failed. | Read it as a product result — that is now the only thing exit 1 can mean. |
+
+**Do not start the suite by hand.** `playwright test -c e2e/playwright.config.ts`
+takes no lock and would happily share a fake backend with somebody else's live run,
+so the config **refuses** to start without the launcher's environment and prints the
+command to type instead. Likewise a hand-started `node fake-backend/server.mjs` is
+detected only as a busy port with no lock — loud, but attributed to nobody.
+
+**`e2e:live` and `e2e:firefox` are untouched by all of this**, deliberately: both
+drive the **production** build (`.output/chrome-mv3`, `.output/firefox-mv3`), start no
+fake backend and bind no port.
+
 ## How it works (the non-obvious parts)
 
+- **The port, the lock and the backend origin come from `run.mjs`** and from nowhere
+  else. `occupancy.mjs` answers *which port is this worktree's* and *who holds it*;
+  `run.mjs` is the only sanctioned entry point and passes the answers down as
+  environment: `WXT_BACKEND_URL` to the **build child**, `SAYAGAIN_E2E_PORT` +
+  `SAYAGAIN_E2E_BACKEND_URL` to the **Playwright child**. Neither is ever exported
+  into your shell, and that is load-bearing rather than tidy: under Vitest
+  `import.meta.env` mirrors `process.env` unfiltered, so an exported
+  `WXT_BACKEND_URL` would silently change what `wxt.config.test.ts` and
+  `build-targets.acceptance.test.ts` compute for the e2e manifest and turn a green
+  unit suite red for a reason nobody would find. Both modules are unit-tested
+  (`occupancy.test.mjs`, `run.test.mjs`) — and note `vitest.config.ts` carries a
+  third include pattern, `e2e/*.test.mjs`, without which those tests would not be
+  skipped, they would be **invisible**.
 - **`channel: 'chromium'`** in `fixtures.ts` is required — only that channel
   loads extensions in the new headless mode. The default bundled headless-shell
   can't. (Playwright + WXT docs, 2026.)
@@ -96,9 +181,22 @@ pnpm --filter @say-again/extension exec playwright install firefox   # first tim
 
 ## Structure
 
+- `occupancy.mjs` — who owns the e2e stack, and on which port: `e2ePort()`,
+  `backendOrigin()`, `acquire(label)` (throws `E2eBusyError` carrying the holder's
+  pid / start time / label / cwd), plus `LOCK_PATH` and `PORT_FILE`. Starts no
+  process; it only answers questions and hands out the lock.
+- `run.mjs` — the launcher both package scripts go through. Prints the port and the
+  output folder, takes the lock, refuses a busy worktree (exit 2) or an occupied port
+  with no lock (exit 3), builds `--mode e2e` against the right origin when asked, then
+  runs Playwright. See the occupancy section above.
 - `fixtures.ts` — launches the persistent context with the extension, exposes
   `context` / `extensionId` / `openWatch(fixture?, videoId?)` / `openHome()`,
-  wires the routes. `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID`
+  wires the routes, and — on teardown — **closes every page before closing the
+  context**. That last part is a fix, not housekeeping: a deck jump arms a landing
+  watcher that polls every 50 ms for five minutes, and these snapshots' `<video>`
+  never gains metadata, so it never reaches its exit condition. Closing the context
+  with those pages alive is what produced `Tearing down "context" exceeded the test
+  timeout of 30000ms` on a different handful of tests every run (`DW-89`). `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID`
   served from `pages/name.html` (default fixture: `youtube-watch`). `openHome()`
   is its no-video twin: it opens `youtube.com/` from `pages/youtube-home.html`,
   which is where the dashboard surface (right-edge tab + cards deck) mounts.

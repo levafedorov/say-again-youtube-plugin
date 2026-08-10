@@ -1,9 +1,12 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page, type Worker } from '@playwright/test'
 
 // The fake backend (see fake-backend/server.mjs) — the DEDICATED e2e origin the
-// e2e build is built to call (:3100, not the dev backend's :3000, so the two
-// stacks never collide).
-const FAKE_BACKEND = 'http://localhost:3100'
+// e2e build is built to call (never the dev backend's :3000, so the two stacks never
+// collide). The PORT belongs to the worktree, not to this file (dd.md DD-37): the
+// launcher `e2e/run.mjs` decides it, builds the extension against it and passes it
+// down. Playwright's config refuses to start without that variable, so by the time any
+// helper here runs it is set.
+const FAKE_BACKEND = process.env.SAYAGAIN_E2E_BACKEND_URL
 
 /** Restore the fake backend to its default responses (call before each test). */
 export async function resetBackend(request: APIRequestContext): Promise<void> {

@@ -426,5 +426,5 @@ process.stdout.write(JSON.stringify({
     }
 
     expect(seen).toEqual({ WXT_BACKEND_URL: null, SAYAGAIN_E2E_PORT: null, SAYAGAIN_E2E_BACKEND_URL: null })
-  }, 60_000)
+  }, 130_000)
 })

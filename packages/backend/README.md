@@ -1,6 +1,6 @@
 # @say-again/backend
 
-**Updated:** 2026-08-09
+**Updated:** 2026-08-10
 
 Hono service — the single boundary between the extension and the outside world
 (Supabase auth + Postgres, Google Cloud Translation, Stripe). The extension never calls
@@ -71,9 +71,14 @@ and it must stay that way.
 ### The card-limit atomicity probe (not part of `test`)
 
 ```bash
-pnpm --filter @say-again/backend exec tsx --env-file=.env \
-  scripts/verify-card-limit-atomicity.mts
+cd packages/backend
+pnpm exec tsx --env-file=.env scripts/verify-card-limit-atomicity.mts
 ```
+
+The `cd` is load-bearing, and its absence fails in a way that does not point at itself:
+`--env-file` is resolved by node against the **shell's** working directory rather than
+against the package `--filter` selected, so the `pnpm --filter … exec` spelling run from
+the repository root dies with `node: .env: not found` — in both PowerShell and Bash.
 
 **When it is mandatory** (DEV_RULES §10 — a manual gate has to be declared, not assumed):
 
@@ -118,10 +123,7 @@ cd packages/backend
 pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts
 ```
 
-The `cd` is load-bearing, and its absence fails in a way that does not point at itself:
-`--env-file` is resolved by node against the **shell's** working directory rather than
-against the package `--filter` selected, so the `pnpm --filter … exec` spelling run from
-the repository root dies with `node: .env: not found` — in both PowerShell and Bash.
+The `cd` is load-bearing here for the same reason it is above.
 
 **When it is mandatory** (same rule, same reason as the probe above):
 

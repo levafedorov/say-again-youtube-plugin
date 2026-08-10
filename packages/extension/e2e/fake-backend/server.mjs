@@ -13,6 +13,21 @@
 //   GET  /__test/health  → readiness probe for Playwright
 //
 // Error envelope everywhere: { error: { code, message } }.
+//
+// THE ONE RULE THIS FILE OWES THE SUITE (DD-11): it may be STRICTER than the real
+// backend; it may never be LOOSER. A fake that refuses something the real backend
+// accepts fails loudly the same afternoon somebody writes it. A fake that ACCEPTS
+// something the real backend refuses is invisible — the client can lose a required
+// header and every spec stays green over a regression that reaches every user. So
+// for each request shape the client controls and the real backend rejects, this
+// file rejects it too, FROM THE SAME PLACE IN THE REQUEST'S LIFE: a global preamble
+// mirrors global middleware, a route check mirrors a route check. What is copied is
+// the STATUS and the ERROR CODE — the only two things a client branches on. The
+// human-readable message is NOT copied: it stays a single fact with a single home in
+// the real route, and the wording below is deliberately the fake's own.
+//
+// None of these refusals is switchable through /__test/config. A switch is exactly
+// how the fake would quietly become looser than the real thing again.
 import { createServer } from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -102,6 +117,11 @@ function defaultState() {
     counts: {
       refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0,
       translate: 0, signout: 0, analyticsIngest: 0, uninstall: 0,
+      // POST /translate refused for a non-JSON media type. Counted SEPARATELY and
+      // `translate` is NOT incremented for it, so a spec asserting "the vendor was
+      // called exactly once" can never be satisfied by a request that was refused
+      // before the vendor was reached — which is precisely what the real route does.
+      translateBadMediaType: 0,
     },
     received: {
       cards: [], bulk: [], profilePatch: [], reviews: [],
@@ -163,6 +183,92 @@ async function readBody(req) {
   } catch {
     return {}
   }
+}
+
+// --- CORS, mirroring packages/backend/src/http/middleware/cors.ts ------------
+// The real backend mounts its CORS middleware GLOBALLY and FIRST, so every route
+// answers a preflight and every response carries the reflected origin. This file
+// mirrors that shape rather than sprinkling headers per route: a per-route copy is
+// how the real one lost `OPTIONS` in the first place, and that omission made every
+// single backend call fail on Firefox — translation, sync, sign-in and billing —
+// because Gecko preflights (it runs the extension background as an event page with
+// a real `moz-extension://` origin) where Chrome's service worker is exempt.
+
+// The two schemes an extension page of ours can have. Not `safari-web-extension:`:
+// the real middleware does not list it either, and a fake that reflected an origin
+// the real backend refuses would be LOOSER, which is the one direction forbidden.
+const EXTENSION_SCHEMES = ['moz-extension:', 'chrome-extension:']
+// Firefox's per-installation UUID, Chrome's 32-letter id.
+const EXTENSION_HOST = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/
+
+/**
+ * Is this `Origin` header value one of our own extension pages? Same test as the
+ * real middleware's `isExtensionOrigin`, down to the byte-exact round trip: the
+ * value is PARSED (not regex-matched) so userinfo, a port, a path, a query or a
+ * fragment cannot smuggle something past a loose pattern, and what we would echo
+ * must equal what was sent. Anything else — `https://evil.example`, the literal
+ * `null` a sandboxed document sends, an absent header — gets NO
+ * `Access-Control-Allow-Origin` header at all, which is the real answer too.
+ */
+function isExtensionOrigin(origin) {
+  if (!origin) return false
+  let url
+  try {
+    url = new URL(origin)
+  } catch {
+    return false
+  }
+  if (!EXTENSION_SCHEMES.includes(url.protocol)) return false
+  if (url.username || url.password || url.port || url.pathname || url.search || url.hash) return false
+  if (!EXTENSION_HOST.test(url.hostname)) return false
+  return `${url.protocol}//${url.host}` === origin
+}
+
+// The real middleware's `allowMethods`, `allowHeaders` and `maxAge`, verbatim in
+// content. Only the SEPARATOR differs: Hono joins these lists with a bare comma,
+// this file uses `, ` — the two are the same list to every browser and to RFC 9110
+// (optional whitespace after a list separator), and the spaced spelling is the one
+// the harness's public interface is written against.
+const ALLOW_METHODS = 'GET, HEAD, POST, PATCH, DELETE'
+const ALLOW_HEADERS = 'content-type, authorization'
+const MAX_AGE_SECONDS = '86400'
+
+// `Access-Control-Allow-Credentials` is deliberately ABSENT, exactly as in the real
+// middleware. It governs browser-managed credentials (cookies, TLS client certs,
+// HTTP auth) and this backend uses none — it authenticates with a bearer token the
+// extension puts in the `Authorization` header itself, which travels fine on a
+// non-credentialed request. Do not add it here "to be safe": that would make the
+// fake grant something the real backend does not.
+
+/** Reflect the origin on EVERY response, the way the global middleware does. */
+function applyCors(req, res) {
+  const origin = req.headers['origin'] ?? ''
+  if (isExtensionOrigin(origin)) res.setHeader('Access-Control-Allow-Origin', origin)
+  res.setHeader('Vary', 'Origin')
+}
+
+/** Answer a preflight on ANY path: 204 plus the four headers the real one sets. */
+function answerPreflight(res) {
+  res.setHeader('Access-Control-Allow-Methods', ALLOW_METHODS)
+  res.setHeader('Access-Control-Allow-Headers', ALLOW_HEADERS)
+  res.setHeader('Access-Control-Max-Age', MAX_AGE_SECONDS)
+  res.setHeader('Vary', 'Origin, Access-Control-Request-Headers')
+  res.writeHead(204)
+  res.end()
+}
+
+// --- the JSON media-type gate on /translate ---------------------------------
+// Mirrors `declaresJson` in packages/backend/src/http/routes/translate.ts. Only the
+// MEDIA TYPE is compared: everything from the first `;` is a parameter list
+// (`charset=utf-8`, which `fetch` appends on its own) and is ignored rather than
+// matched, and the comparison is case-insensitive because RFC 9110 says type and
+// subtype are. An ABSENT header is NOT JSON and is refused — that is the whole
+// point, since the CORS *simple request* shape a hostile page can send without a
+// preflight includes sending no `Content-Type` at all.
+const JSON_MEDIA_TYPE = 'application/json'
+function declaresJson(contentType) {
+  if (contentType === undefined) return false
+  return contentType.split(';', 1)[0].trim().toLowerCase() === JSON_MEDIA_TYPE
 }
 
 // Bearer-token gate for protected endpoints. Returns true if the request may
@@ -298,6 +404,17 @@ const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
   const method = req.method
 
+  // --- CORS preamble: global, first, and before any route ------------------
+  // `setHeader` here rather than a per-route header object, because Node MERGES
+  // headers set this way into every later `writeHead(...)` — so every answer below,
+  // including the goodbye page's and the relay's, carries the reflection without
+  // any of them knowing about it. That is the same "one place, applies to all"
+  // shape the real middleware has, and the reason a new route cannot forget it.
+  applyCors(req, res)
+  // A preflight is answered on ANY path, including the control API, and never falls
+  // through to routing — so it advances no counter and writes no `unhandled` line.
+  if (method === 'OPTIONS') return answerPreflight(res)
+
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
   if (pathname === '/__test/state')
@@ -344,6 +461,22 @@ const server = createServer(async (req, res) => {
 
   // --- translation (Story 2.2) --------------------------------------------
   if (pathname === '/translate' && method === 'POST') {
+    // BEFORE the counter and before the body is read at all — the same position the
+    // guard holds in the real route, where the point is that nothing downstream, and
+    // certainly not the paid vendor, is reached. No new error code: a mislabelled
+    // body is an invalid request like any other, so it reuses the 400
+    // `validation_failed` the real route already produces. The MESSAGE is this
+    // file's own on purpose (see the note at the top): the real route keeps the only
+    // copy of its wording.
+    if (!declaresJson(req.headers['content-type'])) {
+      state.counts.translateBadMediaType++
+      return apiError(
+        res,
+        400,
+        'validation_failed',
+        'fake-backend: the request body must be declared as application/json',
+      )
+    }
     state.counts.translate++
     const body = await readBody(req)
     const t = state.translate

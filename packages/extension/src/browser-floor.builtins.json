@@ -32,7 +32,7 @@
     "chromeMin": "110",
     "firefoxMin": "115",
     "verdict": "unchecked",
-    "reason": "The method name is `with`, which is a legal property name on anything and reads as ordinary application vocabulary (`.with(` is already in today’s bundle). Matching it would be noise. Its siblings toSorted / toReversed / toSpliced arrived in the same release and ARE scanned, so a bundle reaching for the change-array-by-copy family is almost always caught by one of those."
+    "reason": "The method name is `with`, which is a legal property name on anything and reads as ordinary application vocabulary, so a match would say nothing about which `with` it found. MEASURED 2026-08-10: `.with(` appears zero times in today’s bundle — the objection is what the name invites, not what it already costs. Its siblings toSorted / toReversed / toSpliced arrived in the same release and ARE scanned, so a bundle reaching for the change-array-by-copy family is almost always caught by one of those; and both declared floors are already above Chrome 110 / Firefox 115, so this name cannot be a violation in either engine today."
   },
   {
     "name": "ArrayBuffer.detached",
@@ -263,7 +263,7 @@
     "chromeMin": null,
     "firefoxMin": "154",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.concat",
@@ -277,42 +277,42 @@
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.every",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.filter",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.find",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.flatMap",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.forEach",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.from",
@@ -326,56 +326,56 @@
     "chromeMin": null,
     "firefoxMin": "154",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.join",
     "chromeMin": null,
     "firefoxMin": "154",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.map",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.reduce",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.some",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.take",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.toArray",
     "chromeMin": "122",
     "firefoxMin": "131",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.windows",
     "chromeMin": null,
     "firefoxMin": "154",
     "verdict": "unchecked",
-    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly. MEASURED 2026-08-10 in the built bundle: .map( 118 times, .forEach( 84, .filter( 43, .includes( 40, .some( 28, .join( 24, .find( 13, .reduce( 11, .flatMap( 4, .every( 2 — while .take(, .drop(, .toArray(, .chunks( and .windows( happen to be at zero today, which is a fact about this month's dependencies and not a reason to scan a name whose first ordinary use would make the check cry wolf. Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
   },
   {
     "name": "Iterator.zip",
@@ -683,7 +683,7 @@
     "chromeMin": "110",
     "firefoxMin": "115",
     "verdict": "unchecked",
-    "reason": "Same name and same reasoning as Array.with: `with` is legal on anything and is already in the bundle. toSorted and toReversed on the same object are scanned."
+    "reason": "Same name and same reasoning as Array.with: `with` is legal on anything, so a match could not say which one it found, and a text scan cannot tell an array from a typed array anyway. toSorted and toReversed on the same object are scanned, and both declared floors are already above this one."
   },
   {
     "name": "Uint8Array.fromBase64",

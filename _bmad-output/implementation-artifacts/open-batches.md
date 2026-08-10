@@ -36,3 +36,4 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/trust-the-suite` | 2026-08-10 | the suite proves what it claims: per-run e2e isolation (DW-94/DW-89), a fake backend no softer than the real one (DW-127/DW-114), seeded specs that really hydrate (DW-131), built-bundle checks that actually run in CI (DW-116/DW-118) |

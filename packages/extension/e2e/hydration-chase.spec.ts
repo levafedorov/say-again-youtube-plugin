@@ -89,14 +89,14 @@ const WATCH_WINDOW_MS = 4_000
 // and its translation as two separate lines, so `[en] <phrase>` would make every
 // `getByText(phrase)` match twice and trip strict mode on a card that is merely furniture.
 //
-// **THE `id` MUST BE A REAL UUID, and this cost the spec an afternoon.** `makeCard` mints
-// `seed-0001`, which is fine for LOCAL seeding — nothing validates what is already on disk
-// — but the shared `CardSchema` checks `id` with `z.uuid()`, and `listCards` validates every
-// item of `GET /cards` against it. One bad id and the whole list is a contract mismatch, so
-// the pass simply SKIPS hydration and reports nothing to the screen. Every assertion here
-// still passed, because "the card did not disappear" is trivially true when nothing was
-// ever downloaded — the test was green and empty. Anything that seeds cards into the fake
-// CLOUD and expects a hydrate has to use real uuids; see COVERAGE.md.
+// **THE `id` MUST BE A REAL UUID, and this cost the spec an afternoon.** The shared
+// `CardSchema` checks `id` with `z.uuid()`, `listCards` validates every item of
+// `GET /cards` against it, and one bad id makes the whole list a contract mismatch — so the
+// pass SKIPS hydration and reports nothing to the screen. Every assertion here still
+// passed, because "the card did not disappear" is trivially true when nothing was ever
+// downloaded; the test was green and empty. `makeCard` now mints a real uuid of its own, so
+// the trap is closed for anyone who takes the helper's id — the ids are still spelled out
+// here because these three cards are told apart by eye in the failure messages below.
 const settled = (i: number, id: string, text: string): SeedCard =>
   makeCard(i, {
     id,

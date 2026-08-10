@@ -288,9 +288,41 @@ Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth ad
    > and exit 3 (the port is held with no live lock) are separate, and either one in
    > a CI log would mean a leaked process on the runner, not a product regression.
 3. **extension-build** — runs `pnpm release:extension`, the same single command
-   that produces the real store zip (§6), and **uploads no artifact at all**.
-   Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary for
-   the checks that matter rather than the only one that never mattered.
+   that produces the real store zip (§6), then **`zip:firefox`**, then
+   **`pnpm --filter @say-again/extension test`**, and **uploads no artifact at
+   all**. Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary
+   for the checks that matter rather than the only one that never mattered — and
+   since 2026-08-10 the **only job in CI where the assertions about the built
+   bundle actually execute**.
+
+   > **The three steps, and why the test one is here rather than in `ci`**
+   > *(added 2026-08-10)*. Three suites in `packages/extension` assert things about
+   > the **built** bundle rather than about the source tree: the icons it ships
+   > (`store-icon.acceptance.test.ts`), the manifest a browser will parse
+   > (`build-targets.acceptance.test.ts`), and the JavaScript built-ins it calls
+   > (`browser-floor.acceptance.test.ts`, `dd.md` DD-35). All three treat an absent
+   > or stale `.output/` as **no evidence** and skip with a printed reason instead
+   > of passing — the honest behaviour, and until now permanently the outcome in
+   > CI, because job 1 runs `pnpm -r test` with nothing built but `@say-again/shared`.
+   > Measured: the icon suite alone was 13 passed / **10 skipped**, and among the
+   > ten was the only end-to-end assertion that the artwork inside the shipped
+   > bundle is byte-identical to the store listing's — the very defect it was
+   > written for. This job already produces a real build, so the tests run here at
+   > no extra build cost; building both targets in job 1 instead would cost about a
+   > minute and a half on the most frequently run job for the same result.
+   >
+   > **`zip:firefox` is one command, not two.** `wxt zip` is not "package what is
+   > already built" — it runs a full build first — so the single step writes
+   > `.output/firefox-mv3` **and** both archives (the add-on zip and the sources zip
+   > AMO requires for review), closing the Firefox-manifest checks and the archive
+   > check together. **The order is load-bearing:** both builds must land before the
+   > test step, because the freshness rule those suites use is "newer than every
+   > file that decides its contents", so a test step wedged between the two builds
+   > would silently skip half of what it was added for and still report green.
+   >
+   > **Cost:** roughly 1.5–2.5 minutes added to this job per push. Accepted
+   > deliberately — CI minutes are money — because the alternative is a suite that
+   > is green precisely where it is not looking.
 
    > **Rewritten 2026-08-04, and the reason is worth keeping.** The job used to
    > build with `PROD_`-prefixed secrets falling back to

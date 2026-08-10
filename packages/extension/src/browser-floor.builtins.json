@@ -1,0 +1,744 @@
+[
+  {
+    "name": "Array.fromAsync",
+    "chromeMin": "121",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\bArray\\s*\\.\\s*fromAsync\\b"
+  },
+  {
+    "name": "Array.toReversed",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toReversed\\s*\\("
+  },
+  {
+    "name": "Array.toSorted",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toSorted\\s*\\("
+  },
+  {
+    "name": "Array.toSpliced",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toSpliced\\s*\\("
+  },
+  {
+    "name": "Array.with",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "unchecked",
+    "reason": "The method name is `with`, which is a legal property name on anything and reads as ordinary application vocabulary (`.with(` is already in today’s bundle). Matching it would be noise. Its siblings toSorted / toReversed / toSpliced arrived in the same release and ARE scanned, so a bundle reaching for the change-array-by-copy family is almost always caught by one of those."
+  },
+  {
+    "name": "ArrayBuffer.detached",
+    "chromeMin": "114",
+    "firefoxMin": "122",
+    "verdict": "unchecked",
+    "reason": "A one-word property named `detached`, which is already in today’s bundle as ordinary application and DOM vocabulary. Matching the property name would make the check red on code that has nothing to do with ArrayBuffer."
+  },
+  {
+    "name": "ArrayBuffer.maxByteLength",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "scan",
+    "pattern": "\\.\\s*maxByteLength\\b"
+  },
+  {
+    "name": "ArrayBuffer.resizable",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "scan",
+    "pattern": "\\.\\s*resizable\\b"
+  },
+  {
+    "name": "ArrayBuffer.resize",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "unchecked",
+    "reason": "A one-word method named `resize`, which collides with ResizeObserver handlers, canvas helpers and layout code — all of which a browser extension has. Its distinctive siblings `resizable` and `maxByteLength` are scanned and a resizable buffer cannot be created without them."
+  },
+  {
+    "name": "ArrayBuffer.transfer",
+    "chromeMin": "114",
+    "firefoxMin": "122",
+    "verdict": "unchecked",
+    "reason": "A one-word method named `transfer`, ordinary vocabulary in any code that moves data around. Its distinctive sibling `transferToFixedLength` is scanned."
+  },
+  {
+    "name": "ArrayBuffer.transferToFixedLength",
+    "chromeMin": "114",
+    "firefoxMin": "122",
+    "verdict": "scan",
+    "pattern": "\\.\\s*transferToFixedLength\\s*\\("
+  },
+  {
+    "name": "AsyncDisposableStack",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "scan",
+    "pattern": "\\bAsyncDisposableStack\\b"
+  },
+  {
+    "name": "AsyncDisposableStack.adopt",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "AsyncDisposableStack.defer",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "AsyncDisposableStack.disposeAsync",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "AsyncDisposableStack.disposed",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "AsyncDisposableStack.move",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "AsyncDisposableStack.use",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of AsyncDisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the AsyncDisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "Atomics.pause",
+    "chromeMin": "133",
+    "firefoxMin": "137",
+    "verdict": "scan",
+    "pattern": "\\bAtomics\\s*\\.\\s*pause\\b"
+  },
+  {
+    "name": "Atomics.waitAsync",
+    "chromeMin": "90",
+    "firefoxMin": "145",
+    "verdict": "scan",
+    "pattern": "\\bAtomics\\s*\\.\\s*waitAsync\\b"
+  },
+  {
+    "name": "DataView.getFloat16",
+    "chromeMin": "135",
+    "firefoxMin": "129",
+    "verdict": "scan",
+    "pattern": "\\.\\s*getFloat16\\s*\\("
+  },
+  {
+    "name": "DataView.setFloat16",
+    "chromeMin": "135",
+    "firefoxMin": "129",
+    "verdict": "scan",
+    "pattern": "\\.\\s*setFloat16\\s*\\("
+  },
+  {
+    "name": "Date.toTemporalInstant",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toTemporalInstant\\s*\\("
+  },
+  {
+    "name": "DisposableStack",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "scan",
+    "pattern": "\\bDisposableStack\\b"
+  },
+  {
+    "name": "DisposableStack.adopt",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "DisposableStack.defer",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "DisposableStack.dispose",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "DisposableStack.disposed",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "DisposableStack.move",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "DisposableStack.use",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A member of DisposableStack. The names in this family (use, move, defer, adopt, dispose, disposed, disposeAsync) are ordinary application vocabulary and several are already in today’s bundle under other owners, so matching the property name would be noise. The only way to obtain one of these objects is the DisposableStack constructor, and that global IS scanned — so the family is covered at its entry point rather than at each member."
+  },
+  {
+    "name": "Error.captureStackTrace",
+    "chromeMin": "3",
+    "firefoxMin": "138",
+    "verdict": "unchecked",
+    "reason": "MEASURED, NOT GUESSED, AND THE ONE ENTRY HERE THAT IS UNCHECKED FOR A REASON OF FACT RATHER THAN OF STYLE. The name is perfectly distinctive and would be scannable, but it is ALREADY in today’s bundle (background.js and content-scripts/content.js) in exactly this shape: `\"captureStackTrace\" in Error ? Error.captureStackTrace : (...e) => {}`. That is a feature detection with a no-op fallback — the bundle does NOT require the method, it uses it when the engine has it. Firefox gained it in 138 against a declared floor of 128, so scanning the text would report a Firefox violation that is not one, on every run, for ever. A text scan cannot tell a guarded use from a real one (considerations.md T-74); this is the case where that limit is not hypothetical."
+  },
+  {
+    "name": "Error.isError",
+    "chromeMin": "134",
+    "firefoxMin": "138",
+    "verdict": "scan",
+    "pattern": "\\bError\\s*\\.\\s*isError\\b"
+  },
+  {
+    "name": "Error.stackTraceLimit",
+    "chromeMin": "3",
+    "firefoxMin": "153",
+    "verdict": "scan",
+    "pattern": "\\bError\\s*\\.\\s*stackTraceLimit\\b"
+  },
+  {
+    "name": "Float16Array",
+    "chromeMin": "135",
+    "firefoxMin": "129",
+    "verdict": "scan",
+    "pattern": "\\bFloat16Array\\b"
+  },
+  {
+    "name": "Intl.DurationFormat",
+    "chromeMin": "129",
+    "firefoxMin": "136",
+    "verdict": "scan",
+    "pattern": "\\bIntl\\s*\\.\\s*DurationFormat\\b"
+  },
+  {
+    "name": "Intl.Segmenter",
+    "chromeMin": "87",
+    "firefoxMin": "125",
+    "verdict": "scan",
+    "pattern": "\\bIntl\\s*\\.\\s*Segmenter\\b"
+  },
+  {
+    "name": "Intl.Segments",
+    "chromeMin": "87",
+    "firefoxMin": "125",
+    "verdict": "unchecked",
+    "reason": "Not a property of `Intl` and not reachable by name at all: `Segments` is the interface returned by Intl.Segmenter.prototype.segment, so there is no source text to look for. Anything that can reach it must first construct an Intl.Segmenter, which IS scanned."
+  },
+  {
+    "name": "Iterator.chunks",
+    "chromeMin": null,
+    "firefoxMin": "154",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.concat",
+    "chromeMin": "146",
+    "firefoxMin": "147",
+    "verdict": "scan",
+    "pattern": "\\bIterator\\s*\\.\\s*concat\\b"
+  },
+  {
+    "name": "Iterator.drop",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.every",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.filter",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.find",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.flatMap",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.forEach",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.from",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "scan",
+    "pattern": "\\bIterator\\s*\\.\\s*from\\b"
+  },
+  {
+    "name": "Iterator.includes",
+    "chromeMin": null,
+    "firefoxMin": "154",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.join",
+    "chromeMin": null,
+    "firefoxMin": "154",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.map",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.reduce",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.some",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.take",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.toArray",
+    "chromeMin": "122",
+    "firefoxMin": "131",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.windows",
+    "chromeMin": null,
+    "firefoxMin": "154",
+    "verdict": "unchecked",
+    "reason": "An Iterator-helper method. Every name in the family — map, filter, find, take, drop, every, some, forEach, reduce, flatMap, toArray, join, includes, chunks, windows — is also an ordinary array or collection method name, and a bundled Vue application calls them on arrays constantly (all of them are already in today’s bundle). Matching the property name would report a violation in nearly every file, and a check that cries wolf gets switched off. The family is covered only at the entry point Iterator.from / Iterator.concat / Iterator.zip, which are scanned; helpers reached from a generator object are not seen at all."
+  },
+  {
+    "name": "Iterator.zip",
+    "chromeMin": null,
+    "firefoxMin": "148",
+    "verdict": "scan",
+    "pattern": "\\bIterator\\s*\\.\\s*zip\\b"
+  },
+  {
+    "name": "Iterator.zipKeyed",
+    "chromeMin": null,
+    "firefoxMin": "148",
+    "verdict": "scan",
+    "pattern": "\\bIterator\\s*\\.\\s*zipKeyed\\b"
+  },
+  {
+    "name": "JSON.isRawJSON",
+    "chromeMin": "114",
+    "firefoxMin": "135",
+    "verdict": "scan",
+    "pattern": "\\bJSON\\s*\\.\\s*isRawJSON\\b"
+  },
+  {
+    "name": "JSON.rawJSON",
+    "chromeMin": "114",
+    "firefoxMin": "135",
+    "verdict": "scan",
+    "pattern": "\\bJSON\\s*\\.\\s*rawJSON\\b"
+  },
+  {
+    "name": "Map.getOrInsert",
+    "chromeMin": "145",
+    "firefoxMin": "144",
+    "verdict": "scan",
+    "pattern": "\\.\\s*getOrInsert\\s*\\("
+  },
+  {
+    "name": "Map.getOrInsertComputed",
+    "chromeMin": "145",
+    "firefoxMin": "144",
+    "verdict": "scan",
+    "pattern": "\\.\\s*getOrInsertComputed\\s*\\("
+  },
+  {
+    "name": "Map.groupBy",
+    "chromeMin": "117",
+    "firefoxMin": "119",
+    "verdict": "scan",
+    "pattern": "\\bMap\\s*\\.\\s*groupBy\\b"
+  },
+  {
+    "name": "Math.f16round",
+    "chromeMin": "135",
+    "firefoxMin": "129",
+    "verdict": "scan",
+    "pattern": "\\bMath\\s*\\.\\s*f16round\\b"
+  },
+  {
+    "name": "Math.sumPrecise",
+    "chromeMin": "147",
+    "firefoxMin": "137",
+    "verdict": "scan",
+    "pattern": "\\bMath\\s*\\.\\s*sumPrecise\\b"
+  },
+  {
+    "name": "Object.groupBy",
+    "chromeMin": "117",
+    "firefoxMin": "119",
+    "verdict": "scan",
+    "pattern": "\\bObject\\s*\\.\\s*groupBy\\b"
+  },
+  {
+    "name": "Promise.try",
+    "chromeMin": "128",
+    "firefoxMin": "134",
+    "verdict": "scan",
+    "pattern": "\\bPromise\\s*\\.\\s*try\\b"
+  },
+  {
+    "name": "Promise.withResolvers",
+    "chromeMin": "119",
+    "firefoxMin": "121",
+    "verdict": "scan",
+    "pattern": "\\bPromise\\s*\\.\\s*withResolvers\\b"
+  },
+  {
+    "name": "RegExp.escape",
+    "chromeMin": "136",
+    "firefoxMin": "134",
+    "verdict": "scan",
+    "pattern": "\\bRegExp\\s*\\.\\s*escape\\b"
+  },
+  {
+    "name": "RegExp.unicodeSets",
+    "chromeMin": "112",
+    "firefoxMin": "116",
+    "verdict": "scan",
+    "pattern": "\\.\\s*unicodeSets\\b"
+  },
+  {
+    "name": "Set.difference",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "unchecked",
+    "reason": "`union`, `difference` and `intersection` are the names of three of the best-known lodash functions and of every hand-written set helper ever written, so matching the property name would report ordinary application code as a floor violation. The distinctive members of the same proposal — isSubsetOf, isSupersetOf, isDisjointFrom, symmetricDifference — ARE scanned, and code using the new Set methods rarely uses only these three."
+  },
+  {
+    "name": "Set.intersection",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "unchecked",
+    "reason": "See Set.difference: one of the three generic names in this family that collide with lodash and with hand-written helpers. The four distinctive members are scanned instead."
+  },
+  {
+    "name": "Set.isDisjointFrom",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "scan",
+    "pattern": "\\.\\s*isDisjointFrom\\s*\\("
+  },
+  {
+    "name": "Set.isSubsetOf",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "scan",
+    "pattern": "\\.\\s*isSubsetOf\\s*\\("
+  },
+  {
+    "name": "Set.isSupersetOf",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "scan",
+    "pattern": "\\.\\s*isSupersetOf\\s*\\("
+  },
+  {
+    "name": "Set.symmetricDifference",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "scan",
+    "pattern": "\\.\\s*symmetricDifference\\s*\\("
+  },
+  {
+    "name": "Set.union",
+    "chromeMin": "122",
+    "firefoxMin": "127",
+    "verdict": "unchecked",
+    "reason": "See Set.difference: one of the three generic names in this family that collide with lodash and with hand-written helpers. The four distinctive members are scanned instead."
+  },
+  {
+    "name": "SharedArrayBuffer.grow",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "unchecked",
+    "reason": "A one-word method named `grow`, ordinary vocabulary in layout and buffer code. Its distinctive siblings `growable` and `maxByteLength` are scanned and a growable buffer cannot be made without them."
+  },
+  {
+    "name": "SharedArrayBuffer.growable",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "scan",
+    "pattern": "\\.\\s*growable\\b"
+  },
+  {
+    "name": "SharedArrayBuffer.maxByteLength",
+    "chromeMin": "111",
+    "firefoxMin": "128",
+    "verdict": "scan",
+    "pattern": "\\.\\s*maxByteLength\\b"
+  },
+  {
+    "name": "String.isWellFormed",
+    "chromeMin": "111",
+    "firefoxMin": "119",
+    "verdict": "scan",
+    "pattern": "\\.\\s*isWellFormed\\s*\\("
+  },
+  {
+    "name": "String.toWellFormed",
+    "chromeMin": "111",
+    "firefoxMin": "119",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toWellFormed\\s*\\("
+  },
+  {
+    "name": "SuppressedError",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "scan",
+    "pattern": "\\bSuppressedError\\b"
+  },
+  {
+    "name": "SuppressedError.error",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A property named `error`, which is in every file of every project. The global SuppressedError is scanned and is the only way one of these is constructed."
+  },
+  {
+    "name": "SuppressedError.suppressed",
+    "chromeMin": "134",
+    "firefoxMin": "141",
+    "verdict": "unchecked",
+    "reason": "A property named `suppressed`, generic enough to appear in ordinary application state. The global SuppressedError is scanned and is the only way one of these is constructed."
+  },
+  {
+    "name": "Symbol.asyncDispose",
+    "chromeMin": "127",
+    "firefoxMin": "141",
+    "verdict": "scan",
+    "pattern": "\\bSymbol\\s*\\.\\s*asyncDispose\\b"
+  },
+  {
+    "name": "Symbol.dispose",
+    "chromeMin": "125",
+    "firefoxMin": "141",
+    "verdict": "scan",
+    "pattern": "\\bSymbol\\s*\\.\\s*dispose\\b"
+  },
+  {
+    "name": "Temporal",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\b"
+  },
+  {
+    "name": "Temporal.Duration",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*Duration\\b"
+  },
+  {
+    "name": "Temporal.Instant",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*Instant\\b"
+  },
+  {
+    "name": "Temporal.Now",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*Now\\b"
+  },
+  {
+    "name": "Temporal.PlainDate",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*PlainDate\\b"
+  },
+  {
+    "name": "Temporal.PlainDateTime",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*PlainDateTime\\b"
+  },
+  {
+    "name": "Temporal.PlainMonthDay",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*PlainMonthDay\\b"
+  },
+  {
+    "name": "Temporal.PlainTime",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*PlainTime\\b"
+  },
+  {
+    "name": "Temporal.PlainYearMonth",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*PlainYearMonth\\b"
+  },
+  {
+    "name": "Temporal.ZonedDateTime",
+    "chromeMin": "144",
+    "firefoxMin": "139",
+    "verdict": "scan",
+    "pattern": "\\bTemporal\\s*\\.\\s*ZonedDateTime\\b"
+  },
+  {
+    "name": "TypedArray.toReversed",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toReversed\\s*\\("
+  },
+  {
+    "name": "TypedArray.toSorted",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "scan",
+    "pattern": "\\.\\s*toSorted\\s*\\("
+  },
+  {
+    "name": "TypedArray.with",
+    "chromeMin": "110",
+    "firefoxMin": "115",
+    "verdict": "unchecked",
+    "reason": "Same name and same reasoning as Array.with: `with` is legal on anything and is already in the bundle. toSorted and toReversed on the same object are scanned."
+  },
+  {
+    "name": "Uint8Array.fromBase64",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "scan",
+    "pattern": "\\bUint8Array\\s*\\.\\s*fromBase64\\b"
+  },
+  {
+    "name": "Uint8Array.fromHex",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "scan",
+    "pattern": "\\bUint8Array\\s*\\.\\s*fromHex\\b"
+  },
+  {
+    "name": "Uint8Array.setFromBase64",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "scan",
+    "pattern": "\\.\\s*setFromBase64\\s*\\("
+  },
+  {
+    "name": "Uint8Array.setFromHex",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "scan",
+    "pattern": "\\.\\s*setFromHex\\s*\\("
+  },
+  {
+    "name": "Uint8Array.toBase64",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "unchecked",
+    "reason": "A method named `toBase64`, which is what a hand-written encoding helper is called too — and a browser extension that talks to a backend is exactly the kind of code that has one. Its distinctive siblings setFromBase64 and the static Uint8Array.fromBase64 are scanned."
+  },
+  {
+    "name": "Uint8Array.toHex",
+    "chromeMin": "140",
+    "firefoxMin": "133",
+    "verdict": "unchecked",
+    "reason": "A method named `toHex`, which is what colour utilities call their conversion. Its distinctive siblings setFromHex and the static Uint8Array.fromHex are scanned."
+  },
+  {
+    "name": "WeakMap.getOrInsert",
+    "chromeMin": "145",
+    "firefoxMin": "144",
+    "verdict": "scan",
+    "pattern": "\\.\\s*getOrInsert\\s*\\("
+  },
+  {
+    "name": "WeakMap.getOrInsertComputed",
+    "chromeMin": "145",
+    "firefoxMin": "144",
+    "verdict": "scan",
+    "pattern": "\\.\\s*getOrInsertComputed\\s*\\("
+  }
+]

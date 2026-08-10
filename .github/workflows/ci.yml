@@ -202,3 +202,40 @@ jobs:
       # built ahead of it links yesterday's shared without complaining.
       - name: Build the store zip exactly as a release does (verdict only, nothing published)
         run: pnpm release:extension
+
+      # ── the two steps below turn this job from a build into a build THAT IS INSPECTED ──
+      #
+      # WHY THEY ARE HERE AND NOT IN `ci`. Three suites in packages/extension assert things
+      # about the BUILT bundle — the icons it ships, the manifest a browser will parse, and
+      # the JavaScript built-ins it calls. All three treat an absent or stale `.output/` as
+      # NO EVIDENCE and skip with a printed reason rather than passing, which is the honest
+      # behaviour and was, until now, permanently the outcome in CI: the `ci` job runs
+      # `pnpm -r test` and the only build before it is `@say-again/shared`, so `.output/`
+      # does not exist when those tests run. Measured before this change: the icon suite
+      # alone reported 13 passed / 10 skipped, and among the ten was the ONLY end-to-end
+      # assertion that the artwork inside the shipped bundle is byte-identical to the store
+      # listing's — the exact defect that suite was written for (the storefront got a new
+      # mark and every user's browser kept the old one, for months, with nothing noticing).
+      #
+      # This job already produces a real build. Running the tests HERE revives all three at
+      # no extra build cost. Building both targets in the `ci` job instead would cost roughly
+      # a minute and a half on the most frequently run job for exactly the same result.
+      #
+      # WHY `zip:firefox`, AND WHY IT IS ONE COMMAND RATHER THAN TWO. `wxt zip` does not
+      # "package what is already built": it runs a full build first (wxt/dist/core/zip.mjs
+      # calls the same internalBuild() that `wxt build` does), so this single step writes
+      # `.output/firefox-mv3` AND both archives — the add-on zip and the sources zip AMO
+      # requires for review. That closes the Firefox-manifest checks and the archive check
+      # together. Putting `build:firefox` in front of it would build Firefox twice for
+      # nothing.
+      #
+      # ORDER IS LOAD-BEARING. The two builds write to separate output folders, so neither
+      # clobbers the other — but the suites want both present, and their freshness rule is
+      # "the artifact is newer than every file that decides its contents". A test step
+      # placed between the two builds would find one target fresh and the other absent, and
+      # would skip half of what it was added for while still reporting green.
+      - name: Build the Firefox add-on and its archives (`wxt zip` builds first, so this is one step)
+        run: pnpm --filter @say-again/extension zip:firefox
+
+      - name: Run the extension suite over the bundles this job just built
+        run: pnpm --filter @say-again/extension test

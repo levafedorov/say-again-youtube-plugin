@@ -76,9 +76,15 @@ test.describe('sign-in merge — free-account card limit (100)', () => {
     await expect(page.getByRole('heading', { name: "You're in" })).toBeVisible()
 
     // The sign-in bulk-upload fires asynchronously; poll the fake backend until the
-    // cloud settles. We assert the CLOUD state (not the local deck) because the
-    // cloud-authoritative down-sync hydrate is alarm-driven and NOT observable in an
-    // e2e window — the cap is applied server-side on the bulk, which IS observable.
+    // cloud settles. We assert the CLOUD state here because the cap is applied
+    // server-side on the bulk, which is what this test is about.
+    //
+    // This comment used to add "and the local deck is NOT observable in an e2e window,
+    // because the down-sync hydrate is alarm-driven". That was half true and the wrong
+    // half was load-bearing: until DW-131 was fixed the seeds carried invalid ids, so
+    // the hydrate was not merely late — `listCards` rejected the whole cloud list and
+    // it never ran AT ALL. It runs now, so the local deck's convergence to 100 IS
+    // assertable, and a spec that wants it should add it rather than believe this note.
     await expect.poll(async () => (await backendState(request)).cardIds.length).toBe(100)
 
     const s = await backendState(request)

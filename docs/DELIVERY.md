@@ -255,8 +255,12 @@ Notes:
 Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth added
 2026-08-05 with the Firefox build target — see §6.7)*:
 
-1. **ci** — install → build `shared` → typecheck ×3 → unit tests (816 as of
-   2026-07-27: 40 shared + 244 backend + 532 extension) → `pnpm test:scripts`.
+1. **ci** — install → build `shared` → typecheck ×3 → unit tests (2107 as of
+   2026-08-10: 40 shared + 542 backend + 1525 extension) → `pnpm test:scripts`.
+   *(Take that figure from a run, never from this line — it was left saying "816 as of
+   2026-07-27" until 2026-08-10, by which point it was wrong by a factor of two and half of it
+   was the extension count alone. A decorative number that is visibly stale teaches a reader
+   the whole document is, which is expensive for the parts that are not decorative.)*
 
    > **That last step exists because `pnpm -r test` never reached `scripts/`**
    > (found 2026-08-04). `pnpm-workspace.yaml` lists only `packages/*`, so a

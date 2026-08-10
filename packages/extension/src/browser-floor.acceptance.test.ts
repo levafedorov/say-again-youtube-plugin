@@ -95,7 +95,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
@@ -353,7 +353,61 @@ type Finding = { file: string; name: string; requiredVersion: string; declaredFl
 
 // ── always-on: the inventory is what the compatibility data says it is ──────
 
+/**
+ * The version of `@mdn/browser-compat-data` actually resolved, and the range this package
+ * declares. Kept together because the only interesting question is whether they agree.
+ */
+function resolvedBcd(): { installed: string; declared: string; satisfied: boolean } {
+  const require_ = createRequire(import.meta.url)
+  // Resolve the MAIN entry and read its sibling `package.json`, rather than resolving
+  // `@mdn/browser-compat-data/package.json` directly: that subpath is not in the package's
+  // `exports` map and throws ERR_PACKAGE_PATH_NOT_EXPORTED. (Same shape as the wxt binary
+  // that bit `e2e/run.mjs` during this batch — a subpath a package declines to expose.)
+  let dir = dirname(require_.resolve('@mdn/browser-compat-data'))
+  let installed = ''
+  for (let up = 0; up < 4 && !installed; up++) {
+    const candidate = join(dir, 'package.json')
+    if (existsSync(candidate)) {
+      const pkg = JSON.parse(readFileSync(candidate, 'utf8')) as { name?: string; version?: string }
+      if (pkg.name === '@mdn/browser-compat-data' && pkg.version) installed = pkg.version
+    }
+    dir = dirname(dir)
+  }
+  const declared = (
+    JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      devDependencies: Record<string, string>
+    }
+  ).devDependencies['@mdn/browser-compat-data']!
+  // Enough semver for a caret range, and deliberately no new dependency for it: same major,
+  // and not older than the declared minimum.
+  const nums = (v: string) => v.replace(/^[^0-9]*/, '').split('.').map(Number)
+  const [iMaj = 0, iMin = 0, iPat = 0] = nums(installed)
+  const [dMaj = 0, dMin = 0, dPat = 0] = nums(declared)
+  const satisfied =
+    iMaj === dMaj && (iMin > dMin || (iMin === dMin && iPat >= dPat))
+  return { installed, declared, satisfied }
+}
+
 describe('the list of built-ins has one definition site, and it is regenerated rather than trusted', () => {
+  // THIS RUNS FIRST ON PURPOSE, and it exists because of a real wrong turn (DW-143).
+  // During this batch's integration the drift assertion below went red reporting four rows
+  // "gone" from BCD. The inventory was fine. The worktree had simply not run `pnpm install`
+  // since the dependency was added, so the suite compared against a DIFFERENT copy resolved
+  // from elsewhere in the tree — the lockfile carries 8.0.10 (ours) and 8.0.8 (transitive).
+  // The guard was right to go red; its MESSAGE sent the reader to edit the one file that was
+  // not wrong. Answering "which data are we even reading" before "does the list match it"
+  // turns that afternoon into one line.
+  it('is comparing against the version of @mdn/browser-compat-data this package pins', () => {
+    const { installed, declared, satisfied } = resolvedBcd()
+    expect(
+      satisfied,
+      `@mdn/browser-compat-data resolves to ${installed}, but this package declares ${declared}.\n` +
+        `Run \`pnpm install\` in this worktree. Until you do, every mismatch reported by the next\n` +
+        `assertion is about the WRONG DATA, not about src/browser-floor.builtins.json — do not\n` +
+        `edit that file to make this go away.`,
+    ).toBe(true)
+  })
+
   it('says exactly what @mdn/browser-compat-data says, name for name and version for version', () => {
     // THE ANTI-DRIFT MECHANISM, and the one assertion in this file that must never be weakened.
     // A dependency bump that teaches BCD about a new built-in makes this red ONCE, at the bump, and

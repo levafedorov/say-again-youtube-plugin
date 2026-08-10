@@ -28,6 +28,37 @@
 //
 // Nothing here starts a process. `e2e/run.mjs` is the only caller that matters, and
 // the Playwright config refuses to run without the environment that launcher sets.
+//
+// ── Four things the contract has to state outright, because guessing any of them
+//    wrong is silent ──────────────────────────────────────────────────────────────
+//
+// 1. **"This worktree" means THIS FILE's worktree, never the caller's.** Every path
+//    here is derived from `import.meta.url` — the module's own location — and never
+//    from `process.cwd()`. That is what keeps `e2ePort()` honest when it is called
+//    from a script started somewhere else: a run driven from the repo root, from
+//    `packages/extension`, or from a temp directory must all get the same port and
+//    the same lock, because they are all about the same tree. Deriving from the cwd
+//    would hand two callers two different answers for one worktree, which is the
+//    original bug in a new costume. (`cwd` IS recorded in the lock — but only as
+//    information about the holder, never as an input.)
+//
+// 2. **`holder.startedAt` is an ISO 8601 string** (`new Date().toISOString()`), not
+//    epoch milliseconds. It is stored as text because a human reads the lock file
+//    with `cat` more often than a program parses it. Callers that want an age parse
+//    it with `Date.parse`; `run.mjs` renders it as `held for 4m 12s`, since the
+//    refusal has to be readable at a glance, and prints the timestamp after it for
+//    anyone correlating two consoles.
+//
+// 3. **`release()` is idempotent.** Calling it twice, or after the lock has already
+//    been broken by somebody else, is a no-op and never throws — teardown paths
+//    call it from a `finally` and from a signal handler, and those can overlap.
+//
+// 4. **A second `acquire()` in the same process is REFUSED, not re-entered.** It
+//    throws `E2eBusyError` naming this very process. Re-entrancy was the tempting
+//    alternative and it is wrong: a second acquire is a second run, that is the
+//    thing being refused, and a re-entrant handle would mean the first `release()`
+//    frees a stack the second caller still believes it holds. Nothing is written on
+//    the refusal path, so a refused caller leaves no lock file behind.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -52,9 +83,19 @@ const PRIMARY_PORT = 3100
 const LINKED_FIRST = 3101
 const LINKED_LAST = 3190
 
-/** Thrown by `acquire()` when a live run already holds this worktree's stack. */
+/**
+ * Thrown by `acquire()` when a live run already holds this worktree's stack.
+ *
+ * Exported deliberately, so a caller can tell "somebody else is running" apart from
+ * "something broke" with `instanceof` rather than by matching on a message. `name`
+ * stays `'E2eBusyError'` for the same reason and is part of the contract: a caller
+ * that reaches this module across a module-instance boundary can still identify it.
+ */
 export class E2eBusyError extends Error {
-  /** @param {{ pid: number, startedAt: string, label: string, cwd: string }} holder */
+  /**
+   * @param {{ pid: number, startedAt: string, label: string, cwd: string }} holder
+   *   `startedAt` is an ISO 8601 string — see the note at the top of this file.
+   */
   constructor(holder) {
     super(
       `e2e is busy in this worktree: held by pid ${holder.pid} since ${holder.startedAt}` +
@@ -188,11 +229,14 @@ function isAlive(pid) {
  * A lock left behind by a process that is GONE is broken automatically — an orphan must
  * not wedge the worktree forever. A lock whose process is alive is never broken, not even
  * when it is this very process: a second acquire is a second run, and that is the case
- * this whole module exists to refuse.
+ * this whole module exists to refuse (see point 4 at the top of this file).
+ *
+ * The returned `release` is idempotent (point 3) and removes only a lock this call
+ * actually owns, matched on pid AND start time.
  *
  * @param {string} [label] what the holder is doing, echoed back to whoever is refused
  * @returns {{ port: number, release: () => void }}
- * @throws {E2eBusyError} carrying `.holder = { pid, startedAt, label, cwd }`
+ * @throws {E2eBusyError} carrying `.holder = { pid, startedAt: ISO 8601 string, label, cwd }`
  */
 export function acquire(label = '') {
   const port = e2ePort()

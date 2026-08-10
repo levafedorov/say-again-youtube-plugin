@@ -3,7 +3,8 @@
 //
 //   node e2e/run.mjs            # run the tests against an existing --mode e2e build
 //   node e2e/run.mjs --build    # build --mode e2e first, then run
-//   node e2e/run.mjs -- --grep foo   # everything after `--` goes to Playwright
+//   node e2e/run.mjs -- --grep foo   # anything that is not `--build` goes to Playwright,
+//                                    # with or without the `--` (pnpm eats the first one)
 //
 // Both package scripts (`e2e`, `e2e:build`) come through here, and Playwright's own
 // config refuses to run without the environment this file sets. That is what makes the
@@ -21,6 +22,12 @@
 // It never slides to another port when 3 happens. Sliding past an orphan is precisely
 // how that condition stayed invisible long enough to cost hours: the orphan kept
 // resetting a live run's fake backend and the failures read as product breakage.
+//
+// The ORDER of the steps is part of the contract, not an implementation detail:
+//   port number → lock → port check → build tool lookup → build → suite.
+// Nothing that can fail for a reason of its own is allowed to run before the two
+// collision checks have had their say, so a collision can never arrive disguised as a
+// broken toolchain. This is not hypothetical — see the note on `toolPath` below.
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -38,24 +45,31 @@ const EXIT_SUITE_FAILED = 1
 const EXIT_BUSY = 2
 const EXIT_PORT_OCCUPIED = 3
 
-// The two tools are addressed by their real entry files rather than by the `.bin`
-// shims, which buys two things: this file works when it was NOT launched through pnpm
-// (the unit tests and a debugging session both reach it as plain `node e2e/run.mjs`,
-// with no `.bin` on PATH), and the children are spawned WITHOUT a shell — so a repo
-// checked out under a path containing a space, or a `--grep "two words"` argument,
-// cannot be torn in half by shell word-splitting.
-//
-// Addressed by PATH and not by `require.resolve`, deliberately: `wxt`'s package.json
-// declares an `exports` map that does not list its own bin, so resolving it the
-// polite way throws `ERR_PACKAGE_PATH_NOT_EXPORTED`.
-const WXT_CLI = toolPath('wxt/bin/wxt.mjs')
-const PLAYWRIGHT_CLI = toolPath('@playwright/test/cli.js')
-
+/**
+ * Where a build tool actually lives.
+ *
+ * **Called only after the lock and the port have been checked, and that ordering is a
+ * rule rather than a preference.** It was briefly the other way round — the two paths
+ * were resolved while this module was still being evaluated, using
+ * `require.resolve('wxt/bin/wxt.mjs')`, which `wxt`'s `exports` map does not expose.
+ * A run then died with a raw `ERR_PACKAGE_PATH_NOT_EXPORTED` stack *before* the port
+ * check could speak, so a collision surfaced as a module error — exactly the shape
+ * this whole file exists to forbid: an occupancy problem wearing something else's
+ * clothes. A broken toolchain must never be able to mask a busy worktree, so tool
+ * resolution happens last and reports as itself.
+ *
+ * Addressed by filesystem path rather than `require.resolve` for the same reason the
+ * mistake was possible at all: `exports` maps are free to hide a package's own bin.
+ * And by real entry file rather than the `.bin` shim, so the children can be spawned
+ * WITHOUT a shell — a repo checked out under a path containing a space, or a
+ * `--grep "two words"` argument, cannot then be torn in half by word-splitting.
+ */
 function toolPath(relative) {
   const resolved = path.join(PACKAGE_DIR, 'node_modules', ...relative.split('/'))
   if (!fs.existsSync(resolved)) {
     throw new Error(
-      `e2e: cannot find ${relative} at ${resolved} — run \`pnpm install\` in this worktree first.`,
+      `cannot find ${relative} at ${resolved} — run \`pnpm install\` in this worktree first. ` +
+        `(This is a toolchain problem, not a collision: the worktree's lock and port were both free.)`,
     )
   }
   return resolved
@@ -87,8 +101,8 @@ async function main() {
     if (!(error instanceof E2eBusyError)) throw error
     const { pid, startedAt, label, cwd } = error.holder
     console.error(
-      `e2e: BUSY — this worktree's e2e stack is held by pid ${pid} (${describeAge(startedAt)}` +
-        `${label ? `, running ${label}` : ''}, from ${cwd}); one worktree runs one suite at a time, ` +
+      `e2e: BUSY — this worktree's e2e stack is held by pid ${pid}, ${describeAge(startedAt)}` +
+        `${label ? `, running ${label}` : ''}, from ${cwd}; one worktree runs one suite at a time, ` +
         `so start this in a second worktree or wait for that one to finish.`,
     )
     return EXIT_BUSY
@@ -105,6 +119,12 @@ async function main() {
   process.once('SIGTERM', onSignal)
 
   try {
+    // ORDER IS THE POINT, and it is asserted by the two refusals below coming first.
+    // The lock is already taken; the port is checked here; only then is a build tool
+    // so much as looked up (`toolPath`, below the fold). A toolchain that cannot be
+    // resolved must never be able to speak before a collision has had its say —
+    // otherwise an occupancy problem surfaces as somebody else's stack trace, which
+    // is the whole failure mode this file exists to end.
     if (!(await portIsFree(port))) {
       console.error(
         `e2e: PORT ${port} IS OCCUPIED but no live run holds this worktree's lock (${LOCK_PATH}) — ` +
@@ -123,14 +143,16 @@ async function main() {
       // manifest and turn a green suite red for a reason nobody would find. In the build
       // itself the passed value outranks `.env.e2e` (Vite: variables that already exist
       // when Vite runs have the highest priority), which is what makes it authoritative.
-      const built = await run(WXT_CLI, ['build', '--mode', 'e2e'], { WXT_BACKEND_URL: origin })
+      const built = await run(toolPath('wxt/bin/wxt.mjs'), ['build', '--mode', 'e2e'], {
+        WXT_BACKEND_URL: origin,
+      })
       if (built !== 0) {
         console.error(`e2e: the --mode e2e build failed (exit ${built}); the suite was not started.`)
         return EXIT_SUITE_FAILED
       }
     }
 
-    const suite = await run(PLAYWRIGHT_CLI, ['test', '-c', CONFIG, ...playwrightArgs], {
+    const suite = await run(toolPath('@playwright/test/cli.js'), ['test', '-c', CONFIG, ...playwrightArgs], {
       SAYAGAIN_E2E_PORT: String(port),
       SAYAGAIN_E2E_BACKEND_URL: origin,
     })
@@ -166,14 +188,21 @@ function ownerCommand(port) {
     : `lsof -i :${port}`
 }
 
+/**
+ * "held for 4m 12s (since 2026-08-10T09:32:48.855Z)". The age comes first because it is
+ * the part that answers the reader's actual question — is this a run that just started,
+ * or something that has been wedged all morning — and the timestamp follows for anyone
+ * correlating two consoles. `startedAt` is an ISO 8601 string by contract
+ * (`occupancy.mjs`), so an unparseable one means a hand-edited lock: say so rather than
+ * print `NaN`.
+ */
 function describeAge(startedAt) {
   const started = Date.parse(startedAt)
-  if (Number.isNaN(started)) return `started at ${startedAt}`
+  if (Number.isNaN(started)) return `held since an unreadable time (${startedAt})`
   const seconds = Math.max(0, Math.round((Date.now() - started) / 1000))
   const minutes = Math.floor(seconds / 60)
-  return minutes > 0
-    ? `started ${minutes}m ${seconds % 60}s ago, at ${startedAt}`
-    : `started ${seconds}s ago, at ${startedAt}`
+  const age = minutes > 0 ? `${minutes}m ${seconds % 60}s` : `${seconds}s`
+  return `held for ${age} (since ${startedAt})`
 }
 
 /** Run one of the package's own tools in this Node, inheriting the console. */

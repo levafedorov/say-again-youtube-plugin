@@ -107,7 +107,7 @@ worktree, which is the shape a batch already has.
 | Exit | What it means | What to do |
 |---|---|---|
 | **2** — `e2e: BUSY — this worktree's e2e stack is held by pid N (started Xm ago, running e2e:build, from …)` | Another run in **this same folder** is live. It is not a bug and it is not your build being broken. | Wait for it, or run yours in a **second worktree** (`node scripts/wt.mjs new …`), which gets its own port and its own lock for free. A lock left by a process that has since **died** is broken automatically on the next attempt — you never have to delete it by hand. |
-| **3** — `e2e: PORT N IS OCCUPIED but no live run holds this worktree's lock …` | Something is sitting on this worktree's port while holding no lock: an orphaned `fake-backend/server.mjs` from a session that was killed, a hand-typed `playwright test`, or an unrelated program. | Find it with the command the message prints (`netstat -ano | findstr :N`, then `tasklist /FI "PID eq <pid>"`; on macOS/Linux `lsof -i :N`) and stop it. **The launcher deliberately never slides to the next free port** — sliding past an orphan is exactly how this condition stayed invisible. |
+| **3** — `e2e: PORT N IS OCCUPIED but no live run holds this worktree's lock …` | Something is sitting on this worktree's port while holding no lock: an orphaned `fake-backend/server.mjs` from a session that was killed, a hand-typed `playwright test`, or an unrelated program. | Find it with the command the message prints (`netstat -ano \| findstr :N`, then `tasklist /FI "PID eq <pid>"`; on macOS/Linux `lsof -i :N`) and stop it. **The launcher deliberately never slides to the next free port** — sliding past an orphan is exactly how this condition stayed invisible. |
 | **1** | The suite (or the build) genuinely failed. | Read it as a product result — that is now the only thing exit 1 can mean. |
 
 **Do not start the suite by hand.** `playwright test -c e2e/playwright.config.ts`
@@ -115,6 +115,25 @@ takes no lock and would happily share a fake backend with somebody else's live r
 so the config **refuses** to start without the launcher's environment and prints the
 command to type instead. Likewise a hand-started `node fake-backend/server.mjs` is
 detected only as a busy port with no lock — loud, but attributed to nobody.
+
+Two traps that catch people driving Playwright directly, both of which produce a
+*wrong result* rather than an error:
+
+- **`playwright test --list` STARTS THE FAKE BACKEND.** It reads as a dry run — "just
+  list the tests" — but Playwright brings the `webServer` up before it can load the
+  config's test files, and if the listing process is then killed the server can outlive
+  it. That leaves a live fake backend on this worktree's port owning no lock: the exact
+  orphan this whole section exists to eliminate, manufactured by the tool meant to
+  inspect the suite. It happened while these very tests were being written. If you need
+  a harmless argument to prove the launcher starts, use **`--help`** — it prints and
+  exits without touching the web server.
+- **The unit tests take the real worktree lock,** for a fraction of a second each.
+  `pnpm --filter @say-again/extension test` runs `occupancy.test.mjs` and
+  `run.test.mjs`, which acquire and release the genuine `.output/.e2e-lock` — there is
+  no way to test a lock honestly without holding one. So a `pnpm e2e` started at
+  exactly that instant is refused with exit 2, naming a Vitest worker as the holder.
+  **That is correct behaviour, not a bug**, and it clears the moment the unit run ends;
+  it is written down here because it looks alarming the first time you meet it.
 
 **`e2e:live` and `e2e:firefox` are untouched by all of this**, deliberately: both
 drive the **production** build (`.output/chrome-mv3`, `.output/firefox-mv3`), start no
@@ -155,7 +174,7 @@ fake backend and bind no port.
   everyone, and it is deliberate, for two separate reasons:
   1. A page on `https://www.youtube.com` **cannot frame `http://localhost`** —
      the browser blocks the mixed-content request before it is ever made, so
-     pointing the relay straight at `:3100` simply never loads.
+     pointing the relay straight at the fake backend's port simply never loads.
   2. The relay **must not share the host page's origin at all**: YouTube's embed
      refuses to play when its immediate parent is youtube.com (A-21). Being a
      separate origin from both youtube.com and the extension is the entire reason
@@ -191,16 +210,17 @@ fake backend and bind no port.
   runs Playwright. See the occupancy section above.
 - `fixtures.ts` — launches the persistent context with the extension, exposes
   `context` / `extensionId` / `openWatch(fixture?, videoId?)` / `openHome()`,
-  wires the routes, and — on teardown — **closes every page before closing the
-  context**. That last part is a fix, not housekeeping: a deck jump arms a landing
-  watcher that polls every 50 ms for five minutes, and these snapshots' `<video>`
-  never gains metadata, so it never reaches its exit condition. Closing the context
-  with those pages alive is what produced `Tearing down "context" exceeded the test
-  timeout of 30000ms` on a different handful of tests every run (`DW-89`). `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID`
+  wires the routes. `openWatch('name', 'VID')` opens `youtube.com/watch?v=VID`
   served from `pages/name.html` (default fixture: `youtube-watch`). `openHome()`
   is its no-video twin: it opens `youtube.com/` from `pages/youtube-home.html`,
   which is where the dashboard surface (right-edge tab + cards deck) mounts.
   It also fulfils the `https://relay.sayagain.test` review-relay route.
+  On teardown it **closes every page before closing the context**, and that ordering
+  is a fix rather than housekeeping: a deck jump arms a landing watcher that polls
+  every 50 ms for five minutes, and these snapshots' `<video>` never gains metadata,
+  so the watcher never reaches its exit condition. Closing the context with those
+  pages still alive is what produced `Tearing down "context" exceeded the test
+  timeout of 30000ms` on a different handful of tests every run (`DW-89`).
 - `helpers.ts` — storage read/seed via the service worker, card + settings
   seeding, `selectCaption` / `dragSelectCaption`, `seedSignedIn`, the fake
   backend's control API (`resetBackend` / `configureBackend` / `backendState`)
@@ -213,6 +233,12 @@ fake backend and bind no port.
 - `*.spec.ts` — the tests, one file per area. The authoritative list of spec
   files and what each covers is the table in `COVERAGE.md` (kept in sync there,
   not here — the old sidebar/settings specs were retired under T-56).
+- `*.test.mjs` — a different animal entirely, and the distinction matters: these are
+  **Vitest** unit tests of the harness's own plumbing (`occupancy.test.mjs`,
+  `run.test.mjs`), run by `pnpm --filter @say-again/extension test`. They start no
+  browser. Playwright never picks them up (its `testMatch` is `**/*.spec.ts`), and
+  Vitest picks them up only because `vitest.config.ts` names `e2e/*.test.mjs` —
+  without that pattern they would not be skipped, they would be invisible.
 - `live/` — the deliberate opposite of everything above: the production build
   against **real youtube.com**, run by hand. It exists because a snapshot has no
   YouTube router, no embedded player and no ads, so a whole class of behaviour is
@@ -236,9 +262,11 @@ fake backend and bind no port.
 - **This suite runs in CI**, in its own `e2e` job (`.github/workflows/ci.yml`): build the
   shared package → `playwright install chromium --with-deps` → `e2e:build`. It needs no
   display server (the new headless mode loads the extension itself, no `xvfb`) and no
-  secrets, because everything it talks to is local. `live/` is deliberately **excluded**
-  from CI — it drives real youtube.com, spends minutes waiting out real ads, and can end
-  INCONCLUSIVE, which is not an outcome a robot can act on.
+  secrets, because everything it talks to is local. A CI runner is a fresh clone, so it
+  is a *primary* worktree: it keeps `:3100`, its lock is uncontested, and the job's
+  command is unchanged. `live/` is deliberately **excluded** from CI — it drives real
+  youtube.com, spends minutes waiting out real ads, and can end INCONCLUSIVE, which is
+  not an outcome a robot can act on.
 
 **→ See [`COVERAGE.md`](./COVERAGE.md) for exactly what each test verifies,**
 mapped to the MVP story, plus the helper/fixture reference.

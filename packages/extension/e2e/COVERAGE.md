@@ -23,9 +23,9 @@ built to call, printed on the run's first line. It is the primary clone's `:3100
 in a linked worktree, a stable number in `3101–3190`: deliberately never `:3000`, so a
 real dev backend and this harness run at the same time, and never another worktree's,
 so two tracks cannot corrupt each other (`README.md` → *When a run refuses to start*,
-`dd.md` DD-37). It returns scripted responses;
-tests configure it per-case with `configureBackend(request, …)` and it's reset
-before every test. No Supabase/Google/Stripe, no manual launch — one command.
+`dd.md` DD-37). It returns scripted responses; tests configure it per-case with
+`configureBackend(request, …)` and it's reset before every test. No
+Supabase/Google/Stripe, no manual launch — one command.
 
 ## Shared helpers (`helpers.ts`)
 

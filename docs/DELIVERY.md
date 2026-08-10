@@ -289,7 +289,8 @@ Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth ad
    > a CI log would mean a leaked process on the runner, not a product regression.
 3. **extension-build** — runs `pnpm release:extension`, the same single command
    that produces the real store zip (§6), then **`zip:firefox`**, then
-   **`pnpm --filter @say-again/extension test`**, and **uploads no artifact at
+   **`pnpm --filter @say-again/extension test`** — which in this job is **not
+   allowed to skip** the built-bundle assertions — and **uploads no artifact at
    all**. Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary
    for the checks that matter rather than the only one that never mattered — and
    since 2026-08-10 the **only job in CI where the assertions about the built
@@ -319,6 +320,21 @@ Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth ad
    > test step, because the freshness rule those suites use is "newer than every
    > file that decides its contents", so a test step wedged between the two builds
    > would silently skip half of what it was added for and still report green.
+   >
+   > **And in this job a skip is a failure, which is the half that makes the rest
+   > mean anything.** A skipped Vitest suite exits 0, so every way the freshness
+   > rule can go wrong on a runner — a later step that rewrites a file under
+   > `packages/extension/src` after the build, a bundle restored from a cache
+   > instead of built, a build that half-failed — would give a **green** job whose
+   > only trace is a line on stderr nobody reads. Measured: making one input newer
+   > than the bundle skips six assertions and the command still exits 0. The suites
+   > are right to skip — an absent or stale build is no evidence, and no evidence
+   > must never read as a pass — but the *job* is wrong to accept "no evidence" as a
+   > result, and here alone it cannot be one, because this job built both targets
+   > two steps earlier. So the step greps its own output for the shape all three
+   > suites announce a skip in (`<suite>.acceptance: SKIPPING …`) and fails on a
+   > hit, naming the file that was newer. The fix for that red is never to relax
+   > the freshness rule; it is to find out what wrote that file after the build.
    >
    > **Cost:** roughly 1.5–2.5 minutes added to this job per push. Accepted
    > deliberately — CI minutes are money — because the alternative is a suite that

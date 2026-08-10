@@ -237,5 +237,33 @@ jobs:
       - name: Build the Firefox add-on and its archives (`wxt zip` builds first, so this is one step)
         run: pnpm --filter @say-again/extension zip:firefox
 
-      - name: Run the extension suite over the bundles this job just built
-        run: pnpm --filter @say-again/extension test
+      # AND THE RUN IS NOT ALLOWED TO SKIP THEM. This is the one thing the step above
+      # cannot do on its own, and leaving it out would rebuild the very defect this job
+      # was changed to remove.
+      #
+      # The three suites answer "no fresh build" by SKIPPING, and a skipped Vitest suite
+      # exits 0. So every way the freshness rule can be wrong on a runner — a future step
+      # that regenerates a file under packages/extension/src after the build, a cache
+      # restored into `.output`, a build that half-failed — produces a GREEN job whose only
+      # trace is a line on stderr that nobody reads. Measured locally: making one input
+      # newer than the bundle skips six assertions and the command still exits 0.
+      #
+      # The suites are right to skip: an absent or stale build is no evidence, and no
+      # evidence must never be reported as a pass. What is wrong is the JOB treating "no
+      # evidence" as a result. This job builds both targets two steps earlier, so here — and
+      # only here — a skip is a broken job, not a legitimate outcome, and it is turned into
+      # a failure. All three suites announce a skip in the same shape
+      # (`<suite>.acceptance: SKIPPING …`), which is what is matched.
+      - name: Run the extension suite over the bundles this job just built, and refuse a skip
+        run: |
+          set -o pipefail
+          pnpm --filter @say-again/extension test 2>&1 | tee "$RUNNER_TEMP/extension-suite.log"
+          if grep -n 'acceptance: SKIPPING' "$RUNNER_TEMP/extension-suite.log"; then
+            echo '::error::The suite ran but declined to inspect the built bundle — the lines above say why.'
+            echo 'This job builds both targets before the tests, so a skip here is not a legitimate'
+            echo 'outcome: it means the freshness rule found an input newer than the bundle, or found'
+            echo 'no bundle at all. Do NOT silence it by relaxing the rule. Find out which file the'
+            echo 'message names and why it is newer than the build — something in this job wrote it'
+            echo 'after the build step, or a bundle was restored from somewhere instead of built.'
+            exit 1
+          fi

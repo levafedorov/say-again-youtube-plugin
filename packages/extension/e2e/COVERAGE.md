@@ -27,6 +27,14 @@ so two tracks cannot corrupt each other (`README.md` → *When a run refuses to 
 `configureBackend(request, …)` and it's reset before every test. No
 Supabase/Google/Stripe, no manual launch — one command.
 
+The fake is deliberately **as strict as the real backend and never softer** (`dd.md`
+DD-11): `POST /translate` refuses a non-`application/json` body with the real route's
+`400 validation_failed` and counts it as `translateBadMediaType` rather than `translate`,
+and `OPTIONS` is answered on every path with the real CORS middleware's headers and origin
+reflection. Neither is scriptable through `configureBackend` — a switch is how the fake
+would quietly go soft again, and a soft fake means a green suite over a shipped
+regression. Those two rules have their own spec: `fake-backend-contract.spec.ts`, below.
+
 ## Shared helpers (`helpers.ts`)
 
 | Helper | What it does |
@@ -1023,6 +1031,46 @@ Both files restored, both tests green.
 - **That the alarm itself fires.** The spec proves the follow-up sync did *not* need the alarm; it never waits one out. `chrome.alarms`' own scheduling stays where it was — the SyncEngine unit tests, plus the "Background SyncEngine timing" entry at the bottom of this file.
 - **The millisecond remainder of DW-51.** A save landing *after* the outbox re-read but before the hydration write has finished persisting is still lost, and `chrome.storage` has no compare-and-swap that could close it (T-29 / T-14, and DW-21 / T-33 for the identical sibling window on the card cache). The window went from a whole network round trip to a few milliseconds; this spec proves the round trip is gone, not that the milliseconds are. Named in `sync-engine.ts`'s own comment, and it stays a declared trade-off rather than a missing test.
 
+### The harness's own contract — the fake mirrors the real backend — `fake-backend-contract.spec.ts` (DD-11, DW-127, DW-114)
+
+Unlike every other spec in this file, this one tests the **harness** and not the product,
+and it earns that place because a fake that is looser than the real backend **cannot
+fail**. It makes the whole suite report "the client is fine" over a client that is not:
+the extension's translate call loses its JSON header months from now, the real backend
+answers 400 to every translation, the fake shrugs and answers anyway, it ships, and the
+only symptom a user ever sees is "Translation unavailable" — for every phrase, for ever —
+which is then investigated as a flaky test.
+
+**No browser is launched.** The fake backend is reachable directly, so the whole file runs
+in well under a second. Header assertions are built on raw `node:http` rather than the
+`request` fixture, because Playwright's API context helpfully supplies
+`content-type: application/json` when it sees a body — so "the client sent no content
+type", the exact shape of the regression, is a request it cannot make.
+
+| Test | Verifies |
+|---|---|
+| a translation sent as JSON comes back translated | The happy path, asserted first and deliberately: a strictness change that broke it would surface in some product spec and be blamed on the product. `counts.translate` goes up by one and `translateBadMediaType` does not move. |
+| a translation whose JSON content type carries a charset is still translated | `application/json; charset=utf-8` — what `fetch` appends on its own — is accepted. Everything from the first `;` is a parameter list and is ignored, not matched, exactly as the real route ignores it. |
+| a translation that shouts its content type in capitals is still translated | `APPLICATION/JSON` is the same declaration: RFC 9110 makes type and subtype case-insensitive, so refusing it would be a bug rather than a defence. |
+| a translation sent as plain text is refused with 400 validation_failed | The status **and the error code** are asserted; the message prose is not, because the human-readable wording has one home in the real route and a second copy here would be the duplication DD-11 forbids. Only that the fake says *something*. |
+| a translation sent as a form post is refused with 400 validation_failed | `application/x-www-form-urlencoded` — the other media type a CORS **simple request** may carry, i.e. the other shape that reaches the backend with no preflight and no permission asked. |
+| a client that sends NO content type at all is refused, not waved through | The case a careless reading gets backwards ("no header, nothing to object to"), and the one the whole file exists for: a client that stops setting the header sends **no** header, it does not send a wrong one. |
+| a content type that only looks like JSON is refused | `application/json5` — what a `startsWith` or substring implementation would wave through. The real route compares by **equality**, so the fake is identical here, not stricter. |
+| a request that declares its content type twice cannot sneak the second one past the gate | Two `content-type` lines, written straight onto a socket because neither `fetch` nor `http.request` can express them. The real backend reads them as **one** value joined with a comma and refuses; a default Node server keeps the **first** and discards the rest, which would have read a clean `application/json` and called the vendor — the fake being looser, the one direction it may never be. |
+| a refused translation is never counted as a call to the vendor | `counts.translate` does not move, **and neither does any other counter** — a refusal that quietly advanced something else would make every number a spec reads meaningless. |
+| the harness can see how many requests were refused for their media type | `counts.translateBadMediaType` is the separate, readable record: two refusals, two. |
+| a preflight before a translation is answered 204 with the methods, headers and max-age the real middleware sets | `GET`/`HEAD`/`POST`/`PATCH`/`DELETE`, `content-type`/`authorization`, `86400`, plus the reflected origin. The two lists are parsed and compared **as sets**: what a browser enforces is membership, so pinning `a,b` versus `a, b` would claim a guarantee nobody makes and go red one day while nothing was broken. |
+| a preflight for a path the fake does not serve is answered too, not 404 | `/cards`, `/auth/refresh` and a route that does not exist. The real middleware runs **before routing**, so a fake that hung its handler off one route would pass the test above and fail here — which is precisely the shape the real backend had when Firefox could not reach it at all. |
+| an extension asking from Chrome or from Firefox is allowed by name | Both schemes are reflected. Firefox mints a fresh uuid per **installation**, so there is no fixed string to allowlist and reflection is the only rule that can be written. |
+| a web page gets no permission to call the backend from a browser | The security-shaped half, and the easy one to implement too permissively — a reflect-whatever-you-are-sent handler passes every other test here. `https://evil.example`, `https://www.youtube.com` (the one web origin our own code runs on, so the plausible place to carve an exception — it gets none, in the real backend too), plus `moz-extension.example.com` and `chrome-extension.evil.test`, which a substring check would admit. No origin at all is likewise granted nothing. **Absence** is asserted, which is the one thing a set comparison cannot smuggle past you. |
+| the answer to a real translation carries the same origin verdict as the preflight | The reflection is global, not preflight-only. The denied request is still **served** — CORS is a gate in the browser, not a firewall — but the browser is told nothing that would let a page read the answer. |
+| the backend never invites a browser to send cookies | `Access-Control-Allow-Credentials` is absent from both the preflight and the answer. A deliberate omission in the real middleware: this backend authenticates with a bearer token it sets itself, and a fake that quietly set the header would teach the suite a contract the product does not have. |
+| a preflight is not mistaken for a translation | The whole counter set is unchanged by an `OPTIONS`, so a preflight can never be mistaken for a call to the vendor. |
+
+**Proved able to fail.** Removing the fake's strict reading of a repeated `Content-Type`
+turns the twice-declared case red; the same check was made against the real backend stood
+up under `@hono/node-server`, whose raw bytes the header expectations were captured from.
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -1030,8 +1078,9 @@ Both files restored, both tests green.
 | `GET /__test/health` | Readiness probe (Playwright waits on it). |
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
 | `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
-| `GET /__test/state` | Read `{ counts, received, cardIds, cards }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). |
-| `POST /translate` | `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok; `malformed` → **200 with no `translation` field** — the backend keeping its promise to answer and breaking the contract in the body, which is the condition behind `error_occurred` / `backend_contract_mismatch` (DD-32). |
+| `GET /__test/state` | Read `{ counts, received, cardIds, cards, cardsGetHeld }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). `counts.translateBadMediaType` counts translations refused for their content type, **separately** from `counts.translate` — so "the vendor was called once" can never be satisfied by a request that was refused before the vendor was reached. |
+| `OPTIONS` (any path) | 204 with the real CORS middleware's `Access-Control-Allow-Methods` / `-Allow-Headers` / `-Max-Age` / `Vary`, and the origin reflected only for a `moz-extension:` or `chrome-extension:` origin — never `Access-Control-Allow-Credentials`. **One global preamble, answered before routing**, mirroring the real middleware; the same reflection is on every non-`OPTIONS` response. **Not scriptable**, deliberately. |
+| `POST /translate` | **First, unconditionally: a body whose media type is not `application/json` is refused `400 { error: { code: 'validation_failed' } }`** — before the counter and before the body is read, mirroring the real route (parameters and casing tolerated the same way, an **absent** header refused). Then `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok; `malformed` → **200 with no `translation` field** — the backend keeping its promise to answer and breaking the contract in the body, which is the condition behind `error_occurred` / `backend_contract_mismatch` (DD-32). |
 | `POST /a/e` | Anonymous analytics ingest (DD-32). **Public — no bearer**, deliberately: the body carries no account data and a token would attach an identity to the one thing built not to have one, so it sits above the auth gate exactly as the real route does. `analytics.mode`: `ok` → 204 and the batch is "forwarded" into `received.analyticsForwarded` with `environment` stamped from `analytics.environment` (the real service's rule, mirrored here the way `/cards/bulk` mirrors the real limit backstop) \| `unconfigured` → 204 and **nothing forwarded**, the state a build with no key is in and one the client must not be able to detect \| `unavailable` → 503 \| `network` → socket destroyed. Bodies land in `received.analytics` **verbatim**, counted in `counts.analyticsIngest`. |
 | `POST /a/uninstall` | The goodbye page's answer (DD-32). Public, 204, body recorded verbatim in `received.uninstall` and counted in `counts.uninstall`. |
 | `GET /goodbye.html`\|`.css`\|`.js` | The uninstall page, served from the **real backend module's own bytes** — HTML, CSS, script and the CSP value are extracted as text from `packages/backend/src/http/routes/goodbye.ts` rather than re-written, so the assertions are about the real page (see the analytics section for why, and for what that still does not prove). The extraction is **verified** — HTML ends in `</html>`, CSS in `}`, and the script must parse — so a backtick inside one of those templates, which truncates the slice, answers **500 naming the cause** instead of quietly serving a cut asset. Every `GET /goodbye.html` request line is recorded in `received.goodbyeRequests`, which is how the "the id is in the fragment, so the server never sees it" claim is asserted. |

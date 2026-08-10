@@ -205,9 +205,13 @@ test.describe('the fake backend refuses what the real backend refuses (DD-11, DW
   })
 
   test('a content type that only looks like JSON is refused', async () => {
-    // `application/json5` is a different media type that a prefix test would wave
-    // through. The fake is allowed to be stricter than the real backend; it is never
-    // allowed to be looser, so refusing here is the safe direction.
+    // `application/json5` is a different media type that a PREFIX test — `startsWith`,
+    // a substring search — would wave through, which is the mistake this case exists to
+    // catch. The fake is IDENTICAL to the real backend here, not stricter: the real
+    // route compares the media type by EQUALITY (`mediaType === 'application/json'`),
+    // so it refuses `application/json5` too. Saying "the fake is allowed to be stricter"
+    // here would advertise a safety margin that does not exist, and a margin nobody has
+    // is one somebody later argues for spending.
     const res = await postTranslate('application/json5')
     expect(res.status).toBe(400)
     expect((parse(res).error as { code?: unknown })?.code).toBe('validation_failed')
@@ -321,6 +325,12 @@ test.describe('the fake backend answers browser preflights the way the real one 
     // The security-shaped half, and the easy one to implement too permissively: a
     // reflect-whatever-you-are-sent handler passes every other test in this file.
     // `moz-extension.example.com` is here because a substring check would allow it.
+    // `https://www.youtube.com` is here because it is the one web origin our own code
+    // genuinely runs on, so it is the plausible place for somebody to carve out an
+    // exception — and it must be plain that it has NO standing. That is not the fake
+    // being stricter than the real backend: the real origin check admits `moz-extension:`
+    // and `chrome-extension:` schemes and nothing else, so youtube.com is an ordinary
+    // web origin to it as well. The fake is identical here, not safer.
     const refused = ['https://evil.example', 'https://www.youtube.com', 'https://moz-extension.example.com', 'http://chrome-extension.evil.test']
     for (const origin of refused) {
       const res = await raw('OPTIONS', '/translate', { headers: { origin, 'access-control-request-method': 'POST' } })

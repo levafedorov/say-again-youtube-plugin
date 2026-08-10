@@ -216,12 +216,17 @@ fake backend and bind no port.
   `listCards` validates every item of the `GET /cards` response against `CardSchema`,
   whose `id` is `z.uuid()`, and **one** invalid item fails the **whole list** — the pass
   then skips hydration and says so only in a `console.warn` inside the service worker.
-  Seeding a made-up id into *local* storage is harmless (nothing validates what is already
-  on disk), so the failure is completely silent and a spec that depends on that hydrate
-  goes green having tested nothing. `makeCard` used to mint `seed-0001`; it now mints
-  `00000000-0000-4000-8000-<i>`, so a seed taken from the helper is safe by construction.
-  **A spec that writes its own id still has to spell a real uuid** — see the three cards
-  at the top of `hydration-chase.spec.ts`.
+  Nothing validates what is already on disk, so the failure is completely silent and a spec
+  that depends on that hydrate goes green having tested nothing. `makeCard` used to mint
+  `seed-0001`; it now mints `00000000-0000-4000-8000-<i>`, so a seed taken from the helper
+  is safe by construction. **A spec that writes its own id still has to spell a real uuid**
+  — see the three cards at the top of `hydration-chase.spec.ts`.
+  **And "it is only a LOCAL seed" is not an exemption once the spec is signed in.** Every
+  worker start runs the sign-in merge before the first sync pass (`background.ts` —
+  `runMergeOnce()` then `runSync()`), and that merge bulk-uploads whatever is in
+  `local:cards`. A made-up id seeded locally is therefore in the fake cloud seconds later,
+  and from that moment every `GET /cards` in that test carries it and every hydration is
+  rejected. Local-only laxity is safe **only** in a signed-out spec.
 - **A spec that depends on a hydrate needs a positive control.** Seed a card the **cloud
   alone** has and assert it reaches the screen or the local store. Without one, a hydration
   that never runs is indistinguishable from one that runs and changes nothing. Counting

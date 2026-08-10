@@ -299,6 +299,10 @@ export interface SeedCard {
 // that trap out of every future spec; a spec writing its own id must do the same.
 // The form is `00000000-0000-4000-8000-000000000001` and up — the tail is just `i`, so it
 // still reads at a glance in a failure message.
+// And note that "LOCAL only" stops being an excuse the moment a spec is signed in: every
+// worker start runs the sign-in merge before the first sync pass, and the merge bulk-uploads
+// `local:cards`, so a made-up id seeded locally is in the fake cloud seconds later and
+// poisons every hydration in that test. See the note in README.md.
 export function makeCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard {
   const created = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()
   return {

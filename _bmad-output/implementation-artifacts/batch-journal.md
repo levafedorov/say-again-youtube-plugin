@@ -14,12 +14,27 @@ batch's state exists nowhere.
 
 ## State
 
-- **2026-08-10** — batch cut from `main` @ `5a0e3ea`. Architecture stage (§13.5) in flight on this
-  branch: three decisions must be settled before fan-out — the harness isolation model (item A),
-  where the built-bundle checks run in CI (item D), and the shape of the built-ins floor scanner
-  (item D). Acceptance below is written against **observable behaviour** and does not depend on
-  those three answers; the **public interface** per track is filled in when the architect reports,
-  and fan-out does not start before it is.
+- **2026-08-10** — batch cut from `main` @ `5a0e3ea`.
+- **2026-08-10** — acceptance written (`44e43d4`), before any distribution (§13.4).
+- **2026-08-10** — architecture done (`cf4da70`), documents only, register untouched. **DD-37** new
+  (e2e occupancy), **DD-11** extended (built-artifact acceptance layer + the "the fake may be
+  stricter, never looser" rule), **DD-35** extended (the floor is now enforced against the built
+  artifact, not only derived), **AC-112**/§4.20 in `srs.md`, **T-74** in `considerations.md`.
+  `urs.md` deliberately unchanged — UN-68 already carries the user-facing promise and nothing a
+  user meets moved.
+- **Waves, and they are not negotiable:** everything collides with A on `e2e/helpers.ts`,
+  `package.json`, `e2e/README.md` and `e2e/COVERAGE.md`. So **wave 1 is track A alone**; B, C and D
+  start only after A has merged into this branch. Inside wave 2, `e2e/README.md` and
+  `e2e/COVERAGE.md` are serialized **C → B** (C retires the uuid trap note, B then appends).
+
+### The constraint every track is told about, because it is this batch's own disease
+
+`packages/extension/vitest.config.ts` has `include: ['src/**/*.test.ts', 'wxt.config.test.ts']`.
+A test file outside those two patterns is **invisible, not skipped** — `pnpm test` stays green and
+reports nothing (`DW-108`). Track A's new modules live in `e2e/`, which is outside both patterns,
+so a test placed beside them would never run. **Every track must prove its new tests actually
+execute** by showing the run count before and after. A batch about tests that prove something
+cannot ship a test that does not run.
 
 **A note for every track author, and it is not decoration:** do NOT cite this journal's
 acceptance ids (`AC A.1`, `AC C.3`, …) or its item letters in any file outside this one. This
@@ -73,12 +88,103 @@ Acceptance is the bar the reviewer measures against and the only thing the test 
 | AC D.4 | That check runs in CI against a **real bundle**, not a fixture. |
 | AC D.5 | The list of built-ins and their Chrome versions has **one definition site** and a written maintenance rule, so the check does not become the next drift problem — `DW-118` warns explicitly that this list must not be written in a hurry. Firefox's `strict_min_version` is either covered or explicitly excluded, in writing. |
 
+## Tracks and their public interface
+
+Written before fan-out (§13.4) so the test author has something to write against without ever
+reading the implementation (§13.6).
+
+### Track A — `chore/e2e-occupancy` (item A) — WAVE 1, alone
+
+Surface: `e2e/occupancy.mjs` *(new)*, `e2e/run.mjs` *(new)*, `e2e/playwright.config.ts`,
+`e2e/fixtures.ts`, `e2e/helpers.ts` (**the `FAKE_BACKEND` const only** — line 6),
+`e2e/analytics.spec.ts` (:539 host-permission expectation), `packages/extension/package.json`
+(the `e2e` / `e2e:build` script strings), `src/build-targets.acceptance.test.ts`
+(**`SCRIPTS_BEFORE` two entries only**), `e2e/README.md`, `e2e/COVERAGE.md` (header),
+`docs/DELIVERY.md` §4 job 2, and `vitest.config.ts` if that is what it takes to make its own
+tests run.
+
+- `e2e/occupancy.mjs`: `e2ePort(): number` (pure; reads/creates `.output/.e2e-port`;
+  primary worktree keeps `3100`, a linked worktree derives `3101–3190` from its absolute path),
+  `backendOrigin(): string` → `http://localhost:<port>`,
+  `acquire(label?): { port, release() }` throwing `E2eBusyError` carrying
+  `.holder = { pid, startedAt, label, cwd }`, plus `LOCK_PATH` / `PORT_FILE`.
+- `e2e/run.mjs` CLI: `node e2e/run.mjs [--build] [-- <playwright args>]`.
+  **Exit codes: `0` pass · `1` the suite failed · `2` busy** (another run holds this worktree's
+  lock — the message names pid, age, cwd) · **`3` the worktree's port is occupied with no live
+  lock** (a stray or an orphan — the message names the port and how to find its owner).
+  **It never slides to another port**, because sliding is how this condition became invisible.
+- Env is set **for children only, never exported** — the build child gets `WXT_BACKEND_URL`, the
+  playwright child gets `SAYAGAIN_E2E_PORT` + `SAYAGAIN_E2E_BACKEND_URL`. Exporting
+  `WXT_BACKEND_URL` would silently change what `wxt.config.test.ts` and
+  `build-targets.acceptance.test.ts` compute, and go red for a reason nobody would find.
+- `playwright.config.ts` reads `SAYAGAIN_E2E_PORT` and throws a named message when it is absent.
+- `helpers.ts`: `FAKE_BACKEND` becomes `process.env.SAYAGAIN_E2E_BACKEND_URL`.
+  **Every helper signature is unchanged.**
+- `fixtures.ts`: fixture names unchanged (`context`, `extensionId`, `openWatch`, `openHome`,
+  `autoResetBackend`); gains a teardown that closes every opened page before `context.close()`.
+- `package.json`: `e2e` → `node e2e/run.mjs`; `e2e:build` → `node e2e/run.mjs --build`.
+
+### Track B — `fix/fake-backend-parity` (item B) — wave 2
+
+Surface: `e2e/fake-backend/server.mjs`, `e2e/fake-backend-contract.spec.ts` *(new)*,
+`e2e/README.md` (**after C**), `e2e/COVERAGE.md` (**after C**), `packages/backend/README.md`.
+
+- `OPTIONS` on **any** path → `204` with `Access-Control-Allow-Methods: GET, HEAD, POST, PATCH,
+  DELETE`, `Access-Control-Allow-Headers: content-type, authorization`,
+  `Access-Control-Max-Age: 86400`, and `Access-Control-Allow-Origin: <origin>` **only** when the
+  `Origin` is `moz-extension:` / `chrome-extension:` — otherwise no ACAO header at all. Same
+  reflection on every non-OPTIONS response. One global preamble, mirroring the real global
+  middleware, not per route.
+- `POST /translate` whose `Content-Type` media type is not `application/json` (case-insensitive,
+  `;`-parameters ignored, **an absent header counts as not-JSON**) → `400 { error: { code:
+  'validation_failed', message: <the fake's own wording> } }`. **The code and the status are the
+  contract; the prose is not copied** — the real route keeps the only copy of its message.
+- New counter `counts.translateBadMediaType` on `/__test/state`. **Unconditional** — no
+  `/__test/config` mode, because the fake is never allowed to be looser.
+
+### Track C — `fix/e2e-cloud-seeds` (item C) — wave 2
+
+Surface: `e2e/helpers.ts` (**`makeCard` only**), `e2e/review-sync.spec.ts`, `e2e/merge.spec.ts`,
+`e2e/toolbar-toggle.spec.ts`, `e2e/shared-deck-state.spec.ts`, `e2e/hydration-chase.spec.ts`
+(comment), `e2e/README.md` (**before B**), `e2e/COVERAGE.md` (**before B**).
+
+- `makeCard(i, overrides)` — **signature unchanged**; `id` becomes a deterministic valid uuid,
+  `00000000-0000-4000-8000-${String(i).padStart(12,'0')}`. Fixing the helper rather than teaching
+  every author the trap is what makes it disappear for future specs too.
+  `makeDueCards` / `makeCards` unchanged.
+- Known blast radius of the id change: `merge.spec.ts:28,81-88`,
+  `toolbar-toggle.spec.ts:376,385`, `shared-deck-state.spec.ts:328` (`'seed-9999'`),
+  `hydration-chase.spec.ts:93` (comment).
+
+### Track D — `chore/ci-built-bundle-checks` (item D) — wave 2
+
+Surface: `.github/workflows/ci.yml`, `docs/DELIVERY.md` §4 job 3,
+`src/browser-floor.acceptance.test.ts` *(new)*, `src/browser-floor.builtins.json` *(new)*,
+`packages/extension/package.json` (**devDependencies only**), `pnpm-lock.yaml`.
+
+- `ci.yml`, `extension-build` job, appended **in this order**: `pnpm --filter
+  @say-again/extension zip:firefox`, then `pnpm --filter @say-again/extension test`.
+  `zip:firefox` is one command, not two — `wxt zip` runs a full build, so it produces
+  `.output/firefox-mv3` **and** both archives at once, closing the Firefox-artifact gate and the
+  zip gate together.
+- `browser-floor.acceptance.test.ts`: a Vitest suite in the same shape as the two beside it —
+  reads `.output/`, compares artifact age to inputs, **skips with a printed reason** when there
+  is no fresh build. Reads the floor out of the **built manifests**, never out of
+  `wxt.config.ts`. On failure reports `{ file, name, requiredVersion, declaredFloor, engine }`
+  per hit.
+- `browser-floor.builtins.json`: `[{ name, chromeMin, firefoxMin, verdict: 'scan' | 'unchecked',
+  pattern?, reason? }]`. Versions come from `@mdn/browser-compat-data` (pinned by the lockfile),
+  **never hand-written** — the suite regenerates the classification and **fails on any
+  difference**, so a name introduced by a dependency bump lands in front of a human once, at the
+  bump. That is the anti-drift answer `DW-118` demanded.
+
 ## Out and back
 
 Who holds what, and what came back. A returned item names the track it went home to and why.
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| A — `chore/e2e-occupancy` | 2026-08-10 | — | — |
 
 ## Questions for Lev (§13.7)
 
@@ -86,6 +192,10 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **Minutes of CI (money).** The store-build job grows by a Firefox build+zip and an extension test run — roughly 1.5–2.5 minutes per push. | **Accepted.** It is the price of 26 built-bundle assertions no longer skipping silently. The alternative is leaving things exactly as `DW-116` describes them. |
+| **The Firefox floor (what a user meets).** The new check may show the built code calling something newer than the declared `strict_min_version` (128) — i.e. the declared number is untrue. | **Raise `strict_min_version` to the truth** and move NFR18/CON-01/DD-33/T-72 in the same commit. Nothing is on AMO, so today it costs no user. **Chrome is the opposite:** it is published, and raising 111 silently stops updates for people who already installed (T-73) — so on Chrome the number stays and the finding comes to Lev. |
+| **A second agent in the same folder can no longer start e2e.** It gets one line — busy, held by pid N since T — instead of four broken tests. | **Accepted.** If it bites, the right answer is a second worktree, not a second port: two runs in one folder are two runs of one source tree that somebody is editing. |
+| **The fast CI job will still print "skipped" against 26 checks.** | **Do not silence them.** They are telling the truth — no build, no evidence — while the same suite runs for real in the neighbouring job. Silencing them restores exactly the confusion that let this go unnoticed. |
 
 ## Deferred (§13.8)
 
@@ -93,3 +203,5 @@ Nothing from the acceptance criteria may appear here.
 
 | Item | Why it was deferred |
 |---|---|
+| `e2e:live` / `e2e:firefox` contend with `pnpm build` over `.output/chrome-mv3` and `.output/firefox-mv3` — a real, currently unmanaged collision, and a second one of exactly this batch's family. | Found by the architecture stage, outside every item's fence (§13.8 — discovery outside the fence). DD-37 states plainly that it does not address it. **To be registered as a new `DW-xx` before the checkpoint**, not silently dropped. |
+| The landing-watcher leak (`land-on-moment.ts` polls every 50 ms for five minutes, and the local snapshots never satisfy its exit condition) — the third cause named in `DW-89`. | Track A's fixture teardown removes the *symptom* (the context now closes cleanly). Giving `land-on-moment.ts` a genuine exit is a change to the navigation path, which needs the live-YouTube suite to clear — outside a harness track's fence. `DW-89` keeps this half. |

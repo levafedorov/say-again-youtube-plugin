@@ -279,12 +279,26 @@ tests run.
 Surface: `e2e/fake-backend/server.mjs`, `e2e/fake-backend-contract.spec.ts` *(new)*,
 `e2e/README.md` (**after C**), `e2e/COVERAGE.md` (**after C**), `packages/backend/README.md`.
 
-- `OPTIONS` on **any** path → `204` with `Access-Control-Allow-Methods: GET, HEAD, POST, PATCH,
-  DELETE`, `Access-Control-Allow-Headers: content-type, authorization`,
-  `Access-Control-Max-Age: 86400`, and `Access-Control-Allow-Origin: <origin>` **only** when the
-  `Origin` is `moz-extension:` / `chrome-extension:` — otherwise no ACAO header at all. Same
-  reflection on every non-OPTIONS response. One global preamble, mirroring the real global
-  middleware, not per route.
+- `OPTIONS` on **any** path → `204`. **The header bytes below are MEASURED off the wire from the
+  real backend, not remembered** — I first published them with a space after each comma, which was
+  a guess and was wrong; track B's reviewer stood up `createExtensionCors()` under
+  `@hono/node-server` and captured what actually goes out. Corrected 2026-08-10:
+  - `Access-Control-Allow-Methods: GET,HEAD,POST,PATCH,DELETE` (bare commas — Hono `join(",")`)
+  - `Access-Control-Allow-Headers: content-type,authorization` (bare commas)
+  - `Access-Control-Max-Age: 86400`
+  - `Vary: Origin, Access-Control-Request-Headers` on the preflight — **comma-space here, and that
+    is not an inconsistency**: Hono `set`s then `append`s, and the Fetch standard's append joins
+    with comma-space. Both spellings are what the real backend puts on the wire, which is exactly
+    why "tidying them into agreement" would have been the divergence.
+  - `Vary: Origin` on every other response.
+  - `Access-Control-Allow-Origin: <origin>` **only** for a `moz-extension:` / `chrome-extension:`
+    origin, otherwise no such header at all; same reflection on every non-OPTIONS response.
+  - `Access-Control-Allow-Credentials` **never**.
+
+  One global preamble, mirroring the real global middleware, not per route. **The spec asserts the
+  two list headers as parsed sets, not as bytes** — method tokens case-sensitively (browsers match
+  them so), header names case-insensitively (CORS matches those so) — so it cannot go red over an
+  encoding while the fake stays byte-faithful.
 - `POST /translate` whose `Content-Type` media type is not `application/json` (case-insensitive,
   `;`-parameters ignored, **an absent header counts as not-JSON**) → `400 { error: { code:
   'validation_failed', message: <the fake's own wording> } }`. **The code and the status are the

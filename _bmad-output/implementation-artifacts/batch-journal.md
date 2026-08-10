@@ -243,7 +243,20 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| A — `chore/e2e-occupancy` | 2026-08-10 | — | — |
+| A — `chore/e2e-occupancy` | 2026-08-10 | — | Implementation + tests done, **adversarial review in flight**. Not merged. |
+
+**Track A, as reported (to be confirmed by review and by the orchestrator's own run):** unit
+`98 files / 1489 passed` → `100 files / 1509 passed`, 26 skipped both sides; full e2e **250 passed,
+0 failed**, twice; exit codes 0/1/2/3 demonstrated with the toolchain deliberately broken, which
+is what proves the ordering `port → lock → port check → tool lookup → build → suite`. One
+intermediate `247/3` run was shown to be pre-existing load flake **by running the control** — with
+the fixture teardown reverted a *different* pair of tests failed. That is the right way to tell
+flake from a regression and it is worth copying.
+
+**Leads handed to the reviewer** (mine, not the implementer's): pid **reuse** making a stale lock
+immortal; port-hash **collisions** between two worktrees inside a 90-port range; and the one I
+rate highest — the refusal message prints `netstat`/`tasklist`, which is **Windows-only advice,
+and the `e2e` CI job runs on ubuntu**.
 
 ## Questions for Lev (§13.7)
 
@@ -264,3 +277,6 @@ Nothing from the acceptance criteria may appear here.
 |---|---|
 | `e2e:live` / `e2e:firefox` contend with `pnpm build` over `.output/chrome-mv3` and `.output/firefox-mv3` — a real, currently unmanaged collision, and a second one of exactly this batch's family. | Found by the architecture stage, outside every item's fence (§13.8 — discovery outside the fence). DD-37 states plainly that it does not address it. **To be registered as a new `DW-xx` before the checkpoint**, not silently dropped. |
 | The landing-watcher leak (`land-on-moment.ts` polls every 50 ms for five minutes, and the local snapshots never satisfy its exit condition) — the third cause named in `DW-89`. | Track A's fixture teardown removes the *symptom* (the context now closes cleanly). Giving `land-on-moment.ts` a genuine exit is a change to the navigation path, which needs the live-YouTube suite to clear — outside a harness track's fence. `DW-89` keeps this half. |
+| `docs/DELIVERY.md` §4 job 1 quotes stale unit-test counts — "816 as of 2026-07-27: 40 shared + 244 backend + 532 extension", while the extension alone is now 1509. | Found by track A. Already untrue before this batch, and recounting all three packages means editing the same section track D owns — a guaranteed conflict for a number that is decoration. **To be registered as a `DW-xx` before the checkpoint.** |
+| `e2e/live/harness.mjs:48` still says the e2e build "points at the fake backend on :3100" — true only in the primary worktree now. | Found by track A. `e2e:live` is deliberately untouched by this batch (it uses the production build and binds no port), and this is a message string with no behaviour behind it. **To be registered as a `DW-xx`.** |
+| `DW-119`'s 30-second per-test ceiling **also covers browser teardown**, and it is now the *only* remaining cause of the load-shaped failures — the other two are closed by this batch. | Found by track A. DD-37 explicitly refuses "raise the Playwright timeouts" as an answer, and changing the ceiling needs numbers from a healthy machine rather than a batch's last day. `DW-119` stays open and gets this measurement added to it. |

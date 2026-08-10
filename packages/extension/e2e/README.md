@@ -234,6 +234,38 @@ fake backend and bind no port.
   *applied*. Both `hydration-chase.spec.ts` and `review-sync.spec.ts` carry one, and the
   second was rewritten around this after the counting version was shown to stay green
   against a build with the DD-26 merge deleted.
+- **The fake backend may be STRICTER than the real one; it may never be LOOSER**
+  (`dd.md` DD-11). The asymmetry is the whole rule. A fake that refuses something the
+  real backend accepts breaks loudly the same afternoon somebody writes it; a fake that
+  *accepts* something the real backend refuses is invisible — the client can lose a
+  required header and every spec here stays green over a regression that reaches every
+  user. Two rules are enforced for that reason, and neither is switchable through
+  `/__test/config`, because a switch is exactly how the fake would go soft again:
+  1. **`POST /translate` refuses a body whose media type is not `application/json`**
+     with `400 { error: { code: 'validation_failed', … } }`, tolerating parameters and
+     casing exactly as the real route does — so `application/json; charset=utf-8` passes
+     and an **absent** header does not. The refusal happens before the body is read and
+     is counted as `translateBadMediaType` on `GET /__test/state`; `translate` itself
+     does **not** advance, so a spec asserting "the vendor was called once" can never be
+     satisfied by a refusal.
+  2. **`OPTIONS` on any path is answered `204`** with the same
+     `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`,
+     `Access-Control-Max-Age` and `Vary` the real global middleware sets, and the same
+     byte-exact extension-origin reflection: an `https://` origin gets no
+     `Access-Control-Allow-Origin` at all, and `Access-Control-Allow-Credentials` is
+     never set. It is **one global preamble**, not a per-route header — a per-route copy
+     is how the real backend came to have no `OPTIONS` handler at all, and that omission
+     made every backend call fail on Firefox (translation, sync, sign-in, billing). The
+     header **values are Hono's bytes**, bare commas and all, not an RFC-equivalent
+     respelling: the licence is *stricter, never looser, and never merely different* —
+     one divergence accepted as harmless is how the mirror stops being a mirror.
+
+  The error **message** is the fake's own wording on purpose: what a client branches on
+  is the status and the code, and the human-readable string keeps its single home in the
+  real route. If a spec ever goes red against either rule, the finding is about the
+  **client**. Loosening the fake back is not an available answer. What holds these two
+  rules in place is `fake-backend-contract.spec.ts` — the one spec here that tests the
+  harness rather than the product.
 
 ## Structure
 
@@ -266,9 +298,10 @@ fake backend and bind no port.
   and the SPA-navigation drivers (`simulateYtNavigate` / `simulateUrlChangeOnly`).
 - `pages/*.html` — local YouTube snapshots: watch pages plus the home feed (see
   the fixtures table in `COVERAGE.md`).
-- `fake-backend/server.mjs` — scripted API responses AND, since Epic 12, a real
-  **served page**: the review-player relay (`/review-player.html` +
-  `/review-player.js`). It is no longer only a JSON stub.
+- `fake-backend/server.mjs` — scripted API responses, a real **served page** (the
+  review-player relay, `/review-player.html` + `/review-player.js`, since Epic 12), and
+  the parity rules above: a global CORS preamble and the `/translate` media-type gate,
+  both unconditional. It is neither only a JSON stub nor only a permissive one.
 - `*.spec.ts` — the tests, one file per area. The authoritative list of spec
   files and what each covers is the table in `COVERAGE.md` (kept in sync there,
   not here — the old sidebar/settings specs were retired under T-56).

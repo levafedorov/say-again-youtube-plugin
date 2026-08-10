@@ -4,8 +4,14 @@
  * ===========================================================================
  * HOW TO RUN
  *
- *   pnpm --filter @say-again/backend exec tsx --env-file=.env \
- *     scripts/verify-card-limit-atomicity.mts
+ *   cd packages/backend
+ *   pnpm exec tsx --env-file=.env scripts/verify-card-limit-atomicity.mts
+ *
+ * The `cd` is load-bearing. `--env-file` is resolved by node against the SHELL'S
+ * working directory, not against the package `--filter` selected, so the
+ * `pnpm --filter … exec` spelling run from the repository root dies with
+ * `node: .env: not found` — in both PowerShell and Bash, and the message does not
+ * point at its own cause (DW-128).
  *
  * It needs REAL dev credentials — `SUPABASE_URL` and `SUPABASE_SECRET_KEY` from
  * `packages/backend/.env` — and it needs the two functions from
@@ -49,7 +55,8 @@ const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY
 if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
   console.error(
     'Missing SUPABASE_URL / SUPABASE_SECRET_KEY.\n' +
-      'Run with:  pnpm --filter @say-again/backend exec tsx --env-file=.env scripts/verify-card-limit-atomicity.mts',
+      'Run with:  cd packages/backend  &&  pnpm exec tsx --env-file=.env scripts/verify-card-limit-atomicity.mts\n' +
+      '(The `cd` matters: --env-file resolves against the shell\'s directory, not the filtered package.)',
   )
   process.exit(2)
 }

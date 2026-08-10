@@ -334,7 +334,46 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| A — `chore/e2e-occupancy` | 2026-08-10 | — | Implementation + tests done, **adversarial review in flight**. Not merged. |
+| A — `chore/e2e-occupancy` | 2026-08-10 | — | **MERGED into the batch** at `df2341b`. Reviewed (approve), 4 findings fixed on the branch. |
+| B — `fix/fake-backend-parity` | 2026-08-10 | — | Implementation + contract spec done; **one orchestrator ruling being applied** (below). Review not yet started. |
+| C — `fix/e2e-cloud-seeds` | 2026-08-10 | — | Implementation done, **adversarial review in flight**. Not merged. |
+| D — `chore/ci-built-bundle-checks` | 2026-08-10 | — | In flight. |
+
+**Ruling sent to B, against the option its implementer had taken.** It wrote the CORS list
+headers with a space after each comma; Hono — and therefore the real backend — emits bare commas.
+Both are identical to any parser, and the implementer was right to take one and keep going. I
+ruled **byte-identical to Hono** anyway: the fake's licence is *stricter, never looser*, and it has
+no licence to be merely *different*. Accepting a harmless divergence is how a mirror quietly
+becomes its own thing, and the next divergence then arrives with the same argument and less
+scrutiny. In parallel the e2e author was told to compare the **parsed list as a set**, so the spec
+cannot go red over an encoding in either direction — and it improved on the instruction, folding
+case for header **names** (CORS matches those case-insensitively) but not for **methods** (browsers
+match those case-sensitively), which is the more accurate contract.
+
+**Also returned to B, as inside its fence rather than deferrable:** it had fixed `DW-128`'s broken
+command in `packages/backend/README.md` and filed the identical broken command *inside*
+`verify-card-limit-atomicity.mts` — its own header and its runtime "you are missing .env" hint — as
+a `DW-xx` candidate. That is the same defect in the same item, and the copy it left wrong is the
+one a person reads at the moment they are stuck. Half-closing a register row is worse than leaving
+it open, because it then reads as done.
+
+### Track C's result is the one worth reading, and it is a proof rather than a claim
+
+The independent-break method `DW-131` describes was carried out and reported with its output.
+Break: `packages/extension/src/lib/sync/hydration-merge.ts:29` → `if (true) return c`, deleting
+DD-26's merge outright, rebuilt (the first attempt showed the edit does not reach the bundle
+without `e2e:build` — worth knowing).
+
+- The **rewritten** test goes **red**: the learner's rating rolls back to unreviewed.
+- The **old** test, copied verbatim with its old `seed-0001` id, is **GREEN on that same broken
+  build**. That is the whole finding, demonstrated: the check that shipped could not see a merge
+  that had been *entirely removed*.
+- **AC-94 itself holds** on untouched product code, 5 runs of 5. There is no product defect behind
+  it — which nobody could honestly say before today, because nothing had ever exercised it.
+
+Sweep: three files seed the fake cloud; two were poisoned (`review-sync.spec.ts`,
+`merge.spec.ts`), one was already clean (`hydration-chase.spec.ts` — the spec that found the trap).
+Twelve further files call `configureBackend` but seed no cards.
 
 **Track A, as reported (to be confirmed by review and by the orchestrator's own run):** unit
 `98 files / 1489 passed` → `100 files / 1509 passed`, 26 skipped both sides; full e2e **250 passed,
@@ -371,3 +410,8 @@ Nothing from the acceptance criteria may appear here.
 | `docs/DELIVERY.md` §4 job 1 quotes stale unit-test counts — "816 as of 2026-07-27: 40 shared + 244 backend + 532 extension", while the extension alone is now 1509. | Found by track A. Already untrue before this batch, and recounting all three packages means editing the same section track D owns — a guaranteed conflict for a number that is decoration. **To be registered as a `DW-xx` before the checkpoint.** |
 | `e2e/live/harness.mjs:48` still says the e2e build "points at the fake backend on :3100" — true only in the primary worktree now. | Found by track A. `e2e:live` is deliberately untouched by this batch (it uses the production build and binds no port), and this is a message string with no behaviour behind it. **To be registered as a `DW-xx`.** |
 | `DW-119`'s 30-second per-test ceiling **also covers browser teardown**, and it is now the *only* remaining cause of the load-shaped failures — the other two are closed by this batch. | Found by track A. DD-37 explicitly refuses "raise the Playwright timeouts" as an answer, and changing the ceiling needs numbers from a healthy machine rather than a batch's last day. `DW-119` stays open and gets this measurement added to it. |
+| **A single schema-invalid row in the cloud kills card hydration outright and for ever, and the user is never told.** Sign in on a second device → the cards from the first never appear → reload, sign out, sign in again → still empty, with nothing on screen saying anything is wrong. `lib/sync/cards-api.ts:145-153` rejects the **whole** list on one bad item; the only trace is a `console.warn` inside the service worker and a `backend_contract_mismatch` analytics event — both visible to us, neither to them. | Found by track C while proving its own fix, and **correctly not fixed**: it is product behaviour, outside a harness track's fence, and the choice between the two honest cures is Lev's. (a) Skip the bad rows and hydrate with the rest — the person sees their cards, but one card vanishes silently, turning a contract error into data loss. (b) Keep refusing the list but say so in the deck footer, beside the existing "Not synced" / "Server problem" lines — nothing is lost silently, but the person can see a problem they cannot act on. Track C's own recommendation, and mine, is **(b)**. **To be registered as a `DW-xx` before the checkpoint.** |
+| The fake backend does not enforce the real backend's **16 KB body limit** (`packages/backend/src/app.ts:108` answers an oversized body `400 validation_failed`). | Found by track B. Exactly the same disease it was commissioned to cure, one route along: a client that grows an oversized payload — a very long phrase, a bulk merge that grew — is refused in production and waved through by the entire suite. Outside the item's fence. **To be registered.** |
+| The fake backend **never rate-limits**, so no spec can exercise what the extension does when the real backend answers `429 rate_limited`. | Found by track B. Unlike the body limit this is a **missing capability**, not a looseness, so the fix is a scriptable mode in the control API plus a spec — design, not a one-line rule. **To be registered.** |
+| `merge.spec.ts` declares in a comment that local convergence to 100 cards "cannot be checked in an e2e window because hydration is alarm-driven". | Found by track C: that was only half true — the ids were broken, so hydration was not running **at all**. Now that it does run, the claim is checkable and the comment is wrong. Left alone because it is another test's scope and fixing it is growth. **To be registered.** |
+| The **reverse** of AC-94 — a newer *cloud* rating beating a local one — is verified through the fake's own state, i.e. the server applying its rule, never through `mergeSrsState` on the device. | Found by track C. Unit tests cover it; e2e does not. Recording it so nobody reads "AC-94 is now proved" as covering both directions. **To be registered.** |

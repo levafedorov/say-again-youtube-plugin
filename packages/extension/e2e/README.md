@@ -212,18 +212,23 @@ fake backend and bind no port.
   is a **local stub** that speaks the real relay's `sayagain-review-player`
   protocol while driving a `<div>` instead of a YouTube iframe — so no spec
   touches real YouTube. See the review-player harness notes in `COVERAGE.md`.
-- **Cards seeded into the fake CLOUD need real uuids — `makeCard`'s `seed-0001`
-  ids silently disable hydration.** Seeding those ids into *local* storage is fine;
-  nothing validates what is already on disk. But `listCards` validates every item of
-  the `GET /cards` response against `CardSchema`, whose `id` is `z.uuid()`, and **one**
-  invalid item fails the **whole list** — the pass then skips hydration and says so only
-  in a `console.warn` inside the service worker. A spec that seeds the cloud with
-  `makeCard` / `makeDueCards` is therefore testing a hydration that never happens, and
-  it goes green. Two rules follow: give cloud seeds real uuids, and give any spec that
-  depends on a hydrate a **positive control** — a cloud-only card that must appear on
-  screen — so an empty hydration cannot pass for a working one. Counting `cardsGet` is
-  not that control: it proves the list was *fetched*, never that it was *applied*.
-  (`DW-131` tracks the specs still carrying this.)
+- **Cards seeded into the fake CLOUD need real uuids, and `makeCard` now mints one.**
+  `listCards` validates every item of the `GET /cards` response against `CardSchema`,
+  whose `id` is `z.uuid()`, and **one** invalid item fails the **whole list** — the pass
+  then skips hydration and says so only in a `console.warn` inside the service worker.
+  Seeding a made-up id into *local* storage is harmless (nothing validates what is already
+  on disk), so the failure is completely silent and a spec that depends on that hydrate
+  goes green having tested nothing. `makeCard` used to mint `seed-0001`; it now mints
+  `00000000-0000-4000-8000-<i>`, so a seed taken from the helper is safe by construction.
+  **A spec that writes its own id still has to spell a real uuid** — see the three cards
+  at the top of `hydration-chase.spec.ts`.
+- **A spec that depends on a hydrate needs a positive control.** Seed a card the **cloud
+  alone** has and assert it reaches the screen or the local store. Without one, a hydration
+  that never runs is indistinguishable from one that runs and changes nothing. Counting
+  `cardsGet` is **not** that control: it proves the list was *fetched*, never that it was
+  *applied*. Both `hydration-chase.spec.ts` and `review-sync.spec.ts` carry one, and the
+  second was rewritten around this after the counting version was shown to stay green
+  against a build with the DD-26 merge deleted.
 
 ## Structure
 

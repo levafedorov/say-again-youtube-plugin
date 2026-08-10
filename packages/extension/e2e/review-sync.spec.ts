@@ -3,8 +3,10 @@ import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import {
   backendState,
   configureBackend,
+  makeCard,
   makeDueCards,
   readCards,
+  releaseHeldCards,
   seedCards,
   seedSignedIn,
   type SeedCard,
@@ -22,6 +24,13 @@ import {
 // Note also that the first-sign-in merge bulk-uploads whatever is in local storage, so
 // "a card the cloud does not have" is not a state these specs can construct; the
 // cloud-deletion path is covered by the existing sync/limit specs.
+//
+// AND THE RULE THAT COST THIS FILE ITS ONLY PROOF OF AC-94: a test whose claim rests on a
+// hydration must seed a card the CLOUD alone has and assert that it arrives — on the screen
+// or in the local store. Counting `GET /cards` proves a request was made and nothing more,
+// and for a long time every request this file made came back and was discarded unread,
+// because the seeded ids were not uuids and `CardSchema` requires one (see `makeCard` in
+// helpers.ts). The tests stayed green with no hydration running at all.
 
 const FIXTURE = 'youtube-watch-player-cards'
 const FREE_PROFILE = { native_language: null, hover_to_pause: false, subscription_status: 'free', card_limit: 100 }
@@ -147,26 +156,78 @@ test.describe('rating sync (12.3)', () => {
     const [card] = makeDueCards(1)
     await seedBothSides(context, request, [card], { cardsReview: { mode: 'not-found' } })
 
+    // THE POSITIVE CONTROL, and the whole reason this test was rewritten. It is a card the
+    // CLOUD has and this device has never seen — as though the learner's other device saved
+    // a line mid-session. Nothing local can conjure it, so finding it in the local store is
+    // proof that a cloud list was APPLIED over the local one, which is the only event AC-94
+    // has an opinion about. The assertion it replaces polled `counts.cardsGet`, which counts
+    // fetches: it can only ever say a request was MADE. Every card seeded here had an id of
+    // the form `seed-0001`, `CardSchema` requires a uuid, so every one of those fetches came
+    // back and was thrown away unread — no hydration ever ran in this file, and the test
+    // passed regardless. It is NOT due, so it cannot join the session and change what the
+    // learner is rating.
+    const fromAnotherDevice = makeCard(2, {
+      phrase_text: 'a line saved on their phone',
+      srs_due_at: new Date(Date.now() + 86_400_000).toISOString(),
+    })
+
     const page = await openWatch(FIXTURE)
     await openPanel(page)
+
+    // From here on the fake backend catches every `GET /cards` and holds it open. That is
+    // what makes the hydration observed below provably LATER than the rating: a list that
+    // arrives before the rating cannot roll a rating back, so a test served by one would be
+    // vacuous in a quieter way than the one it replaces.
+    await configureBackend(request, { cardsGet: { mode: 'hold' } })
+
     await rateOne(page, 'easy')
 
-    // Wait until a hydrate has actually happened (the cloud list was fetched at least
-    // once after the rating), otherwise this would pass vacuously.
-    const before = (await fake(request)).counts.cardsGet ?? 0
+    // Wait until a sync pass is genuinely parked inside its download. Polling the backend
+    // for the held request is what the hold mode exists for — a sleep would be a guess.
     await expect
-      .poll(async () => (await fake(request)).counts.cardsGet ?? 0, { timeout: 60_000, intervals: [1000] })
-      .toBeGreaterThan(before)
+      .poll(async () => (await backendState(request)).cardsGetHeld ?? 0, {
+        timeout: 30_000,
+        intervals: [200],
+        message: 'no sync pass ever reached its GET /cards, so no hydration could be staged',
+      })
+      .toBe(1)
 
-    // The cloud copy is still unreviewed…
+    // Their other device saves a line, so the list now stuck in flight carries something
+    // this device has never had. The card THIS device rated is written back exactly as it
+    // was seeded — unreviewed, because the review 404'd and the cloud never recorded it.
+    await configureBackend(request, { cards: [card, fromAnotherDevice] })
+    const { released } = await releaseHeldCards(request)
+    expect(released).toBe(1)
+
+    // The rating reached the backend (and was refused with a 404, which is the point).
+    await reviewCount(request).toBe(1)
+
+    // THE PROOF THE HYDRATION LANDED. The other device's line is in the local store, so the
+    // cloud list was not merely fetched — it was written over the local one. If the pass
+    // that was held still had the rating queued it correctly skipped its hydration (DW-51)
+    // and the pass chasing it did the write; either way, what lands here landed AFTER the
+    // rating.
+    await expect
+      .poll(async () => (await readCards(context)).map((c) => c.id), {
+        timeout: 60_000,
+        intervals: [250],
+        message:
+          'no hydration ever landed: the line their other device saved never reached the ' +
+          'local store. Either the cloud list is being rejected (check that every seeded ' +
+          'card id is a real uuid — CardSchema requires it) or the sync pass never hydrated.',
+      })
+      .toContain(fromAnotherDevice.id)
+
+    // The cloud copy of the rated card is still unreviewed…
     const { cards: cloud } = await fake(request)
-    expect(cloud?.[0]?.srs_reviewed_at ?? null).toBeNull()
-    // …and the newer local rating survived the hydrate rather than being rolled back.
-    const [local] = await readCards(context)
-    expect(local.srs_reviewed_at).not.toBeNull()
-    expect(local.srs_reps).toBe(1)
+    expect(cloud.find((c) => c.id === card.id)?.srs_reviewed_at ?? null).toBeNull()
+    // …and the newer local rating survived that hydrate rather than being rolled back.
+    const local = (await readCards(context)).find((c) => c.id === card.id)
+    expect(local, 'the rated card is gone from the local store entirely').toBeTruthy()
+    expect(local!.srs_reviewed_at).not.toBeNull()
+    expect(local!.srs_reps).toBe(1)
     // Easy on a new card lands ~4 days out — proof the unreviewed cloud copy did not win.
-    expect(new Date(local.srs_due_at).getTime()).toBeGreaterThan(Date.now() + 2 * 86_400_000)
+    expect(new Date(local!.srs_due_at).getTime()).toBeGreaterThan(Date.now() + 2 * 86_400_000)
   })
 
   test('rating a card on a full free account is accepted — a rating is not a save (FR40)', async ({ openWatch, context, request }) => {

@@ -357,6 +357,13 @@ describe('the two build targets differ in exactly the two keys DD-33 decided, an
  * provenance as the manifest golden above: `git show e6477b7^:packages/extension/package.json`,
  * parsed as JSON, never read as source. The public interface promises these keep "their exact
  * current meaning (Chrome)".
+ *
+ * **Never edit an entry here to agree with a change somebody made to `package.json`.** The whole
+ * value of this list is that it was not written by the person changing the thing it guards: it is
+ * what git says the file contained, and an entry rewritten to match today's file can never fail
+ * again for the reason it was created. A command that is deliberately changed is declared in
+ * `SCRIPTS_MOVED_SINCE` below instead, which keeps the historical value visible beside the new
+ * one and keeps this list honest about its own provenance.
  */
 const SCRIPTS_BEFORE: Record<string, string> = {
   dev: 'wxt',
@@ -367,6 +374,22 @@ const SCRIPTS_BEFORE: Record<string, string> = {
   'e2e:build': 'wxt build --mode e2e && playwright test -c e2e/playwright.config.ts',
   'e2e:live': 'node e2e/live/run.mjs',
   zip: 'wxt zip',
+}
+
+/**
+ * The only commands above that a later change deliberately moved, each with what it moved to.
+ * Anything not named here must still match `SCRIPTS_BEFORE` word for word.
+ *
+ * **`e2e` / `e2e:build` — 2026-08-10, `dd.md` DD-37.** Both used to invoke Playwright, and the
+ * build, directly. That fixed the e2e port, the build folder and the backend origin for the whole
+ * machine, so two runs anywhere on it shared one fake backend and one output folder and corrupted
+ * each other without saying so. Both now go through one launcher that owns this worktree's port
+ * and takes an exclusive lock. What the golden above guards is untouched: still ONE command each,
+ * still Chrome, still the `--mode e2e` build.
+ */
+const SCRIPTS_MOVED_SINCE: Record<string, string> = {
+  e2e: 'node e2e/run.mjs',
+  'e2e:build': 'node e2e/run.mjs --build',
 }
 
 const packageJson = () =>
@@ -387,8 +410,23 @@ describe('A1/A2 — one command builds the add-on, one command validates it', ()
     // A Chrome release runs through these. A stray `-b firefox` appended to `build` would ship the
     // wrong artifact to the Chrome Web Store without a single test noticing.
     const scripts = packageJson().scripts
-    for (const [name, command] of Object.entries(SCRIPTS_BEFORE)) {
-      expect(scripts[name], `\`${name}\` changed meaning`).toBe(command)
+    for (const [name, before] of Object.entries(SCRIPTS_BEFORE)) {
+      const expected = SCRIPTS_MOVED_SINCE[name] ?? before
+      expect(scripts[name], `\`${name}\` changed meaning`).toBe(expected)
+    }
+  })
+
+  it('lets a command move only through a declared exemption, and never into another browser', () => {
+    // An exemption is the ONE way this golden can be weakened, so the exemption list is itself
+    // guarded. Without this, "declare it and move on" would be a door anybody could walk a
+    // `-b firefox` through — which is the single failure the golden beside it exists to catch.
+    const scripts = packageJson().scripts
+    for (const [name, moved] of Object.entries(SCRIPTS_MOVED_SINCE)) {
+      expect(Object.keys(SCRIPTS_BEFORE), `\`${name}\` is exempted but never existed before`).toContain(name)
+      expect(moved, `\`${name}\` was exempted into a Firefox command`).not.toMatch(/firefox/i)
+      expect(moved, `\`${name}\` stopped being one command`).not.toContain('&&')
+      expect(scripts[name], `\`${name}\` is exempted but does not match the exemption`).toBe(moved)
+      expect(moved, `\`${name}\` was exempted to the value it already had`).not.toBe(SCRIPTS_BEFORE[name])
     }
   })
 

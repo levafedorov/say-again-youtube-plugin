@@ -2,6 +2,7 @@ import { test, expect } from './fixtures'
 import type { BrowserContext, Page } from '@playwright/test'
 import {
   seedCards,
+  makeCard,
   makeCards,
   seedUiState,
   seedLegacyUiStateV5,
@@ -323,12 +324,10 @@ test.describe('upgrading an existing install (DD-30)', () => {
     // value, it still does its job on the surface that has one.
     await seedCards(context, [
       ...makeCards(1),
-      {
-        ...makeCards(1)[0],
-        id: 'seed-9999',
-        phrase_text: 'other video line',
-        video_id: 'OTHER_VID',
-      },
+      // A second card from a DIFFERENT video. Built through `makeCard` rather than by
+      // spreading and overwriting the id by hand: the helper mints a distinct, valid id,
+      // which is the one detail a hand-written seed keeps getting wrong (see helpers.ts).
+      makeCard(9999, { phrase_text: 'other video line', video_id: 'OTHER_VID' }),
     ])
     await seedLegacyUiStateV5(context, { cards_panel_open: true, current_video_only: true })
 

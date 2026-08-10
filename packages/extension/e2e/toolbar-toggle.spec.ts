@@ -362,7 +362,11 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     context,
   }) => {
     await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
-    await seedCards(context, makeCards(3))
+    const seeded = makeCards(3)
+    // The three ids taken FROM the seed rather than written out, so the assertion keeps
+    // saying "these cards, untouched" whatever id `makeCard` mints.
+    const seededIds = seeded.map((c) => c.id)
+    await seedCards(context, seeded)
     await seedUiState(context, { deck_open: true }) // the user left the deck open
 
     const page = await openWatch(FIXTURE)
@@ -373,7 +377,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     await switchOff(context)
     await expect(shadowHost(page)).toHaveCount(0, { timeout: WITHIN_ONE_SECOND })
     // Off is a decision about what is SHOWN, never about what is kept.
-    expect((await readCards(context)).map((c) => c.id)).toEqual(['seed-0001', 'seed-0002', 'seed-0003'])
+    expect((await readCards(context)).map((c) => c.id)).toEqual(seededIds)
     expect(await readUiState(context)).toMatchObject({ deck_open: true })
 
     await switchOn(context)
@@ -382,7 +386,7 @@ test.describe('the toolbar on/off switch (DD-31)', () => {
     // Back exactly as it was — the deck is open again with no click anywhere.
     await expect(deckContent(page)).toBeVisible()
     await expect(page.getByText('seeded phrase 3', { exact: true })).toBeVisible()
-    expect((await readCards(context)).map((c) => c.id)).toEqual(['seed-0001', 'seed-0002', 'seed-0003'])
+    expect((await readCards(context)).map((c) => c.id)).toEqual(seededIds)
     expect(await stillSameDocument(page)).toBe(true)
   })
 

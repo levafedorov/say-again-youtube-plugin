@@ -536,7 +536,10 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     ])
     expect(manifest.host_permissions.slice().sort()).toEqual([
       '*://*.youtube.com/*',
-      'http://localhost:3100/*',
+      // Derived from the launcher rather than spelled out: the origin is COMPILED into the
+      // build from this worktree's own port (dd.md DD-37), so a literal `:3100` here would
+      // be true only in the primary worktree and would fail every linked one.
+      `${BACKEND_ORIGIN}/*`,
     ])
     // Belt and braces on the one host that would have been added by the shape this design
     // rejected — a vendor origin, in any form.

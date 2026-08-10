@@ -66,6 +66,9 @@ importers:
         specifier: ^3.5.0
         version: 3.5.38(typescript@5.9.3)
     devDependencies:
+      '@mdn/browser-compat-data':
+        specifier: ^8.0.10
+        version: 8.0.10
       '@playwright/test':
         specifier: ^1.58.2
         version: 1.61.1
@@ -740,6 +743,9 @@ packages:
 
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
+
+  '@mdn/browser-compat-data@8.0.10':
+    resolution: {integrity: sha512-JY21DqjGNZIZKTKSHFZ2M1bC1oWrAqN0uhzFvBe0kkItTbftsOkW/fC0Gwx7286Lsns8IayfIz157SUbQBM71g==}
 
   '@mdn/browser-compat-data@8.0.8':
     resolution: {integrity: sha512-Rutrrc3FYOc+um4/QC4WFETNk2fV8NKWoqQl3tQfcVTQ1WFaoJRbsJBasSF34ltitmnYYD6ZsKW1cOQtSj1jbQ==}
@@ -3852,6 +3858,8 @@ snapshots:
   '@jridgewell/sourcemap-codec@1.5.5': {}
 
   '@js-sdsl/ordered-map@4.4.2': {}
+
+  '@mdn/browser-compat-data@8.0.10': {}
 
   '@mdn/browser-compat-data@8.0.8': {}
 

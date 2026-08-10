@@ -10,6 +10,11 @@ import fs from 'node:fs'
 const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3-e2e')
 const PAGES_DIR = path.resolve(__dirname, 'pages')
 
+// The fake backend's origin for THIS worktree. The port is decided by the launcher
+// (`e2e/run.mjs`, dd.md DD-37) and handed down; Playwright's config refuses to start
+// without it, so it is always set by the time a fixture runs.
+const FAKE_BACKEND = process.env.SAYAGAIN_E2E_BACKEND_URL
+
 // A youtube.com/watch URL — the content script matches `*://*.youtube.com/*`,
 // so the URL must stay on youtube.com for Chrome to inject it. The BYTES are
 // served from a local fixture (see the route below), so no live YouTube is ever
@@ -36,7 +41,7 @@ export const test = base.extend<{
   // spec's own beforeEach, so a beforeEach may still configure the backend after.
   autoResetBackend: [
     async ({ request }, use) => {
-      await request.post('http://localhost:3100/__test/reset').catch(() => {})
+      await request.post(`${FAKE_BACKEND}/__test/reset`).catch(() => {})
       await use()
     },
     { auto: true },
@@ -46,7 +51,7 @@ export const test = base.extend<{
       throw new Error(
         `Built e2e extension not found at ${EXTENSION_PATH}.\n` +
           'Build it first: `pnpm --filter @say-again/extension e2e:build` ' +
-          '(the `--mode e2e` build that targets the fake backend on :3100).',
+          `(the \`--mode e2e\` build, targeted at this worktree's fake backend ${FAKE_BACKEND}).`,
       )
     }
 
@@ -97,7 +102,7 @@ export const test = base.extend<{
       // INTO the finishing test. A late relay request is never what a spec is asserting,
       // so failing it quietly is correct.
       try {
-        const upstream = await context.request.get(`http://localhost:3100${path}`)
+        const upstream = await context.request.get(`${FAKE_BACKEND}${path}`)
         const status = upstream.status()
         const body = upstream.ok() ? await upstream.text() : 'not available'
         await route.fulfill({
@@ -111,6 +116,29 @@ export const test = base.extend<{
     })
 
     await use(context)
+
+    // Close every page BEFORE the context. Each page's renderer dies with it, and with the
+    // renderer go the timers the local snapshots leave running — chiefly the landing watcher a
+    // deck jump arms, which polls every 50 ms for five minutes and can never reach its exit
+    // condition here, because a snapshot's <video> never gains metadata (DW-89).
+    //
+    // BE PRECISE ABOUT WHAT THIS DOES AND DOES NOT BUY, because the obvious claim is wrong and
+    // was measured to be wrong on this branch. It does NOT remove
+    // `Tearing down "context" exceeded the test timeout of 30000ms`. Measured, 2026-08-10, on
+    // `ad-quiescence.spec.ts:43` run on its own: every page closed in 17 ms and `context.close()`
+    // then took 30.6 s regardless — and the control, with this line removed so the pages were
+    // left open on purpose, closed the context in 30.7 s, i.e. the same. Whatever holds the
+    // context open at teardown is therefore NOT a page timer; it survives the pages. DW-89 keeps
+    // that half, and nothing here should be read as having closed it.
+    //
+    // What it is still worth: it makes the pages' own teardown deterministic and cheap instead of
+    // leaving it to whatever order the context tears down in, which is the part a harness can
+    // honestly own. Giving `land-on-moment.ts` a real exit is a change to the navigation path and
+    // would need the live-YouTube suite to clear it — out of a harness change's reach either way.
+    //
+    // Failures are swallowed on purpose: a page that has already gone (crashed, or closed by its
+    // own spec) must not turn a passing test red during teardown.
+    await Promise.all(context.pages().map((page) => page.close({ runBeforeUnload: false }).catch(() => {})))
     await context.close()
   },
 

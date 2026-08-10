@@ -126,7 +126,11 @@ test.describe('redesign cards — exhausted-retry translation (Retry)', () => {
     // would translate the card before the retry entry lands, so it would never stall.
     await storageSet(context, {
       cards: [card],
-      cards$: { v: 1 },
+      // v:3 is CARDS_SCHEMA_VERSION and is what `seedCards` writes. This said `v: 1`
+      // until 2026-08-10, which asks the storage migration to run over the fixture on
+      // read — so the spec could assert against something other than what it seeded.
+      // (The `translation-retry$` below really is version 1; that one is correct.)
+      cards$: { v: 3 },
       'translation-retry': { [card.id]: { attempts: 6, nextAttemptAt: 0 } },
       'translation-retry$': { v: 1 },
     })

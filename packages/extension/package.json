@@ -8,8 +8,8 @@
     "build:firefox": "wxt build -b firefox",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "e2e": "playwright test -c e2e/playwright.config.ts",
-    "e2e:build": "wxt build --mode e2e && playwright test -c e2e/playwright.config.ts",
+    "e2e": "node e2e/run.mjs",
+    "e2e:build": "node e2e/run.mjs --build",
     "e2e:live": "node e2e/live/run.mjs",
     "e2e:firefox": "node e2e/firefox/run.mjs",
     "zip": "wxt zip",
@@ -25,6 +25,7 @@
     "vue": "^3.5.0"
   },
   "devDependencies": {
+    "@mdn/browser-compat-data": "^8.0.10",
     "@playwright/test": "^1.58.2",
     "@wxt-dev/module-vue": "^1.0.0",
     "playwright-webextext": "0.0.5",

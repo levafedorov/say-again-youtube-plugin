@@ -7,8 +7,9 @@
  *   cd packages/backend
  *   pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts
  *
- * The `pnpm --filter @say-again/backend exec …` spelling used elsewhere in this repo does
- * not work here, and the failure is not obvious: `--env-file` is resolved by node against
+ * The `pnpm --filter @say-again/backend exec …` spelling — the natural one to reach for,
+ * and the one this repo used until DW-128 — does not work here, and the failure is not
+ * obvious: `--env-file` is resolved by node against
  * the SHELL's working directory rather than against the filtered package, so run verbatim
  * from the root it dies with `node: .env: not found` — in both PowerShell and Bash, and
  * with no hint that the path was the problem. Hence the `cd`.
@@ -63,7 +64,8 @@ const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY
 if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
   console.error(
     'Missing SUPABASE_URL / SUPABASE_SECRET_KEY.\n' +
-      'Run with:  pnpm --filter @say-again/backend exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts',
+      'Run with:  cd packages/backend  &&  pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts\n' +
+      '(The `cd` matters: --env-file resolves against the shell\'s directory, not the filtered package.)',
   )
   process.exit(2)
 }

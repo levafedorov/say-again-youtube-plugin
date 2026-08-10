@@ -202,3 +202,68 @@ jobs:
       # built ahead of it links yesterday's shared without complaining.
       - name: Build the store zip exactly as a release does (verdict only, nothing published)
         run: pnpm release:extension
+
+      # ── the two steps below turn this job from a build into a build THAT IS INSPECTED ──
+      #
+      # WHY THEY ARE HERE AND NOT IN `ci`. Three suites in packages/extension assert things
+      # about the BUILT bundle — the icons it ships, the manifest a browser will parse, and
+      # the JavaScript built-ins it calls. All three treat an absent or stale `.output/` as
+      # NO EVIDENCE and skip with a printed reason rather than passing, which is the honest
+      # behaviour and was, until now, permanently the outcome in CI: the `ci` job runs
+      # `pnpm -r test` and the only build before it is `@say-again/shared`, so `.output/`
+      # does not exist when those tests run. Measured before this change: the icon suite
+      # alone reported 13 passed / 10 skipped, and among the ten was the ONLY end-to-end
+      # assertion that the artwork inside the shipped bundle is byte-identical to the store
+      # listing's — the exact defect that suite was written for (the storefront got a new
+      # mark and every user's browser kept the old one, for months, with nothing noticing).
+      #
+      # This job already produces a real build. Running the tests HERE revives all three at
+      # no extra build cost. Building both targets in the `ci` job instead would cost roughly
+      # a minute and a half on the most frequently run job for exactly the same result.
+      #
+      # WHY `zip:firefox`, AND WHY IT IS ONE COMMAND RATHER THAN TWO. `wxt zip` does not
+      # "package what is already built": it runs a full build first (wxt/dist/core/zip.mjs
+      # calls the same internalBuild() that `wxt build` does), so this single step writes
+      # `.output/firefox-mv3` AND both archives — the add-on zip and the sources zip AMO
+      # requires for review. That closes the Firefox-manifest checks and the archive check
+      # together. Putting `build:firefox` in front of it would build Firefox twice for
+      # nothing.
+      #
+      # ORDER IS LOAD-BEARING. The two builds write to separate output folders, so neither
+      # clobbers the other — but the suites want both present, and their freshness rule is
+      # "the artifact is newer than every file that decides its contents". A test step
+      # placed between the two builds would find one target fresh and the other absent, and
+      # would skip half of what it was added for while still reporting green.
+      - name: Build the Firefox add-on and its archives (`wxt zip` builds first, so this is one step)
+        run: pnpm --filter @say-again/extension zip:firefox
+
+      # AND THE RUN IS NOT ALLOWED TO SKIP THEM. This is the one thing the step above
+      # cannot do on its own, and leaving it out would rebuild the very defect this job
+      # was changed to remove.
+      #
+      # The three suites answer "no fresh build" by SKIPPING, and a skipped Vitest suite
+      # exits 0. So every way the freshness rule can be wrong on a runner — a future step
+      # that regenerates a file under packages/extension/src after the build, a cache
+      # restored into `.output`, a build that half-failed — produces a GREEN job whose only
+      # trace is a line on stderr that nobody reads. Measured locally: making one input
+      # newer than the bundle skips six assertions and the command still exits 0.
+      #
+      # The suites are right to skip: an absent or stale build is no evidence, and no
+      # evidence must never be reported as a pass. What is wrong is the JOB treating "no
+      # evidence" as a result. This job builds both targets two steps earlier, so here — and
+      # only here — a skip is a broken job, not a legitimate outcome, and it is turned into
+      # a failure. All three suites announce a skip in the same shape
+      # (`<suite>.acceptance: SKIPPING …`), which is what is matched.
+      - name: Run the extension suite over the bundles this job just built, and refuse a skip
+        run: |
+          set -o pipefail
+          pnpm --filter @say-again/extension test 2>&1 | tee "$RUNNER_TEMP/extension-suite.log"
+          if grep -n 'acceptance: SKIPPING' "$RUNNER_TEMP/extension-suite.log"; then
+            echo '::error::The suite ran but declined to inspect the built bundle — the lines above say why.'
+            echo 'This job builds both targets before the tests, so a skip here is not a legitimate'
+            echo 'outcome: it means the freshness rule found an input newer than the bundle, or found'
+            echo 'no bundle at all. Do NOT silence it by relaxing the rule. Find out which file the'
+            echo 'message names and why it is newer than the build — something in this job wrote it'
+            echo 'after the build step, or a bundle was restored from somewhere instead of built.'
+            exit 1
+          fi

@@ -1,9 +1,12 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page, type Worker } from '@playwright/test'
 
 // The fake backend (see fake-backend/server.mjs) — the DEDICATED e2e origin the
-// e2e build is built to call (:3100, not the dev backend's :3000, so the two
-// stacks never collide).
-const FAKE_BACKEND = 'http://localhost:3100'
+// e2e build is built to call (never the dev backend's :3000, so the two stacks never
+// collide). The PORT belongs to the worktree, not to this file (dd.md DD-37): the
+// launcher `e2e/run.mjs` decides it, builds the extension against it and passes it
+// down. Playwright's config refuses to start without that variable, so by the time any
+// helper here runs it is set.
+const FAKE_BACKEND = process.env.SAYAGAIN_E2E_BACKEND_URL
 
 /** Restore the fake backend to its default responses (call before each test). */
 export async function resetBackend(request: APIRequestContext): Promise<void> {
@@ -285,10 +288,25 @@ export interface SeedCard {
 
 // Build one valid card. `i` drives a unique id + an ascending created_at, so a
 // higher i is "newer" (matches the store's newest-first sort).
+//
+// THE ID IS A REAL UUID, and it has to be — this cost one spec an afternoon before anyone
+// noticed. The id used to be `seed-0001`, which is harmless in LOCAL storage (nothing
+// validates what is already on disk) but fatal in the fake CLOUD: the shared `CardSchema`
+// checks `id` with `z.uuid()`, `listCards` validates EVERY item of `GET /cards` against it,
+// and ONE failure fails the whole list — so the sync pass skips hydration altogether and
+// says so only in a `console.warn` inside the service worker. Any spec whose claim rests on
+// that hydrate then passes while proving nothing. Minting a valid uuid here is what keeps
+// that trap out of every future spec; a spec writing its own id must do the same.
+// The form is `00000000-0000-4000-8000-000000000001` and up — the tail is just `i`, so it
+// still reads at a glance in a failure message.
+// And note that "LOCAL only" stops being an excuse the moment a spec is signed in: every
+// worker start runs the sign-in merge before the first sync pass, and the merge bulk-uploads
+// `local:cards`, so a made-up id seeded locally is in the fake cloud seconds later and
+// poisons every hydration in that test. See the note in README.md.
 export function makeCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard {
   const created = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()
   return {
-    id: `seed-${String(i).padStart(4, '0')}`,
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
     phrase_text: `seeded phrase ${i}`,
     platform: 'youtube',
     video_id: 'SMOKE_TEST',

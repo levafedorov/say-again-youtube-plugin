@@ -45,7 +45,8 @@ export async function launch({ headed = true } = {}) {
     throw new Error(
       `No extension build at ${EXTENSION_PATH}.\n` +
         'Build it first: `pnpm --filter @say-again/extension build`\n' +
-        '(the PRODUCTION build — the `--mode e2e` build points at the fake backend on :3100).',
+        '(the PRODUCTION build — the `--mode e2e` build points at a fake backend, on a port\n' +
+        ' derived from this worktree rather than a fixed :3100 since DD-37).',
     )
   }
   fs.mkdirSync(PROFILE_PATH, { recursive: true })

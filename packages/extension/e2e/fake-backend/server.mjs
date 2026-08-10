@@ -414,7 +414,23 @@ function serveGoodbye(res, body, contentType) {
   return res.end(body(assets))
 }
 
-const server = createServer(async (req, res) => {
+// `joinDuplicateHeaders` is here for the same "never looser" reason as everything
+// else in this file, and it is the one place where plain Node and the real backend
+// read the SAME request differently. If a request arrives with two `Content-Type`
+// lines, Node's default is to keep the FIRST and silently drop the rest, while the
+// real backend — Hono over `@hono/node-server`, whose headers are the Fetch
+// standard's — joins them into one value with a comma and a space. So
+// `Content-Type: application/json` followed by `Content-Type: text/plain` reads as
+// plain `application/json` to a default Node server (the gate below waves it
+// through, the vendor is reached) and as `application/json, text/plain` to the real
+// one (the gate refuses it, 400). That is the fake being LOOSER than the thing it
+// stands in for, which is the single failure this file exists to prevent. With this
+// option Node joins exactly as the real stack does — measured, not assumed: both
+// produce the bytes `application/json, text/plain`. It changes nothing for any
+// request a browser can make, because `fetch` can never emit two lines with the
+// same name; it only closes the gap for a hand-built request, which is precisely
+// what a test that tries to sneak past the gate would send.
+const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => {
   const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
   const method = req.method
 

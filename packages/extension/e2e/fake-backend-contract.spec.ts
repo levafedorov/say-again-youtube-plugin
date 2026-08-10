@@ -1,4 +1,5 @@
 import http from 'node:http'
+import net from 'node:net'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { BACKEND_ORIGIN, backendState } from './helpers'
@@ -102,6 +103,32 @@ function postTranslate(contentType: string | null, extra: Record<string, string>
   return raw('POST', '/translate', { headers, body: GOOD_BODY })
 }
 
+/**
+ * The same request, written straight onto a socket, so it can carry TWO header lines
+ * with the same name. Neither `fetch` nor `http.request` can express that — both fold
+ * a repeated name into a single line — and it is the one request shape where plain
+ * Node and the real backend disagree about what was even sent, so the gate has to be
+ * checked against it directly. Returns the status line plus the parsed body.
+ */
+function rawSocket(requestLines: string[], body: string): Promise<{ status: number; body: string }> {
+  const payload =
+    [...requestLines, `content-length: ${Buffer.byteLength(body)}`, 'connection: close', '', body].join('\r\n')
+
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(Number(ORIGIN.port), ORIGIN.hostname, () => socket.write(payload))
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk: string) => {
+      text += chunk
+    })
+    socket.on('error', reject)
+    socket.on('end', () => {
+      const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(text)?.[1] ?? 0)
+      resolve({ status, body: text.split('\r\n\r\n').slice(1).join('\r\n\r\n') })
+    })
+  })
+}
+
 function parse(res: RawResponse): Record<string, unknown> {
   try {
     return JSON.parse(res.body) as Record<string, unknown>
@@ -184,6 +211,29 @@ test.describe('the fake backend refuses what the real backend refuses (DD-11, DW
     const res = await postTranslate('application/json5')
     expect(res.status).toBe(400)
     expect((parse(res).error as { code?: unknown })?.code).toBe('validation_failed')
+  })
+
+  test('a request that declares its content type twice cannot sneak the second one past the gate', async ({ request }) => {
+    // The real backend reads two `content-type` lines as ONE value joined with a comma
+    // — `application/json, text/plain` — and refuses it, because that is not the JSON
+    // media type. A default Node server instead keeps the FIRST line and throws the
+    // rest away, which would have this fake read a plain `application/json` and hand
+    // the request to the vendor: the fake being LOOSER than the real backend, the one
+    // direction it is never allowed to be.
+    const before = await counters(request)
+    const res = await rawSocket(
+      [
+        'POST /translate HTTP/1.1',
+        `host: ${ORIGIN.host}`,
+        'content-type: application/json',
+        'content-type: text/plain',
+      ],
+      GOOD_BODY,
+    )
+
+    expect(res.status).toBe(400)
+    expect((JSON.parse(res.body) as { error?: { code?: unknown } }).error?.code).toBe('validation_failed')
+    expect((await counters(request)).translate ?? 0).toBe(before.translate ?? 0)
   })
 
   test('a refused translation is never counted as a call to the vendor', async ({ request }) => {

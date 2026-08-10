@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-09
+**Updated:** 2026-08-10
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/translate-cost-and-hydration` | 2026-08-09 | DW-99 (чужой сайт может заставить нас платить Google за переводы), DW-52 (повторный проход переводов платит вендору дважды), DW-51 (карточка, сохранённая во время синхронизации, пропадает на минуту) |

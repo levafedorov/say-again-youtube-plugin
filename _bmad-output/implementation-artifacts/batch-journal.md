@@ -49,6 +49,43 @@ proof is quoting the weather.
 
 Also the floor for track A's obligation to prove its tests run: **98 test files** today.
 
+### A criterion I got wrong, recorded rather than quietly rewritten
+
+**Found by the independent test author, 2026-08-10 — which is the separation of §13.6 paying for
+itself on its first use in this batch.** It reported that acceptance A.1 as originally written
+contradicts DD-37, and it was right.
+
+- **What A.1 said:** two runs from one worktree *both run to completion*.
+- **What DD-37 decided:** they *serialize* — the second is refused with exit code 2.
+- **Why the design is right and the criterion was wrong:** two runs in one worktree read the
+  **same source tree**, which somebody is editing. Letting both complete would give two verdicts
+  about an indeterminate tree and remove the only visible symptom of a genuinely unsafe
+  condition. §4.1 already answers it — shared surface, therefore serialize.
+- **What the criterion was actually reaching for, and still is:** *no run may silently observe or
+  corrupt another's state.* That intent is unchanged; only the mechanism moved, from "isolate
+  them" to "refuse the second, loudly". The bar is not lowered — a refusal is strictly more honest
+  than two runs quietly disagreeing.
+- **Why it happened, since it will happen again otherwise:** I wrote acceptance before the
+  architecture stage (the order the process prescribes) and asserted in this journal that it "does
+  not depend on those three answers". For A.1 that assertion was false: it encoded a *mechanism*
+  — per-run isolation, DW-94's own proposed direction — rather than an observable outcome. **The
+  lesson is narrow and worth keeping: acceptance written before architecture must describe what a
+  person or machine observes, never how it is achieved.** The other nineteen criteria survived the
+  design decision unchanged, which is what a correctly written one does.
+
+The correction is dated and left visible on purpose. §13.4 exists because acceptance written
+*after* the code merely describes the code, so a criterion edited mid-batch has to show its
+reasoning or it is indistinguishable from moving the goalposts. **This is on the checkpoint list
+for Lev**, not buried here.
+
+### Interface holes the test author found, closed by the implementer in the same wave
+
+Reported without stopping (§13.7). Each is a real under-specification of the public interface I
+published, not a defect in the code: `E2eBusyError` was referenced but not exported (so the tests
+had to identify it by name); `startedAt` had no declared type; whether the worktree is derived
+from the process's directory or the module's was unstated; repeat `release()`/`acquire()` in one
+process was undefined. Sent back to the implementer.
+
 ### The constraint every track is told about, because it is this batch's own disease
 
 `packages/extension/vitest.config.ts` has `include: ['src/**/*.test.ts', 'wxt.config.test.ts']`.
@@ -74,7 +111,7 @@ Acceptance is the bar the reviewer measures against and the only thing the test 
 
 | id | Acceptance |
 |---|---|
-| AC A.1 | Two e2e runs started from the **same worktree** at the same time both run to completion, and neither observes the other's state: run 1's fake backend is never reset, reconfigured or torn down by run 2, and neither run's built extension directory is deleted underneath it. |
+| AC A.1 | **Two e2e runs started from the same worktree never observe each other's state** — no `POST /__test/reset` from one reaches the other, no build directory is deleted underneath a live run. **The second run is refused, loudly, with exit code 2**; it does not proceed in parallel. *(Corrected 2026-08-10 — see "A criterion I got wrong" below. The original wording demanded both runs complete, which is a different and worse mechanism, not a higher bar.)* |
 | AC A.2 | A runner or fake backend **orphaned by an earlier session** cannot reach a new run. Either the new run is unreachable by it, or the new run refuses to start and names the orphan. What must NOT happen is the shipped behaviour today: silently sharing it. |
 | AC A.3 | Any collision that remains possible under the chosen model **reports itself in one line naming the cause and the holder** — never as `Built e2e extension not found`, never as a failed product assertion. This is the expensive half of `DW-94`: the failures are today indistinguishable from product breakage. |
 | AC A.4 | `pnpm --filter @say-again/extension e2e:build` and `… e2e` remain **one command each with nothing to launch by hand**, which is the property `e2e/README.md` promises. `e2e:live` and `e2e:firefox` are untouched — they use the production build and the main worktree (§4.7). |

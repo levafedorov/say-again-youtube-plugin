@@ -63,7 +63,8 @@ const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY
 if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
   console.error(
     'Missing SUPABASE_URL / SUPABASE_SECRET_KEY.\n' +
-      'Run with:  pnpm --filter @say-again/backend exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts',
+      'Run with:  cd packages/backend  &&  pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts\n' +
+      '(The `cd` matters: --env-file resolves against the shell\'s directory, not the filtered package.)',
   )
   process.exit(2)
 }

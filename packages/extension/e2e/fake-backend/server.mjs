@@ -224,13 +224,18 @@ function isExtensionOrigin(origin) {
   return `${url.protocol}//${url.host}` === origin
 }
 
-// The real middleware's `allowMethods`, `allowHeaders` and `maxAge`, verbatim in
-// content. Only the SEPARATOR differs: Hono joins these lists with a bare comma,
-// this file uses `, ` — the two are the same list to every browser and to RFC 9110
-// (optional whitespace after a list separator), and the spaced spelling is the one
-// the harness's public interface is written against.
-const ALLOW_METHODS = 'GET, HEAD, POST, PATCH, DELETE'
-const ALLOW_HEADERS = 'content-type, authorization'
+// The real middleware's `allowMethods`, `allowHeaders` and `maxAge` — the same
+// values AND the same BYTES. The bare comma is not a style choice: `hono/cors`
+// emits `allowMethods.join(',')` and `headers.join(',')`, so a bare comma is what a
+// client meets in production, and presenting what production presents is this whole
+// file's job. RFC 9110 would let us write `, ` instead and no parser anywhere would
+// notice — which is exactly why it is worth pinning. The licence this file has is
+// "STRICTER than the real backend, never looser"; it has no licence to be merely
+// DIFFERENT. Accept one harmless divergence and the fake has started being its own
+// thing rather than a mirror, and the next divergence arrives with the same argument
+// and less scrutiny. So if `hono/cors` ever changes its separator, change it here.
+const ALLOW_METHODS = 'GET,HEAD,POST,PATCH,DELETE'
+const ALLOW_HEADERS = 'content-type,authorization'
 const MAX_AGE_SECONDS = '86400'
 
 // `Access-Control-Allow-Credentials` is deliberately ABSENT, exactly as in the real
@@ -247,7 +252,16 @@ function applyCors(req, res) {
   res.setHeader('Vary', 'Origin')
 }
 
-/** Answer a preflight on ANY path: 204 plus the four headers the real one sets. */
+/**
+ * Answer a preflight on ANY path: 204 plus the four headers the real one sets.
+ *
+ * `Vary` IS spelled with a space here, and that is not an inconsistency with the two
+ * constants above — it is the same rule producing a different byte. Hono builds this
+ * one by `headers.set('Vary','Origin')` followed by
+ * `headers.append('Vary','Access-Control-Request-Headers')`, and the Fetch standard's
+ * append combines with `, ` (comma SPACE). So `GET,HEAD,…` and `Origin, Access-…`
+ * are both what the real backend puts on the wire. Do not "tidy" either one.
+ */
 function answerPreflight(res) {
   res.setHeader('Access-Control-Allow-Methods', ALLOW_METHODS)
   res.setHeader('Access-Control-Allow-Headers', ALLOW_HEADERS)

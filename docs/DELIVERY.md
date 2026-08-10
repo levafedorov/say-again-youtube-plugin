@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-09
+**Updated:** 2026-08-10
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -275,6 +275,18 @@ Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth ad
    **:3100**, so it needs no secrets and touches no real service. The
    `:3100` / `.output/chrome-mv3-e2e` split is what lets the e2e stack and a
    developer's dev stack (`:3000` / `.output/chrome-mv3`) run at the same time.
+
+   > **CI is unaffected by the occupancy rule** (DD-37, added 2026-08-10), and that
+   > is worth stating rather than assuming. `e2e:build` now runs through one
+   > launcher (`e2e/run.mjs`) that gives each **worktree** its own port and takes an
+   > exclusive lock, so two runs on one developer's machine refuse each other by
+   > name instead of silently sharing a fake backend. A CI runner is a fresh clone —
+   > a *primary* worktree with nothing else on the box — so it keeps `:3100`, takes
+   > an uncontested lock, and the job's command does not change. What CI gains is
+   > that exit code 1 now means a real result about the code — the suite failed, or
+   > the build did — and nothing else. Occupancy has codes of its own: exit 2 (busy)
+   > and exit 3 (the port is held with no live lock) are separate, and either one in
+   > a CI log would mean a leaked process on the runner, not a product regression.
 3. **extension-build** — runs `pnpm release:extension`, the same single command
    that produces the real store zip (§6), and **uploads no artifact at all**.
    Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary for

@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-09
+**Updated:** 2026-08-10
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -17,12 +17,15 @@ Firefox test seeds state**, and why that is a property of the engine rather than
 a gap someone forgot to fill.
 
 Backend calls hit a **fake backend** (`fake-backend/server.mjs`) that Playwright
-starts automatically (`webServer` in the config) on `localhost:3100` — the port
-the **e2e** build (`--mode e2e`, loaded from `.output/chrome-mv3-e2e`) is built to
-call. It is deliberately NOT `:3000`, so a real dev backend on `:3000` and this
-harness run at the same time with no collision. It returns scripted responses;
-tests configure it per-case with `configureBackend(request, …)` and it's reset
-before every test. No Supabase/Google/Stripe, no manual launch — one command.
+starts automatically (`webServer` in the config) on **this worktree's own e2e port**
+— the port the **e2e** build (`--mode e2e`, loaded from `.output/chrome-mv3-e2e`) is
+built to call, printed on the run's first line. It is the primary clone's `:3100` or,
+in a linked worktree, a stable number in `3101–3190`: deliberately never `:3000`, so a
+real dev backend and this harness run at the same time, and never another worktree's,
+so two tracks cannot corrupt each other (`README.md` → *When a run refuses to start*,
+`dd.md` DD-37). It returns scripted responses; tests configure it per-case with
+`configureBackend(request, …)` and it's reset before every test. No
+Supabase/Google/Stripe, no manual launch — one command.
 
 ## Shared helpers (`helpers.ts`)
 

@@ -136,9 +136,13 @@ pnpm --filter @say-again/extension e2e:live         # the same extension against
 ```
 
 The e2e suite drives the **built** extension in a real Chromium against local YouTube
-snapshots and a fake backend — fully isolated from a running dev backend (fake backend on
-`:3100`, its build in `.output/chrome-mv3-e2e`). See `packages/extension/e2e/README.md`
-and `packages/extension/e2e/COVERAGE.md`.
+snapshots and a fake backend — fully isolated from a running dev backend, and, since
+`DD-37`, from every other worktree on the machine: **one worktree, one port, one build,
+one run at a time.** This clone gets `:3100`; a linked worktree gets its own number and
+its own lock, and the run prints both the port and the build folder on its first line.
+If a run refuses to start (exit 2 busy, exit 3 port held), the table in
+`packages/extension/e2e/README.md` says what to do. See also
+`packages/extension/e2e/COVERAGE.md`.
 
 `e2e:live` is the opposite half — the **production** build (`pnpm --filter
 @say-again/extension build` first, not the `--mode e2e` one) against the real youtube.com, by

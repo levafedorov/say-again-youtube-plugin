@@ -26,7 +26,17 @@ import { BACKEND_ORIGIN, backendState } from './helpers'
 // 2. **The status and the error CODE are asserted; the message prose is not.** The
 //    human-readable wording has one home, in the real route. Copying it here would create
 //    a second definition site for a user-facing string, which is the thing DD-11 tells
-//    the fake not to do.
+//    the fake not to do. The CORS list headers get the same treatment for the same
+//    reason: what a browser enforces is MEMBERSHIP in a list, so the lists are parsed and
+//    compared as sets, and the bytes that encode them (`a, b` versus `a,b` — Hono joins
+//    without the space) are left alone. A test that pinned the encoding would be claiming
+//    a guarantee nobody makes, and would go red one day while nothing was broken, which
+//    is exactly the noise that teaches people to re-run a suite instead of read it.
+//
+// The assertions about ABSENCE are the deliberate exception to that leniency: no
+// `Access-Control-Allow-Origin` for a web origin, and no `Access-Control-Allow-Credentials`
+// ever. They are the security-shaped half of this contract, and a missing header is the
+// one thing a set comparison cannot smuggle past you.
 //
 // No browser is launched by any test below — the fake backend is reachable directly, so
 // the whole file runs in well under a second.
@@ -196,10 +206,38 @@ test.describe('the fake backend refuses what the real backend refuses (DD-11, DW
 })
 
 test.describe('the fake backend answers browser preflights the way the real one does (DW-114)', () => {
-  const PREFLIGHT_HEADERS = {
-    'access-control-allow-methods': 'GET, HEAD, POST, PATCH, DELETE',
-    'access-control-allow-headers': 'content-type, authorization',
-    'access-control-max-age': '86400',
+  /** The methods a browser must be told it may use. Compared as a SET — see the header note. */
+  const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE']
+  /** The request headers a browser must be told it may send. Also a set. */
+  const ALLOWED_HEADERS = ['content-type', 'authorization']
+  const MAX_AGE_SECONDS = 86400
+
+  /**
+   * A comma-separated header value as the list it stands for: split, trimmed, sorted, so
+   * order and spacing cannot decide a verdict. Header NAMES are matched case-insensitively
+   * by the CORS check, so `lowercase` normalises them; method tokens are matched
+   * case-SENSITIVELY by browsers, so they are compared as sent.
+   */
+  function asList(value: string | undefined, { lowercase = false } = {}): string[] {
+    return (value ?? '')
+      .split(',')
+      .map((entry) => (lowercase ? entry.trim().toLowerCase() : entry.trim()))
+      .filter(Boolean)
+      .sort()
+  }
+
+  /** Assert the two list headers by membership, and the max-age as a number of seconds. */
+  function expectPreflightHeaders(res: RawResponse, where: string): void {
+    expect(res.headers['access-control-allow-methods'], `allow-methods on ${where}`).toBeDefined()
+    expect(asList(res.headers['access-control-allow-methods']), `allow-methods on ${where}`).toEqual([...ALLOWED_METHODS].sort())
+
+    expect(res.headers['access-control-allow-headers'], `allow-headers on ${where}`).toBeDefined()
+    expect(asList(res.headers['access-control-allow-headers'], { lowercase: true }), `allow-headers on ${where}`).toEqual(
+      [...ALLOWED_HEADERS].sort(),
+    )
+
+    expect(res.headers['access-control-max-age'], `max-age on ${where}`).toBeDefined()
+    expect(Number(res.headers['access-control-max-age']), `max-age on ${where}`).toBe(MAX_AGE_SECONDS)
   }
 
   test('a preflight before a translation is answered 204 with the methods, headers and max-age the real middleware sets', async () => {
@@ -208,9 +246,7 @@ test.describe('the fake backend answers browser preflights the way the real one 
     })
 
     expect(res.status).toBe(204)
-    expect(res.headers['access-control-allow-methods']).toBe(PREFLIGHT_HEADERS['access-control-allow-methods'])
-    expect(res.headers['access-control-allow-headers']).toBe(PREFLIGHT_HEADERS['access-control-allow-headers'])
-    expect(res.headers['access-control-max-age']).toBe(PREFLIGHT_HEADERS['access-control-max-age'])
+    expectPreflightHeaders(res, 'OPTIONS /translate')
     expect(res.headers['access-control-allow-origin']).toBe(CHROME_ORIGIN)
   })
 
@@ -220,9 +256,7 @@ test.describe('the fake backend answers browser preflights the way the real one 
     for (const path of ['/cards', '/auth/refresh', '/definitely-not-a-route/xyz']) {
       const res = await raw('OPTIONS', path, { headers: { origin: FIREFOX_ORIGIN, 'access-control-request-method': 'POST' } })
       expect(res.status, `OPTIONS ${path}`).toBe(204)
-      for (const [name, value] of Object.entries(PREFLIGHT_HEADERS)) {
-        expect(res.headers[name], `${name} on OPTIONS ${path}`).toBe(value)
-      }
+      expectPreflightHeaders(res, `OPTIONS ${path}`)
     }
   })
 

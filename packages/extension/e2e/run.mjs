@@ -34,7 +34,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { acquire, E2eBusyError, e2ePort, E2E_OUT_DIR, LOCK_PATH } from './occupancy.mjs'
+import { acquire, builtBackendOrigin, E2eBusyError, e2ePort, E2E_OUT_DIR, LOCK_PATH, PORT_FILE } from './occupancy.mjs'
 
 const E2E_DIR = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_DIR = path.resolve(E2E_DIR, '..')
@@ -103,7 +103,14 @@ async function main() {
     console.error(
       `e2e: BUSY — this worktree's e2e stack is held by pid ${pid}, ${describeAge(startedAt)}` +
         `${label ? `, running ${label}` : ''}, from ${cwd}; one worktree runs one suite at a time, ` +
-        `so start this in a second worktree or wait for that one to finish.`,
+        `so start this in a second worktree or wait for that one to finish. ` +
+        // The escape hatch, printed every time rather than kept in a document nobody is reading
+        // at the moment they need it. A lock whose process has DIED is broken automatically — but
+        // machines reuse process ids, so a lock left by a killed run can end up naming a pid that
+        // now belongs to something else entirely, and then this refusal would repeat for ever
+        // with no way out. Naming the file turns that dead end into one line of housekeeping.
+        `(If pid ${pid} is plainly not an e2e run, this machine has reused its number: delete ` +
+        `${LOCK_PATH} and start again.)`,
     )
     return EXIT_BUSY
   }
@@ -126,16 +133,47 @@ async function main() {
     // otherwise an occupancy problem surfaces as somebody else's stack trace, which
     // is the whole failure mode this file exists to end.
     if (!(await portIsFree(port))) {
+      // Three things can be sitting there and they have OPPOSITE remedies, so the message lists
+      // them instead of asserting one. Claiming "an orphan" when it is in fact another worktree's
+      // healthy run sends the reader to kill a colleague's ten-minute suite — which is precisely
+      // the "one agent kills another's suite" outcome the design rejected. Two worktrees CAN land
+      // on the same number: each derives its port from a hash of its own path into a range of
+      // ninety, so with several trees in play a clash is unlikely rather than impossible, and the
+      // fix for it is a different port here, never a dead process there.
       console.error(
-        `e2e: PORT ${port} IS OCCUPIED but no live run holds this worktree's lock (${LOCK_PATH}) — ` +
-          `it is a stray fake backend or an orphan from a dead session, and this launcher never ` +
-          `slides to another port because that is how such an orphan stayed invisible; find its ` +
-          `owner with: ${ownerCommand(port)}`,
+        `e2e: PORT ${port} IS OCCUPIED but no live run holds this worktree's lock (${LOCK_PATH}). ` +
+          `This launcher never slides to another port, because sliding past it is how this whole ` +
+          `class of failure stayed invisible. It is one of three things: (1) an orphan — a fake ` +
+          `backend or a hand-typed \`playwright test\` left over from a session that was killed; ` +
+          `(2) another WORKTREE whose port happens to hash to ${port} as well, running perfectly ` +
+          `happily; (3) an unrelated program. Find out which with: ${ownerCommand(port)} — then ` +
+          `stop it if it is (1) or (3), but if it is (2), leave it alone and give THIS worktree a ` +
+          `different number instead: put a free port between 3101 and 3190 in ${PORT_FILE} and ` +
+          `start again — the bundle is rebuilt against the new number automatically, since the ` +
+          `port is compiled into it.`,
       )
       return EXIT_PORT_OCCUPIED
     }
 
-    if (build) {
+    // A bundle that exists but was built for a DIFFERENT port is the last collision left that
+    // still wears product breakage's clothes. The origin is compiled in, so such a bundle simply
+    // cannot reach the fake backend — and it does not say so: it says the extension failed to
+    // talk to the backend, in thirty specs at once. It is not hypothetical either. Every worktree
+    // that already carries an e2e build made against :3100 is handed its own port the first time
+    // this launcher runs there, so a plain `pnpm e2e` meets it on day one. Rebuilding is the
+    // honest answer rather than refusing: the promise these two commands make is that each is ONE
+    // command with nothing to arrange by hand, and "now go and type the other one" breaks it.
+    const alreadyBuiltFor = builtBackendOrigin()
+    const staleBuild = !build && alreadyBuiltFor !== null && alreadyBuiltFor !== origin
+    if (staleBuild) {
+      console.log(
+        `e2e: the bundle in ${E2E_OUT_DIR} was built to call ${alreadyBuiltFor}, but this worktree ` +
+          `runs on ${origin} — rebuilding it first, because a bundle aimed at the wrong port fails ` +
+          `as a pile of red specs and not one of them is about the product.`,
+      )
+    }
+
+    if (build || staleBuild) {
       // WXT_BACKEND_URL reaches the BUILD CHILD ONLY and is never exported into this
       // process. That is load-bearing, not tidy: under Vitest `import.meta.env` mirrors
       // `process.env` unfiltered, so an exported value would silently change what

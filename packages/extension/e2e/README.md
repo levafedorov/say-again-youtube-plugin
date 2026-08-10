@@ -46,6 +46,14 @@ two consoles side by side are tellable apart:
 e2e: port 3183 · output C:\…\say-again-chore-e2e-occupancy\packages\extension\.output\chrome-mv3-e2e
 ```
 
+**A plain `e2e` will build by itself in exactly one case**, and says so when it does: when
+the bundle already in `.output/chrome-mv3-e2e` was built to call a *different* port from
+the one this worktree now uses. The port is compiled into the bundle, so such a build
+cannot reach the fake backend at all — and it would not say that, it would fail thirty
+specs about the product. You meet this once per worktree that already had an e2e build
+from before this rule (they were all made against `:3100`), and again if you ever change
+`.output/.e2e-port` by hand.
+
 Playwright's own arguments still work — put them after a `--`, which pnpm strips on
 the way through:
 
@@ -106,9 +114,28 @@ worktree, which is the shape a batch already has.
 
 | Exit | What it means | What to do |
 |---|---|---|
-| **2** — `e2e: BUSY — this worktree's e2e stack is held by pid N (started Xm ago, running e2e:build, from …)` | Another run in **this same folder** is live. It is not a bug and it is not your build being broken. | Wait for it, or run yours in a **second worktree** (`node scripts/wt.mjs new …`), which gets its own port and its own lock for free. A lock left by a process that has since **died** is broken automatically on the next attempt — you never have to delete it by hand. |
-| **3** — `e2e: PORT N IS OCCUPIED but no live run holds this worktree's lock …` | Something is sitting on this worktree's port while holding no lock: an orphaned `fake-backend/server.mjs` from a session that was killed, a hand-typed `playwright test`, or an unrelated program. | Find it with the command the message prints (`netstat -ano \| findstr :N`, then `tasklist /FI "PID eq <pid>"`; on macOS/Linux `lsof -i :N`) and stop it. **The launcher deliberately never slides to the next free port** — sliding past an orphan is exactly how this condition stayed invisible. |
-| **1** | The suite (or the build) genuinely failed. | Read it as a product result — that is now the only thing exit 1 can mean. |
+| **2** — `e2e: BUSY — this worktree's e2e stack is held by pid N, held for Xm Ys …, from …` | Another run in **this same folder** is live. It is not a bug and it is not your build being broken. | Wait for it, or run yours in a **second worktree** (`node scripts/wt.mjs new …`), which gets its own port and its own lock for free. A lock left by a process that has since **died** is broken by itself on the next attempt, and so is one left before the machine last booted — see *the one case you may have to clear by hand*, below. |
+| **3** — `e2e: PORT N IS OCCUPIED but no live run holds this worktree's lock …` | Something is sitting on this worktree's port while holding no lock, and it is one of **three** things with opposite remedies: an orphan (a `fake-backend/server.mjs` or hand-typed `playwright test` left by a killed session), **another worktree** whose own port happens to hash to the same number, or an unrelated program. | Find out which, with the command the message prints (`netstat -ano \| findstr :N`, then `tasklist /FI "PID eq <pid>"`; on macOS/Linux `lsof -i :N`). Orphan or unrelated program → stop it. **Another worktree's healthy run → leave it alone** and give *this* tree a different number instead: put a free port between 3101 and 3190 into `.output/.e2e-port`, then start again (the bundle is rebuilt against the new number by itself, because the port is compiled into it). **The launcher deliberately never slides to the next free port** — sliding past an orphan is exactly how this condition stayed invisible. |
+| **1** | The suite genuinely failed, or the build did. | Read it as a product result. |
+
+**Two ports for two worktrees can be the same port.** Each linked worktree derives its
+number from a hash of its own path into a range of ninety, so a clash is unlikely but
+not impossible — with half a dozen trees on the machine it is a few per cent, and it has
+been reproduced with real slugs from this repository. A clash is **not** a silent one:
+whichever run starts second is refused with exit 3 above, never quietly sharing the other
+one's fake backend. The remedy is in that row — a different number for one of the two
+trees, in its `.output/.e2e-port`.
+
+**The one case you may have to clear by hand: a reused process id.** A run that is killed
+cannot release its lock, so a leftover lock file naming a dead process is an everyday
+event (the harness's own unit tests produce one). The launcher breaks such a lock by
+itself — *unless the machine has since given that number to something else*, which
+operating systems are free to do. Locks written before the last boot are recognised as
+stale whatever the number says, so the common shape of this (killed on Friday, restarted
+over the weekend) is handled. A number recycled inside one uninterrupted session is not,
+because no portable check can tell. That is why the exit-2 message prints the lock file's
+own path: **if the process it names is plainly not an e2e run, delete `.output/.e2e-lock`
+and start again.**
 
 **Do not start the suite by hand.** `playwright test -c e2e/playwright.config.ts`
 takes no lock and would happily share a fake backend with somebody else's live run,
@@ -215,12 +242,14 @@ fake backend and bind no port.
   is its no-video twin: it opens `youtube.com/` from `pages/youtube-home.html`,
   which is where the dashboard surface (right-edge tab + cards deck) mounts.
   It also fulfils the `https://relay.sayagain.test` review-relay route.
-  On teardown it **closes every page before closing the context**, and that ordering
-  is a fix rather than housekeeping: a deck jump arms a landing watcher that polls
-  every 50 ms for five minutes, and these snapshots' `<video>` never gains metadata,
-  so the watcher never reaches its exit condition. Closing the context with those
-  pages still alive is what produced `Tearing down "context" exceeded the test
-  timeout of 30000ms` on a different handful of tests every run (`DW-89`).
+  On teardown it **closes every page before closing the context**, which kills the timers
+  those pages leave running — chiefly the landing watcher a deck jump arms, polling every
+  50 ms for five minutes against a `<video>` that never gains metadata in a snapshot
+  (`DW-89`). **It does not remove `Tearing down "context" exceeded the test timeout of
+  30000ms`, and must not be read as having done so.** Measured 2026-08-10 on
+  `ad-quiescence.spec.ts:43` alone: the pages closed in 17 ms and `context.close()` still
+  took 30.6 s — and with the page-closing removed as a control, 30.7 s, the same. Whatever
+  holds the context open outlives the pages, so `DW-89` keeps that half in full.
 - `helpers.ts` — storage read/seed via the service worker, card + settings
   seeding, `selectCaption` / `dragSelectCaption`, `seedSignedIn`, the fake
   backend's control API (`resetBackend` / `configureBackend` / `backendState`)

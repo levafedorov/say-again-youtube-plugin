@@ -117,20 +117,27 @@ export const test = base.extend<{
 
     await use(context)
 
-    // Close every page BEFORE the context, and that ordering is a fix rather than a
-    // tidy-up. A deck jump arms a landing watcher that polls every 50 ms with a
-    // five-minute ceiling, and in these local snapshots the <video> never gains
-    // metadata — so the watcher's exit condition is never met and it keeps running.
-    // Closing the context with those pages still alive is what produced
-    // `Tearing down "context" exceeded the test timeout of 30000ms` on a different
-    // handful of tests every run (DW-89). Destroying each page destroys its renderer
-    // and every timer in it, so the context then closes with nothing left to wind
-    // down. It is the HARNESS half of that leak: giving `land-on-moment.ts` a real
-    // exit is a change to the navigation path and needs the live-YouTube suite to
-    // clear, which is a poor trade for a test-only symptom.
+    // Close every page BEFORE the context. Each page's renderer dies with it, and with the
+    // renderer go the timers the local snapshots leave running — chiefly the landing watcher a
+    // deck jump arms, which polls every 50 ms for five minutes and can never reach its exit
+    // condition here, because a snapshot's <video> never gains metadata (DW-89).
     //
-    // Failures are swallowed on purpose: a page that has already gone (crashed, or
-    // closed by its own spec) must not turn a passing test red during teardown.
+    // BE PRECISE ABOUT WHAT THIS DOES AND DOES NOT BUY, because the obvious claim is wrong and
+    // was measured to be wrong on this branch. It does NOT remove
+    // `Tearing down "context" exceeded the test timeout of 30000ms`. Measured, 2026-08-10, on
+    // `ad-quiescence.spec.ts:43` run on its own: every page closed in 17 ms and `context.close()`
+    // then took 30.6 s regardless — and the control, with this line removed so the pages were
+    // left open on purpose, closed the context in 30.7 s, i.e. the same. Whatever holds the
+    // context open at teardown is therefore NOT a page timer; it survives the pages. DW-89 keeps
+    // that half, and nothing here should be read as having closed it.
+    //
+    // What it is still worth: it makes the pages' own teardown deterministic and cheap instead of
+    // leaving it to whatever order the context tears down in, which is the part a harness can
+    // honestly own. Giving `land-on-moment.ts` a real exit is a change to the navigation path and
+    // would need the live-YouTube suite to clear it — out of a harness change's reach either way.
+    //
+    // Failures are swallowed on purpose: a page that has already gone (crashed, or closed by its
+    // own spec) must not turn a passing test red during teardown.
     await Promise.all(context.pages().map((page) => page.close({ runBeforeUnload: false }).catch(() => {})))
     await context.close()
   },

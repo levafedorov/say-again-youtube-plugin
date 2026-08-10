@@ -61,6 +61,7 @@
 //    the refusal path, so a refused caller leaves no lock file behind.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -191,6 +192,34 @@ export function backendOrigin() {
   return `http://localhost:${e2ePort()}`
 }
 
+/**
+ * The origin the bundle currently sitting in `.output/chrome-mv3-e2e` was BUILT to call, or
+ * `null` when there is no build to ask.
+ *
+ * The port is **compiled into the bundle** — `host_permissions` and the runtime `BACKEND_URL`
+ * both come from `WXT_BACKEND_URL` at build time — so a bundle made for one port cannot reach a
+ * fake backend on another. That mismatch is the one occupancy accident left that still wears the
+ * clothes of product breakage: nothing about it says "wrong port", it says "the extension could
+ * not talk to the backend", thirty times, in thirty specs.
+ *
+ * It also has a guaranteed first occurrence rather than a hypothetical one. Every worktree that
+ * already holds an e2e build made against `:3100` is given its own port the moment this rule
+ * lands, and a plain `pnpm e2e` would then drive yesterday's bundle at a backend it cannot
+ * reach. `run.mjs` asks this question and rebuilds instead, out loud.
+ */
+export function builtBackendOrigin() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(E2E_OUT_DIR, 'manifest.json'), 'utf8'))
+    const hosts = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : []
+    const local = hosts.find((entry) => typeof entry === 'string' && /^https?:\/\/localhost:\d+\//.test(entry))
+    return local ? new URL(local).origin : null
+  } catch {
+    // No build yet, or a manifest that cannot be read: either way there is nothing here to
+    // contradict this worktree's port, and inventing a mismatch would cost a needless rebuild.
+    return null
+  }
+}
+
 /** @returns {{ pid: number, startedAt: string, label: string, cwd: string } | null} */
 function readHolder() {
   try {
@@ -213,7 +242,7 @@ function readHolder() {
  * the process exists and belongs to somebody else, which is still "alive" — treating it
  * as dead would let one user's run break another's lock.
  */
-function isAlive(pid) {
+function pidExists(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try {
     process.kill(pid, 0)
@@ -223,10 +252,55 @@ function isAlive(pid) {
   }
 }
 
+/** When this machine last booted, in epoch milliseconds. `os.uptime()` is seconds since boot. */
+function bootedAt() {
+  return Date.now() - os.uptime() * 1000
+}
+
+/**
+ * How far a lock has to predate the boot before it counts as written in an earlier session.
+ * The clock can be corrected AFTER boot (a laptop resuming and reaching an NTP server is the
+ * ordinary case), which moves the computed boot moment later than the real one — so a lock
+ * taken minutes after a genuine boot could otherwise look older than it. The margin makes the
+ * check conservative in the only direction that matters: it can fail to notice a stale lock,
+ * never mistake a live one for stale.
+ */
+const BOOT_MARGIN_MS = 5 * 60_000
+
+/**
+ * Is the run that wrote this lock still going?
+ *
+ * TWO questions, and the second one is why this is not simply `kill(pid, 0)`. **Operating
+ * systems reuse process ids.** A lock left behind by a run that was killed — which happens
+ * routinely, since a hard kill cannot be caught and even this module's own tests produce one —
+ * names a pid that the machine is free to hand to something else later. Ask the bare pid and
+ * the answer becomes "alive" for ever: the worktree is refused every single time, held by a
+ * browser tab or a compiler that has never heard of e2e, and the automatic stale-breaking this
+ * file promises never fires.
+ *
+ * The large, ordinary half of that is closed exactly and for free: **a lock written before this
+ * machine booted cannot be held by anything running now**, whatever the pid says, because no
+ * process survives a restart. That covers the shape it actually takes — a run killed on Friday,
+ * the machine restarted over the weekend, pid numbering starting again from the bottom.
+ *
+ * What remains is a pid recycled inside one uninterrupted session, which no portable Node API
+ * can settle. It is not left silent: `run.mjs` prints the lock file's own path in the refusal,
+ * so a reader who recognises the named process as nothing to do with e2e has exactly one file
+ * to delete and is told so.
+ */
+function holderIsLive(holder) {
+  const startedAt = Date.parse(holder.startedAt)
+  // An unreadable timestamp proves nothing either way, so it falls through to the pid question
+  // rather than counting as stale: breaking a live run's lock is the worse of the two mistakes.
+  if (!Number.isNaN(startedAt) && startedAt < bootedAt() - BOOT_MARGIN_MS) return false
+  return pidExists(holder.pid)
+}
+
 /**
  * Take this worktree's e2e stack, or refuse.
  *
- * A lock left behind by a process that is GONE is broken automatically — an orphan must
+ * A lock left behind by a process that is GONE — or by one that cannot be running at all,
+ * because the lock predates this machine's boot — is broken automatically: an orphan must
  * not wedge the worktree forever. A lock whose process is alive is never broken, not even
  * when it is this very process: a second acquire is a second run, and that is the case
  * this whole module exists to refuse (see point 4 at the top of this file).
@@ -251,7 +325,7 @@ export function acquire(label = '') {
 
   if (!writeLockExclusively(mine)) {
     const holder = readHolder()
-    if (holder && isAlive(holder.pid)) throw new E2eBusyError(holder)
+    if (holder && holderIsLive(holder)) throw new E2eBusyError(holder)
     // Stale (the recorded process is gone) or unreadable: clear it and try exactly once
     // more. If that loses, somebody won the race legitimately and is named.
     fs.rmSync(LOCK_PATH, { force: true })

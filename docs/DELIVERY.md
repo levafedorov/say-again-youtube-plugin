@@ -283,9 +283,10 @@ Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth ad
    > name instead of silently sharing a fake backend. A CI runner is a fresh clone —
    > a *primary* worktree with nothing else on the box — so it keeps `:3100`, takes
    > an uncontested lock, and the job's command does not change. What CI gains is
-   > that exit code 1 now means only one thing: the suite failed. Exit 2 (busy) and
-   > exit 3 (the port is held with no live lock) are separate, and either one in a
-   > CI log would mean a leaked process on the runner, not a product regression.
+   > that exit code 1 now means a real result about the code — the suite failed, or
+   > the build did — and nothing else. Occupancy has codes of its own: exit 2 (busy)
+   > and exit 3 (the port is held with no live lock) are separate, and either one in
+   > a CI log would mean a leaked process on the runner, not a product regression.
 3. **extension-build** — runs `pnpm release:extension`, the same single command
    that produces the real store zip (§6), and **uploads no artifact at all**.
    Purpose: a canary for prod-build breakage, and since 2026-08-04 a canary for

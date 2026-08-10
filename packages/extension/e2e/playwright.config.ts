@@ -10,10 +10,20 @@ import { defineConfig } from '@playwright/test'
 // no lock and would happily share a fake backend with somebody else's live run, which is
 // the exact accident that produced a reproducible-looking spec failure and cost hours.
 // So a missing launcher environment is refused here, by name, with the command to type.
+//
+// BOTH variables are checked, not just the port, and that is not belt-and-braces. The port is
+// what this config uses; `SAYAGAIN_E2E_BACKEND_URL` is what `helpers.ts` and `fixtures.ts` use
+// for every call they make to the fake backend. Checking only one of them leaves a gap with a
+// silent shape: a shell that happens to carry the port and not the address gets past this door,
+// and then every helper builds the string `undefined/__test/reset` and the suite fails deep
+// inside the specs, reading as the product being broken. The launcher always sets the pair, so
+// anything carrying one of them alone was assembled by hand and should be turned away here.
 const port = process.env.SAYAGAIN_E2E_PORT
-if (!port) {
+const backendUrl = process.env.SAYAGAIN_E2E_BACKEND_URL
+if (!port || !backendUrl) {
+  const missing = [!port && 'SAYAGAIN_E2E_PORT', !backendUrl && 'SAYAGAIN_E2E_BACKEND_URL'].filter(Boolean).join(' and ')
   throw new Error(
-    'SAYAGAIN_E2E_PORT is not set, so this run was not started by the e2e launcher.\n' +
+    `${missing} is not set, so this run was not started by the e2e launcher.\n` +
       'Start it with one of:\n' +
       '  pnpm --filter @say-again/extension e2e:build   (build the --mode e2e bundle, then run)\n' +
       '  pnpm --filter @say-again/extension e2e         (run against an existing e2e build)\n' +

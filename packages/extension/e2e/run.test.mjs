@@ -208,6 +208,15 @@ describe('starting a run while another one has the worktree', () => {
 
     // And it must not disguise itself as the product being broken.
     expect(result.output).not.toMatch(looksLikeAMissingBuild)
+
+    // It must also name the lock FILE, and that is not decoration. A run that is killed leaves
+    // its lock behind naming a process id the machine is then free to hand to something else;
+    // when that happens the refusal is correct-looking and endless, and the only way out is to
+    // delete one file. A reader who is not told which file has no way out at all.
+    const { LOCK_PATH } = await occupancy()
+    const namesTheLockFile =
+      result.output.includes(LOCK_PATH) || result.output.includes(LOCK_PATH.replace(/\\/g, '/'))
+    expect(namesTheLockFile, `the refusal should name the lock file (${LOCK_PATH}):\n${result.output}`).toBe(true)
   }, 90_000)
 })
 
@@ -235,6 +244,20 @@ describe('starting a run when the worktree port is taken by something that holds
 
     expect(result.output, 'the message should name the port that is taken').toContain(String(port))
     expect(result.output).not.toMatch(looksLikeAMissingBuild)
+
+    // What is on that port cannot be known from here, and the three candidates have opposite
+    // remedies. It may be an orphan to kill — or it may be ANOTHER WORKTREE that hashed to the
+    // same number out of a range of ninety and is running perfectly happily, in which case
+    // "find its owner and stop it" tells the reader to kill a colleague's ten-minute suite. So
+    // the message has to offer the other worktree as a possibility and give the remedy that
+    // belongs to it: a different number for THIS tree, in the file that remembers it.
+    const { PORT_FILE } = await occupancy()
+    expect(result.output, 'the message should admit the occupant may be another worktree').toMatch(/worktree/i)
+    const namesThePortFile =
+      result.output.includes(PORT_FILE) || result.output.includes(PORT_FILE.replace(/\\/g, '/'))
+    expect(namesThePortFile, `the message should say where this worktree's port is remembered (${PORT_FILE})`).toBe(
+      true,
+    )
   }, 90_000)
 })
 

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
+import { tmpdir, uptime } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 // What these tests are for.
@@ -377,6 +377,57 @@ describe('one run at a time in one worktree', () => {
     afterwards.release()
   }, 60_000)
 
+  // ── process ids get handed out again, and a lock that does not know that is a lock for ever ──
+  //
+  // A run that is killed cannot release anything, so a lock file naming a dead process is an
+  // everyday leftover — these very tests produce one. The danger is what happens to that number
+  // afterwards: the machine is free to give the same process id to something completely
+  // unrelated, and a check that asks only "does this pid exist?" then answers "yes, still busy"
+  // for ever, about a browser tab that has never heard of e2e. The worktree would be refused
+  // every time with no way out.
+
+  it('lets a run in when the lock was written before the machine last booted, even though the process id is alive', async () => {
+    const { acquire, LOCK_PATH } = await occupancy()
+
+    // The process id here is deliberately a LIVE one — this very test process — because that is
+    // exactly what a reused number looks like from the outside: a real, running program that has
+    // nothing to do with e2e. What makes the lock stale is not the number, it is that the lock
+    // was written before this machine came up, and nothing that was running then is running now.
+    const beforeBoot = new Date(Date.now() - uptime() * 1000 - 24 * 60 * 60_000).toISOString()
+    writeFileSync(
+      LOCK_PATH,
+      JSON.stringify({ pid: process.pid, startedAt: beforeBoot, label: 'e2e', cwd: process.cwd() }),
+    )
+
+    try {
+      const handle = acquire('the run after the machine was restarted')
+      handle.release()
+    } finally {
+      rmSync(LOCK_PATH, { force: true })
+    }
+  })
+
+  it('still refuses when that same live process took the lock in this session — the boot check must not become a way to steal a live lock', async () => {
+    const { acquire, LOCK_PATH } = await occupancy()
+
+    writeFileSync(
+      LOCK_PATH,
+      JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), label: 'e2e', cwd: process.cwd() }),
+    )
+
+    let thrown
+    try {
+      acquire('the run that should be refused').release()
+    } catch (error) {
+      thrown = error
+    } finally {
+      rmSync(LOCK_PATH, { force: true })
+    }
+
+    expect(thrown, 'a lock taken in this session by a live process must still be honoured').toBeDefined()
+    expect([thrown?.name, thrown?.constructor?.name]).toContain('E2eBusyError')
+  })
+
   it('does not stay locked for ever after the session that held it died without tidying up', async () => {
     const { acquire, e2ePort } = await occupancy()
     const holder = startHolder('a session that will be killed')
@@ -391,6 +442,62 @@ describe('one run at a time in one worktree', () => {
     expect(handle.port).toBe(e2ePort())
     handle.release()
   }, 60_000)
+})
+
+describe('which address the bundle on disk was actually built to call', () => {
+  // The port is COMPILED INTO the bundle, so a build made for one number cannot reach a fake
+  // backend on another — and it does not say so. It says the extension could not talk to the
+  // backend, in one spec after another, which is product breakage's exact appearance. Every
+  // worktree that already holds a build made against :3100 meets this the first time it is
+  // given a port of its own, so the launcher has to be able to ask the question.
+
+  it('is read out of the built bundle itself, and is this worktree’s own address when the build is current', async () => {
+    const { builtBackendOrigin, backendOrigin, E2E_OUT_DIR } = await occupancy()
+    const manifestPath = join(E2E_OUT_DIR, 'manifest.json')
+
+    if (!existsSync(manifestPath)) {
+      // No build in this worktree yet: then there is nothing on disk to contradict the port, and
+      // saying so is the whole answer. (The launcher must not manufacture a rebuild out of it.)
+      expect(builtBackendOrigin()).toBeNull()
+      return
+    }
+
+    expect(builtBackendOrigin()).toBe(backendOrigin())
+  })
+
+  it('reports the OTHER address when the bundle on disk was built for a different port', async () => {
+    const { builtBackendOrigin, E2E_OUT_DIR } = await occupancy()
+    const manifestPath = join(E2E_OUT_DIR, 'manifest.json')
+    if (!existsSync(manifestPath)) return
+
+    const saved = readFileSync(manifestPath, 'utf8')
+    try {
+      const manifest = JSON.parse(saved)
+      manifest.host_permissions = ['*://*.youtube.com/*', 'http://localhost:3999/*']
+      writeFileSync(manifestPath, JSON.stringify(manifest))
+
+      expect(builtBackendOrigin()).toBe('http://localhost:3999')
+    } finally {
+      writeFileSync(manifestPath, saved)
+    }
+  })
+
+  it('says nothing at all when there is no bundle to ask, rather than guessing', async () => {
+    const { builtBackendOrigin, E2E_OUT_DIR } = await occupancy()
+    const manifestPath = join(E2E_OUT_DIR, 'manifest.json')
+    if (!existsSync(manifestPath)) {
+      expect(builtBackendOrigin()).toBeNull()
+      return
+    }
+
+    const asideBy = `${manifestPath}.review-probe`
+    renameSync(manifestPath, asideBy)
+    try {
+      expect(builtBackendOrigin()).toBeNull()
+    } finally {
+      renameSync(asideBy, manifestPath)
+    }
+  })
 })
 
 describe('the address of the fake backend never escapes into the surrounding shell', () => {

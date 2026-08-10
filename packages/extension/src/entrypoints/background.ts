@@ -1,5 +1,6 @@
 import { requestTranslation } from '../lib/translation/request-translation'
 import { runRetryPass } from '../lib/translation/retry-pending'
+import { createSingleFlight } from '../lib/single-flight'
 import { runSyncPass } from '../lib/sync/sync-engine'
 import { postCard, deleteCard, listCards, postReview } from '../lib/sync/cards-api'
 import { runMerge } from '../lib/sync/merge-service'
@@ -671,6 +672,24 @@ async function runPass() {
   }
 }
 
+// THE ONE WAY A TRANSLATION PASS IS STARTED. All four triggers — the retry alarm, the cards
+// watch, the manual Retry message and the worker's own start — go through this, so two of them
+// arriving together produce one pass and one `POST /translate` per pending card instead of two
+// (DW-52: `/translate` is a paid vendor call, and two simultaneous passes miss the server cache
+// at the same instant, so the second one is money). A request that arrives while a pass is
+// running is not dropped — it buys exactly one more pass afterwards, so a card saved mid-pass is
+// still translated promptly rather than waiting out the alarm. The latch itself is in
+// `lib/single-flight.ts`, where a test can reach it.
+//
+// FAILURES ARE REPORTED HERE, IN ONE PLACE, and that is a change worth naming: each trigger used
+// to log its own message. A trailing pass belongs to no trigger, so per-caller logging would have
+// left the one pass nobody asked for as the one pass nobody hears about — and the seam cannot
+// report for us, because the same argument that makes a rejection useless to an alarm listener
+// makes it useless to the seam.
+const translationPass = createSingleFlight({
+  run: () => runPass().catch((err) => console.error('[SayAgain] retry pass failed', err)),
+})
+
 export default defineBackground(() => {
   // Route translation requests from the content script to POST /translate.
   // Network lives here — never in the content script (DD §4.1, §8, T-26).
@@ -709,12 +728,45 @@ export default defineBackground(() => {
       requestTranslation(apiDeps, { text: msg.text, targetLang: msg.targetLang }).then(sendResponse)
     } else if (msg?.type === 'translate/retry') {
       // Manual retry (redesign): a card exhausted its automatic retries and is stuck
-      // on "Translating…". Reset its backoff entry, then run an immediate pass — the
-      // card is still `pending`, so runPass picks it up. The content sidebar reflects
-      // the change reactively (the card drops out of the "failed" set on reset, then
-      // fills in or re-fails via the normal path).
+      // on "Translating…". Reset its backoff entry, then ask for a pass — the card is
+      // still `pending`, so the pass picks it up. The content sidebar reflects the
+      // change reactively (the card drops out of the "failed" set on reset, then fills
+      // in or re-fails via the normal path); it never reads the answer below.
+      //
+      // THE RESET SURVIVES A PASS THAT IS ALREADY RUNNING, and that is not free — it is
+      // paid for in `retry-pending.ts`, which now merges its bookkeeping onto a fresh read
+      // instead of writing back the snapshot it started from. Without that, this clear
+      // lands in the middle of a pass and is undone by that pass's closing write: the
+      // exhausted entry comes back at the cap and the button looks broken. It used to get
+      // away with it by starting a SECOND pass that read storage after the clear — the very
+      // double pass DW-52 is about.
+      //
+      // WHAT `ok: true` MEANS NOW. It used to mean "a pass ran for you, just now". It now
+      // means "a pass that covers your request has finished" — the trigger's promise waits
+      // for the trailing pass when one was already running, so the answer is never earlier
+      // than the work. The one thing it never meant and still does not is "translated":
+      // the pass may have attempted this card and failed, exactly as before.
+      //
+      // A PASS THAT FAILED OUTRIGHT ALSO ANSWERS `ok: true`, and that is worth stating
+      // because the `ok: false` branch below makes it look otherwise. `trigger()` never
+      // rejects and the pass's own error is caught and logged inside the seam's `run`, so
+      // nothing about a failed pass can reach this reply; `ok: false` now survives for one
+      // case only — `clearRetryEntry` itself failing, i.e. the reset never even landed. The
+      // reason to say it out loud is DW-53, the open debt that proposes showing the user a
+      // notice when Retry fails: whoever implements it will read this handler, see a false
+      // branch already wired, and hang a user-visible "translation failed" notice on a
+      // response that cannot tell a failed pass from a successful one — a notice that would
+      // simply never appear. That signal has to be built from the pass's own outcome, which
+      // means widening what `run` reports, not from this reply.
+      //
+      // The sidebar does not read it either way — `onCardsRetry` in `content/App.vue` is
+      // fire-and-forget and lets the card's own state speak: the retry-state watch flips it
+      // out of "Translation failed" the moment the entry is cleared, and then the card list
+      // either fills in the translation or the entry comes back at the cap and the Retry
+      // button returns. So nothing can be parked on "Translating…" by this reply, whenever
+      // it arrives — but anyone who later makes the sidebar WAIT on it should read this.
       clearRetryEntry(msg.id)
-        .then(() => runPass())
+        .then(() => translationPass.trigger())
         .then(() => sendResponse({ ok: true } satisfies TranslateRetryResponse))
         .catch((err) => {
           console.error('[SayAgain] translate/retry failed', err)
@@ -911,7 +963,7 @@ export default defineBackground(() => {
   // it on every wake-up (MV3 lifecycle rules, Dev Notes; AC 5).
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === TRANSLATION_RETRY_ALARM) {
-      runPass().catch((err) => console.error('[SayAgain] retry pass failed', err))
+      void translationPass.trigger()
     }
     if (alarm.name === SYNC_ALARM) {
       runSync()
@@ -927,13 +979,19 @@ export default defineBackground(() => {
   // Opportunistic immediate retry: when the card list changes and any pending card
   // exists (e.g. a fresh content-script save), run a pass right away rather than
   // only arming the 1-min alarm — so the translation fills in promptly instead of
-  // waiting up to a full period. runPass() re-arms or clears the alarm based on
+  // waiting up to a full period. The pass re-arms or clears the alarm based on
   // what is left. When no pending work remains, clear the alarm. Registered
   // synchronously so a revived worker re-binds it (AC 5).
+  //
+  // THIS WATCH FIRES ON THE PASS'S OWN WRITES — a finished translation patches the card,
+  // which is a card-list change — so before DW-52 it was the pass waking its own sibling
+  // mid-flight. It now asks `translationPass` like everyone else: during a pass the
+  // request is remembered and spent on the single trailing pass rather than starting a
+  // second one beside it.
   cardsRepo.watch((cards) => {
     const hasPending = cards.some((c) => c.translation_status === 'pending')
     if (hasPending) {
-      runPass().catch((err) => console.error('[SayAgain] watch-triggered retry pass failed', err))
+      void translationPass.trigger()
     } else {
       clearAlarm().catch((err) => console.error('[SayAgain] clearAlarm failed', err))
     }
@@ -1119,13 +1177,13 @@ export default defineBackground(() => {
   // On startup (worker revival, AC 5 — rebuild from storage): if pending work
   // exists, run a pass IMMEDIATELY rather than only arming the alarm. `alarms.create`
   // does not fire right away, so arming alone makes the user wait up to a full
-  // period after a revival (e.g. right after the backend recovers). runPass()
+  // period after a revival (e.g. right after the backend recovers). The pass
   // re-arms or clears the alarm based on what is left to retry.
   cardsRepo
     .getAll()
     .then((cards) => {
       if (cards.some((c) => c.translation_status === 'pending')) {
-        return runPass()
+        return translationPass.trigger()
       }
     })
     .catch((err) => console.error('[SayAgain] startup retry check failed', err))

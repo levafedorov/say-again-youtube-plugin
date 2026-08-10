@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-07
+**Updated:** 2026-08-09
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -29,9 +29,10 @@ before every test. No Supabase/Google/Stripe, no manual launch — one command.
 | Helper | What it does |
 |---|---|
 | `storageGetAll` / `storageSet` / `storageClear` | Read / write / clear `chrome.storage.local` via the service worker. |
-| `resetBackend` / `configureBackend` / `backendState` | The fake backend's control API from a spec: restore defaults, shallow-merge a scenario (`{ translate: { mode: 'unavailable' } }`), and read back `{ counts, received, cardIds, cards }` for assertions. `resetBackend` runs automatically before every test. |
+| `resetBackend` / `configureBackend` / `backendState` | The fake backend's control API from a spec: restore defaults, shallow-merge a scenario (`{ translate: { mode: 'unavailable' } }`), and read back `{ counts, received, cardIds, cards, cardsGetHeld }` for assertions. `resetBackend` runs automatically before every test. |
+| `releaseHeldCards` | Let go of every `GET /cards` the backend is holding open (`configureBackend(request, { cardsGet: { mode: 'hold' } })`) and put the route back to answering. Returns `{ released, at }` — `at` on the SAME clock as `received.cardsGetAt`, which is what makes "the next fetch arrived N ms later" a measurement rather than a guess. The pair is the only way to stage a user action **inside** a sync pass's network round trip (DW-51 — see `hydration-chase.spec.ts`). |
 | `seedSignedIn` | Seed a session straight into storage (`auth-session` + `profile-cache`) so a spec starts signed in — `{ pro: true }` gives `subscription_status: 'active'` and no card limit — without driving a real auth flow. |
-| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. |
+| `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. **`makeCard` ids are `seed-0001`, which are NOT uuids** — fine on disk (nothing validates stored cards), fatal in the **cloud**: `listCards` validates `GET /cards` against `CardSchema`, whose `id` is `z.uuid()`, so one such id makes the whole list a contract mismatch and the sync pass skips hydration silently. Override `id` with a real uuid in any spec that puts cards into the fake cloud AND expects a hydrate. Found the hard way — see `hydration-chase.spec.ts`. |
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `seedUiState` | Seed `local:ui` (+ `ui$` **v6**) at the CURRENT shape — `deck_open` is the ONE shared open state for both surfaces (DD-30). Defaults put a RETURNING user on screen (hint retired, language prompt done) so no onboarding overlay sits on top of what the spec is looking at. The version MUST track `UI_STATE_SCHEMA_VERSION`, same trap as `seedCards`. |
@@ -565,6 +566,8 @@ Since Story 11.1 the extension routes navigation on YouTube's own `yt-navigate-f
 
 **Note for anyone extending `review-sync.spec.ts`**: for a signed-in user the cloud is authoritative for *which* cards exist, and the first-sign-in merge bulk-uploads whatever is in local storage. So each spec seeds the same cards on both sides, and "a card the cloud does not have" is not a state these specs can construct.
 
+> **OPEN FINDING, raised 2026-08-09 by `hydration-chase.spec.ts`, NOT fixed here (it is another spec's surface).** These specs seed the fake cloud with `makeDueCards`, whose ids are `seed-0001` and therefore not uuids — so `listCards` rejects the list and **no hydrate ever runs**. The rows above that only count `POST /cards/:id/review` are unaffected. The one that is: *"a hydrate does not overwrite a newer local rating"* waits for `counts.cardsGet` to increase, which measures that a fetch was **made**, not that its result was **applied** — so it may be asserting that a hydration which never happened did not overwrite anything. Worth re-pointing with real uuids and a positive control, the way `hydration-chase.spec.ts` now does. Flagged rather than changed, so the decision belongs to whoever owns that spec.
+
 ### Story 12.4 — the review card's own player — `review-player.spec.ts`
 | Test | Verifies |
 |---|---|
@@ -992,6 +995,31 @@ counting-only spec would have slept through; removing the sniffer's marker guard
   produce a state where the host count and the styles are all correct **and** the one remaining UI
   is a corpse: a real extension update is what invalidates a context, and that is `DW-90` again.
 
+### A card saved during an in-flight sync — `hydration-chase.spec.ts` (DW-51, batch `batch/translate-cost-and-hydration` item C: AC-C.1 + **AC-C.4**)
+
+| Test | Verifies |
+|---|---|
+| the phrase the learner just saved never disappears when the download lands | Signed in, the learner deletes a card (which starts a sync), and while `GET /cards` is **held open** by the fake backend they save a new phrase. When the download lands it carries a cloud list that has never heard of that phrase — and the card stays on screen anyway, because the pass re-reads the outbox and skips the overwrite (AC-C.1 / AC-C.3). Presence is watched by a MutationObserver **plus a 25 ms sampler**, not by polling: the old defect wiped the card and the next pass put it back, so a coarse check would most likely see it before and after and call that a pass. |
+| the sync that was skipped is retried within seconds, not at the next minute | **AC-C.4.** After the held response is released, a **second `GET /cards` must reach the backend within 15 s** — and it carries the card up first, so the phrase is in the learner's cloud at the end, and the line their other device saved is on their screen. |
+
+**The positive control, and the trap that made it necessary.** A third card is dropped into the **cloud only** while the download is held, as though the learner's phone had just saved it; the tests assert it reaches the screen. Without it the spec was **green and empty**, and the reason is worth writing down for anyone seeding the fake cloud: the shared `CardSchema` checks `id` with `z.uuid()`, `listCards` validates every item of `GET /cards` against it, and `makeCard` mints `seed-0001`. One non-uuid id makes the whole list a contract mismatch, the pass **skips hydration entirely**, and "the card did not disappear" becomes true because nothing was ever downloaded. Measured directly: with the DW-51 fix deliberately removed the card still never vanished, and a service-worker recorder showed `local:cards` was **never written at all**. Local seeding is unaffected (nothing validates what is already on disk) — this bites only specs that expect a **hydrate**. Cards seeded into the cloud here therefore carry real uuids.
+
+**Why this is e2e and not a unit test.** The two halves live in two files and only one is reachable from a unit test. The card surviving is `lib/sync/sync-engine.ts` (covered by `sync-engine.hydration-race.test.ts`). The skip being *harmless* is produced entirely by `entrypoints/background.ts` — the outbox watch wakes `runSync`, the in-flight guard records that a sync was requested during the pass, and the trailing check at the end of the pass runs a second pass at once instead of waiting for the one-minute `cards-sync` alarm. That entrypoint is unreachable by unit tests (it says so itself, repeatedly), so this spec is the only automated thing standing over it — and it has to be, because another track in the same batch edits that very file.
+
+**The bound, and why it is 15 s.** Once a pass ends, only two things can start the next one: the trailing chase (at once) or the alarm, and `browser.alarms` cannot go below **one minute**. So any deadline strictly between them is a correct test, and the gap is unusually roomy. 15 s sits a quarter of the way to the alarm — remove the chase and the earliest possible follow-up is still ~45 s past the deadline, so the test can never pass by catching the alarm — while being **twenty times** the chase's measured cost (**77 ms to 739 ms** for the whole second pass across runs on the batch machine; the spec prints the figure on every run, so drift stays visible rather than guessed at). A tenfold spread on an idle machine is itself the argument against tightening: every value under a minute catches the same regression, so a tighter bound buys no coverage and buys flakes.
+
+**Proved able to fail — twice, against each half of the fix separately.**
+- **Remove the DW-51 outbox re-read** (`sync-engine.ts`, back to pre-fix behaviour), rebuild, run: **test 1 fails**, reporting that the saved phrase left the screen and came back — two extra transitions in the presence log, i.e. the flicker itself. Test 2 still passes, correctly: the chase is untouched.
+- **Remove the trailing chase** (`background.ts`, keep the flag reset, drop the `runSync()` behind it), rebuild, run: **test 2 fails** at the 15 s poll with its own message. Test 1 fails too, on its positive control — and that is not sloppiness but the shape of the feature: the pass under test deliberately does *not* hydrate, so the only hydration ever observable here is the chase's, and without a chase the other device's card is stranded as well. Test 1's failure message says so and points at test 2.
+
+Both files restored, both tests green.
+
+**New fake-backend mode.** `cardsGet: { mode: 'hold' }` parks the `GET /cards` response (the request is counted and time-stamped on arrival; the extension's fetch stays open) until `POST /__test/release-cards`. Default `'ok'`, so nothing any existing spec does changes. `/__test/state` gains `cardsGetHeld` — so a spec can *wait* for the pass to reach its download instead of guessing with a sleep — and `received.cardsGetAt` / `received.cardsGetReleasedAt`, both on the same server clock, so the gap between letting go and the next arrival is a real measurement. Helper: `releaseHeldCards(request)` → `{ released, at }`. A reset flushes anything parked first, so a wedged socket can never leak into the next test.
+
+**Not automatable here (DEV_RULES §10).** Two things this spec does not claim:
+- **That the alarm itself fires.** The spec proves the follow-up sync did *not* need the alarm; it never waits one out. `chrome.alarms`' own scheduling stays where it was — the SyncEngine unit tests, plus the "Background SyncEngine timing" entry at the bottom of this file.
+- **The millisecond remainder of DW-51.** A save landing *after* the outbox re-read but before the hydration write has finished persisting is still lost, and `chrome.storage` has no compare-and-swap that could close it (T-29 / T-14, and DW-21 / T-33 for the identical sibling window on the card cache). The window went from a whole network round trip to a few milliseconds; this spec proves the round trip is gone, not that the milliseconds are. Named in `sync-engine.ts`'s own comment, and it stays a declared trade-off rather than a missing test.
+
 ## Fake backend control API (`fake-backend/server.mjs`)
 
 | Endpoint | Purpose |
@@ -1007,7 +1035,8 @@ counting-only spec would have slept through; removing the sniffer's marker guard
 | `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
 | `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
 | `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
-| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. |
+| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. `cardsGet.mode`: `ok` (default) \| `hold` — the GET is counted and time-stamped **on arrival** and then PARKED, leaving the extension's fetch open, which is the only way to put a real user action inside a sync pass's network round trip (DW-51). Arrival times land in `received.cardsGetAt`. |
+| `POST /__test/release-cards` | Let go of every parked `GET /cards` and put the route back to `ok` (pass `{ keepHolding: true }` to park the next one too). Answers `{ released, at }`, where `at` is the server's clock at the instant it let go — the reference point for "how long until the next fetch arrived", recorded alongside in `received.cardsGetReleasedAt`. `/__test/reset` flushes anything parked before the state it belongs to disappears, so a wedged socket cannot leak into the next test. |
 | `POST /cards/:id/review` | Rating sync (12.3). Applies the real repository's CONDITIONAL update — a stored rating that is already newer wins and the call still answers 200 (zero rows affected is a success). `cardsReview.mode`: `ok` \| `unavailable` (503) \| `network` (socket destroyed) \| `not-found` (404). Counted in `counts.cardsReview`, bodies in `received.reviews`. |
 | `GET /review-player.html` | The review relay page (12.4), served to the browser as `https://relay.sayagain.test/review-player.html` via the `fixtures.ts` route. `reviewPlayer.mode: 'missing'` → 404, which is how "an unreachable relay" is staged. |
 | `GET /review-player.js` | The stub player itself: same `sayagain-review-player` channel and message shapes as the production relay, driving a `<div>` instead of a YouTube iframe. `reviewPlayer.mode` / `silentVideoId` are baked in **at load time**, so a mid-session config flip cannot reach an already-framed relay. |
@@ -1104,6 +1133,11 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   on save/mount, so it isn't observable in an e2e window. Covered by SyncEngine unit
   tests. (The anonymous local-only path IS covered above, and the SIGN-IN merge bulk —
   which fires synchronously on `session-established` — is covered by `merge.spec.ts`.)
+  **Narrowed by `hydration-chase.spec.ts`:** the ALARM-driven pass is still out of reach,
+  but the **outbox-driven** one is not — an enqueue wakes the worker at once — so the
+  upload-then-hydrate ordering, the mid-flight outbox re-read and the trailing chase that
+  follows a skipped hydration are all asserted end to end there. What remains manual/unit
+  here is genuinely the clock: a pass that nothing but the one-minute alarm could start.
 - **Pending-translation auto-retry backoff** (2.3) — driven by `chrome.alarms`
   over minutes; unit-tested (`retry-pending`).
 - **A physical click on the toolbar icon** (DD-31, `DW-84`) — Playwright cannot click browser

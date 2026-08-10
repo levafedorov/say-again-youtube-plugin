@@ -8,6 +8,7 @@ import { loadEnv, EnvValidationError } from './config/env.js'
 import { createApp } from './app.js'
 import { createSupabaseClient } from './providers/supabase.js'
 import { createSupabaseTranslationsCache } from './providers/translations-cache.js'
+import { createSupabaseTranslationBudget } from './providers/translation-budget.js'
 import { createGoogleTranslationProvider } from './providers/translation-provider.js'
 import { createTranslationService } from './services/translation-service.js'
 import { createSupabaseIdentityProvider } from './providers/identity-provider.js'
@@ -63,7 +64,15 @@ function main(): void {
     const provider = createGoogleTranslationProvider({
       projectId: config.gcpProjectId,
     })
-    const translationService = createTranslationService({ provider, cache })
+    // DD-36 / NFR21: the daily character budget rides the SAME service-role data client
+    // as the cache — the count must be shared by every instance, so it lives in Postgres
+    // and not in this process. It reaches the service as a REQUIRED dependency: if this
+    // line is ever deleted, the build fails rather than the guard silently disappearing.
+    const budget = createSupabaseTranslationBudget(
+      supabase,
+      config.translateDailyCharBudget,
+    )
+    const translationService = createTranslationService({ provider, cache, budget })
     const identityProvider = createSupabaseIdentityProvider(() =>
       createSupabaseClient(config.supabaseUrl, config.supabaseSecretKey),
     )

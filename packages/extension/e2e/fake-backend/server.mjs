@@ -44,6 +44,16 @@ function defaultState() {
     profileGet: { mode: 'ok' }, // 'ok' | 'unavailable' (503)
     // GET /cards returns this array; POST/DELETE/bulk mutate it.
     cards: [],
+    // GET /cards timing. 'ok' → answer at once. 'hold' → the request ARRIVES (it is counted
+    // and time-stamped) and then the response is PARKED: the extension's fetch stays open
+    // and nothing comes back until a test calls POST /__test/release-cards.
+    //
+    // Default 'ok', so nothing any existing spec does changes. It exists for the one thing
+    // no other mode can stage: putting a real user action INSIDE a sync pass's network
+    // round trip, which is the entire subject of DW-51 / AC-C.4 (see hydration-chase.spec.ts).
+    // A `delayMs` would not do — the test has to save the card while the fetch is provably
+    // still in flight, not hope it lands inside a guessed window.
+    cardsGet: { mode: 'ok' },
     cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
     // POST /cards/:id/review (Epic 12, DD-26).
     //   'ok'          → apply the SAME last-write-wins rule the real backend applies
@@ -108,10 +118,33 @@ function defaultState() {
       // fragment never leaves the browser, so "the id is in the fragment" is the claim
       // that this list never contains one (DD-32, AC-108).
       goodbyeRequests: [],
+      // WHEN each GET /cards arrived, and WHEN each hold was let go — server clock, ms.
+      // Timestamps rather than counts because the question DW-51's AC-C.4 asks is not
+      // "did a second sync happen" but "how long after the first one finished" — the whole
+      // difference between the worker chasing the skipped hydration immediately and the
+      // user waiting out the one-minute alarm. Both are the same server's `Date.now()`, so
+      // the difference is meaningful even though the absolute values are not.
+      cardsGetAt: [],
+      cardsGetReleasedAt: [],
     },
   }
 }
 let state = defaultState()
+
+// The `GET /cards` responses parked by `cardsGet.mode === 'hold'`, waiting for
+// POST /__test/release-cards. Deliberately OUTSIDE `state`: a reset REPLACES the whole
+// state object, and a parked response that went with it would leave the browser holding a
+// socket nobody will ever answer — the next test would then inherit a sync pass wedged
+// mid-hydration and fail somewhere else entirely. `/__test/reset` flushes this list first.
+let heldCardsGet = []
+
+/** Answer every parked GET /cards with the card list as it stands right now. */
+function releaseHeldCardsGet() {
+  const held = heldCardsGet
+  heldCardsGet = []
+  for (const res of held) sendJson(res, 200, state.cards)
+  return held.length
+}
 
 function sendJson(res, status, body) {
   const s = JSON.stringify(body)
@@ -278,10 +311,30 @@ const server = createServer(async (req, res) => {
       // The full stored rows too, so a test can assert SERVER-side field outcomes —
       // e.g. that an older rating did not overwrite a newer stored schedule (AC-94).
       cards: state.cards,
+      // How many GET /cards are parked RIGHT NOW. A spec polls this to know the sync pass
+      // has genuinely reached its hydration fetch before it does the thing that has to
+      // happen mid-flight — the alternative is a sleep, which is a guess.
+      cardsGetHeld: heldCardsGet.length,
     })
   if (pathname === '/__test/reset' && method === 'POST') {
+    // Answer anything still parked BEFORE the state it belongs to disappears — see the
+    // note on `heldCardsGet`.
+    releaseHeldCardsGet()
     state = defaultState()
     return sendJson(res, 200, { ok: true })
+  }
+  // Let go of every parked GET /cards (see `cardsGet.mode`). By default it also puts the
+  // route back to 'ok', because the scenario this exists for is "the download finally
+  // lands" — the sync that follows must be answered normally, or the test would only be
+  // measuring the hold. Pass `{ keepHolding: true }` to park the next one too.
+  if (pathname === '/__test/release-cards' && method === 'POST') {
+    const body = await readBody(req)
+    if (body.keepHolding !== true) state.cardsGet = { ...state.cardsGet, mode: 'ok' }
+    // Stamped BEFORE the responses go out, so "the gap" is measured from the instant the
+    // network was let go rather than from whenever the last socket happened to flush.
+    const at = Date.now()
+    state.received.cardsGetReleasedAt.push(at)
+    return sendJson(res, 200, { released: releaseHeldCardsGet(), at })
   }
   if (pathname === '/__test/config' && method === 'POST') {
     const patch = await readBody(req)
@@ -512,6 +565,13 @@ const server = createServer(async (req, res) => {
   // --- cards (Stories 3.4 / 4.2) ------------------------------------------
   if (pathname === '/cards' && method === 'GET') {
     state.counts.cardsGet++
+    // Stamped on ARRIVAL, not on the answer — a held request is one that reached us and is
+    // still waiting, and both facts matter to the specs that use this.
+    state.received.cardsGetAt.push(Date.now())
+    if (state.cardsGet.mode === 'hold') {
+      heldCardsGet.push(res)
+      return
+    }
     return sendJson(res, 200, state.cards)
   }
   if (pathname === '/cards' && method === 'POST') {

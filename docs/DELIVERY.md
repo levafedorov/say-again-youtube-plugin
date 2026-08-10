@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-08
+**Updated:** 2026-08-09
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -21,9 +21,13 @@ returns 200 and a real translation round-trips through it; **the published build
 `1.1.0` and the listing is PUBLIC and searchable as of 2026-08-08** — the first
 build, `1.0.1`, was published unlisted on purpose and that period is over;
 both sign-in paths are verified against prod; Stripe is live and has taken a real
-charge. **Two entries in the debt register were resting on the unlisted state and
-no longer are — DW-72 (the prod database has no backups) and DW-99 (`/translate`
-is billable by any web page); read them before the next quiet week.** Nothing in §8 is outstanding. **Defects found in production from here on go
+charge. **One entry in the debt register is still resting on the unlisted state that
+has ended — DW-72: the prod database has no backups, and the free tier takes none.
+Read it and act on it in the next quiet week.** It being the only one left makes it
+easier to forget, not harder, which is why it is still named here. *(This line named
+two until 2026-08-09. The other, DW-99 — `/translate` billable by any web page — was
+fixed in the batch `translate-cost-and-hydration` and is in `deferred-work.md`'s
+**Resolved** section; it is closed, not dropped.)* Nothing in §8 is outstanding. **Defects found in production from here on go
 through the batch process (`DEV_RULES.md` §13) — they are not added back into that
 table**, which is a record of a finished bootstrap, not a live to-do list.
 Sentences below written in the future tense about prod are older than this line —
@@ -187,6 +191,7 @@ the repo carries only names (`.env.example`), never values.
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **live-mode values since 2026-07-29** (§8 step 11). The webhook secret is the one minted for the live endpoint `https://api.say-again.app/webhooks/stripe` — a test-mode secret against a live endpoint fails signature verification, silently, on every event. |
 | `GCP_PROJECT_ID` | value | — | value |
+| `TRANSLATE_DAILY_CHAR_BUDGET` (DD-36) | **optional** — unset is the normal local state and means `20000`; set it low to watch the refusal path by hand | — | **optional, and unset is a valid production state**, on the `POSTHOG_*` precedent: absent means the in-code default of `20000` characters per UTC day, which is what the service ships with. Set it on the service by hand only to move the number — the deploy passes no `--set-env-vars`, so a value set once survives every later deploy. **`0` is the kill switch**: the vendor is never called, every translation degrades to the pending path, and no code has to ship to pull it. |
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
@@ -799,10 +804,10 @@ start taking dumps.
   later — the first button press applies the migrations.)
 - **Step 8:** the deploy run is green **including the migration step**; the prod
   Supabase dashboard shows the full schema — `translations`, `profiles`, `videos`,
-  `cards` with its six `srs_*` / `phrase_end_seconds` columns, and the three
-  database functions the backend calls. Confirm those with a query rather than by
-  reading the dashboard — a missing function is the one failure this whole list
-  otherwise sails past:
+  `cards` with its six `srs_*` / `phrase_end_seconds` columns, the `translation_usage`
+  ledger (DD-36), and the five database functions the backend calls. Confirm those
+  with a query rather than by reading the dashboard — a missing function is the one
+  failure this whole list otherwise sails past:
 
   ```sql
   select distinct proname from pg_proc p
@@ -810,22 +815,36 @@ start taking dumps.
    where n.nspname = 'public'
      and proname in ('apply_card_review',
                      'create_card_within_limit',
-                     'bulk_create_cards_within_limit');
+                     'bulk_create_cards_within_limit',
+                     'merge_profile_settings',
+                     'reserve_translation_budget');
   ```
 
-  (`distinct` because `pg_proc` holds one row per overload — without it, three rows
+  (`distinct` because `pg_proc` holds one row per overload — without it, five rows
   could in principle be reached with one function missing and another overloaded.)
 
-  **Fewer than three rows means the backend is ahead of its migrations — stop the
-  deploy.** Nothing else in this checklist can see that state: tables are present,
-  `/health` answers 200, translation works, and meanwhile every card save gets
-  `PGRST202` → `503`. The extension reads `503` as transient and retries forever,
+  **The rule this list states is "every RPC the backend calls", and keeping it true
+  belongs to whoever adds one: a change that introduces a `.rpc(…)` call adds its
+  name here, in the same branch.** That sentence is here because its absence is what
+  let the list drift **twice** — `merge_profile_settings` was missing from the day
+  the query was written, and `reserve_translation_budget` from the day the daily
+  translation budget shipped (DD-36); both were added on 2026-08-09. `handle_new_user`
+  is deliberately not in the list: it is a trigger (T-37), not something the backend
+  calls.
+
+  **Fewer than five rows means the backend is ahead of its migrations — stop the
+  deploy.** Nothing else in this checklist can see that state: the tables are all
+  present and `/health` answers 200, while every path that needs the absent function
+  answers `503` — card saves on `PGRST202`, and translation the same way when it is
+  `reserve_translation_budget` that is missing, because the budget fails closed by
+  design (DD-36). The extension reads `503` as transient and retries forever,
   and because hydration only runs on a fully drained outbox, the user's cards
   silently stop arriving from their other devices — with nothing red on screen.
   To be clear about what this failure is and is not: a missing function means
   **`503` on that path**, never silent unlimited operation. A backend without
   `create_card_within_limit` does not save cards past the cap — it does not save
-  cards at all.
+  cards at all; one without `reserve_translation_budget` does not translate past
+  the day's budget — it does not translate at all.
   Then `curl https://<cloud-run>/health` → 200; a
   translate call through the deployed backend succeeds — this is what proves ADC
   and Translate access, since nothing else exercises the attached service account;

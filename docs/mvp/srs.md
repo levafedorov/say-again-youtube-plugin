@@ -1,5 +1,5 @@
 # SRS — SayAgain MVP
-**Updated:** 2026-08-07 | **Status:** Approved
+**Updated:** 2026-08-09 | **Status:** Approved
 
 ---
 
@@ -387,7 +387,7 @@ The system shall start working in the YouTube tabs a user **already has open** w
 
 ## 5. Non-functional Requirements
 
-This section is the **definition site for the NFR ids** cited across `epics.md`, the story files, and the design documents. NFR1–NFR18 carry the numbering established during epic planning; NFR19 was added by the redesign pass; NFR20 by the spaced-repetition-review pass (Epic 12).
+This section is the **definition site for the NFR ids** cited across `epics.md`, the story files, and the design documents. NFR1–NFR18 carry the numbering established during epic planning; NFR19 was added by the redesign pass; NFR20 by the spaced-repetition-review pass (Epic 12); NFR21 by the translation-cost batch (DD-36).
 
 ### Performance
 - **NFR1:** The capture popup must appear within 500 ms of text selection.
@@ -413,6 +413,7 @@ This section is the **definition site for the NFR ids** cited across `epics.md`,
 - **NFR15:** All user-generated content (phrase text, video titles) must be rendered as plain text, never as HTML, to prevent XSS injection into the YouTube page.
 - **NFR16:** The extension must request only the minimum browser permissions necessary. Everything above `storage` and `alarms` is named with what forces it, so the list cannot grow unnoticed: `identity` for the Google OAuth web-auth flow (DD-05), and `scripting` to activate YouTube tabs that were already open at an install or update (§4.20, CON-10, DD-34). Neither carries a user-facing permission warning, which is what lets an update install itself without re-acceptance.
 - **NFR17:** The user must be informed that selected phrase text is sent to a third-party translation service; this must be disclosed in the privacy policy.
+- **NFR21:** The backend must bound what an unauthenticated caller can make us spend at the translation vendor. `POST /translate` must enforce a **daily character budget of our own**, counted against real vendor calls only (a cache hit costs nothing), shared across every backend instance and surviving a restart, and it must be impossible for concurrent requests at the edge of that budget to exceed it. Once the day's budget is spent the vendor must not be called; the request answers with the existing `translation_unavailable` contract, so the user-visible behaviour is the one NFR9 and FR15 already define — the card saves as `pending` and is filled by a later retry (AC-59). No new user-visible state is introduced by this requirement. The budget is configuration, not a constant in code, and the day boundary is UTC. *(Added 2026-08-09, DD-36. The endpoint had been public and paid since Story 2.1 with no bound on spend at all: the "vendor-side spend cap" this specification and the design document both named cannot be configured low enough to be one — DW-99.)*
 
 ### Compatibility
 - **NFR18:** The extension must function correctly and identically on Chrome (MV3, desktop, minimum version **111**) and Firefox (**MV3**, desktop, minimum version **128**), with **two declared exceptions and no others**: product analytics is opt-in on Firefox and absent below Firefox 140 (CON-13), and Firefox's host permissions stay user-revocable after install (CON-12). Both are imposed by the platform, not chosen — neither is a feature difference a learner would meet in normal use. Safari, Firefox for Android, and mobile browsers are out of scope for MVP.

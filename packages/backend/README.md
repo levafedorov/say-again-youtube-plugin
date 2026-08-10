@@ -1,6 +1,6 @@
 # @say-again/backend
 
-**Updated:** 2026-08-01
+**Updated:** 2026-08-09
 
 Hono service — the single boundary between the extension and the outside world
 (Supabase auth + Postgres, Google Cloud Translation, Stripe). The extension never calls
@@ -24,6 +24,19 @@ recipe.
 Env vars live in `.env` (gitignored — see `.env.example` for the full list; validated
 fail-fast at boot in `src/config/env.ts`). Design details, endpoint list and error-code
 conventions: `docs/mvp/dd.md` §5.
+
+**`TRANSLATE_DAILY_CHAR_BUDGET`** — how many characters `POST /translate` may send to the
+paid vendor in one **UTC** day, across every instance (DD-36, NFR21). Optional: unset or
+blank means the default of **20000**, whose single definition site is
+`DEFAULT_TRANSLATE_DAILY_CHAR_BUDGET` in `src/config/env.ts`. Present but unparseable is a
+**startup failure**, the treatment `PORT` gets — a spending guard nobody can read must not
+boot quietly. Accepted: digits only, `0 … 1000000000`, and **`0` is valid**: it is the kill
+switch, "call the vendor for nothing today", changeable without a code deploy. The count
+lives in Postgres (`public.translation_usage`) and is spent by a reservation taken between
+the cache miss and the vendor call, so a cache hit costs nothing and the number is shared
+by every instance rather than reset by every cold start. When the day is spent the route
+answers with the **existing** `translation_unavailable` contract — the card still saves as
+`pending` and a later retry fills it in.
 
 ## Layout
 
@@ -97,3 +110,43 @@ rows and nothing else, and deletes all of them in a `finally`. It is deliberatel
 Its first scenario is a **negative control**: the old count-then-insert shape, run at the
 same parallelism, must visibly break the cap. If that control ever stops failing, the race
 is not reproducing on that machine and every pass after it is unproven, not proved.
+
+### The translation-budget atomicity probe (not part of `test`)
+
+```bash
+cd packages/backend
+pnpm exec tsx --env-file=.env scripts/verify-translate-budget-atomicity.mts
+```
+
+The `cd` is load-bearing, and its absence fails in a way that does not point at itself:
+`--env-file` is resolved by node against the **shell's** working directory rather than
+against the package `--filter` selected, so the `pnpm --filter … exec` spelling run from
+the repository root dies with `node: .env: not found` — in both PowerShell and Bash.
+
+**When it is mandatory** (same rule, same reason as the probe above):
+
+- **Before any deploy** whose diff touches `src/providers/translation-budget.ts`,
+  `src/services/translation-service.ts`, or `supabase/migrations/*translate_daily_budget*`.
+  Those three are the whole enforcement path for the daily character budget, and a change
+  to any of them can re-open the overshoot while every automated gate stays green.
+- **Once on a batch branch, before its checkpoint** (§13.2), beside the card-limit probe.
+
+Same argument, different money: DD-36 claims that N reservations arriving *at the same
+instant* at the edge of the day's budget consume it once each and never overshoot it, and
+a mocked budget can only ever show that the service called a member. So this fires ten
+genuinely parallel reservations, from ten independent Supabase clients, at the real **dev**
+project. Its first scenario is likewise a **negative control** — the naive
+read-total-then-write shape, at the same parallelism, must visibly overshoot; if it stops
+overshooting, every pass after it is unproven. It also carries the assertions the service
+suite cannot keep now the decision lives in SQL: that a refusal writes **nothing** (the
+row's `updated_at` is not even re-stamped), that the day comes from the **database**, and
+that **both ends** of the reservation's range are refused — a request larger than the whole
+budget on a day with no row yet, and a zero-or-negative one, which would otherwise subtract
+from the day and hand budget back.
+
+It needs `SUPABASE_URL` / `SUPABASE_SECRET_KEY` from `packages/backend/.env` and the
+`*_translate_daily_budget.sql` migration applied to that project, and it refuses to run
+against production. Unlike the card-limit probe it creates no user: it touches exactly one
+row — **today's** row in `public.translation_usage` — which it resets per scenario and
+deletes in a `finally`. That row is the day's real counter, so pointing this at a project
+that is serving traffic discards that day's recorded usage.

@@ -39,10 +39,12 @@ Per DEV_RULES §2, this document **defines no requirements — it cites them**. 
 > **Re-read the ceilings out of the definition sites when adding ids, and check the whole
 > block rather than the one line you came for** — three of these are parallel claims, and
 > the failure mode is repairing one and leaving its neighbours. Last checked against the
-> registers 2026-07-31.
+> registers 2026-08-09 — all five ceilings, not only the one that had moved: FR43, NFR21,
+> A-24, UX-DR-24 and the historical UX-DR12 were each re-read out of their definition site,
+> and NFR was the only one that had gone stale (NFR21, added by the translation-cost batch).
 
 - **FR1–FR43** — `docs/mvp/srs.md` §7 (Functional Requirement Register).
-- **NFR1–NFR20** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
+- **NFR1–NFR21** — `docs/mvp/srs.md` §5 (Non-functional Requirements).
 - **A-01…A-24** (additional/derived requirements) — `docs/mvp/srs.md` §8 (Additional Requirements Register).
 - **AC-xx** (acceptance criteria) — `docs/mvp/srs.md` §6.
 - **UX-DR1…UX-DR12** (pre-redesign, historical) and **UX-DR-01…UX-DR-24** (redesign) — `docs/mvp/ux.md`.

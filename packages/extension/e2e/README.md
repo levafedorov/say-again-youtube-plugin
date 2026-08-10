@@ -1,6 +1,6 @@
 # E2E harness (Playwright + loaded extension)
 
-**Updated:** 2026-08-05
+**Updated:** 2026-08-09
 
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
@@ -81,6 +81,18 @@ pnpm --filter @say-again/extension exec playwright install firefox   # first tim
   is a **local stub** that speaks the real relay's `sayagain-review-player`
   protocol while driving a `<div>` instead of a YouTube iframe — so no spec
   touches real YouTube. See the review-player harness notes in `COVERAGE.md`.
+- **Cards seeded into the fake CLOUD need real uuids — `makeCard`'s `seed-0001`
+  ids silently disable hydration.** Seeding those ids into *local* storage is fine;
+  nothing validates what is already on disk. But `listCards` validates every item of
+  the `GET /cards` response against `CardSchema`, whose `id` is `z.uuid()`, and **one**
+  invalid item fails the **whole list** — the pass then skips hydration and says so only
+  in a `console.warn` inside the service worker. A spec that seeds the cloud with
+  `makeCard` / `makeDueCards` is therefore testing a hydration that never happens, and
+  it goes green. Two rules follow: give cloud seeds real uuids, and give any spec that
+  depends on a hydrate a **positive control** — a cloud-only card that must appear on
+  screen — so an empty hydration cannot pass for a working one. Counting `cardsGet` is
+  not that control: it proves the list was *fetched*, never that it was *applied*.
+  (`DW-131` tracks the specs still carrying this.)
 
 ## Structure
 
@@ -139,6 +151,13 @@ mapped to the MVP story, plus the helper/fixture reference.
   **pending-translation retry backoff** (alarm-driven over minutes) and the
   **steady-state SyncEngine** offline-outbox upload / cloud hydrate (also
   alarm-driven, so not observable in an e2e window) — both unit-tested instead.
+  The second of those is **narrower than it used to be**: an outbox enqueue wakes
+  the worker immediately, so the outbox-driven pass IS drivable here, and
+  `hydration-chase.spec.ts` uses the fake backend's `cardsGet: { mode: 'hold' }` to
+  put a real save inside a pass's `GET /cards` round trip — the card must not
+  disappear, and the follow-up sync must go out in seconds rather than at the next
+  minute (DW-51 / AC-C.4). What is still out of reach is the *clock*: a pass nothing
+  but the alarm could have started.
   (Token refresh on 401, cloud settings sync, and upgrade/portal tabs are already
   covered — `refresh.spec.ts`, `settings-window.spec.ts`, `billing.spec.ts`.)
 - A tiny set of **canary** tests against the *real* YouTube, run on a schedule —

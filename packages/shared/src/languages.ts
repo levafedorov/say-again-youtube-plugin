@@ -6,16 +6,17 @@
 // that is the accepted T-16 trade-off. The starter set below is a reasonable
 // common subset and is intentionally extensible.
 //
-// THIS LIST IS ALSO PRINTED IN THE STORE LISTING. `docs/store/listing.md` §3
-// names every one of them in its "YOUR LANGUAGES" block, and that copy lives in
-// a Chrome Web Store dashboard field, so nothing automated can hold the two
-// together — the storefront and the bundled icon drifted apart for months in
-// exactly this shape. Changing this list therefore costs three steps, not one:
-// the extension release, the edit to listing.md §3, and a paste into the
-// dashboard (which needs no release of its own). Note that the listing
-// deliberately promises the language you WATCH in is unrestricted — the backend
-// sends no source language to Google — so only the target list below is a
-// promise this file has to keep.
+// THIS LIST IS NO LONGER PRINTED ANYWHERE ELSE, and it must stay that way.
+// `docs/store/listing.md` §3 used to name every language in its "YOUR LANGUAGES"
+// block; the Chrome Web Store REJECTED the 1.2.0 submission over that enumeration
+// as keyword stuffing (2026-08-10), so it was removed and the section now names no
+// language at all. Do not re-add it there or anywhere else in the listing — a
+// rejection costs a full review cycle. The upside is that this file is once again
+// the single definition site: changing the list costs exactly one step, the
+// extension release (T-16), with no listing edit and no second copy to drift.
+// Note that the listing still promises the language you WATCH in is unrestricted —
+// the backend sends no source language to Google — so only the target list below
+// is a promise this file has to keep.
 
 export interface SupportedLanguage {
   /** Google Cloud Translation v2 target-language code (ISO-639-1). */

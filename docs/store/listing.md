@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-08
+**Updated:** 2026-08-10
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -147,13 +147,7 @@ costs its own review cycle.
 > Shadow any language YouTube has subtitles for. There is no list for that side —
 > if the video has captions, you can work with it.
 >
-> Translations come back in the language you pick:
->
-> English • Russian • Spanish • French • German • Italian • Portuguese • Polish •
-> Ukrainian • Turkish • Arabic • Hindi • Chinese • Japanese • Korean • Dutch •
-> Swedish • Czech
->
-> The list keeps growing.
+> Translations come back in the language you pick.
 >
 >
 > PICK ANY PHRASE
@@ -211,18 +205,25 @@ maximalist description under a minimalist promise argues against itself.
 - **The word-by-word claim moved and softened.** The bullet now says *lighting up as
   it is spoken*, which is true on every video; the per-word promise and its
   hand-made-caption caveat live together in `PICK ANY PHRASE`, or not at all.
-- **`YOUR LANGUAGES` states two lists, and the asymmetry is the selling point.** The
-  language you *watch* in is unrestricted — the backend passes no source language to
-  Google, so detection is automatic (`translation-provider.ts`, `client.translate(text,
-  targetLang)`). The language you *translate into* is the 18 of
-  `packages/shared/src/languages.ts`. Written the unrestricted way first on purpose:
-  lead with the eighteen and a learner of Hebrew or Norwegian stops reading, though
-  the product serves them fully.
+- **`YOUR LANGUAGES` names no languages at all, and that is a store requirement, not a
+  style choice.** The section used to end with the eighteen target languages spelled out
+  (`English • Russian • Spanish • …`) and "The list keeps growing". **Chrome Web Store
+  rejected the `1.2.0` submission over it as keyword stuffing** (Lev, 2026-08-10), so the
+  enumeration is gone and the section is now the two sentences above and nothing more.
+  **Do not put the list back**, in any form — not as prose, not as a trailing "and more",
+  not spread across other sections. A rejection costs a whole review cycle.
+  The asymmetry the section sells survives without naming anything: the language you
+  *watch* in is unrestricted, because the backend passes no source language to Google and
+  detection is automatic (`translation-provider.ts`, `client.translate(text, targetLang)`);
+  the language you *translate into* is chosen from a fixed set. Leading with the
+  unrestricted side was always deliberate — name a set first and a learner of Hebrew or
+  Norwegian stops reading, though the product serves them fully.
 
-**The language list now exists in two places** — `packages/shared/src/languages.ts`
-and the text above — and no test can bind them, because the second copy lives in a
-dashboard field. `languages.ts` carries a comment pointing here. Adding a language
-means an extension release (T-16), a listing edit, and a paste into the dashboard.
+**The language list now exists in ONE place** — `packages/shared/src/languages.ts` — and
+that is the whole of it. The listing no longer carries a copy, so adding a language means
+an extension release (T-16) and nothing else: no listing edit, no paste into the dashboard,
+and no second copy that could drift. `languages.ts` carries a comment pointing here; it
+must not be read as an instruction to re-add the enumeration.
 
 ## 4. Privacy tab
 

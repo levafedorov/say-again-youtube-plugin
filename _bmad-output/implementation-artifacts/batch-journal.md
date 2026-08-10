@@ -49,6 +49,97 @@ proof is quoting the weather.
 
 Also the floor for track A's obligation to prove its tests run: **98 test files** today.
 
+### CORRECTION, 2026-08-10, later the same day — the heading below was too strong
+
+The section below concluded "the suite cannot currently go green". **That is wrong, and the
+evidence that corrects it arrived from track B**, whose e2e author ran the whole suite in its own
+worktree and got **266 passed, 0 failed** across three shards (90 + 90 + 86, 2.7 + 4.6 + 3.8
+minutes). Track A's implementer had reported the same shape (250/0, twice) and I had discounted
+it; two independent green full runs is no longer something to discount.
+
+**So the corrected finding is not "it cannot pass" but something more precise and, for a gate,
+just as bad: the suite's verdict depends on what else is running on the machine, not on the code
+under test.** Four measurements of essentially the same tree:
+
+| Who | Where | Result |
+|---|---|---|
+| Track A implementer | track A worktree, quiet | **250 / 0**, twice |
+| Track A reviewer | track A worktree, busy | 82 / 3 on one shard |
+| Orchestrator | batch branch, 4 agents running, 2.7 GB free | **239 / 11** |
+| Track B e2e author | track B worktree | **266 / 0** across three shards |
+
+Measured cause: one run's own Chromium + runner peaks at **0.94 GB**, and the failures are
+**always** `Tearing down "context" exceeded the test timeout of 30000ms` — never an assertion.
+With free memory near 2 GB the machine cannot close a browser inside the ceiling, and `DW-119`
+already documents the identical shape at 3.9 GB free.
+
+**Two claims in the section below are also softened by this, and both were mine:**
+- **`smoke:15` is not inherently over the limit.** I cited `DW-73`'s "about 32 seconds against a
+  30-second ceiling" as if it were a property of the test. Measured in isolation here it passes in
+  **6.1 s**. Whatever makes it slow is accumulated run state or load, not the test.
+- **The `deck-replay` pair is not simply deterministic either.** It failed in my loaded run and in
+  the reviewer's, and passed in both green runs. The landing-watcher leak `DW-89` describes is
+  real and is still the best explanation for why *those two* are the first to fall, but "fails
+  always" is not what the evidence says.
+
+**What this does to acceptance A.6** ("the full suite still passes"): it is **met** — twice
+measured green on this batch's code, by two independent agents in two worktrees. What is *not*
+true is that it passes reliably on a loaded machine, and that is a property of the harness, not of
+this batch. The checkpoint gets both the green runs and the loaded-machine failures, with the
+memory figures, rather than a single reassuring number.
+
+### The original measurement, kept as written (read the correction above first)
+
+**Measured by the orchestrator on the batch branch at `3d84c38`, after track A merged.** Three
+shards, then a repeat of one shard on identical code:
+
+| Run | Result | Failed |
+|---|---|---|
+| shard 1/3 | 83 passed, 2 failed | `deck-replay:160`, `deck-replay:340` |
+| shard 2/3 | 79 passed, 5 failed | `player-banner:39`, `player-banner:119`, `review-player:117`, `review-player:130`, `review-player:158` |
+| shard 3/3 | 77 passed, 4 failed | `smoke:15`, `spa-navigation:120`, `subtitle-skeleton:77`, `subtitle-skeleton:90` |
+| shard 3/3 **again** | 78 passed, 3 failed | `smoke:15`, `spa-navigation:64`, `spa-navigation:83` |
+
+Totals: **239 passed / 11 failed of 250.** The implementer of track A reported "250 passed, 0
+failed, twice"; **that is not reproducible here**, and the track reviewer independently got
+82/3 on a shard. Three measurements, three different answers — which is itself the finding.
+
+**It is not a regression, and this is proved rather than argued, two ways.** (1) The batch has
+changed **no product code at all**: `git diff 5a0e3ea..HEAD -- packages/*/src` is one file,
+`build-targets.acceptance.test.ts`, a test. There is nothing to regress. (2) The repeat of shard
+3/3 on byte-identical code failed a **different set** — only `smoke:15` recurred. A regression is
+deterministic; this is not.
+
+**What it actually is — three causes, of which this batch closes two:**
+- `deck-replay:160` / `:340` — the **landing-watcher leak**, named by number in `DW-89`. A deck
+  jump arms a 50 ms poll with a five-minute ceiling that the local snapshots can never satisfy.
+  Deterministic. Track A's fixture teardown was believed to fix this and **measurably does not**
+  (17 ms to close the pages, 30 648 ms for the context anyway, and the control with the teardown
+  removed gives 30 734 ms — the same). DD-37 has been corrected on this branch.
+- `smoke:15` — `DW-73` already records it: it takes about 32 seconds against a 30-second ceiling,
+  so it is over the line before anything goes wrong. Deterministic and cheap.
+- Everything else — **machine load**. Measured during the runs: **2.7 GB free of 15.7**, and the
+  failures are all `Tearing down "context" exceeded the test timeout of 30000ms`, never an
+  assertion. `DW-119` documents the same shape at 3.9 GB free. **Checked and cleared: the 35 node
+  processes on this machine total 730 MB — roughly 20 MB each — so they are editor helpers, not
+  orphaned fake backends.** `DW-89`'s orphan cause is not active; the memory is going to Firefox,
+  Cursor, two Claude sessions and Defender.
+
+**Consequence for acceptance A.6, stated plainly rather than finessed.** A.6 says "the full suite
+still passes". It **cannot be satisfied**, and no work inside this batch's fence can satisfy it,
+because A.6 rests on a false premise: that the suite passes today. It did not before this batch
+and does not now. What *is* satisfied, and provable, is the property A.6 was reaching for — **this
+batch changed nothing that could break a test**. §13.8 forbids deferring anything in the
+acceptance criteria, so this is **not** being deferred: it goes to Lev at the checkpoint as the
+batch's headline question, with the numbers above.
+
+**The question, with the option already taken (§13.7):** the third cause — `DW-119`'s 30-second
+ceiling covering **browser teardown**, plus the landing-watcher leak and `smoke:15`'s 32-second
+runtime — is now the *only* thing standing between this project and a suite whose green means
+something. Taking it here would grow the batch, which §13.10 forbids in as many words. **Taken:
+not taken.** It is written up for Lev as the obvious next batch, with the measurements above as
+its evidence, rather than smuggled in on the last day of this one.
+
 ### A criterion I got wrong, recorded rather than quietly rewritten
 
 **Found by the independent test author, 2026-08-10 — which is the separation of §13.6 paying for
@@ -188,12 +279,26 @@ tests run.
 Surface: `e2e/fake-backend/server.mjs`, `e2e/fake-backend-contract.spec.ts` *(new)*,
 `e2e/README.md` (**after C**), `e2e/COVERAGE.md` (**after C**), `packages/backend/README.md`.
 
-- `OPTIONS` on **any** path → `204` with `Access-Control-Allow-Methods: GET, HEAD, POST, PATCH,
-  DELETE`, `Access-Control-Allow-Headers: content-type, authorization`,
-  `Access-Control-Max-Age: 86400`, and `Access-Control-Allow-Origin: <origin>` **only** when the
-  `Origin` is `moz-extension:` / `chrome-extension:` — otherwise no ACAO header at all. Same
-  reflection on every non-OPTIONS response. One global preamble, mirroring the real global
-  middleware, not per route.
+- `OPTIONS` on **any** path → `204`. **The header bytes below are MEASURED off the wire from the
+  real backend, not remembered** — I first published them with a space after each comma, which was
+  a guess and was wrong; track B's reviewer stood up `createExtensionCors()` under
+  `@hono/node-server` and captured what actually goes out. Corrected 2026-08-10:
+  - `Access-Control-Allow-Methods: GET,HEAD,POST,PATCH,DELETE` (bare commas — Hono `join(",")`)
+  - `Access-Control-Allow-Headers: content-type,authorization` (bare commas)
+  - `Access-Control-Max-Age: 86400`
+  - `Vary: Origin, Access-Control-Request-Headers` on the preflight — **comma-space here, and that
+    is not an inconsistency**: Hono `set`s then `append`s, and the Fetch standard's append joins
+    with comma-space. Both spellings are what the real backend puts on the wire, which is exactly
+    why "tidying them into agreement" would have been the divergence.
+  - `Vary: Origin` on every other response.
+  - `Access-Control-Allow-Origin: <origin>` **only** for a `moz-extension:` / `chrome-extension:`
+    origin, otherwise no such header at all; same reflection on every non-OPTIONS response.
+  - `Access-Control-Allow-Credentials` **never**.
+
+  One global preamble, mirroring the real global middleware, not per route. **The spec asserts the
+  two list headers as parsed sets, not as bytes** — method tokens case-sensitively (browsers match
+  them so), header names case-insensitively (CORS matches those so) — so it cannot go red over an
+  encoding while the fake stays byte-faithful.
 - `POST /translate` whose `Content-Type` media type is not `application/json` (case-insensitive,
   `;`-parameters ignored, **an absent header counts as not-JSON**) → `400 { error: { code:
   'validation_failed', message: <the fake's own wording> } }`. **The code and the status are the
@@ -243,7 +348,72 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| A — `chore/e2e-occupancy` | 2026-08-10 | — | Implementation + tests done, **adversarial review in flight**. Not merged. |
+| A — `chore/e2e-occupancy` | 2026-08-10 | — | **MERGED into the batch** at `df2341b`. Reviewed (approve), 4 findings fixed on the branch. |
+| B — `fix/fake-backend-parity` | 2026-08-10 | — | Implementation + contract spec done; **one orchestrator ruling being applied** (below). Review not yet started. |
+| C — `fix/e2e-cloud-seeds` | 2026-08-10 | — | **MERGED into the batch** at `2e4c6b1`. Reviewed (approve); the decisive break-and-observe was reproduced independently by the reviewer. |
+| D — `chore/ci-built-bundle-checks` | 2026-08-10 | — | In flight. |
+
+**Ruling sent to B, against the option its implementer had taken.** It wrote the CORS list
+headers with a space after each comma; Hono — and therefore the real backend — emits bare commas.
+Both are identical to any parser, and the implementer was right to take one and keep going. I
+ruled **byte-identical to Hono** anyway: the fake's licence is *stricter, never looser*, and it has
+no licence to be merely *different*. Accepting a harmless divergence is how a mirror quietly
+becomes its own thing, and the next divergence then arrives with the same argument and less
+scrutiny. In parallel the e2e author was told to compare the **parsed list as a set**, so the spec
+cannot go red over an encoding in either direction — and it improved on the instruction, folding
+case for header **names** (CORS matches those case-insensitively) but not for **methods** (browsers
+match those case-sensitively), which is the more accurate contract.
+
+**Also returned to B, as inside its fence rather than deferrable:** it had fixed `DW-128`'s broken
+command in `packages/backend/README.md` and filed the identical broken command *inside*
+`verify-card-limit-atomicity.mts` — its own header and its runtime "you are missing .env" hint — as
+a `DW-xx` candidate. That is the same defect in the same item, and the copy it left wrong is the
+one a person reads at the moment they are stuck. Half-closing a register row is worse than leaving
+it open, because it then reads as done.
+
+### READ BEFORE INTERPRETING THE FINAL FULL RUN — track C turned hydration ON across most of the suite
+
+Track C's review found that the track's own stated rule was **wrong**, and the correction matters
+more than the defect did. The track said "the only way to seed the fake cloud is
+`configureBackend(request, { cards: [...] })` — three files". There is a **second path**: on
+sign-in the worker runs `runMergeOnce()` **before** the first sync pass
+(`entrypoints/background.ts:1202`), and the merge **uploads the local card store into the cloud**.
+So in any **signed-in** spec, a locally-seeded fake id was in the fake cloud within seconds — and
+from that moment every `GET /cards` response was rejected wholesale.
+
+**The consequence, stated plainly: cloud hydration was silently disabled across nearly the whole
+signed-in half of the suite, not in three files — and this batch has now switched it back on
+everywhere.** Those specs have never once run with hydration actually happening. So the single
+authoritative full run on this branch is exercising code paths the suite has not exercised in its
+life, and **a red test in that run is a candidate finding, not automatically flake**. Judge each
+one on its own evidence rather than reaching for `DW-89`.
+
+Mitigation already done, not assumed: the reviewer ran **50 tests of the signed-in half**
+(`cards-panel`, `redesign-cards-panel`, `settings-window`, `signed-in`, `billing`,
+`player-banner`, `theme`) plus `merge`, `review-sync` and `hydration-chase` — **all green**.
+
+The same discovery invalidates a line in `e2e/README.md` that would have rebuilt the trap: *"a made-up
+id in local storage is harmless — nothing validates what is on disk"*. True only while signed
+**out**. Fixed on the branch, in the README and in `makeCard`'s own comment, as *"'it is only a
+local seed' stops being an excuse the moment the spec is signed in"*.
+
+### Track C's result is the one worth reading, and it is a proof rather than a claim
+
+The independent-break method `DW-131` describes was carried out and reported with its output.
+Break: `packages/extension/src/lib/sync/hydration-merge.ts:29` → `if (true) return c`, deleting
+DD-26's merge outright, rebuilt (the first attempt showed the edit does not reach the bundle
+without `e2e:build` — worth knowing).
+
+- The **rewritten** test goes **red**: the learner's rating rolls back to unreviewed.
+- The **old** test, copied verbatim with its old `seed-0001` id, is **GREEN on that same broken
+  build**. That is the whole finding, demonstrated: the check that shipped could not see a merge
+  that had been *entirely removed*.
+- **AC-94 itself holds** on untouched product code, 5 runs of 5. There is no product defect behind
+  it — which nobody could honestly say before today, because nothing had ever exercised it.
+
+Sweep: three files seed the fake cloud; two were poisoned (`review-sync.spec.ts`,
+`merge.spec.ts`), one was already clean (`hydration-chase.spec.ts` — the spec that found the trap).
+Twelve further files call `configureBackend` but seed no cards.
 
 **Track A, as reported (to be confirmed by review and by the orchestrator's own run):** unit
 `98 files / 1489 passed` → `100 files / 1509 passed`, 26 skipped both sides; full e2e **250 passed,
@@ -269,6 +439,71 @@ Never a block. The option already taken is part of the entry.
 | **A second agent in the same folder can no longer start e2e.** It gets one line — busy, held by pid N since T — instead of four broken tests. | **Accepted.** If it bites, the right answer is a second worktree, not a second port: two runs in one folder are two runs of one source tree that somebody is editing. |
 | **The fast CI job will still print "skipped" against 26 checks.** | **Do not silence them.** They are telling the truth — no build, no evidence — while the same suite runs for real in the neighbouring job. Silencing them restores exactly the confusion that let this go unnoticed. |
 
+## Draft manual check-list for Lev (§13.9) — amend after the three reviews land
+
+**The defining fact of this batch: it changes nothing a user can see.** `git diff 5a0e3ea..HEAD --
+packages/*/src` touches only test files. So this list is about the *instrument*, plus one control
+that the product did not suffer for it.
+
+**Prepare once:** close Firefox and Slack first. Measured: one e2e run's own Chromium + runner
+peaks at **0.94 GB**, and every failure seen in this batch was `Tearing down "context" exceeded
+the test timeout of 30000ms` — never an assertion. Below roughly 4 GB free the machine cannot
+close a browser inside the ceiling and healthy tests report as broken.
+
+### 1. Two runs in one folder no longer destroy each other
+
+```
+cd C:\Users\flsfe\Desktop\programming\say-again-youtube-plugin
+pnpm --filter @say-again/extension e2e:build
+```
+While it is running, open a **second** terminal and run the same command in the **same** folder.
+
+**Must be visible:** the second one refuses in one line naming the holder — its process id, how
+long it has held, and from where — and exits with code **2**. The first is undisturbed and
+finishes normally. Before this batch the second run silently reset the first one's backend
+mid-test and both produced nonsense.
+
+### 2. A forgotten server from a dead session is refused, not silently shared
+
+```
+node packages\extension\e2e\fake-backend\server.mjs
+```
+Leave it running, then in another terminal: `pnpm --filter @say-again/extension e2e`
+
+**Must be visible:** a refusal naming the **port**, saying no live run holds the lock, listing the
+three things it could be (a stray, another worktree that drew the same number, an unrelated
+program) with what to do about each — and exit code **3**. It must **never** quietly move to a
+free port: sliding is how this stayed invisible for months.
+
+### 3. The fake backend now refuses what the real one refuses
+
+```
+pnpm --filter @say-again/extension e2e -- --grep "fake backend"
+```
+**Must be visible:** 16 tests pass. The one worth understanding: a request with **no**
+`Content-Type` at all is **refused**, because that is the exact shape a client has after somebody
+removes the header — and until now the whole suite would have stayed green over it while every
+translation failed for every user.
+
+### 4. CI actually looks at the built extension — **the only step needing GitHub**
+
+Open the pull request URL handed over with this batch and wait for the checks.
+
+**Must be visible:** in the `extension-build` job, the extension test run reports **no `SKIPPING`
+lines** and the two acceptance suites pass **23/0** and **45/0**. Before this batch those
+assertions never once ran in CI — including the only check that the icon inside the shipped bundle
+is the one the store shows.
+
+**This is the step nothing local can prove**, and it is why the pull request exists before the
+merge rather than after.
+
+### 5. Control — the product itself still works
+
+Rebuild and load as usual, open a captioned video, capture a phrase, save it, open the deck.
+
+**Must be visible:** everything exactly as before. Nothing in this batch should be able to change
+this, which is the point of checking it.
+
 ## Deferred (§13.8)
 
 Nothing from the acceptance criteria may appear here.
@@ -280,3 +515,9 @@ Nothing from the acceptance criteria may appear here.
 | `docs/DELIVERY.md` §4 job 1 quotes stale unit-test counts — "816 as of 2026-07-27: 40 shared + 244 backend + 532 extension", while the extension alone is now 1509. | Found by track A. Already untrue before this batch, and recounting all three packages means editing the same section track D owns — a guaranteed conflict for a number that is decoration. **To be registered as a `DW-xx` before the checkpoint.** |
 | `e2e/live/harness.mjs:48` still says the e2e build "points at the fake backend on :3100" — true only in the primary worktree now. | Found by track A. `e2e:live` is deliberately untouched by this batch (it uses the production build and binds no port), and this is a message string with no behaviour behind it. **To be registered as a `DW-xx`.** |
 | `DW-119`'s 30-second per-test ceiling **also covers browser teardown**, and it is now the *only* remaining cause of the load-shaped failures — the other two are closed by this batch. | Found by track A. DD-37 explicitly refuses "raise the Playwright timeouts" as an answer, and changing the ceiling needs numbers from a healthy machine rather than a batch's last day. `DW-119` stays open and gets this measurement added to it. |
+| **A single schema-invalid row in the cloud kills card hydration outright and for ever, and the user is never told.** Two devices: phrases saved on the phone reach the cloud fine; the laptop's deck never receives them, a card deleted on the phone stays on the laptop, and everything saved *on the laptop* still uploads normally — so nothing looks broken. No message, no badge, no hint. | Found by track C, **sharpened by its reviewer**, correctly not fixed — it is product behaviour outside a harness track's fence and the cure is Lev's call. Cause: `lib/sync/cards-api.ts:145-153` discards the **whole** list on one bad item; `sync-engine.ts` then reports the pass as `status: 'flushed'`, i.e. **successful**, so nothing retries differently, for ever. Only traces: a `console.warn` in the service worker and a `backend_contract_mismatch` event — both ours, neither theirs. **The reviewer's addition is the important part: such a row does not appear by accident.** The server writes cards through the *same* shared schema, so the realistic path is a **version skew at rollout** — the extension ships a stricter schema (a new required field) while old rows in the database lack it. That makes this a **release risk that hits every user with old rows at once**, not a rare mishap. **And it kills the obvious fix:** skipping bad rows is *worse*, because `hydration-merge.ts` treats the cloud list as authoritative membership — a skipped row would be **deleted from the device**, turning a contract error into silent data loss. The honest cure is to keep refusing and **say so on screen**, beside the existing "Not synced" / "Server problem" lines. A cheap half worth doing first, alone: put the failing **field name** and the total row count into the analytics event (never the phrase text — AC-102), so a version skew is caught on the release graph instead of by one person's complaint a month later. **To be registered before the checkpoint — as a `KI-xx` for the user-visible symptom plus a `DW-xx` for the fix.** |
+| `e2e/redesign-cards-panel.spec.ts:129` seeds the storage version as `v: 1` while `seedCards` writes `3`. | Found by track C's reviewer. It is the very trap `COVERAGE.md` warns about — the storage migration runs over the fixture on read, so the test may assert against something other than what it seeded. No visible effect today (the migration is nearly empty for those fields), and it is another spec's surface. **To be registered.** |
+| The fake backend does not enforce the real backend's **16 KB body limit** (`packages/backend/src/app.ts:108` answers an oversized body `400 validation_failed`). | Found by track B. Exactly the same disease it was commissioned to cure, one route along: a client that grows an oversized payload — a very long phrase, a bulk merge that grew — is refused in production and waved through by the entire suite. Outside the item's fence. **To be registered.** |
+| The fake backend **never rate-limits**, so no spec can exercise what the extension does when the real backend answers `429 rate_limited`. | Found by track B. Unlike the body limit this is a **missing capability**, not a looseness, so the fix is a scriptable mode in the control API plus a spec — design, not a one-line rule. **To be registered.** |
+| `merge.spec.ts` declares in a comment that local convergence to 100 cards "cannot be checked in an e2e window because hydration is alarm-driven". | Found by track C: that was only half true — the ids were broken, so hydration was not running **at all**. Now that it does run, the claim is checkable and the comment is wrong. Left alone because it is another test's scope and fixing it is growth. **To be registered.** |
+| The **reverse** of AC-94 — a newer *cloud* rating beating a local one — is verified through the fake's own state, i.e. the server applying its rule, never through `mergeSrsState` on the device. | Found by track C. Unit tests cover it; e2e does not. Recording it so nobody reads "AC-94 is now proved" as covering both directions. **To be registered.** |

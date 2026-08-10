@@ -351,7 +351,7 @@ Who holds what, and what came back. A returned item names the track it went home
 | A — `chore/e2e-occupancy` | 2026-08-10 | — | **MERGED into the batch** at `df2341b`. Reviewed (approve), 4 findings fixed on the branch. |
 | B — `fix/fake-backend-parity` | 2026-08-10 | — | Implementation + contract spec done; **one orchestrator ruling being applied** (below). Review not yet started. |
 | C — `fix/e2e-cloud-seeds` | 2026-08-10 | — | **MERGED into the batch** at `2e4c6b1`. Reviewed (approve); the decisive break-and-observe was reproduced independently by the reviewer. |
-| D — `chore/ci-built-bundle-checks` | 2026-08-10 | — | In flight. |
+| D — `chore/ci-built-bundle-checks` | 2026-08-10 | — | **MERGED into the batch** at `7741b54`. Reviewed (approve); two findings fixed on the branch, one of them the batch-disease-in-the-cure. |
 
 **Ruling sent to B, against the option its implementer had taken.** It wrote the CORS list
 headers with a space after each comma; Hono — and therefore the real backend — emits bare commas.
@@ -439,6 +439,41 @@ Never a block. The option already taken is part of the entry.
 | **A second agent in the same folder can no longer start e2e.** It gets one line — busy, held by pid N since T — instead of four broken tests. | **Accepted.** If it bites, the right answer is a second worktree, not a second port: two runs in one folder are two runs of one source tree that somebody is editing. |
 | **The fast CI job will still print "skipped" against 26 checks.** | **Do not silence them.** They are telling the truth — no build, no evidence — while the same suite runs for real in the neighbouring job. Silencing them restores exactly the confusion that let this go unnoticed. |
 
+### The batch's own disease came back through its own cure, and track D's review caught it
+
+**The single most important review finding of the batch.** My highest-rated lead was that the
+freshness gates might mis-fire on a fresh Linux runner and skip silently. The reviewer proved the
+**timestamps are fine** — it walked all 142 inputs the three suites guard and found none newer
+than either manifest after both builds, checked `git status --ignored` for build-generated files
+under `src/`, that `--frozen-lockfile` does not rewrite the lockfile, and that `wxt prepare` writes
+only to `.wxt/`.
+
+**The real hole was one level up, and simpler: nobody was reading the result.** The CI step was
+just `pnpm --filter @say-again/extension test`. A skipped Vitest suite **exits 0**. Measured, not
+argued: making one input newer than the build produced **six skipped suites and exit code 0** — the
+step reported success. So the green tick on `extension-build` could have meant *"the icon inside
+the shipped bundle matches the store's"* or *"nothing looked at the bundle at all"*, and nothing
+distinguished them but one line in a log nobody opens.
+
+That is precisely the failure this batch exists to remove, arriving inside the fix for it. **Fixed
+on the branch:** the step captures its output and fails on the `acceptance: SKIPPING` shape, naming
+the file that turned out newer than the build and saying plainly that the freshness rule is not
+what needs fixing — whoever wrote that file after the build is. The guard is deliberately in **this
+job only**: in the `ci` job there is no build by design, so a skip there is honest and stays.
+
+Also caught: three `reason` fields in `browser-floor.builtins.json` asserted measurements that were
+**false** — `.with(` was described as "already in today's bundle" and occurs **zero** times, as do
+five members of the Iterator-helper family. The reasons are the one human-written half of that file
+and T-74 calls the `unchecked` list an inventory; an inventory with invented measurements is worth
+less than none. Rewritten with real counts and a measurement date.
+
+**What to watch on the first real CI run** is now simpler than "look for a missing line": the
+`extension-build` job must be **green**. If it is red with *"The suite ran but declined to inspect
+the built bundle"*, either something on the runner writes into `packages/extension/src` after the
+build (the message names the file) or one of the two builds did not happen. Worth one look:
+`Test Files 101 passed` with **no** `| N skipped` tail. The `ci` job printing three `SKIPPING`
+lines is correct and must not be silenced.
+
 ## Draft manual check-list for Lev (§13.9) — amend after the three reviews land
 
 **The defining fact of this batch: it changes nothing a user can see.** `git diff 5a0e3ea..HEAD --
@@ -516,6 +551,8 @@ Nothing from the acceptance criteria may appear here.
 | `e2e/live/harness.mjs:48` still says the e2e build "points at the fake backend on :3100" — true only in the primary worktree now. | Found by track A. `e2e:live` is deliberately untouched by this batch (it uses the production build and binds no port), and this is a message string with no behaviour behind it. **To be registered as a `DW-xx`.** |
 | `DW-119`'s 30-second per-test ceiling **also covers browser teardown**, and it is now the *only* remaining cause of the load-shaped failures — the other two are closed by this batch. | Found by track A. DD-37 explicitly refuses "raise the Playwright timeouts" as an answer, and changing the ceiling needs numbers from a healthy machine rather than a batch's last day. `DW-119` stays open and gets this measurement added to it. |
 | **A single schema-invalid row in the cloud kills card hydration outright and for ever, and the user is never told.** Two devices: phrases saved on the phone reach the cloud fine; the laptop's deck never receives them, a card deleted on the phone stays on the laptop, and everything saved *on the laptop* still uploads normally — so nothing looks broken. No message, no badge, no hint. | Found by track C, **sharpened by its reviewer**, correctly not fixed — it is product behaviour outside a harness track's fence and the cure is Lev's call. Cause: `lib/sync/cards-api.ts:145-153` discards the **whole** list on one bad item; `sync-engine.ts` then reports the pass as `status: 'flushed'`, i.e. **successful**, so nothing retries differently, for ever. Only traces: a `console.warn` in the service worker and a `backend_contract_mismatch` event — both ours, neither theirs. **The reviewer's addition is the important part: such a row does not appear by accident.** The server writes cards through the *same* shared schema, so the realistic path is a **version skew at rollout** — the extension ships a stricter schema (a new required field) while old rows in the database lack it. That makes this a **release risk that hits every user with old rows at once**, not a rare mishap. **And it kills the obvious fix:** skipping bad rows is *worse*, because `hydration-merge.ts` treats the cloud list as authoritative membership — a skipped row would be **deleted from the device**, turning a contract error into silent data loss. The honest cure is to keep refusing and **say so on screen**, beside the existing "Not synced" / "Server problem" lines. A cheap half worth doing first, alone: put the failing **field name** and the total row count into the analytics event (never the phrase text — AC-102), so a version skew is caught on the release graph instead of by one person's complaint a month later. **To be registered before the checkpoint — as a `KI-xx` for the user-visible symptom plus a `DW-xx` for the fix.** |
+| **`unchecked` is permanent, and one guarded use today disables a name for ever.** `Error.captureStackTrace` is genuinely guarded in today's bundle (`"captureStackTrace" in Error ? … : () => {}`, verified in both targets), so it is correctly not scanned. But if a library tomorrow calls it **unguarded**, a Firefox 128 user — our declared floor — gets an extension that installs and dies on first mount, and CI stays green because the name is never searched. | Found by track D's reviewer. The design has only two states, "always scan" and "never scan"; the fix is a third — `scan` with a `guardedBy` form subtracted from the matches, so an **unguarded** occurrence is still a violation. That is a change to DD-35's decision and costs design thought, not review time. **To be registered.** |
+| Several `unchecked` names are **above** the Chrome floor and have **zero** matches in today's bundle — `Set.union`/`.difference`/`.intersection` and `Iterator.take`/`.drop`/`.toArray` (Chrome 122), `ArrayBuffer.transfer`/`.detached` (114), `Uint8Array.toBase64`/`.toHex` (140). | Found by track D's reviewer: they could be scanned for free today and would close real gaps above the floor. Not taken, because it reverses a DD-35 decision and that document would have to be rewritten. **Worth reconsidering in one pass together with the entry above. To be registered.** |
 | `e2e/redesign-cards-panel.spec.ts:129` seeds the storage version as `v: 1` while `seedCards` writes `3`. | Found by track C's reviewer. It is the very trap `COVERAGE.md` warns about — the storage migration runs over the fixture on read, so the test may assert against something other than what it seeded. No visible effect today (the migration is nearly empty for those fields), and it is another spec's surface. **To be registered.** |
 | The fake backend does not enforce the real backend's **16 KB body limit** (`packages/backend/src/app.ts:108` answers an oversized body `400 validation_failed`). | Found by track B. Exactly the same disease it was commissioned to cure, one route along: a client that grows an oversized payload — a very long phrase, a bulk merge that grew — is refused in production and waved through by the entire suite. Outside the item's fence. **To be registered.** |
 | The fake backend **never rate-limits**, so no spec can exercise what the extension does when the real backend answers `429 rate_limited`. | Found by track B. Unlike the body limit this is a **missing capability**, not a looseness, so the fix is a scriptable mode in the control API plus a spec — design, not a one-line rule. **To be registered.** |

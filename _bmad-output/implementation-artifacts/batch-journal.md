@@ -336,7 +336,7 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | A — `chore/e2e-occupancy` | 2026-08-10 | — | **MERGED into the batch** at `df2341b`. Reviewed (approve), 4 findings fixed on the branch. |
 | B — `fix/fake-backend-parity` | 2026-08-10 | — | Implementation + contract spec done; **one orchestrator ruling being applied** (below). Review not yet started. |
-| C — `fix/e2e-cloud-seeds` | 2026-08-10 | — | Implementation done, **adversarial review in flight**. Not merged. |
+| C — `fix/e2e-cloud-seeds` | 2026-08-10 | — | **MERGED into the batch** at `2e4c6b1`. Reviewed (approve); the decisive break-and-observe was reproduced independently by the reviewer. |
 | D — `chore/ci-built-bundle-checks` | 2026-08-10 | — | In flight. |
 
 **Ruling sent to B, against the option its implementer had taken.** It wrote the CORS list
@@ -356,6 +356,32 @@ command in `packages/backend/README.md` and filed the identical broken command *
 a `DW-xx` candidate. That is the same defect in the same item, and the copy it left wrong is the
 one a person reads at the moment they are stuck. Half-closing a register row is worse than leaving
 it open, because it then reads as done.
+
+### READ BEFORE INTERPRETING THE FINAL FULL RUN — track C turned hydration ON across most of the suite
+
+Track C's review found that the track's own stated rule was **wrong**, and the correction matters
+more than the defect did. The track said "the only way to seed the fake cloud is
+`configureBackend(request, { cards: [...] })` — three files". There is a **second path**: on
+sign-in the worker runs `runMergeOnce()` **before** the first sync pass
+(`entrypoints/background.ts:1202`), and the merge **uploads the local card store into the cloud**.
+So in any **signed-in** spec, a locally-seeded fake id was in the fake cloud within seconds — and
+from that moment every `GET /cards` response was rejected wholesale.
+
+**The consequence, stated plainly: cloud hydration was silently disabled across nearly the whole
+signed-in half of the suite, not in three files — and this batch has now switched it back on
+everywhere.** Those specs have never once run with hydration actually happening. So the single
+authoritative full run on this branch is exercising code paths the suite has not exercised in its
+life, and **a red test in that run is a candidate finding, not automatically flake**. Judge each
+one on its own evidence rather than reaching for `DW-89`.
+
+Mitigation already done, not assumed: the reviewer ran **50 tests of the signed-in half**
+(`cards-panel`, `redesign-cards-panel`, `settings-window`, `signed-in`, `billing`,
+`player-banner`, `theme`) plus `merge`, `review-sync` and `hydration-chase` — **all green**.
+
+The same discovery invalidates a line in `e2e/README.md` that would have rebuilt the trap: *"a made-up
+id in local storage is harmless — nothing validates what is on disk"*. True only while signed
+**out**. Fixed on the branch, in the README and in `makeCard`'s own comment, as *"'it is only a
+local seed' stops being an excuse the moment the spec is signed in"*.
 
 ### Track C's result is the one worth reading, and it is a proof rather than a claim
 
@@ -475,7 +501,8 @@ Nothing from the acceptance criteria may appear here.
 | `docs/DELIVERY.md` §4 job 1 quotes stale unit-test counts — "816 as of 2026-07-27: 40 shared + 244 backend + 532 extension", while the extension alone is now 1509. | Found by track A. Already untrue before this batch, and recounting all three packages means editing the same section track D owns — a guaranteed conflict for a number that is decoration. **To be registered as a `DW-xx` before the checkpoint.** |
 | `e2e/live/harness.mjs:48` still says the e2e build "points at the fake backend on :3100" — true only in the primary worktree now. | Found by track A. `e2e:live` is deliberately untouched by this batch (it uses the production build and binds no port), and this is a message string with no behaviour behind it. **To be registered as a `DW-xx`.** |
 | `DW-119`'s 30-second per-test ceiling **also covers browser teardown**, and it is now the *only* remaining cause of the load-shaped failures — the other two are closed by this batch. | Found by track A. DD-37 explicitly refuses "raise the Playwright timeouts" as an answer, and changing the ceiling needs numbers from a healthy machine rather than a batch's last day. `DW-119` stays open and gets this measurement added to it. |
-| **A single schema-invalid row in the cloud kills card hydration outright and for ever, and the user is never told.** Sign in on a second device → the cards from the first never appear → reload, sign out, sign in again → still empty, with nothing on screen saying anything is wrong. `lib/sync/cards-api.ts:145-153` rejects the **whole** list on one bad item; the only trace is a `console.warn` inside the service worker and a `backend_contract_mismatch` analytics event — both visible to us, neither to them. | Found by track C while proving its own fix, and **correctly not fixed**: it is product behaviour, outside a harness track's fence, and the choice between the two honest cures is Lev's. (a) Skip the bad rows and hydrate with the rest — the person sees their cards, but one card vanishes silently, turning a contract error into data loss. (b) Keep refusing the list but say so in the deck footer, beside the existing "Not synced" / "Server problem" lines — nothing is lost silently, but the person can see a problem they cannot act on. Track C's own recommendation, and mine, is **(b)**. **To be registered as a `DW-xx` before the checkpoint.** |
+| **A single schema-invalid row in the cloud kills card hydration outright and for ever, and the user is never told.** Two devices: phrases saved on the phone reach the cloud fine; the laptop's deck never receives them, a card deleted on the phone stays on the laptop, and everything saved *on the laptop* still uploads normally — so nothing looks broken. No message, no badge, no hint. | Found by track C, **sharpened by its reviewer**, correctly not fixed — it is product behaviour outside a harness track's fence and the cure is Lev's call. Cause: `lib/sync/cards-api.ts:145-153` discards the **whole** list on one bad item; `sync-engine.ts` then reports the pass as `status: 'flushed'`, i.e. **successful**, so nothing retries differently, for ever. Only traces: a `console.warn` in the service worker and a `backend_contract_mismatch` event — both ours, neither theirs. **The reviewer's addition is the important part: such a row does not appear by accident.** The server writes cards through the *same* shared schema, so the realistic path is a **version skew at rollout** — the extension ships a stricter schema (a new required field) while old rows in the database lack it. That makes this a **release risk that hits every user with old rows at once**, not a rare mishap. **And it kills the obvious fix:** skipping bad rows is *worse*, because `hydration-merge.ts` treats the cloud list as authoritative membership — a skipped row would be **deleted from the device**, turning a contract error into silent data loss. The honest cure is to keep refusing and **say so on screen**, beside the existing "Not synced" / "Server problem" lines. A cheap half worth doing first, alone: put the failing **field name** and the total row count into the analytics event (never the phrase text — AC-102), so a version skew is caught on the release graph instead of by one person's complaint a month later. **To be registered before the checkpoint — as a `KI-xx` for the user-visible symptom plus a `DW-xx` for the fix.** |
+| `e2e/redesign-cards-panel.spec.ts:129` seeds the storage version as `v: 1` while `seedCards` writes `3`. | Found by track C's reviewer. It is the very trap `COVERAGE.md` warns about — the storage migration runs over the fixture on read, so the test may assert against something other than what it seeded. No visible effect today (the migration is nearly empty for those fields), and it is another spec's surface. **To be registered.** |
 | The fake backend does not enforce the real backend's **16 KB body limit** (`packages/backend/src/app.ts:108` answers an oversized body `400 validation_failed`). | Found by track B. Exactly the same disease it was commissioned to cure, one route along: a client that grows an oversized payload — a very long phrase, a bulk merge that grew — is refused in production and waved through by the entire suite. Outside the item's fence. **To be registered.** |
 | The fake backend **never rate-limits**, so no spec can exercise what the extension does when the real backend answers `429 rate_limited`. | Found by track B. Unlike the body limit this is a **missing capability**, not a looseness, so the fix is a scriptable mode in the control API plus a spec — design, not a one-line rule. **To be registered.** |
 | `merge.spec.ts` declares in a comment that local convergence to 100 cards "cannot be checked in an e2e window because hydration is alarm-driven". | Found by track C: that was only half true — the ids were broken, so hydration was not running **at all**. Now that it does run, the claim is checkable and the comment is wrong. Left alone because it is another test's scope and fixing it is growth. **To be registered.** |

@@ -399,6 +399,71 @@ Never a block. The option already taken is part of the entry.
 | **A second agent in the same folder can no longer start e2e.** It gets one line — busy, held by pid N since T — instead of four broken tests. | **Accepted.** If it bites, the right answer is a second worktree, not a second port: two runs in one folder are two runs of one source tree that somebody is editing. |
 | **The fast CI job will still print "skipped" against 26 checks.** | **Do not silence them.** They are telling the truth — no build, no evidence — while the same suite runs for real in the neighbouring job. Silencing them restores exactly the confusion that let this go unnoticed. |
 
+## Draft manual check-list for Lev (§13.9) — amend after the three reviews land
+
+**The defining fact of this batch: it changes nothing a user can see.** `git diff 5a0e3ea..HEAD --
+packages/*/src` touches only test files. So this list is about the *instrument*, plus one control
+that the product did not suffer for it.
+
+**Prepare once:** close Firefox and Slack first. Measured: one e2e run's own Chromium + runner
+peaks at **0.94 GB**, and every failure seen in this batch was `Tearing down "context" exceeded
+the test timeout of 30000ms` — never an assertion. Below roughly 4 GB free the machine cannot
+close a browser inside the ceiling and healthy tests report as broken.
+
+### 1. Two runs in one folder no longer destroy each other
+
+```
+cd C:\Users\flsfe\Desktop\programming\say-again-youtube-plugin
+pnpm --filter @say-again/extension e2e:build
+```
+While it is running, open a **second** terminal and run the same command in the **same** folder.
+
+**Must be visible:** the second one refuses in one line naming the holder — its process id, how
+long it has held, and from where — and exits with code **2**. The first is undisturbed and
+finishes normally. Before this batch the second run silently reset the first one's backend
+mid-test and both produced nonsense.
+
+### 2. A forgotten server from a dead session is refused, not silently shared
+
+```
+node packages\extension\e2e\fake-backend\server.mjs
+```
+Leave it running, then in another terminal: `pnpm --filter @say-again/extension e2e`
+
+**Must be visible:** a refusal naming the **port**, saying no live run holds the lock, listing the
+three things it could be (a stray, another worktree that drew the same number, an unrelated
+program) with what to do about each — and exit code **3**. It must **never** quietly move to a
+free port: sliding is how this stayed invisible for months.
+
+### 3. The fake backend now refuses what the real one refuses
+
+```
+pnpm --filter @say-again/extension e2e -- --grep "fake backend"
+```
+**Must be visible:** 16 tests pass. The one worth understanding: a request with **no**
+`Content-Type` at all is **refused**, because that is the exact shape a client has after somebody
+removes the header — and until now the whole suite would have stayed green over it while every
+translation failed for every user.
+
+### 4. CI actually looks at the built extension — **the only step needing GitHub**
+
+Open the pull request URL handed over with this batch and wait for the checks.
+
+**Must be visible:** in the `extension-build` job, the extension test run reports **no `SKIPPING`
+lines** and the two acceptance suites pass **23/0** and **45/0**. Before this batch those
+assertions never once ran in CI — including the only check that the icon inside the shipped bundle
+is the one the store shows.
+
+**This is the step nothing local can prove**, and it is why the pull request exists before the
+merge rather than after.
+
+### 5. Control — the product itself still works
+
+Rebuild and load as usual, open a captioned video, capture a phrase, save it, open the deck.
+
+**Must be visible:** everything exactly as before. Nothing in this batch should be able to change
+this, which is the point of checking it.
+
 ## Deferred (§13.8)
 
 Nothing from the acceptance criteria may appear here.

@@ -49,7 +49,46 @@ proof is quoting the weather.
 
 Also the floor for track A's obligation to prove its tests run: **98 test files** today.
 
-### The suite cannot currently go green, and that is this batch's headline result
+### CORRECTION, 2026-08-10, later the same day — the heading below was too strong
+
+The section below concluded "the suite cannot currently go green". **That is wrong, and the
+evidence that corrects it arrived from track B**, whose e2e author ran the whole suite in its own
+worktree and got **266 passed, 0 failed** across three shards (90 + 90 + 86, 2.7 + 4.6 + 3.8
+minutes). Track A's implementer had reported the same shape (250/0, twice) and I had discounted
+it; two independent green full runs is no longer something to discount.
+
+**So the corrected finding is not "it cannot pass" but something more precise and, for a gate,
+just as bad: the suite's verdict depends on what else is running on the machine, not on the code
+under test.** Four measurements of essentially the same tree:
+
+| Who | Where | Result |
+|---|---|---|
+| Track A implementer | track A worktree, quiet | **250 / 0**, twice |
+| Track A reviewer | track A worktree, busy | 82 / 3 on one shard |
+| Orchestrator | batch branch, 4 agents running, 2.7 GB free | **239 / 11** |
+| Track B e2e author | track B worktree | **266 / 0** across three shards |
+
+Measured cause: one run's own Chromium + runner peaks at **0.94 GB**, and the failures are
+**always** `Tearing down "context" exceeded the test timeout of 30000ms` — never an assertion.
+With free memory near 2 GB the machine cannot close a browser inside the ceiling, and `DW-119`
+already documents the identical shape at 3.9 GB free.
+
+**Two claims in the section below are also softened by this, and both were mine:**
+- **`smoke:15` is not inherently over the limit.** I cited `DW-73`'s "about 32 seconds against a
+  30-second ceiling" as if it were a property of the test. Measured in isolation here it passes in
+  **6.1 s**. Whatever makes it slow is accumulated run state or load, not the test.
+- **The `deck-replay` pair is not simply deterministic either.** It failed in my loaded run and in
+  the reviewer's, and passed in both green runs. The landing-watcher leak `DW-89` describes is
+  real and is still the best explanation for why *those two* are the first to fall, but "fails
+  always" is not what the evidence says.
+
+**What this does to acceptance A.6** ("the full suite still passes"): it is **met** — twice
+measured green on this batch's code, by two independent agents in two worktrees. What is *not*
+true is that it passes reliably on a loaded machine, and that is a property of the harness, not of
+this batch. The checkpoint gets both the green runs and the loaded-machine failures, with the
+memory figures, rather than a single reassuring number.
+
+### The original measurement, kept as written (read the correction above first)
 
 **Measured by the orchestrator on the batch branch at `3d84c38`, after track A merged.** Three
 shards, then a repeat of one shard on identical code:

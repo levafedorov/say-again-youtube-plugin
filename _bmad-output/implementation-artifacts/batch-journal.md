@@ -27,6 +27,28 @@ batch's state exists nowhere.
   start only after A has merged into this branch. Inside wave 2, `e2e/README.md` and
   `e2e/COVERAGE.md` are serialized **C → B** (C retires the uuid trap note, B then appends).
 
+### Measured baseline, taken by the orchestrator on the batch branch before any track started
+
+`pnpm --filter @say-again/extension test` on `3a9ab2a`, on this machine, with a **stale** build
+present in `.output/`:
+
+```
+Test Files  98 passed (98)
+     Tests  1495 passed | 20 skipped (1515)
+  src/build-targets.acceptance.test.ts   44 tests | 15 skipped
+  src/store-icon.acceptance.test.ts      23 tests |  5 skipped
+```
+
+**`DW-116`'s own figure — "13 passed / 10 skipped" — is not wrong, it is environment-dependent,
+and that is a trap worth naming.** How many gated assertions skip depends on what happens to be
+built in `.output/` at that moment: nothing built at all (a fresh CI runner) skips the most, a
+stale build skips fewer because some gates compare against inputs that did not move, and a fresh
+build skips none. So **no fixed number is the target.** The target is: *zero skipped in these two
+files, in CI*. Track D measures that **on a CI run**, not locally; anyone quoting a local count as
+proof is quoting the weather.
+
+Also the floor for track A's obligation to prove its tests run: **98 test files** today.
+
 ### The constraint every track is told about, because it is this batch's own disease
 
 `packages/extension/vitest.config.ts` has `include: ['src/**/*.test.ts', 'wxt.config.test.ts']`.
@@ -82,7 +104,7 @@ Acceptance is the bar the reviewer measures against and the only thing the test 
 
 | id | Acceptance |
 |---|---|
-| AC D.1 | On a CI run the conditional suites in `src/store-icon.acceptance.test.ts` and `src/build-targets.acceptance.test.ts` **execute instead of skipping**, and the run's own output shows it (the icon suite goes from 13 passed / 10 skipped to 23 passed). Any assertion that still cannot run in CI is named, with the reason. |
+| AC D.1 | On a **CI run** the conditional suites in `src/store-icon.acceptance.test.ts` and `src/build-targets.acceptance.test.ts` **execute instead of skipping — zero skipped in those two files** — and the run's own output shows it. Measured on CI, never locally: how many skip depends on what happens to be built in `.output/`, so a local count proves nothing (see the baseline above). Any assertion that still cannot run in CI is named, with the reason. |
 | AC D.2 | Corrupting the artwork **inside the built bundle** makes CI red. The end-to-end assertion that the bundled icon is byte-identical to the store's is the through-line of the whole icon fix and is currently the headline casualty of the skip. |
 | AC D.3 | A check exists that reads the **built** bundles for JavaScript built-ins newer than the declared `minimum_chrome_version`. It is **green on today's code** — which already carries `toSorted`/`toReversed`/`toSpliced` (Chrome 110) against a declared floor of 111 — and **red** when a built-in above the floor is introduced. A check that cannot be landed green on the current tree is not this item's answer. |
 | AC D.4 | That check runs in CI against a **real bundle**, not a fixture. |

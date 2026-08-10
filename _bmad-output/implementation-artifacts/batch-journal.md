@@ -49,6 +49,58 @@ proof is quoting the weather.
 
 Also the floor for track A's obligation to prove its tests run: **98 test files** today.
 
+### The suite cannot currently go green, and that is this batch's headline result
+
+**Measured by the orchestrator on the batch branch at `3d84c38`, after track A merged.** Three
+shards, then a repeat of one shard on identical code:
+
+| Run | Result | Failed |
+|---|---|---|
+| shard 1/3 | 83 passed, 2 failed | `deck-replay:160`, `deck-replay:340` |
+| shard 2/3 | 79 passed, 5 failed | `player-banner:39`, `player-banner:119`, `review-player:117`, `review-player:130`, `review-player:158` |
+| shard 3/3 | 77 passed, 4 failed | `smoke:15`, `spa-navigation:120`, `subtitle-skeleton:77`, `subtitle-skeleton:90` |
+| shard 3/3 **again** | 78 passed, 3 failed | `smoke:15`, `spa-navigation:64`, `spa-navigation:83` |
+
+Totals: **239 passed / 11 failed of 250.** The implementer of track A reported "250 passed, 0
+failed, twice"; **that is not reproducible here**, and the track reviewer independently got
+82/3 on a shard. Three measurements, three different answers — which is itself the finding.
+
+**It is not a regression, and this is proved rather than argued, two ways.** (1) The batch has
+changed **no product code at all**: `git diff 5a0e3ea..HEAD -- packages/*/src` is one file,
+`build-targets.acceptance.test.ts`, a test. There is nothing to regress. (2) The repeat of shard
+3/3 on byte-identical code failed a **different set** — only `smoke:15` recurred. A regression is
+deterministic; this is not.
+
+**What it actually is — three causes, of which this batch closes two:**
+- `deck-replay:160` / `:340` — the **landing-watcher leak**, named by number in `DW-89`. A deck
+  jump arms a 50 ms poll with a five-minute ceiling that the local snapshots can never satisfy.
+  Deterministic. Track A's fixture teardown was believed to fix this and **measurably does not**
+  (17 ms to close the pages, 30 648 ms for the context anyway, and the control with the teardown
+  removed gives 30 734 ms — the same). DD-37 has been corrected on this branch.
+- `smoke:15` — `DW-73` already records it: it takes about 32 seconds against a 30-second ceiling,
+  so it is over the line before anything goes wrong. Deterministic and cheap.
+- Everything else — **machine load**. Measured during the runs: **2.7 GB free of 15.7**, and the
+  failures are all `Tearing down "context" exceeded the test timeout of 30000ms`, never an
+  assertion. `DW-119` documents the same shape at 3.9 GB free. **Checked and cleared: the 35 node
+  processes on this machine total 730 MB — roughly 20 MB each — so they are editor helpers, not
+  orphaned fake backends.** `DW-89`'s orphan cause is not active; the memory is going to Firefox,
+  Cursor, two Claude sessions and Defender.
+
+**Consequence for acceptance A.6, stated plainly rather than finessed.** A.6 says "the full suite
+still passes". It **cannot be satisfied**, and no work inside this batch's fence can satisfy it,
+because A.6 rests on a false premise: that the suite passes today. It did not before this batch
+and does not now. What *is* satisfied, and provable, is the property A.6 was reaching for — **this
+batch changed nothing that could break a test**. §13.8 forbids deferring anything in the
+acceptance criteria, so this is **not** being deferred: it goes to Lev at the checkpoint as the
+batch's headline question, with the numbers above.
+
+**The question, with the option already taken (§13.7):** the third cause — `DW-119`'s 30-second
+ceiling covering **browser teardown**, plus the landing-watcher leak and `smoke:15`'s 32-second
+runtime — is now the *only* thing standing between this project and a suite whose green means
+something. Taking it here would grow the batch, which §13.10 forbids in as many words. **Taken:
+not taken.** It is written up for Lev as the obvious next batch, with the measurements above as
+its evidence, rather than smuggled in on the last day of this one.
+
 ### A criterion I got wrong, recorded rather than quietly rewritten
 
 **Found by the independent test author, 2026-08-10 — which is the separation of §13.6 paying for

@@ -63,12 +63,37 @@ Zod v4 MCP for the Mini API.
 |---|---|---|---|
 | A | The tuning-config home | Every value in the agreed set has exactly ONE definition site, inside the tuning home, with its rationale comment intact. Every current value is byte-identical to today's — this is a move, not a retune. `pnpm -r typecheck` green, `pnpm -r test` green with the same 1526 passing extension tests, `pnpm test:scripts` green, the e2e suite green. Public interface: the architect's DD (see below). | A — wave 1 |
 | B | Backend stack hygiene | The five documented deviations the vendors' own docs name (jose `algorithms`+`issuer`, Hono `HTTPException` in `onError`, `createMiddleware` context typing, one shared Zod-issue formatter instead of four copies, Supabase `detectSessionInUrl:false`) are closed. No endpoint's request or response contract changes; every existing backend test passes with its assertions untouched. | B — wave 1 |
-| C | Close the `.vue` typecheck gap | `pnpm --filter @say-again/extension typecheck` type-checks all 22 SFCs (8 783 lines that `tsc` currently never reads) and is green — which requires resolving the five real type errors `vue-tsc` finds today. CI gains the same coverage. The dead `lucide-vue-next` dependency is gone. Nothing a user sees changes. | C — wave 2 |
-| D | Light-theme legibility of the soft accent | On a light-themed YouTube, the five surfaces that hardcode `#8cc8ff` read as clearly as the ones that use `var(--sa-accent-soft)`. The token already swaps to `#3ea6ff` in light theme for exactly this reason; the copies do not follow it. | D — wave 2 |
+| C | Close the `.vue` typecheck gap | `pnpm --filter @say-again/extension typecheck` type-checks all 22 SFCs (8 783 lines that `tsc` currently never reads) and is green — which requires resolving the five real type errors `vue-tsc` finds today. CI gains the same coverage. The dead `lucide-vue-next` dependency is gone. Nothing a user sees changes. | C — **wave 1** |
+| ~~D~~ | ~~Light-theme legibility of the soft accent~~ | **Dropped — the premise was false.** See below. | — |
 
-**Why item D is in the batch at all**, when the rest of the ~90-site token sweep is not: it is the one
-part of that sweep that leaves a user on a visibly broken path, and §13.8 forbids deferring those. The
-other ~85 sites are invisible drift and are deferred with the rest of the sweep.
+## Two corrections the architecture stage made to the orchestrator's slicing
+
+**1. Item D is dropped; its premise did not survive checking.** The inventory sweep inferred that five
+hardcoded `#8cc8ff` sites go illegible in light theme, because the token they restate swaps to
+`#3ea6ff` there. Checked against the spec instead of inferred: `srs.md` **AC-80** requires every one of
+those surfaces to stay dark in *both* YouTube themes, and `theme-tokens.css` is imported by
+`content/App.vue` and `content/DashboardApp.vue` and by nothing else — so `AuthPage` and `UpgradePage`
+cannot see `--sa-accent-soft` at all, and are not shadow roots, so the file's `:host, [data-sa-theme]`
+selector would not match them even if it were. **Substituting the token there would have resolved to
+nothing and lost the colour** — the "fix" was the bug. The five sites are duplication, not a defect, and
+go to the deferred register with the rest of the token sweep.
+
+Where a real light-theme risk would live, if there is one, is the surfaces that *do* theme and hardcode
+`#fff`: `CardsPanel.vue:512,533,581`, `ReviewSheet.vue:376`, `SettingsWindow.vue:400`. Some are
+white-on-blue-button and correct in both themes. Telling which is which needs eyes on a light render,
+not a grep — routed as discovery, not work.
+
+**2. The waves are swapped: C runs first, A second.** The original order had Track A editing `.vue`
+files in the same batch that discovered `.vue` files are typechecked by nothing. Reversed, the net goes
+in first and Track A can then move and rename freely — which is what lets the tuning home ship
+**complete**, including the strip's font sizing, the single most visible knob in the codebase. The
+compromise the architect had written for the briefed order (`T-75`, "the home ships without the
+`<script setup>` values") is therefore deleted rather than shipped: a trade-off row describing a
+compromise we did not take is a lie in the register. `DD-38` was amended in three places to match, and
+`node scripts/registers.mjs` is green.
+
+The cost, stated: the headline deliverable lands in the second wave, behind a tooling change nobody
+asked for.
 
 ## Routing of discovery (§13.3 — found, not commissioned, therefore NOT built here)
 
@@ -102,6 +127,9 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **Did you actually SEE something wrong in light theme?** The five `#8cc8ff` sites are on surfaces `AC-80` requires to stay dark, so nothing there can be illegible. If a light-theme problem was really observed, it is on a different screen — the cards panel, the review sheet or the settings window — and needs naming. | Changed none of them; dropped item D. If Lev names the screen, it becomes an item of the next batch, not this one. |
+| **How far does "refactor" reach?** The audit found far more than a batch can hold, including three defects (security, money, data loss) that are not refactors at all. | Kept the batch behaviour-preserving and routed every defect to the register instead of fixing it here, per §13.3 and §13.10.1. The three serious ones were reported immediately rather than held to the checkpoint. |
+| **The headline deliverable now lands second, behind a tooling change he did not ask for.** | Took the swap anyway: it is what makes the tuning home complete rather than missing its most visible knob. Reversible — if he would rather have the config file first and incomplete, the batch can be re-cut. |
 
 ## Deferred (§13.8)
 

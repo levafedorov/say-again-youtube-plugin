@@ -46,12 +46,48 @@ Taken before any change, so "behaviour-preserving" is measurable rather than ass
 `pnpm -r typecheck` green · `pnpm -r test` green, extension **1526 passed / 27 skipped** ·
 `pnpm test:scripts` green, **176 passed**.
 
+## Research stage — done, 2026-08-11
+
+Three read-only agents, in parallel, on the batch branch. Reports are working state and live outside
+the repo (session scratchpad, `scratchpad/audit/`): `constant-inventory.md`,
+`extension-stack-audit.md`, `backend-stack-audit.md`. Anything from them that deserves to outlive the
+batch goes to `deferred-work.md` or `dd.md`, never to this journal.
+
+**Docs were read through MCP, not from memory**, as `CLAUDE.md` requires: context7 for WXT, Vue, Pinia,
+reka-ui, Vitest, Hono, jose, stripe-node, @google-cloud/translate; the Supabase MCP for Supabase; the
+Zod v4 MCP for the Mini API.
+
 ## Items and acceptance
 
 | # | Item | Acceptance — the observable behaviour that decides it | Track |
 |---|---|---|---|
-| A | The tuning-config home | pending architecture stage | — |
-| B | Stack best-practices audit + its behaviour-preserving fixes | pending architecture stage | — |
+| A | The tuning-config home | Every value in the agreed set has exactly ONE definition site, inside the tuning home, with its rationale comment intact. Every current value is byte-identical to today's — this is a move, not a retune. `pnpm -r typecheck` green, `pnpm -r test` green with the same 1526 passing extension tests, `pnpm test:scripts` green, the e2e suite green. Public interface: the architect's DD (see below). | A — wave 1 |
+| B | Backend stack hygiene | The five documented deviations the vendors' own docs name (jose `algorithms`+`issuer`, Hono `HTTPException` in `onError`, `createMiddleware` context typing, one shared Zod-issue formatter instead of four copies, Supabase `detectSessionInUrl:false`) are closed. No endpoint's request or response contract changes; every existing backend test passes with its assertions untouched. | B — wave 1 |
+| C | Close the `.vue` typecheck gap | `pnpm --filter @say-again/extension typecheck` type-checks all 22 SFCs (8 783 lines that `tsc` currently never reads) and is green — which requires resolving the five real type errors `vue-tsc` finds today. CI gains the same coverage. The dead `lucide-vue-next` dependency is gone. Nothing a user sees changes. | C — wave 2 |
+| D | Light-theme legibility of the soft accent | On a light-themed YouTube, the five surfaces that hardcode `#8cc8ff` read as clearly as the ones that use `var(--sa-accent-soft)`. The token already swaps to `#3ea6ff` in light theme for exactly this reason; the copies do not follow it. | D — wave 2 |
+
+**Why item D is in the batch at all**, when the rest of the ~90-site token sweep is not: it is the one
+part of that sweep that leaves a user on a visibly broken path, and §13.8 forbids deferring those. The
+other ~85 sites are invisible drift and are deferred with the rest of the sweep.
+
+## Routing of discovery (§13.3 — found, not commissioned, therefore NOT built here)
+
+The batch does not grow (§13.10.1). These go to the registers and to Lev at the checkpoint. The first
+three are serious enough that they are being told to him immediately rather than held.
+
+| Finding | Where | Routed |
+|---|---|---|
+| Per-IP rate limiter bypassable with one caller-supplied header — defeats the OTP brute-force guard | `backend/src/http/middleware/rate-limit.ts:44-57` | DW, **security**, next batch's first item |
+| Stripe webhook writes subscription status with no ordering guard — a retried stale event can restore Pro to a cancelled account | `backend/src/services/subscription-service.ts:220-225` | DW, **money** |
+| `POST /cards/bulk` caps the body at 16 KB but the client may send 100 cards ≈ 68 KB — sign-in merge fails forever above ~24 cards, and the hydrate then wipes signed-out cards | `backend/src/app.ts:62` vs `shared/src/cards.ts:125` | DW, **data loss** |
+| Eleven `role="button"` elements have no `tabindex`; "Go Pro" and "Sign in" are unreachable by keyboard | 6 components, listed in the audit | DW, accessibility |
+| Four `role="dialog"` surfaces have no focus containment; the one Reka switch has no accessible name | `SettingsWindow`, `FirstRunLanguageWindow`, `ReviewSheet`, `CapturePopup` | DW, accessibility |
+| `tsconfig` uses `moduleResolution: bundler` for a service with no bundler — an extensionless import compiles green and crashes at container start | `backend/tsconfig.json`, `shared/tsconfig.json` | DW |
+| No `SIGTERM` handler — Cloud Run cuts in-flight requests on every deploy and scale-in | `backend/src/index.ts:153-164` | DW |
+| The rest of the design-token sweep: ~85 hardcoded colours restating `theme-tokens.css`, four different success greens, a `.tip` block triplicated and already drifted | ~15 components | DW |
+| `CardsPanel.vue:318` defaults the `email` prop to a real personal address, compiled into the shipped bundle | `CardsPanel.vue:318,320,322` | fast-fix, queued behind the batch (§13.11) |
+| The free-tier limit `100` written down nine times outside `FREE_CARD_LIMIT`; OTP length `6` seven times; `password.length >= 8` three times | listed in the audit | DW |
+| `jose` 5→6 and `vitest` 2→4 are each behind; `pinia` is two majors behind | `packages/*/package.json` | DW |
 
 ## Out and back
 

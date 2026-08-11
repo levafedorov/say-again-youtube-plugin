@@ -1,5 +1,11 @@
 import { onScopeDispose } from 'vue'
 import { getSelectionWithin } from '../platform/shadow-selection'
+import {
+  HIGHLIGHT_BG,
+  HIGHLIGHT_RADIUS_PX,
+  HIGHLIGHT_PAD_X_PX,
+  HIGHLIGHT_PAD_Y_PX,
+} from '../tuning'
 
 // Presentation + UX for a drag-selection on the strip. Two things, both driven by one
 // `selectionchange` listener and only while a selection lives INSIDE the given host:
@@ -20,16 +26,10 @@ import { getSelectionWithin } from '../platform/shadow-selection'
 // hover, loop, or store state, and only for selections inside the host. Auto-cleans on
 // scope dispose.
 //
-// The look: one merged plaque per visual row (so a multi-word selection reads as one
-// continuous band, not per-word boxes), softly padded and rounded — as light as the strip's
-// warm-sand current-word pill, but blue. Drawn as a TRANSLUCENT wash ON TOP of the text
-// (not behind it): the current line sits on a near-opaque black plate, so a plaque behind
-// the reel would be hidden there — an on-top translucent plaque stays visible on every line
-// while the text still reads through it.
-const HIGHLIGHT_BG = 'rgba(126, 178, 255, 0.4)'
-const RADIUS_PX = 6
-const PAD_X_PX = 4
-const PAD_Y_PX = 1
+// One merged plaque is drawn per visual row, so a multi-word selection reads as one
+// continuous band rather than as per-word boxes.
+//
+// The look is tuned in lib/tuning.ts (§1).
 
 interface Plaque {
   left: number
@@ -136,9 +136,9 @@ export function useSelectionOverlay(getHost: () => HTMLElement | null | undefine
         // Viewport rect → layer-local coords, softly padded + rounded.
         div.style.cssText =
           `position:absolute;` +
-          `left:${p.left - origin.left - PAD_X_PX}px;top:${p.top - origin.top - PAD_Y_PX}px;` +
-          `width:${p.width + PAD_X_PX * 2}px;height:${p.height + PAD_Y_PX * 2}px;` +
-          `background:${HIGHLIGHT_BG};border-radius:${RADIUS_PX}px;`
+          `left:${p.left - origin.left - HIGHLIGHT_PAD_X_PX}px;top:${p.top - origin.top - HIGHLIGHT_PAD_Y_PX}px;` +
+          `width:${p.width + HIGHLIGHT_PAD_X_PX * 2}px;height:${p.height + HIGHLIGHT_PAD_Y_PX * 2}px;` +
+          `background:${HIGHLIGHT_BG};border-radius:${HIGHLIGHT_RADIUS_PX}px;`
         return div
       }),
     )

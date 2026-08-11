@@ -3,6 +3,7 @@ import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
 import type { CaptionTimingSource } from './timing-source'
 import { expandRangeToWords } from './expand-selection'
 import { getSelectionWithin } from '../platform/shadow-selection'
+import { FALLBACK_HEAD_START_SEC } from '../tuning'
 
 export interface SelectedPhrase {
   text: string
@@ -20,12 +21,6 @@ export interface SelectedPhrase {
     cardId: string
   }
 }
-
-// Used only when the timing source has no answer (transcript not yet loaded,
-// word not indexed). currentTime − this lands roughly near the phrase. Exported so the
-// rolling strip's own last-resort replay time (RollingSubtitles) uses the SAME head-start
-// instead of a second hardcoded 0.75.
-export const FALLBACK_HEAD_START_SEC = 0.75
 
 export function useSubtitleCapture(
   adapter: VideoPlayerAdapter,

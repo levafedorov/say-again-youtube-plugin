@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted } from 'vue'
+import { PROFILE_REFRESH_COALESCE_MS } from '../tuning'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THE single seam for "re-pull the profile when the user returns to this tab"
@@ -21,9 +22,9 @@ import { onMounted, onUnmounted } from 'vue'
 // ─────────────────────────────────────────────────────────────────────────────
 
 // A tab returning to the foreground can fire BOTH `visibilitychange('visible')` and
-// window `focus` in quick succession; coalesce them within this window so a single
-// return triggers a single onForeground call (one GET /profile, not two).
-const COALESCE_MS = 1000
+// window `focus` in quick succession; they are coalesced so a single return triggers a
+// single onForeground call (one GET /profile, not two). How wide that window is, is
+// tuned in lib/tuning.ts (§9).
 
 export function useForegroundRefresh(onForeground: () => void): void {
   let cooling = false
@@ -35,7 +36,7 @@ export function useForegroundRefresh(onForeground: () => void): void {
     timer = setTimeout(() => {
       cooling = false
       timer = null
-    }, COALESCE_MS)
+    }, PROFILE_REFRESH_COALESCE_MS)
     onForeground()
   }
 

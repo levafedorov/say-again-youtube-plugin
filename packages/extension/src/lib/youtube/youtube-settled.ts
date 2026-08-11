@@ -1,4 +1,5 @@
 import type { YouTubePlayerAdapter } from '../adapters/youtube-player-adapter'
+import { SETTLE_POLL_MS, SETTLE_TIMEOUT_MS } from '../tuning'
 
 // DD-20 — the single mount-readiness boundary. The content script waits for
 // YouTube's own UI for the page to be present before it paints its surfaces, so
@@ -17,13 +18,8 @@ export type SettleSurface = 'watch' | 'dashboard'
 //   'timeout'       — neither happened within the hard ceiling; mount anyway (never fail to appear)
 export type SettleOutcome = 'signal' | 'page-complete' | 'timeout'
 
-// The signal is polled (not observed) — bounded by the timeout, trivially testable
-// with fake timers, and 100 ms is imperceptible against first paint.
-export const SETTLE_POLL_MS = 100
-// Hard backstop: the extension must ALWAYS appear, even on an unrecognized YouTube
-// layout where no marker ever shows (T-60). Above NO_SUBS_SETTLE_MS (4 s) to give a
-// slow connection room, small enough that a user never reads it as broken.
-export const SETTLE_TIMEOUT_MS = 5000
+// The signal is POLLED rather than observed, and the wait has a hard ceiling so the
+// extension always appears. Both intervals are tuned in lib/tuning.ts (§6).
 
 // Per-surface in-memory latch. A JS module persists across Vue app re-mounts within
 // ONE document (SPA navigation rebuilds the app, not the module) but is re-created on

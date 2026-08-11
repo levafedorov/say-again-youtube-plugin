@@ -4,9 +4,9 @@ import {
   canDrawInCaptionLayer,
   showSkeleton,
   showStrip,
-  SKELETON_DELAY_MS,
   type CaptionLayerFloor,
 } from './strip-visibility'
+import { SKELETON_DELAY_MS } from '../tuning'
 import { useTranscriptStore } from '../../stores/transcript'
 
 // DW-71. The point of these tests is the DECISION, not the pixels: which of the three

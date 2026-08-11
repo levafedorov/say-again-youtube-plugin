@@ -55,13 +55,13 @@ import {
   createEmbeddedPlayer,
   createPlayerClock,
   isFatalPlayerError,
-  PLAYER_READY_TIMEOUT_MS,
   PLAYER_STATE,
   RELAY_URL,
   relayOrigin,
   type EmbeddedPlayerHandle,
   type PlayerEvent,
 } from '../../lib/review/embedded-player'
+import { PLAYER_READY_TIMEOUT_MS } from '../../lib/tuning'
 // Analytics (DD-32). Only the learner's OWN presses are replays here — see the note on
 // `armFirstPass` below, which is the card playing itself and is not one (SRS §4.19).
 import { track } from '../../lib/analytics/track'

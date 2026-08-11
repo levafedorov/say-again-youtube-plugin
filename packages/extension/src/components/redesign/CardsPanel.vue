@@ -265,6 +265,7 @@ import {
   IconExternalLink,
   IconAlertTriangle,
 } from '@tabler/icons-vue'
+import { CARD_LONG_PHRASE_CHARS, CARD_LONG_TITLE_CHARS } from '../../lib/tuning'
 
 // Mock card shape — mirrors the fields of the real shared `Card` that matter for
 // display (see packages/shared/src/cards.ts). No backend types imported so the
@@ -348,16 +349,13 @@ const dueBadgeLabel = computed(() => (props.dueCount > 99 ? '99+' : String(props
 
 // Per-card layout is derived purely from content: long text switches the card to
 // a 2-line clamp + a dedicated video-title meta line (matches the deck "long"
-// state); short text stays a compact one-liner.
-const LONG_THRESHOLD = 40
-// A long video title also switches to the "lots of text" layout (a dedicated video-title
-// line that wraps) so the title is never cut mid-word with an ellipsis (redesign fix).
-const TITLE_THRESHOLD = 28
+// state); short text stays a compact one-liner. Where "long" begins is tuned in
+// lib/tuning.ts (§10).
 function isLong(card: CardsPanelCard): boolean {
   return (
-    card.phrase_text.length > LONG_THRESHOLD ||
-    (card.translation !== null && card.translation.length > LONG_THRESHOLD) ||
-    card.video_title.length > TITLE_THRESHOLD
+    card.phrase_text.length > CARD_LONG_PHRASE_CHARS ||
+    (card.translation !== null && card.translation.length > CARD_LONG_PHRASE_CHARS) ||
+    card.video_title.length > CARD_LONG_TITLE_CHARS
   )
 }
 

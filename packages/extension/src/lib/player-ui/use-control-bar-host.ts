@@ -1,5 +1,6 @@
 import { ref, onScopeDispose, type Ref } from 'vue'
 import type { YouTubePlayerAdapter } from '../adapters/youtube-player-adapter'
+import { CONTROL_BAR_NARROW_MAX_PX } from '../tuning'
 
 // Reusable control-bar injection harness (Story 5.2). Generalizes the pattern that
 // used to live inline in RollingSubtitles.vue (readMainShadowCss + ensureCtrlButtonHost
@@ -12,10 +13,9 @@ import type { YouTubePlayerAdapter } from '../adapters/youtube-player-adapter'
 // subtitle "back to now" pill + the Epic 7 whole-line pill can adopt it too (DD-16),
 // so every plugin control shares one injection point and one responsive rule.
 
-// Below this player width YouTube's control row gets cramped, so the redesign floats
-// the plugin controls to the player's top-left corner instead of the right cluster
-// (minimal-design-mockup-responsive.html `.pluginFloat`). Read from the player rect.
-const NARROW_MAX_PX = 520
+// The player width at which the wide→narrow switch happens is tuned in
+// lib/tuning.ts (§2); it is read from the player rect below.
+
 // Above the video, under YouTube's own menus (settings/quality ~2300) — same band the
 // strip lives in. Only used in the narrow (absolute, over-video) placement.
 const NARROW_HOST_Z = 30
@@ -144,7 +144,7 @@ export function useControlBarHost(
 
     const width = player.getBoundingClientRect().width
     if (width <= 0) return
-    const next: Placement = width <= NARROW_MAX_PX ? 'narrow' : 'wide'
+    const next: Placement = width <= CONTROL_BAR_NARROW_MAX_PX ? 'narrow' : 'wide'
 
     const parent = targetParent(next)
     // Wide but the control bar isn't ready yet — try again next frame (it appears

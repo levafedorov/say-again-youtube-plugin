@@ -62,11 +62,11 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  ACTIVATION_TRIGGER_GRACE_MS,
   createActivateOnce,
   type ActivateOnceDeps,
   type ActivationTrigger,
 } from './activate-once'
+import { ACTIVATION_TRIGGER_GRACE_MS } from '../tuning'
 
 const WORKER_START: ActivationTrigger = 'first-worker-start-since-enable'
 

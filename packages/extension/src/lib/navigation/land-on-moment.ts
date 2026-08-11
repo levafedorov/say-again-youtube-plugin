@@ -17,28 +17,18 @@
 //
 // Plain TS with injected probes and no DOM at import time — unit-testable with fake
 // timers, the same shape as `createSettleGate` (DD-20) and `createNavigationTrigger`.
+//
+// The five values that decide WHEN and WHETHER the position is placed — the poll, the
+// ceiling, the start window, the end margin and the hold — are ONE BLOCK, tuned
+// together in lib/tuning.ts (§7), because their reasons refer to each other.
 
-// Tight: this races the first frames of playback, and every poll interval it misses is
-// opening footage the user sees.
-export const LAND_POLL_MS = 50
-// Ceiling. Deliberately far longer than feels natural for a timer, because the thing it
-// waits out is an ad break: live testing hit a 193-second unskippable pre-roll, and any
-// ceiling shorter than the ad just hands the job back to the late DD-17 path this story
-// exists to pre-empt. Waiting this long is safe ONLY because of the start-window guard
-// below — we place the position only while the destination is still at its beginning,
-// so a late tick can never yank a user who is already watching.
-export const LAND_TIMEOUT_MS = 300000
-// We only place the position while the destination is still at its beginning. Past this
-// the video is being watched — by the user, or already placed by the DD-17 opener — and
-// yanking it would be worse than doing nothing.
-export const START_WINDOW_S = 5
-// A target closer than this to the end is not landed on: seeking there runs the video
-// out and lets autoplay carry the user to a different video (observed live during 11.3).
-export const END_MARGIN_S = 2
-// How long the moment is held for the card to claim. Comfortably longer than the card
-// takes to appear (navigation event → app remount → storage read), short enough that a
-// user whose card never opens is not left staring at a frozen frame.
-export const HOLD_FOR_CARD_MS = 4000
+import {
+  LAND_POLL_MS,
+  LAND_TIMEOUT_MS,
+  LAND_START_WINDOW_S,
+  LAND_END_MARGIN_S,
+  LAND_HOLD_FOR_CARD_MS,
+} from '../tuning'
 
 export interface LandOnMomentOptions {
   /** The moment to arrive at, in seconds. */
@@ -117,7 +107,7 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
     opts
   const pollMs = opts.pollMs ?? LAND_POLL_MS
   const timeoutMs = opts.timeoutMs ?? LAND_TIMEOUT_MS
-  const holdMs = opts.holdMs ?? HOLD_FOR_CARD_MS
+  const holdMs = opts.holdMs ?? LAND_HOLD_FOR_CARD_MS
 
   let poll: ReturnType<typeof setInterval> | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -156,14 +146,14 @@ export function landOnMoment(opts: LandOnMomentOptions): () => void {
     // No destination media yet (still the previous one, or none at all).
     if (!m || !m.hasMetadata || !(m.duration > 0)) return
     // Nothing sensible to land on — leave the video alone entirely.
-    if (target >= m.duration - END_MARGIN_S) {
+    if (target >= m.duration - LAND_END_MARGIN_S) {
       stop()
       return
     }
     // The destination is no longer at its beginning: either the user has started
     // watching or the DD-17 opener got there first. Either way the position is now
     // someone else's, and moving it would be a yank.
-    if (getTime() > START_WINDOW_S) {
+    if (getTime() > LAND_START_WINDOW_S) {
       stop()
       return
     }

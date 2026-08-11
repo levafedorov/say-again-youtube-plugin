@@ -1,6 +1,6 @@
 # @say-again/extension
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-11
 
 The WXT (Manifest V3) browser extension — Vue 3 + Pinia + reka-ui, shadow-root mounted
 UI on YouTube watch pages. The background service worker owns auth tokens and all
@@ -44,12 +44,12 @@ Build vars: `.env` / `.env.example`.
   `translation` (translate + retry),
   `upgrade` (pending upgrade intent),
   `youtube` (mount-readiness boundary);
-  plus three loose modules — `config.ts` (the single accessor for build-time config: the
+  plus four loose modules — `config.ts` (the single accessor for build-time config: the
   only reader of the `WXT_*` build vars **among the sources in `src/`**, and it also
   exports `IS_DEV`. `wxt.config.ts:41` reads `WXT_BACKEND_URL` separately, at build time,
   to derive the `host_permissions` origin — rename the var and both have to move, or the
-  manifest silently asks for the wrong origin, T-32), `format-count.ts` (compact card
-  counts), `warm-backend.ts` (cold-start pre-warm)
+  manifest silently asks for the wrong origin, T-32), **`tuning.ts`** (see below),
+  `format-count.ts` (compact card counts), `warm-backend.ts` (cold-start pre-warm)
 - `src/stores/` — Pinia stores
 - `src/components/` — two folders, and only one of them ships:
   - `redesign/` — the product's Vue surfaces (capture popup, cards panel, control-bar
@@ -58,6 +58,29 @@ Build vars: `.env` / `.env.example`.
     transcript's timing against playback. It is loaded behind `import.meta.env.DEV` only,
     so it is dropped from a production build entirely — editing it changes nothing a user
     ever sees.
+
+## Turning a knob — `src/lib/tuning.ts`
+
+**Looking for a number that changes how something LOOKS or FEELS? It is in
+`src/lib/tuning.ts`, and only there.** The margin of the blue highlight over a selected
+phrase, the strip's font size, how long "Saved!" stays up, how long we wait for YouTube
+to settle, where a deck card decides its text is "long" — one file, one Ctrl-F, sectioned
+by what you see on screen rather than by which module used to hold the value (DD-38).
+
+Two things about it worth knowing before you edit:
+
+- **Do not confuse it with its neighbour `lib/config.ts`.** The pair is the design:
+  `config.ts` is what the BUILD injects (backend URL, payment link, dev flag);
+  `tuning.ts` is what WE CHOSE.
+- **Some of those numbers are coupled to a number somewhere else** — the skeleton's
+  geometry to the real strip's, the analytics drain's body size (`MAX_DRAIN_BODY_BYTES`
+  in `src/lib/analytics/drain.ts`) to the backend's `MAX_BODY_BYTES`, the translation
+  backoff to the alarm period. Every such pair is written down once, in
+  `src/lib/tuning.invariants.test.ts`, and that test names the file and the constant when
+  it fails. It is the only place a "these two must agree" relation lives.
+
+There is deliberately **no `backend/src/config/tuning.ts`** — the backend's three
+tunables stay where they are, and DD-38 says why.
 
 ## Tests
 

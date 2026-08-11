@@ -279,9 +279,16 @@ import {
   getReplayLatch,
   setReplayLatch,
   clearReplayLatch,
-  REPLAY_LATCH_TTL_MS,
   type ReplayLatch,
 } from '../../lib/storage/pending-card-replay-latch'
+import {
+  DEGRADED_SETTLE_MS,
+  FLASH_NOTICE_MS,
+  MAX_REPLAY_ATTEMPTS,
+  NO_SUBS_SETTLE_MS,
+  PENDING_REPLAY_POLL_MS,
+  REPLAY_LATCH_TTL_MS,
+} from '../../lib/tuning'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
@@ -319,14 +326,10 @@ let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 // the selectedPhrase watcher — that reactive-flush reset is exactly what made the old
 // "Saved." banner (KI-1) never paint, so this flag lives outside that path.
 const bannerSaved = ref(false)
-// no-subtitles gate: `noSubsSettled` goes true ~4s after mount ONLY if we still have no
-// transcript, so a captioned video that is merely still fetching its timedtext never
-// flashes the notice. Cleared the instant a transcript arrives. `noSubsDismissed` lets
-// the user close the notice for this mount (a fresh /watch re-mount resets both).
-const NO_SUBS_SETTLE_MS = 4000
-// Story 8.2: how often the ad-aware opener re-checks whether the real target video is
-// on screen (ad finished, player rendered) before opening a pending deck replica.
-const PENDING_REPLAY_POLL_MS = 400
+// no-subtitles gate: `noSubsSettled` goes true after the NO_SUBS_SETTLE_MS grace
+// (lib/tuning.ts §6) ONLY if we still have no transcript. Cleared the instant a
+// transcript arrives. `noSubsDismissed` lets the user close the notice for this mount
+// (a fresh /watch re-mount resets both).
 const noSubsSettled = ref(false)
 const noSubsDismissed = ref(false)
 let noSubsTimer: ReturnType<typeof setTimeout> | null = null
@@ -336,13 +339,12 @@ let noSubsTimer: ReturnType<typeof setTimeout> | null = null
 let pendingReplayTimer: ReturnType<typeof setTimeout> | null = null
 // Story 10.1 (DD-20): the "Subtitles not detected." notice must not flash from a
 // one-shot check at mount before the player has hydrated, and must never STICK once
-// a player appears. Same 4 s settle-grace concept as NO_SUBS_SETTLE_MS: only surface
-// the notice if the player is STILL absent after the grace; then a self-heal poll
-// clears it the moment a player shows up. With the mount now gated on the player
-// (index.ts), on a real watch page the player is already present here and neither
-// timer ever arms — the notice becomes a genuine "the page settled and there is
-// really no player" statement (timeout/page-complete mounts only).
-const DEGRADED_SETTLE_MS = 4000
+// a player appears. Only surface the notice if the player is STILL absent after the
+// DEGRADED_SETTLE_MS grace (lib/tuning.ts §6); then a self-heal poll clears it the
+// moment a player shows up. With the mount now gated on the player (index.ts), on a
+// real watch page the player is already present here and neither timer ever arms — the
+// notice becomes a genuine "the page settled and there is really no player" statement
+// (timeout/page-complete mounts only).
 let degradedSettleTimer: ReturnType<typeof setTimeout> | null = null
 let degradedHealTimer: ReturnType<typeof setInterval> | null = null
 // Story 10.2 (DD-21): a same-video card "play" pressed while an ad is showing must not
@@ -895,7 +897,6 @@ function precisePhraseEndSec(card: StoredCard): number | undefined {
 // while the player <video> is briefly missing. Stops the moment the user moves on.
 function replayPendingCard(card: StoredCard, attempt = 0) {
   if (selectedPhrase.value?.preset?.cardId !== card.id) return
-  const MAX_REPLAY_ATTEMPTS = 16 // ~8s at 500ms — enough for the destination transcript to land
   const preciseEnd = precisePhraseEndSec(card)
   // Hold off while the transcript is still loading (no precise end yet) — but not past
   // the deadline, so a captionless / line-level video still replays (with the fallback).
@@ -1400,7 +1401,7 @@ function flashSaveError() {
   clearReplayError()
   clearSaveFeedback()
   saveError.value = true
-  saveFeedbackTimer = setTimeout(clearSaveFeedback, 3000)
+  saveFeedbackTimer = setTimeout(clearSaveFeedback, FLASH_NOTICE_MS)
 }
 
 // Play again on the capture popup: replay the captured phrase ONCE, then leave the video
@@ -1415,7 +1416,7 @@ function onPlay() {
     clearSaveFeedback()
     clearReplayError()
     replayError.value = true
-    replayErrorTimer = setTimeout(clearReplayError, 3000)
+    replayErrorTimer = setTimeout(clearReplayError, FLASH_NOTICE_MS)
     return
   }
   // SRS §4.19 (`phrase_replayed`) — a replay from the capture popup, counted only when the audio actually

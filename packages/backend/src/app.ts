@@ -25,7 +25,7 @@ import type { BillingService } from './services/billing-service.js'
 import type { SubscriptionService } from './services/subscription-service.js'
 import type { StripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
 import type { AnalyticsService } from './services/analytics-service.js'
-import type { MiddlewareHandler } from 'hono'
+import type { RequireAuth } from './http/middleware/require-auth.js'
 import type { RateLimiter } from './http/middleware/rate-limit.js'
 
 export interface AppDeps {
@@ -47,7 +47,26 @@ export interface AppDeps {
   // answer 204 — they simply discard, which is exactly the unconfigured state a deploy
   // without `POSTHOG_API_KEY` is in. index.ts always injects the real one.
   analyticsService?: AnalyticsService
-  requireAuth: MiddlewareHandler
+  // Typed rather than a bare `MiddlewareHandler` so this seam NAMES the contract it
+  // carries — but read the next paragraph before trusting it.
+  //
+  // THIS ANNOTATION DOCUMENTS THE CONTRACT; IT DOES NOT ENFORCE IT. Hono declares
+  // `MiddlewareHandler<E extends Env = any>`, and `any` assigns in both directions, so
+  // a bare `MiddlewareHandler` — which is what the route tests pass — still lands here
+  // without complaint. The enforcement lives at the two ends instead: the WRITE is
+  // checked by `createMiddleware<{ Variables: AuthVariables }>` in
+  // `http/middleware/require-auth.ts`, which is what makes `c.set('userId', …)` a typed
+  // operation; the READS are checked by each router's own
+  // `new Hono<{ Variables: AuthVariables }>()`, which is what lets `cards`, `profile`
+  // and `billing` say `c.get('userId')` with no `as string` behind it.
+  //
+  // WHY A GREEN TYPECHECK IS NOT EVIDENCE HERE, since this is the trap worth handing
+  // on: with `E extends Env = any`, the compiler's answer is identical whether the
+  // typing is present or erased entirely. A guard whose passing state is
+  // indistinguishable from its absence proves nothing by passing — so if this seam is
+  // ever to be genuinely enforced, that has to be measured by making it FAIL on a
+  // deliberately wrong value, not by observing that it still compiles.
+  requireAuth: RequireAuth
   // Optional per-IP rate limiter for the public routes (auth + translate +
   // webhook). When omitted (unit tests), those routes run unthrottled exactly as
   // before; index.ts injects a real limiter in production (Epic 3 retro audit).

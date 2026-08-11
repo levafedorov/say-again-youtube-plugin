@@ -13,8 +13,10 @@ import {
   type AuthSession,
 } from '@say-again/shared'
 import { validationFailed, unauthenticated } from '../../services/errors.js'
+import { parseJson, formatIssues } from '../request-validation.js'
 import type { IdentityProvider } from '../../providers/identity-provider.js'
 import type { MiddlewareHandler } from 'hono'
+import type { RequireAuth } from '../middleware/require-auth.js'
 import type { RateLimiter, RateLimitPolicy } from '../middleware/rate-limit.js'
 
 const MIN = 60_000
@@ -35,31 +37,11 @@ export const AUTH_RATE_LIMITS: Record<string, RateLimitPolicy> = {
   passwordUpdate: { limit: 10, windowMs: 15 * MIN },
 }
 
-interface ZodIssue {
-  path: PropertyKey[]
-  message: string
-}
-
-function formatIssues(issues: ZodIssue[]): string {
-  return issues
-    .map((issue) => {
-      const field = issue.path.length > 0 ? issue.path.join('.') : 'body'
-      return `${field}: ${issue.message}`
-    })
-    .join('; ')
-}
-
-async function parseJson(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
-  try {
-    return await c.req.json()
-  } catch {
-    throw validationFailed('Request body must be valid JSON.')
-  }
-}
-
+// `/signout` is the only gated route here, and it reads the bearer token straight off
+// the header rather than the context, so this group needs no `Variables` of its own.
 export function createAuthRoute(
   provider: IdentityProvider,
-  requireAuth: MiddlewareHandler,
+  requireAuth: RequireAuth,
   rateLimit?: RateLimiter,
 ): Hono {
   const route = new Hono()
@@ -76,7 +58,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = SignUpRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     await provider.signUp(parsed.data.email, parsed.data.password)
     return c.json({ ok: true })
@@ -86,7 +68,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = ConfirmEmailRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     const session: AuthSession = await provider.confirmEmail(
       parsed.data.email,
@@ -99,7 +81,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = SignInRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     const session: AuthSession = await provider.signIn(
       parsed.data.email,
@@ -118,7 +100,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = RefreshRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     const session: AuthSession = await provider.refreshSession(parsed.data.refreshToken)
     return c.json(session)
@@ -128,7 +110,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = OAuthRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     const url = await provider.getGoogleAuthorizeUrl(parsed.data.redirectTo)
     return c.json({ url })
@@ -138,7 +120,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = PasswordResetRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     await provider.requestPasswordReset(parsed.data.email)
     return c.json({ ok: true })
@@ -148,7 +130,7 @@ export function createAuthRoute(
     const raw = await parseJson(c)
     const parsed = PasswordUpdateRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
     await provider.updatePassword(parsed.data.email, parsed.data.code, parsed.data.newPassword)
     return c.json({ ok: true })

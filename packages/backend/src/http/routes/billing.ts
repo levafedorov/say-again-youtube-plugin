@@ -8,15 +8,13 @@
 // onError seam (http/error-handler.ts) — the handler builds no error responses.
 import { Hono } from 'hono'
 import type { BillingService } from '../../services/billing-service.js'
-import type { MiddlewareHandler } from 'hono'
-
-type Variables = { userId: string }
+import type { AuthVariables, RequireAuth } from '../middleware/require-auth.js'
 
 export function createBillingRoute(
   service: BillingService,
-  requireAuth: MiddlewareHandler,
+  requireAuth: RequireAuth,
 ) {
-  const route = new Hono<{ Variables: Variables }>()
+  const route = new Hono<{ Variables: AuthVariables }>()
 
   // Apply requireAuth to all routes in this group (AC8) — an unauthenticated call
   // throws unauthenticated (401) before reaching the handler.
@@ -25,7 +23,7 @@ export function createBillingRoute(
   // POST /billing/portal — mint a Customer Portal session (AC2). No body parse
   // (AC8): the customer id is resolved strictly from the JWT-resolved userId.
   route.post('/portal', async (c) => {
-    const userId = c.get('userId') as string
+    const userId = c.get('userId')
     const { url } = await service.createPortalSession(userId)
     return c.json({ url })
   })

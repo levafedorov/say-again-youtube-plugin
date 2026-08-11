@@ -36,3 +36,4 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
+| `batch/config-and-stack-audit` | 2026-08-11 | One tuning-config home for the project's adjustable constants, plus a stack best-practices audit of extension + backend and the behaviour-preserving fixes it justifies |

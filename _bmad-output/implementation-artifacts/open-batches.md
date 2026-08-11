@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-11
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/registries-triage` | 2026-08-10 | Triage the two registries (DW in deferred-work.md, T in considerations.md): measure, classify, propose structures; restructure only after Lev picks |

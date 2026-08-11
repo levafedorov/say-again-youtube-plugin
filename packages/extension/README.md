@@ -1,6 +1,6 @@
 # @say-again/extension
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-11
 
 The WXT (Manifest V3) browser extension — Vue 3 + Pinia + reka-ui, shadow-root mounted
 UI on YouTube watch pages. The background service worker owns auth tokens and all
@@ -73,8 +73,9 @@ Two things about it worth knowing before you edit:
   `config.ts` is what the BUILD injects (backend URL, payment link, dev flag);
   `tuning.ts` is what WE CHOSE.
 - **Some of those numbers are coupled to a number somewhere else** — the skeleton's
-  geometry to the real strip's, the analytics batch size to the backend's body cap, the
-  translation backoff to the alarm period. Every such pair is written down once, in
+  geometry to the real strip's, the analytics drain's body size (`MAX_DRAIN_BODY_BYTES`
+  in `src/lib/analytics/drain.ts`) to the backend's `MAX_BODY_BYTES`, the translation
+  backoff to the alarm period. Every such pair is written down once, in
   `src/lib/tuning.invariants.test.ts`, and that test names the file and the constant when
   it fails. It is the only place a "these two must agree" relation lives.
 

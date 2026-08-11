@@ -84,7 +84,6 @@ interface PunctWord {
 // non-Latin transcripts still segment sensibly.
 const CLAUSE_END_RE = /[.,!?;:…、。，！？；：]$/
 
-
 /**
  * Flatten json3 events/segs into an ordered list of display words, preserving each
  * word's real case + trailing punctuation and marking clause-ending words. A seg may

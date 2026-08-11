@@ -101,7 +101,7 @@ import {
   type CaptionLayerFloor,
 } from '../../lib/player-ui/strip-visibility'
 import { useLoop } from '../../lib/player-ui/use-loop'
-import { type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
+import type { SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
 import {
   FALLBACK_HEAD_START_SEC,
   STRIP_FONT_MIN_PX,
@@ -356,12 +356,11 @@ const active = computed(() => showStrip(floor.value, transcriptReady.value))
 //
 // The fourth term is how long THIS video has been waiting (the store restarts the mark
 // on every reset, i.e. on every SPA navigation). Under SKELETON_DELAY_MS we draw nothing
-// at all — see that constant in lib/tuning.ts (§2) for why a flash is worse than
-// silence. It only ever removes a skeleton, so the suppression floor above is untouched
-// by it — and the plain "No subtitles here" notice
-// is untouched too, since it is gated on `stillTrying` alone (App.vue) and already
-// carries its own settle delay; stacking a second one under it would only make the
-// truth arrive later.
+// at all — see that constant in lib/tuning.ts (§2) for why a flash is worse than silence.
+// It only ever removes a skeleton, so the suppression floor above is untouched by it —
+// and the plain "No subtitles here" notice is untouched too, since it is gated on
+// `stillTrying` alone (App.vue) and already carries its own settle delay; stacking a
+// second one under it would only make the truth arrive later.
 const skeleton = computed(() =>
   showSkeleton(
     floor.value,

@@ -1,6 +1,6 @@
 # Say Again YouTube Plugin — Claude Instructions
 
-**Updated:** 2026-07-31
+**Updated:** 2026-08-11
 
 ## Карта проекта — где что лежит (читать первым)
 

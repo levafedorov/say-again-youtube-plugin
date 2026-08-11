@@ -55,6 +55,34 @@ function read(rel: string): string {
 }
 
 /**
+ * The file with comments removed — block and whole-line — so nothing below can ever
+ * match PROSE about a value instead of the value.
+ *
+ * THIS IS NOT DEFENSIVE TIDINESS, IT IS A BUG THIS FILE ALREADY HAD. The first version
+ * of the alarm-period guard matched `periodInMinutes:\s*(\d+)` against raw source and
+ * hit the sentence four lines above the call rather than the call, so it verified a
+ * comment and never verified the code. Every matcher here now reads code only, and the
+ * same rule holds for CSS: a commented-out `bottom: 90px` must not be counted as a
+ * live declaration.
+ *
+ * Line-anchored for `//` (so a `https://…` inside a string is untouched); the precedent
+ * for both rules is `shadow-selection.acceptance.test.ts`.
+ *
+ * LINE COUNT IS PRESERVED — a removed block comment leaves its newlines behind — so any
+ * line number this file reports still points at the real line in the real file.
+ */
+function stripComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ''))
+    .replace(/^([ \t]*)\/\/.*$/gm, '$1')
+}
+
+/** A file's EXECUTABLE text — what every value matcher below is allowed to see. */
+function readCode(rel: string): string {
+  return stripComments(read(rel))
+}
+
+/**
  * Evaluate the small arithmetic a constant declaration is allowed to be written as
  * (`60_000`, `16 * 1024`, `5 * 60 * 1000`). Deliberately not `eval`: only digits,
  * underscores, `*`, `+` and spaces are accepted, so nothing here can execute source.
@@ -74,26 +102,41 @@ function evalArithmetic(expr: string, where: string): number {
     .reduce((a, b) => a + b, 0)
 }
 
-/** The value of a `const NAME = <literal arithmetic>` declaration, read as text. */
+/**
+ * The value of a `const NAME = <literal arithmetic>` declaration, read as text.
+ *
+ * Anchored to the START of a line (indentation and `export` allowed) and required to
+ * appear EXACTLY ONCE. Both rules exist so the declaration cannot be impersonated: an
+ * unanchored pattern would happily match `foo.BASE_BACKOFF_MS = 1` or a second
+ * declaration in a different scope, and comments are gone before we get here.
+ */
 function readNumericConst(rel: string, name: string): number {
-  const src = read(rel)
-  const m = new RegExp(
-    String.raw`(?:export\s+)?const\s+${name}\s*(?::\s*number\s*)?=\s*([\d_ *+]+)`,
-  ).exec(src)
-  if (!m) {
+  const found = [
+    ...readCode(rel).matchAll(
+      new RegExp(
+        String.raw`^[ \t]*(?:export[ \t]+)?const[ \t]+${name}[ \t]*(?::[ \t]*number[ \t]*)?=[ \t]*([\d_ *+]+)`,
+        'gm',
+      ),
+    ),
+  ]
+  if (found.length !== 1) {
     throw new Error(
-      `${rel}: could not find a \`const ${name} = <number>\` declaration. Either it was ` +
-        `renamed, moved, or rewritten as something other than a plain literal — this ` +
-        `coupling can only be checked while both halves are literals (DD-38).`,
+      `${rel}: expected EXACTLY ONE \`const ${name} = <number>\` declaration, found ` +
+        `${found.length}. Zero means it was renamed, moved, or rewritten as something ` +
+        `other than a plain literal — this coupling can only be checked while both ` +
+        `halves are literals (DD-38), so re-point this test rather than let it pass. ` +
+        `More than one means two values could disagree.`,
     )
   }
-  return evalArithmetic(m[1], `${rel} → ${name}`)
+  return evalArithmetic(found[0][1], `${rel} → ${name}`)
 }
 
-/** Every match of `re`'s first capture group, as numbers, with a loud empty case. */
+/**
+ * Every match of `re`'s first capture group, as numbers, with a loud empty case.
+ * Reads CODE ONLY, so a commented-out declaration is never counted.
+ */
 function readAllNumbers(rel: string, re: RegExp, what: string): number[] {
-  const src = read(rel)
-  const found = [...src.matchAll(re)].map((m) => Number(m[1]))
+  const found = [...readCode(rel).matchAll(re)].map((m) => Number(m[1]))
   if (found.length === 0) {
     throw new Error(
       `${rel}: found no \`${what}\` declaration. The strip geometry is coupled to its ` +
@@ -115,7 +158,9 @@ describe('tuning.ts stays safe to import from anywhere', () => {
   // every one of those, and the first side effect anybody adds behind that edge runs in
   // all of them.
   it('imports nothing, so it can carry no side effects into any entrypoint', () => {
-    const offenders = read(TUNING)
+    // Code only, and line numbers preserved: the file's own header PROSE talks about
+    // imports at length, and prose must not be able to fail this — nor to satisfy it.
+    const offenders = readCode(TUNING)
       .split('\n')
       .map((line, i) => ({ line: line.trim(), n: i + 1 }))
       .filter((l) => /^import\b|^export\s+.*\bfrom\b/.test(l.line))
@@ -202,20 +247,44 @@ describe('the translation retry lands on the wake-up that carries it', () => {
 
   it('BASE_BACKOFF_MS equals the alarm period', () => {
     const base = readNumericConst(RETRY, 'BASE_BACKOFF_MS')
-    const src = read(BACKGROUND)
-    const m = /periodInMinutes:\s*(\d+)/.exec(src)
+    const src = readCode(BACKGROUND)
+
+    // ANCHORED TO THE CALL, AND TO THIS ALARM'S NAME — deliberately, and the earlier
+    // version of this test is why the sentence is here. A bare `/periodInMinutes:\s*(\d+)/`
+    // matched the PROSE four lines above the call ("periodInMinutes:1 is the portable
+    // minimum — Chrome MV3 clamps sub-minute"), so the guard read a comment and never
+    // read the code: changing the real alarm left it green, and changing only the comment
+    // made it fail. It passed only because every number in that file happens to be 1.
+    //
+    // The name matters as much as the call: this file arms THREE alarms
+    // (TRANSLATION_RETRY_ALARM, SYNC_ALARM, ANALYTICS_ALARM), and an unanchored pattern
+    // would silently follow line order to whichever came first.
+    const found = [
+      ...src.matchAll(
+        /alarms\.create\(\s*TRANSLATION_RETRY_ALARM\s*,\s*\{\s*periodInMinutes:\s*(\d+)\s*\}/g,
+      ),
+    ]
+
+    // Exactly one, not "at least one": two `create` calls for this alarm would mean two
+    // periods could disagree, and a match count of zero means the call was renamed or
+    // reshaped — in which case this test must be re-pointed rather than quietly pass.
     expect(
-      m,
-      `${BACKGROUND}: could not find \`periodInMinutes: <n>\` on the translation-retry ` +
-        `alarm. This test reads it as text because an entrypoint cannot be imported.`,
-    ).not.toBeNull()
-    const periodMs = Number(m![1]) * 60_000
+      found.length,
+      `${BACKGROUND}: expected EXACTLY ONE ` +
+        `\`alarms.create(TRANSLATION_RETRY_ALARM, { periodInMinutes: <n> })\`, found ` +
+        `${found.length}. Zero means the call was renamed or reshaped and this guard is ` +
+        `now reading nothing — re-point it. More than one means two periods could ` +
+        `disagree. This is matched as source text because an entrypoint cannot be ` +
+        `imported; a comment must never be able to satisfy it.`,
+    ).toBe(1)
+
+    const periodMs = Number(found[0][1]) * 60_000
     expect(
       base,
       `${RETRY} → BASE_BACKOFF_MS (${base} ms) must equal the alarm period in ` +
-        `${BACKGROUND} (periodInMinutes: ${m![1]} → ${periodMs} ms). A backoff shorter ` +
-        `than the wake-up is a retry nothing ever runs; longer, and the first retry ` +
-        `silently waits an extra minute.`,
+        `${BACKGROUND} (periodInMinutes: ${found[0][1]} → ${periodMs} ms). A backoff ` +
+        `shorter than the wake-up is a retry nothing ever runs; longer, and the first ` +
+        `retry silently waits an extra minute.`,
     ).toBe(periodMs)
   })
 })

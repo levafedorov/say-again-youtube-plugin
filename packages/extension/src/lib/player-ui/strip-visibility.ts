@@ -103,10 +103,10 @@ export function showStrip(floor: CaptionLayerFloor, transcriptReady: boolean): b
  *
  * `waitedMs` is how long this video has been waiting (now minus the transcript store's
  * `waitStartedAtMs`, which restarts per video). Below SKELETON_DELAY_MS nothing is
- * drawn — see that constant in lib/tuning.ts (§2) for why a flash is worse than
- * silence. It defaults to
- * "waited forever" so a caller that is not talking about time at all still gets the
- * pure decision; the one caller that renders (RollingSubtitles) always passes it.
+ * drawn — see that constant in lib/tuning.ts (§2) for why a flash is worse than silence.
+ * It defaults to "waited forever" so a caller that is not talking about time at all
+ * still gets the pure decision; the one caller that renders (RollingSubtitles) always
+ * passes it.
  */
 export function showSkeleton(
   floor: CaptionLayerFloor,

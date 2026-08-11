@@ -142,7 +142,32 @@ Who holds what, and what came back. A returned item names the track it went home
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
 | `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 2 | **The orchestrator's surface list was wrong, not the work.** Finding 3 (Hono context typing) named `cards.ts` and `profile.ts` and missed `billing.ts:13,28`, which carries the identical local `Variables` type and the identical cast — so the finding was reported closed while one of its three consumers still had it. Sent home with `billing.ts` added to its surface, plus the single type annotation at `app.ts:50` that makes the finding close rather than appear to: with a bare `MiddlewareHandler` there, `Variables` is erased at the seam and the dropped casts are proved safe only by each router's own generic. `app.ts` stays fenced otherwise — `MAX_BODY_BYTES` and the exemption list are `DW-147`. |
-| `story/typecheck-vue-sfcs` (wave 1) | 2026-08-11 | — | in flight |
+| `story/typecheck-vue-sfcs` (wave 1) | 2026-08-11 | — | implementation done; in adversarial review |
+
+Both wave-1 tracks are in review as of 2026-08-11. Wave 2 (`Track A`, the tuning home) is **not cut
+yet** and deliberately so: it must be cut *after* `story/typecheck-vue-sfcs` merges into the batch, or
+it would move constants out of `.vue` files with no typecheck watching — which is the whole reason the
+waves were swapped.
+
+## A deviation from §13.6, stated rather than done quietly
+
+**Neither wave-1 track had a separate `test-author`.** In both, the `story-dev` agent wrote its own
+tests. §13.6 is explicit that this is not how a track runs, and its reason is exactly the risk that
+materialised here: the backend track chose `algorithms: ['ES256','RS256']` for JWT verification **and
+then wrote the tests that assert that choice**. A test author who never saw the implementation would
+have had to derive the acceptable algorithm set from Supabase itself.
+
+**Why it happened:** both items are behaviour-preserving refactors whose primary acceptance is "the
+existing suite still passes with its assertions untouched", so there was little for a test author to
+write from — and for Track C, literally nothing: its test *is* the typecheck. That reasoning holds for
+Track C and **does not hold** for the backend track's JWT pin, which is a genuinely new assertion on
+the auth path.
+
+**The compensating control, and it is a weaker one:** the adversarial reviewer has been told, in
+writing, not to trust the algorithm choice or its tests, but to verify against the **live JWKS of both
+the dev and prod projects** through the Supabase MCP and against the live discovery document. That is
+independence after the fact rather than before it. If the reviewer confirms the set, the risk is
+closed; if it cannot, the track goes home and a `test-author` runs properly.
 
 ## Measurements taken along the way
 

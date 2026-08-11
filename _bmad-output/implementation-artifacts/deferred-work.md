@@ -2,7 +2,7 @@
 
 **Updated:** 2026-08-11
 
-This is the project's **debt register** (DEV_RULES §7): review findings and mid-story discoveries we deliberately did not fix yet. Items are cited as **DW-xx**; the next free id is **DW-157**, and an id is never reused.
+This is the project's **debt register** (DEV_RULES §7): review findings and mid-story discoveries we deliberately did not fix yet. Items are cited as **DW-xx**; the next free id is **DW-158**, and an id is never reused.
 
 **How to read it.** The open list is grouped by **trigger** — the condition under which an item actually gets picked up — because that is the question this file is opened to answer. It is not grouped by where an item came from; each entry carries its own source in its metadata line, and the introductions those source sections used to carry are kept verbatim under **Where these came from** at the end. Within a group, worst first.
 
@@ -24,7 +24,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 
 ## Read this first
 
-**121 open items.** Everything at `MEDIUM` and above is below, worst first — that table is the answer to "what should we fix next", and it is meant to be readable in under a minute. Everything else is reachable through the trigger sections that follow and through the `area` field.
+**122 open items.** Everything at `MEDIUM` and above is below, worst first — that table is the answer to "what should we fix next", and it is meant to be readable in under a minute. Everything else is reachable through the trigger sections that follow and through the `area` field.
 
 | id | severity | area | trigger | last checked against the code |  |
 |---|---|---|---|---|---|
@@ -70,7 +70,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 | **DW-154** | `MEDIUM` | `harness` | `when-touched` | 2026-08-11 | The suite run that a batch offers as its proof is the one run with no guard against silently sk… |
 | **DW-155** | `MEDIUM` | `harness` | `when-touched` | 2026-08-11 | The Firefox-archive check picks whichever archive it happens to list first, so one leftover zip… |
 
-**How much of this register has been re-read against the code:** 47 of 121 entries carry a verification date; **74 have never been re-checked since the day they were written**. That is not an accusation, it is the number this file could not produce before — a stale entry looks exactly like a live one, and `checked` is the only thing that tells them apart. **5** entries record no trigger at all, and are collected in their own section for that reason.
+**How much of this register has been re-read against the code:** 48 of 122 entries carry a verification date; **74 have never been re-checked since the day they were written**. That is not an accusation, it is the number this file could not produce before — a stale entry looks exactly like a live one, and `checked` is the only thing that tells them apart. **5** entries record no trigger at all, and are collected in their own section for that reason.
 
 | area | HIGH | MEDIUM-HIGH | MEDIUM | LOW-MED | LOW | total |
 |---|---|---|---|---|---|---|
@@ -81,7 +81,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 | `browser-build` | 1 |  | 7 | 1 | 3 | 12 |
 | `capture` |  |  |  | 2 | 3 | 5 |
 | `harness` |  |  | 8 | 2 | 11 | 21 |
-| `navigation` |  |  |  |  | 1 | 1 |
+| `navigation` |  |  |  | 1 | 1 | 2 |
 | `process` |  |  | 5 |  | 7 | 12 |
 | `sync` | 1 | 1 | 4 | 2 | 8 | 16 |
 | `translate` |  |  | 2 |  | 6 | 8 |
@@ -239,6 +239,9 @@ Not blocked on effort. Each one has a technical answer ready and a question unde
 ## Fix when that code is next opened — `when-touched` (40)
 
 The ordinary case, and the largest group: worth doing, not worth a trip of its own. Whoever opens the named file for any other reason should take the item riding on it.
+
+- **DW-157 — One knob moved into the tuning home and the number it multiplies stayed behind, so the retry budget is now half-visible (LOW-MED — the exact shape the home was built to end, shipped with a warning instead of a fix).** **What the person meets:** they press Play on a card captured in a *different* video. The right video opens, but its subtitles are still loading, so the extension waits and retries — up to 16 times, half a second apart, about eight seconds in total. On a slow connection where the transcript takes twelve seconds, the video opens and the phrase simply never plays. Somebody wanting to raise that budget is precisely the person `lib/tuning.ts` exists for. **Cause:** `MAX_REPLAY_ATTEMPTS = 16` now lives in `tuning.ts` §6, while the interval it multiplies is still a bare `500` in **two** places, `packages/extension/src/entrypoints/content/App.vue:904` and `:910`. The budget is a product of two numbers and one factor is in a file the reader of `tuning.ts` has no reason to open. **Why it shipped this way:** the `500` was not on the interface fixed before fan-out, and a batch does not grow (§13.10.1). The tuning entry does **say so out loud** — it names the interval, its file, and warns that turning either number alone changes the budget blindly — which is more honest than silence. But `DEV_RULES` §12 is explicit that a recorded intention is not an implementation, and the invariant test cannot hold this pair because it is not an invariant: the two numbers are multiplied, not required to agree, so neither is ever individually "wrong". **Two fixes, and the first is preferred:** (a) move the interval in as `PENDING_REPLAY_RETRY_MS = 500` adjacent to `MAX_REPLAY_ATTEMPTS`, the way the five `LAND_*` values are kept as one block, so the whole budget reads on one screen; (b) leave them apart but name the two bare `500`s locally and add an invariant asserting the product lands between 6 and 12 seconds, reading `App.vue` as text — which works, but adds a fifth text-matching guard to a batch that has already found four guards holding nothing. **Fix when:** `replayPendingCard` is next opened, or the first report of a cross-video card that opens the video and never plays the phrase. [`packages/extension/src/lib/tuning.ts` §6, `packages/extension/src/entrypoints/content/App.vue:904,910`]
+  — `LOW-MED` · trigger `when-touched` · area `navigation` · found `2026-08-11` · checked `2026-08-11` · from *the batch `config-and-stack-audit`*
 
 - **DW-155 — The Firefox-archive check picks whichever archive it happens to list first, so one leftover zip from an older version silences it permanently (MEDIUM — and it silences itself, which is the whole problem).** **Measured 2026-08-11.** `packages/extension/src/build-targets.acceptance.test.ts:668` resolves the archive with `readdirSync(outDir).find((name) => name.endsWith('-firefox.zip'))`. `.find` takes the **first** entry in directory order, and `.output/` had accumulated `say-againextension-1.1.0-firefox.zip` from 2026-08-08 alongside the freshly written `1.2.0` one. `1.1.0` sorts first, so the freshness comparison ran against an archive three days old, decided the build predated `wxt.config.ts` and `package.json`, and skipped — **printing a message telling the reader to run `zip:firefox`, which they had just run.** Reproduced exactly: with both archives present the suite reports `1554 passed | 1 skipped` and re-running `zip:firefox` does not change it; deleting the three `1.1.0` archives and changing nothing else gives `1555 passed`, **0 skipped**. **Why it hides:** the version in the filename comes from `package.json`, so a new archive never replaces the old one — every version bump leaves another permanent resident, and the check gets *more* wrong over time rather than self-healing. **CI is not affected** — a fresh runner has exactly one archive — which is precisely why this can persist unnoticed: it is only ever wrong on the machines where a human reads the result. **Fix:** resolve the archive by the version `package.json` actually declares (the same string `wxt zip` uses to name it) instead of by list order, and fail rather than skip if that specific archive is missing — "the archive for the version I am testing is absent" is a different and louder fact than "nothing is built yet". Sorting by mtime and taking the newest is the tempting one-liner and is worse: it would silently pass on a *stale* archive that merely happens to be the freshest present. While that is being fixed, `.output/` should also drop archives whose version is not the current one, or the folder keeps growing decoys. **This is the third distinct mechanism found in one day by which this suite reports green while a check does nothing** — see `DW-154` for the other two and for the missing local skip-guard that would have caught all three at once. **Fix when:** with `DW-154`; they are one afternoon together and neither is complete alone. [`packages/extension/src/build-targets.acceptance.test.ts:668-681`]
   — `MEDIUM` · trigger `when-touched` · area `harness` · found `2026-08-11` · checked `2026-08-11` · from *the batch `config-and-stack-audit`*

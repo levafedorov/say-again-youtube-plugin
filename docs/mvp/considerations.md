@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-10 | **Status:** Approved
+**Updated:** 2026-08-11 | **Status:** Approved
 
 ---
 
@@ -25,7 +25,7 @@ The next free id is **T-75**; an id is never reused, and a retired one keeps the
 
 ## Index — by subsystem
 
-**66 trade-offs in the body, 8 retired.** Find the subsystem you are about to change, read its rows, and check the status before believing any of them.
+**67 trade-offs in the body, 8 retired.** Find the subsystem you are about to change, read its rows, and check the status before believing any of them.
 
 | subsystem | trade-offs |
 |---|---|
@@ -38,7 +38,7 @@ The next free id is **T-75**; an id is never reused, and a retired one keeps the
 | **Analytics** (`analytics`) | [T-18](#t-18) · [T-67](#t-67) · [T-68](#t-68) · [T-69](#t-69) · [T-70](#t-70) |
 | **The backend boundary** (`backend`) | [T-1](#t-1) · [T-3](#t-3) · [T-13](#t-13) |
 | **Browser support and the build** (`browser-build`) | [T-72](#t-72) · [T-73](#t-73) · [T-74](#t-74) |
-| **Interface, review and the surfaces** (`ui`) | [T-8](#t-8) · [T-9](#t-9) · [T-53](#t-53) · [T-58](#t-58) · [T-62](#t-62) · [T-63](#t-63) · [T-65](#t-65) |
+| **Interface, review and the surfaces** (`ui`) | [T-8](#t-8) · [T-9](#t-9) · [T-53](#t-53) · [T-58](#t-58) · [T-62](#t-62) · [T-63](#t-63) · [T-65](#t-65) · [T-75](#t-75) |
 | **Test harness** (`harness`) | [T-28](#t-28) |
 
 **Not simply "in force" — read the status before citing these 14:** T-4 (narrowed 2026-07-24) · T-8 (narrowed 2026-07-24) · T-10 (narrowed 2026-07-25) · T-12 (narrowed 2026-07-24) · T-17 (narrowed 2026-08-09) · T-18 (narrowed 2026-08-02) · T-30 (narrowed 2026-08-09) · T-41 (narrowed 2026-08-07) · T-48 (narrowed 2026-07-22) · T-53 (narrowed 2026-07-23) · T-60 (narrowed 2026-07-24) · T-65 (narrowed 2026-07-29) · T-66 (narrowed 2026-07-25) · T-68 (narrowed 2026-08-02).
@@ -720,6 +720,17 @@ two are not the same claim.)*
 - **What is genuinely still given up:** (1) a **real** backend outage still degrades review to text-only — the warm-up hides a cold start, it does not remove the dependency; (2) the strip trigger means somebody who only ever *watches* — never captures, never translates — still wakes the backend once per captioned video, which is spend for nothing and the price of having no cheaper signal that a capture is coming; (3) the cold path itself is still there, and it is still **reachable** — the two warm-ups share one origin-keyed latch that never expires, and in production the relay and the backend are one origin, so a tab left sitting after the strip warmed the container gets no review warm-up at all and that card pays the full cold start in silence (**DW-74**). That shared latch is the right trade for the common case, where a review opens moments after the strip appeared and a second request would be waste; what was missing is that the residual was written down nowhere. Only a paid always-warm instance (`--min-instances=1`, `docs/DELIVERY.md` §5.4) removes the cold path rather than hiding it.
 - **Full / target approach:** The target-stage library page is itself an ordinary https page, so it hosts the player directly and the relay disappears there. If YouTube ever stops refusing the direct embed, the relay becomes removable — the re-check triggers are listed in the feasibility note.
 - **Revisit when:** The library page ships, a canary test shows the direct embed working (or the relay failing), or the warm-up's cost or the residual cold path justifies paying for a warm instance.
+
+
+### T-75 — The tuning home ships without the values that live inside `<script setup>`
+**Status:** in force · area `ui` · decided `2026-08-11`
+
+- **Choice:** `lib/tuning.ts` (DD-38) becomes the one home for the values a person turns to change how the product looks and feels — but only for values declared in `.ts` files. Everything declared inside a Vue `<script setup>` block stays where it is for now: the strip's `STRIP_FONT_MIN_PX` / `STRIP_FONT_MAX_PX` / `STRIP_FONT_WIDTH_RATIO` / `STRIP_FS_SIDE_INSET_PCT`, `CardsPanel`'s `LONG_THRESHOLD` and `TITLE_THRESHOLD`, `TranscriptDevOverlay`'s `BAR_MS`, `content/App.vue`'s two settle graces plus its replay poll and attempt cap, and `PlayerBanner`'s saved-flash dwell.
+- **Why, in one sentence:** `.vue` files are outside the typecheck entirely — plain `tsc --noEmit` puts **zero** of the 22 SFCs in its program — so the wave that adds the net (`vue-tsc`, DD-39) has to come *before* the wave that edits those blocks, not after. Moving values out of unchecked files, in the same batch that discovered they are unchecked, is the wrong order.
+- **What we give up:** the home is incomplete in exactly the place it is most wanted. The strip's font sizing is the clearest "make it feel different" knob in the codebase, and it is not in the file the request was made about. Somebody looking for it will read `tuning.ts`, not find it, and be no better off than before — which is why the file's own "what is not here" section names these by name rather than staying silent.
+- **What we do not give up:** the *couplings* are covered regardless of where the values sit. `tuning.invariants.test.ts` reads the `.vue` sources as text, so `SETTLE_TIMEOUT_MS` staying above the two 4 000 ms graces, and the `SubtitleReel` ↔ `SubtitleSkeleton` geometry staying in step, both fail in CI today (DD-38).
+- **Full / target approach:** a second pass moves the `<script setup>`-declared values into the same file and the same sections, and takes the z-index ladder with it — the ladder is held back for the same reason plus one of its own (its five values span four different stacking contexts, and a half-ladder invites a comparison that is meaningless).
+- **Revisit when:** `vue-tsc` is the extension's typecheck on `main`. That is the whole trigger; nothing else has to happen first.
 
 
 ---

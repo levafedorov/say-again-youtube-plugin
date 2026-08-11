@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-08-10 | **Status:** Approved
+**Updated:** 2026-08-11 | **Status:** Approved
 
 ---
 
@@ -1033,6 +1033,106 @@ Both entry points go through **one launcher** (`e2e/run.mjs`, invoked by the `e2
 
 **Rationale:** the suite's whole value is that a red run means the product is broken. Three failure modes were converting *occupancy* into what looked like product breakage, and each had been re-investigated more than once. Occupancy is therefore given one owner, one place to say no, and one sentence to say it with.
 
+### DD-38 — Knobs get one home; numbers that must agree get one enforcement boundary
+
+**Decision:** the extension gets **one tuning module — `packages/extension/src/lib/tuning.ts`** — that is the *definition site* for every value a person turns to change how the product looks or feels, and **one invariant test — `packages/extension/src/lib/tuning.invariants.test.ts`** — that is the *only* place a "these two numbers must agree" relation is written down and checked. Two files, two jobs, and neither is a dumping ground: the first holds knobs, the second holds relations.
+
+This is the answer to a request phrased as "a configuration file". The thing that made the request necessary is not that the constants are many — it is that they are **invisible**: a number drawn from JavaScript has no stylesheet to grep and no screen to inspect, so the only way to find "the margin of the highlighted phrase" was to already know it lives in `use-selection-overlay.ts`. The home exists to remove that prerequisite.
+
+#### The shape: one file, sectioned by what a person sees
+
+**One file, not a `config/` directory with a barrel.** A directory re-creates the exact question the home exists to delete — *which file is it in?* — and a barrel over it produces two doors to every value (the barrel and the leaf), which is the failure mode this document names in §1.1 of `DEV_RULES.md`. One file has one door, one Ctrl-F, and one scroll. It opens with a short index of its sections so the scroll is aimed.
+
+**Sections are named for the thing on screen, never for the module the value came from** — "the selection highlight on the strip", "waiting for YouTube to settle", "landing on the saved moment". The module a value used to live in is an implementation fact and is exactly what the reader does not know; the surface is what they do know. Lev's example (`HIGHLIGHT_BG` and its three padding/radius companions) is the first section, because the request named it.
+
+**The size limit is stated now so the split is not improvised later.** Roughly 40 entries with their paragraphs is 500–600 lines. If it ever passes ~1000, it splits into `lib/tuning/` keeping the **same section names as filenames**, with a barrel that becomes the only import path and the leaves private. That is the one sanctioned barrel, and naming the threshold here is what stops someone splitting it by taste at 700 lines.
+
+**The module imports nothing and has no side effects.** That is a hard property, not a habit: it is what makes the file safe to import from any entrypoint, and the invariant test asserts it by reading the file (zero `import` statements). See "what does not move" for the one place that safety is *still* not enough.
+
+**No re-export shims. Every importer moves to the new door.** The alternative is genuinely cheaper — leaving `youtube-settled.ts` re-exporting `SETTLE_TIMEOUT_MS` keeps all 17 test files and every source importer compiling untouched. It is rejected because a re-export is a second site that *looks* like a definition site, so new code keeps arriving at the old door and the tuning file never becomes the actual home — it becomes a mirror that goes stale, which is the same defect in a new place. **What the decision costs, stated plainly:** ~17 test files and ~20 source files each get a one-line import change; the diff is large and touches files nobody otherwise opens; and it makes the whole move one merge surface, which is why the track that does it runs alone in its wave against a backend-only sibling. What it buys is that a test importing the constant and the code reading the constant are provably the same value — with a shim, a test can pass through the old door while the code reads a different number.
+
+#### The comments move with the values, and the code left behind keeps nothing about them
+
+The long rationale paragraphs are load-bearing house style, and a value parted from the paragraph that explains it is worse than the status quo. The rule is a seam, not a sweep:
+
+- The prose that explains **the number** — why 400 ms and not 200, why the ceiling is longer than feels natural — **moves with the number.**
+- The prose that explains **the mechanism** — what the module does, why it polls rather than observes, what it deliberately refuses — **stays with the code.**
+- Where one paragraph does both (`use-selection-overlay.ts` and `use-loop.ts` are the two clear cases), it is **split at that seam**, and the module keeps a one-line pointer of the form `// The look/timing is tuned in lib/tuning.ts (§n).`
+- **Constants that reference each other in prose move as a group and stay adjacent**, because those sentences say "the guard below". `LAND_*` is the worked example: five values, one block, order preserved.
+- **What the code left behind gets is the import and nothing else.** No orphan comment describing a number the file no longer holds. A reviewer's check, stated so it can be run: after the move, no source module contains a comment explaining a value it does not contain.
+
+#### The couplings, and how each is expressed
+
+A tuning file that lets a person break an invariant by turning a knob is worse than scattered constants, because it invites the turn. Every relation is therefore written **once**, in `tuning.invariants.test.ts`, whose charter is exactly one sentence: *every pair of numbers in this repository that must agree, and nothing else.* Not a comment (comments do not fail), not a module-load assertion (a throw at import time in a content script means the extension does not mount — a catastrophic response to a tuning mistake), and not a derivation where the two numbers were genuinely chosen on their own merits.
+
+| Relation | How it is expressed | Why that is enough |
+|---|---|---|
+| `SETTLE_TIMEOUT_MS` (5000) **>** `NO_SUBS_SETTLE_MS` / `DEGRADED_SETTLE_MS` (4000 each) | Test. The 4000s live inside `content/App.vue`'s `<script setup>`, which this batch may not move (below), so the test reads them **from the file as text** and compares. | It fails in CI on the knob turn that breaks it, naming both files. A derivation is wrong here: 5000 was chosen for its own reason ("small enough that a user never reads it as broken"), not as 4000 plus slack. |
+| `MAX_TRANSCRIPT_WORDS` **>>** `MAX_TRANSCRIPT_CUES` | Test, both values in `tuning.ts`. | The `perWord` discriminator is `words > cues`; if the caps ever crossed, the caps themselves would flip it. The test asserts the ~8× margin the comment already claims. |
+| `MIN_CUE_WORDS` **<** `MAX_CUE_WORDS`; `REPLAY_MIN_PLAY_SEC` **>** `REPLAY_END_GUARD_SEC` | Test, both values in `tuning.ts`. | Ordinary ordering constraints; the second is the reason a one-word selection plays at all. |
+| `BASE_BACKOFF_MS` (60 000) **=** the alarm period (`background.ts`, `periodInMinutes: 1`) | Test, reading both as text. **Neither number moves into `tuning.ts`.** | Neither is a knob. The alarm period is a *platform floor* — Chrome MV3 clamps sub-minute, as the code already says — and the backoff base only exists to land on the next wake-up. Publishing them as knobs would advertise a choice nobody has. |
+| `MAX_DRAIN_BODY_BYTES` (14 KB) **<** backend `MAX_BODY_BYTES` (16 KB) | Test, reading `packages/backend/src/app.ts` as text. **`MAX_DRAIN_BODY_BYTES` does not move.** | It is not a knob; it is a wire-size bound whose correctness lives in another package. The precedent for a test that reads source by path is already in this repo (`shadow-selection.acceptance.test.ts`). The *right* long-term home for a client/server size contract is `shared/` (DD-10), which is a real change to `app.ts` that no track in this batch owns — so the test is the floor until then, and this sentence is the record of why. |
+| `SubtitleReel.vue` **↔** `SubtitleSkeleton.vue` — `bottom: 90px`, `height: 124px`, `max-width: 84%`, neighbour ratio `0.72`, and `0.41` = 2 × `0.205` | Test, reading both SFCs as text. **No CSS changes.** | A desync makes the strip visibly jump as the skeleton hands over — the most user-visible coupling in the list, and the one with no compiler behind it. The alternative (a shared CSS custom property) means editing two `<style>` blocks and moving a value across a shadow-root cascade, which is precisely the change this batch cannot prove behaviour-preserving: the strip e2e spec checks colours, not 124 pixels. |
+
+**What the invariant test cannot do, said out loud.** It matches source text, so reformatting a declaration it watches breaks it. That is a *loud* failure with the file and constant named in the message, which is the trade being made: a test that occasionally cries wolf over a whitespace change, in exchange for a coupling that cannot silently rot. Every assertion carries the file path and the constant name so the fix is obvious. It also cannot see values that are computed, only ones written as literals — which is another reason the couplings above are all literal today and must stay that way.
+
+#### What explicitly does NOT move — the closed list a reviewer checks against
+
+1. **Anything declared inside a `<script setup>` block.** The strip's `STRIP_FONT_MIN_PX` / `MAX` / `WIDTH_RATIO` / `FS_SIDE_INSET_PCT`, `CardsPanel`'s `LONG_THRESHOLD` / `TITLE_THRESHOLD`, `TranscriptDevOverlay`'s `BAR_MS`, `content/App.vue`'s four, `PlayerBanner`'s 2000. **Reason: `.vue` files are outside the typecheck today (DD-39), so the wave that adds the net must precede the wave that edits them, not follow it.** This is the decision's biggest limitation and it is recorded as `T-75`, not buried here.
+2. **Anything in a `world: 'MAIN'` entrypoint** — every constant in `timedtext-sniffer.content.ts`. Nothing crosses the world boundary. That file is page JavaScript whose lifetime our extension context does not control (see its own one-sniffer guard), and it is import-free today — verified, zero `import` statements. A build-time dependency edge from page-world code into our shared modules is cheap to add and hard to reason about later; the sniffer keeps its own numbers. *(`transcript-source-mainworld-body.ts` is not covered by this despite its name — it runs in the isolated world and merely talks to the main one, so its head-start does move.)*
+3. **Every z-index, as a closed class.** 9997 (page-level shadow host), 9000 / 8500 (popup over banner), 30 (narrow control host), 20 (strip), 5 (selection plaque layer). The real ordering spans **four different stacking contexts** and three of the values sit in `.vue` files this batch may not touch. A half-ladder is worse than none, because it invites someone to compare 9997 with 20 as though they were rungs of one thing. The whole ladder is one future decision, with the `<script setup>` wave.
+4. **PROTOCOL and SCHEMA**, unchanged from the batch's fence: DOM selectors, event/channel names, storage keys, table/RPC names, and the four `*_SCHEMA_VERSION` constants, each of which sits above the migration chain it drives (§4.5).
+5. **Routine scoped CSS.** Already next to the element it styles; that *is* its home.
+6. **Derived and protocol-adjacent numbers**: `MAX_DRAIN_BODY_BYTES`, `ANALYTICS_MAX_BATCH`, `BASE_BACKOFF_MS` and the alarm period — see the couplings table.
+7. **The translation-retry trio** (`BASE_BACKOFF_MS`, `MAX_BACKOFF_MS`, `MAX_ATTEMPTS`) stays whole in `retry-pending.ts`. `BASE` cannot move (above), and splitting one mechanism so two of its three numbers live elsewhere is worse than leaving all three where the comment already explains them together.
+8. **`ACTION_BADGE_OFF_COLOR` (`#606060`)** stays. It is a documented, unavoidable restatement of `--sa-text-2` for a browser API that cannot read CSS. Publishing it as an independent knob would make it look like an independent choice, and the comment beside it is the only thing keeping it honest.
+9. **`ACTION_BADGE_OFF` (`'OFF'`) and every other user-visible string.** Copy is not tuning; the toolbar strings' own comment already declares itself their only home.
+10. **The adapter's `opacity < 0.1` threshold.** It is a reading of YouTube's own computed style, and §4.2 makes the adapter the single home for knowledge of YouTube's DOM. A number that is only meaningful next to the DOM read it interprets belongs with the read.
+11. **The already-centralised homes**, untouched and not shadowed: `shared/src/{cards,translate,srs,analytics,languages,errors}.ts`, `lib/config.ts`, `lib/theme/theme-tokens.css`, `backend/src/config/env.ts`.
+
+#### `lib/tuning.ts` sits beside `lib/config.ts`, and the pair is the point
+
+The two names are the design: **`config.ts` is what the build injects** (backend URL, payment link, dev flag — DD §5.5); **`tuning.ts` is what we chose.** A `src/config/` directory alongside a `src/lib/config.ts` would put two things called config in the tree meaning different things, which is a worse outcome than a slightly less obvious path — and the path is made obvious by naming it in `packages/extension/README.md` and in the repo map, which is part of the same change rather than a follow-up.
+
+#### The backend keeps its three tunables where they are
+
+`translation-provider.ts`'s 2000 ms, `posthog-provider.ts`'s 5000 ms, and `review-player.ts`'s two relay re-listen delays (250 / 900 ms) **stay**, and there is no `backend/src/config/tuning.ts`.
+
+- **They are not environment configuration**, so `env.ts` is the wrong home. `env.ts` is validated at startup and its entries are things a *deployment* sets. A vendor timeout that is identical in dev and prod is not one, and putting it there invites it to become an env var — at which point an operator can set a 60-second translate timeout and hold a Cloud Run request open for a minute. §5.5's table is a promise about what varies per environment, and these do not.
+- **Three values across three files is not a discoverability problem.** The problem the extension home solves is a person hunting for a number they can see the effect of; nobody looks at a screen and wonders about the PostHog forward timeout.
+- **A home with three inhabitants is a second door to almost nothing.** It would be created for symmetry and would immediately start attracting values that should have stayed put.
+
+*(The relay's bare `250` / `900` deserve names where they sit — inside the relay's inline page script — but naming them is not commissioned work in this batch and is routed as discovery rather than done on the way past.)*
+
+**Consequences, including what this does not do:**
+- **The tuning home is incomplete on delivery, and the missing part is the visible part.** The strip's font sizing is exactly the kind of value the request was about, and it is in a `<script setup>` block, so it is not in the home yet. `T-75` carries the completion and its trigger.
+- **The move is a move, not a retune.** Every value is preserved exactly; the unit and e2e suites passing unchanged is the whole proof, and any suite change is a defect in the move.
+- **Renames are constrained by a hazard, not by taste.** A constant referenced from inside a `.vue` file **may not be renamed** in this batch: an identifier left stale in a `<script setup>` body is not a type error (nothing checks those files yet) and not a bundler error (a bare identifier reads as a global), so it ships and throws at runtime. Everything else is renamed only where the old name becomes ambiguous once it shares one namespace.
+- **A knob is now easier to turn, which is the intended effect and also the new risk.** Nothing in the file enforces a *range*; the invariant test only enforces *relations*. A value set to something absurd but self-consistent will pass everything and be found by a human.
+- **`tuning.ts` becomes a file every wave touches.** It is one merge surface for the whole project, which is manageable only because entries are line-local and sectioned. A batch that fans two tracks into the same section will conflict, and the surface map is where that gets caught, not the merge.
+
+### DD-39 — `VideoPlayerAdapter` is the platform-agnostic contract; a consumer that needs YouTube's chrome says so in its own type
+
+**Decision:** `VideoPlayerAdapter` is **not widened**. A component or composable that needs a capability only the concrete YouTube adapter has **declares `YouTubePlayerAdapter`**; one that needs a subset declares `Pick<VideoPlayerAdapter, …>`. Nothing is ever added to `VideoPlayerAdapter` in order to make a call site compile.
+
+Concretely, and with no room left to reinterpret:
+
+1. **`components/redesign/RollingSubtitles.vue`'s `adapter` prop becomes `YouTubePlayerAdapter`** (type-imported from `lib/adapters/youtube-player-adapter`). `captionsEnabled()` is **not** added to `VideoPlayerAdapter`.
+2. **`components/redesign/ReviewPlayer.vue`'s ad-hoc loop adapter satisfies the declared return type without changing what it does.** `pause` and `play` keep their present bodies and gain a return computed from the same thing the sibling `seekTo` already tests — `return !!player` — so the object matches `Pick<VideoPlayerAdapter, …>`'s `boolean` commands and the runtime behaviour is byte-identical. (Reordering the body so an absent player returns early would change behaviour: the clock is deliberately set either way.)
+3. **`entrypoints/auth/App.vue`'s locally-built fallback error is annotated `ApiError`** rather than left to widen `code` to `string`.
+
+**Rationale.** §4.2 already draws this line and gives the reason: the readiness/ad probes `isAdPlaying()` and `isMastheadRendered()` are "page-chrome/player-state reads, kept on the concrete YouTube adapter rather than widened into the platform-agnostic interface above." `captionsEnabled()` — which reads the state of YouTube's own subtitles button — is the same kind of read, and it was the third one; it simply arrived through a prop declared too loosely instead of through an honest type. The rolling strip is not platform-agnostic code and never was: it teleports into YouTube's caption layer and its control bar, and its own host composable `useControlBarHost` **already requires** `YouTubePlayerAdapter`. The prop was the only part of the file pretending otherwise.
+
+The narrow `Pick<>` slices in `use-loop.ts` and `use-caption-layer-host.ts` are the corroborating evidence, and they are why the resolution is this way round: those composables take exactly what they use, which is the behaviour of an interface meant to *stay* a boundary. An interface that grows a method every time one YouTube-shaped consumer needs one stops being a boundary and becomes a union of everything anybody called.
+
+**Alternative rejected — widen `VideoPlayerAdapter` with `captionsEnabled()`.** It is the smaller diff and it is wrong in the direction that matters. It pushes a YouTube-chrome capability into the contract a future platform adapter must implement, where it would have no honest implementation; and it would not even fix the second error, because `useControlBarHost` needs four more concrete methods (`getVideo`, `landOnMoment`, `requestInPageNavigation`, `isMastheadRendered`) — so "widen the interface" ends, followed to its conclusion, with the interface and the class being the same thing.
+
+**Consequences:**
+- **The strip is now typed as YouTube-coupled, because it is.** Anyone porting to a second platform meets a compiler error at `RollingSubtitles.vue` instead of a runtime `undefined is not a function`, which is the whole point of the boundary existing.
+- **This became visible only when `.vue` files entered the typecheck.** Plain `tsc --noEmit` reports **0 `.vue` files** in the program — 22 SFCs, ~8 800 lines, none of it checked — so this exact boundary had been broken and silent. The typecheck change (`vue-tsc`) and this ruling ship together and are not separable: the ruling without the checker is a sentence nothing enforces.
+- **No user-visible change and no test change.** `useLoop` never reads the `pause()`/`play()` return, `'internal'` really is an `ErrorCode`, and the object the content script passes really is a `YouTubePlayerAdapter`. What changes is that all three are now *stated*.
+- **It does not audit the other SFCs.** Closing the typecheck gap will surface whatever else was hidden the moment the checker runs; those are new findings, routed as discovery, not silently absorbed here.
+
 ---
 
 ## 4. Frontend Design
@@ -1064,7 +1164,7 @@ interface VideoPlayerAdapter {
   getSubtitleSelectableCss(): string
 }
 ```
-The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, cards panel, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller (e.g. `seekTo` returns `boolean`) — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present. The caption-DOM methods (`getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`) are the seam used by the capture subsystem (§4.3) and by the deferred DOM word-index fallback (considerations T-24); subtitle-area tests go through them rather than a single `getSubtitleContainer`. The YouTube adapter additionally exposes the **readiness/ad probes** used by the mount boundary and the ad-quiescence guards — `isAdPlaying()` (DD-21) and `isMastheadRendered()` (the no-video settle signal, DD-20); these are page-chrome/player-state reads, kept on the concrete YouTube adapter rather than widened into the platform-agnostic interface above.
+The MVP ships the YouTube implementation. Everything above the adapter (stores, cards, cards panel, settings, sync) is platform-agnostic. The adapter has a **defined failure contract**: queries return `null` when the expected DOM is absent (a YouTube layout change, no captions) and commands surface a typed failure rather than throwing into the caller (e.g. `seekTo` returns `boolean`) — so the layer above degrades gracefully (§4.9) and never assumes the DOM is present. The caption-DOM methods (`getPlayerRoot` / `isWithinSubtitle` / `getCaptionSegment` / `isCaptionSegment` / `findCaptionSegments` / `getSubtitleSelectableCss`) are the seam used by the capture subsystem (§4.3) and by the deferred DOM word-index fallback (considerations T-24); subtitle-area tests go through them rather than a single `getSubtitleContainer`. The YouTube adapter additionally exposes the **readiness/ad probes** used by the mount boundary and the ad-quiescence guards — `isAdPlaying()` (DD-21) and `isMastheadRendered()` (the no-video settle signal, DD-20); these are page-chrome/player-state reads, kept on the concrete YouTube adapter rather than widened into the platform-agnostic interface above. **`captionsEnabled()` is a third one, and `DD-39` makes the rule general and states which side of the boundary each consumer stands on:** a consumer that needs YouTube's chrome declares `YouTubePlayerAdapter`, one that needs a subset declares `Pick<VideoPlayerAdapter, …>`, and nothing is added to `VideoPlayerAdapter` to make a call site compile.
 
 ### 4.3 Capture subsystem
 
@@ -1255,6 +1355,8 @@ Deployment: any container/Node host. HTTPS only.
 
 ### 5.5 Configuration (environment variables)
 All secrets and environment-specific values are injected as environment variables — none are committed — and the service fails fast on startup if a required one is missing.
+
+**This table is a promise about what varies per deployment, which is also what keeps it out of it.** A value that is identical in dev and in production is not environment configuration and does not belong here — the backend's three vendor timeouts stay beside the calls they bound rather than becoming env vars an operator could set to something that holds a Cloud Run request open (DD-38).
 
 | Variable | Purpose |
 |---|---|

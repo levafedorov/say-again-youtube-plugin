@@ -192,6 +192,31 @@ compiler-checked inside the middleware. The dropped `as string` casts are safe b
 declares `new Hono<{ Variables: AuthVariables }>()` — the same *declaration* the cast used to be, not a
 proof. Recorded so nobody later reads the seam as guaranteed.
 
+## Wave 1 is merged. Integration state on the batch branch, 2026-08-11
+
+`pnpm install --frozen-lockfile` clean · `pnpm -r typecheck` green (the extension's is now
+`wxt prepare && vue-tsc --noEmit`) · `pnpm -r test`: shared **40**, backend **562**, extension
+**1555 passed / 0 skipped** · `pnpm test:scripts` **176** · `node scripts/registers.mjs` ok.
+`docs/mvp/dd.md` was edited by both tracks and auto-merged without conflict — verified by hand,
+since §13.2 says it should not have been edited by either.
+
+Getting the extension to **0 skipped** took a third finding, and it is worth stating because it is
+the same disease in a third disguise: `build-targets.acceptance.test.ts:668` resolves the Firefox
+archive with `readdirSync(...).find(name => name.endsWith('-firefox.zip'))`, which takes whichever
+entry is listed **first** — and `.output/` still held `say-againextension-1.1.0-firefox.zip` from
+2026-08-08 beside the new `1.2.0` one. So the check compared against a three-day-old archive,
+declared the build stale, and skipped **while printing an instruction to run the very command that
+had just been run**. Deleting the three `1.1.0` archives and changing nothing else moved the suite
+from `1554 / 1` to `1555 / 0`. Registered as `DW-155`; the version in the filename means a new
+archive never replaces the old one, so the check gets more wrong with every release rather than
+self-healing. A fresh CI runner has one archive and is unaffected — which is exactly why it survives
+only where a human reads the result.
+
+`DW-156` was registered alongside it: `InPlayerDeck.vue` is imported by nothing, which is why it was
+the single casualty when the guard was mutation-tested — `exclude` filters only the root set, and the
+other 21 SFCs stay in the program via imports. An SFC can therefore leave the typecheck with no
+configuration change at all, and the new guard cannot see that shape; it says so itself.
+
 ## Measurements taken along the way
 
 **Five extension tests skip in a track worktree that do not skip in the main one.** The batch branch

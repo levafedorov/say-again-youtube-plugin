@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-11
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -188,7 +188,21 @@ the repo carries only names (`.env.example`), never values.
 
 | Variable | local dev (`.env`) | GitHub Actions secrets | Cloud Run env vars |
 |---|---|---|---|
-| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values. **`SUPABASE_JWKS_URL` must keep the `/.well-known/jwks.json` ending** — the issuer verified on every request is derived from it by stripping exactly that suffix, so a differently-shaped URL silently stops the issuer being checked (`dd.md` §5.5). |
+
+> **Before you rotate the JWT signing key in the Supabase dashboard — read this.**
+> The backend pins the algorithms it will accept: `ACCEPTED_JWT_ALGORITHMS = ['ES256','RS256']`
+> in `packages/backend/src/http/middleware/require-auth.ts`. Both projects carry an `ES256`
+> key today, so promoting a standby key of the **same type** is safe and needs nothing here.
+> **Promoting a key of a different type is not.** Supabase lists `Ed25519` as coming soon, and
+> the dashboard makes the switch a two-click action that looks purely operational. The moment
+> such a key becomes current, every token the project issues carries an `alg` this list
+> rejects — and the client turns that into an **involuntary sign-out for every user, repeating
+> each time they sign back in**: a 401 triggers a refresh, the refresh succeeds because
+> Supabase is healthy, the retry takes a second 401, and the extension concludes the session
+> is dead. Widen the list and deploy the backend **in the same change as the rotation**, never
+> after it. This warning lives here because the person doing the rotation opens this file and
+> the Supabase dashboard — not a middleware file in the backend (T-38).
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **live-mode values since 2026-07-29** (§8 step 11). The webhook secret is the one minted for the live endpoint `https://api.say-again.app/webhooks/stripe` — a test-mode secret against a live endpoint fails signature verification, silently, on every event. |
 | `GCP_PROJECT_ID` | value | — | value |
 | `TRANSLATE_DAILY_CHAR_BUDGET` (DD-36) | **optional** — unset is the normal local state and means `20000`; set it low to watch the refusal path by hand | — | **optional, and unset is a valid production state**, on the `POSTHOG_*` precedent: absent means the in-code default of `20000` characters per UTC day, which is what the service ships with. Set it on the service by hand only to move the number — the deploy passes no `--set-env-vars`, so a value set once survives every later deploy. **`0` is the kill switch**: the vendor is never called, every translation degrades to the pending path, and no code has to ship to pull it. |

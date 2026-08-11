@@ -61,14 +61,23 @@ Build vars: `.env` / `.env.example`.
 
 ## Turning a knob — `src/lib/tuning.ts`
 
-**Looking for a number that changes how something LOOKS or FEELS? It is in
-`src/lib/tuning.ts`, and only there.** The margin of the blue highlight over a selected
-phrase, the strip's font size, how long "Saved!" stays up, how long we wait for YouTube
-to settle, where a deck card decides its text is "long" — one file, one Ctrl-F, sectioned
-by what you see on screen rather than by which module used to hold the value (DD-38).
+**Looking for a number that changes how something LOOKS or FEELS? Start in
+`src/lib/tuning.ts`.** The margin of the blue highlight over a selected phrase, the
+strip's font size, how long "Saved!" stays up, how long we wait for YouTube to settle,
+where a deck card decides its text is "long" — one file, one Ctrl-F, sectioned by what
+you see on screen rather than by which module used to hold the value (DD-38).
 
-Two things about it worth knowing before you edit:
+Three things about it worth knowing before you edit:
 
+- **It is not every number, and the exceptions are written down.** Some stayed where
+  they are on purpose: **every z-index**, as one class; **routine scoped CSS**, which
+  already sits beside the element it styles — that *is* its home; the **subtitle strip's
+  geometry** (`bottom`, `height`, `max-width` in `SubtitleReel.vue` /
+  `SubtitleSkeleton.vue`); the hardcoded **colours** outside `lib/theme/theme-tokens.css`;
+  `ACTION_BADGE_OFF_COLOR`; and the adapter's opacity threshold. That set is a **closed
+  list** — DD-38, *"What explicitly does NOT move"*. If a number is not here, read that
+  list. It takes ten seconds, and it is the difference between "this file does not cover
+  z-index" and "this file cannot be trusted".
 - **Do not confuse it with its neighbour `lib/config.ts`.** The pair is the design:
   `config.ts` is what the BUILD injects (backend URL, payment link, dev flag);
   `tuning.ts` is what WE CHOSE.

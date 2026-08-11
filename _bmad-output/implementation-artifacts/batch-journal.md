@@ -120,6 +120,17 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 2 | **The orchestrator's surface list was wrong, not the work.** Finding 3 (Hono context typing) named `cards.ts` and `profile.ts` and missed `billing.ts:13,28`, which carries the identical local `Variables` type and the identical cast — so the finding was reported closed while one of its three consumers still had it. Sent home with `billing.ts` added to its surface, plus the single type annotation at `app.ts:50` that makes the finding close rather than appear to: with a bare `MiddlewareHandler` there, `Variables` is erased at the seam and the dropped casts are proved safe only by each router's own generic. `app.ts` stays fenced otherwise — `MAX_BODY_BYTES` and the exemption list are `DW-147`. |
+| `story/typecheck-vue-sfcs` (wave 1) | 2026-08-11 | — | in flight |
+
+## Measurements taken along the way
+
+**Five extension tests skip in a track worktree that do not skip in the main one.** The batch branch
+reports **1526 passed / 27 skipped**; `chore/backend-stack-hygiene`'s worktree reported **1521 / 32**,
+same total of 1553, on a branch that touches no extension file. If a test can silently skip depending
+on which worktree it runs in, then "the suite passed" means one thing in a track and a different thing
+on the batch branch — and this batch's entire proof of behaviour preservation is the suite. The track
+has been asked to identify the five and report, not to fix them. Unresolved as of this line.
 
 ## Questions for Lev (§13.7)
 

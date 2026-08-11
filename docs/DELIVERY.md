@@ -269,8 +269,18 @@ Notes:
 Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth added
 2026-08-05 with the Firefox build target — see §6.7)*:
 
-1. **ci** — install → build `shared` → typecheck ×3 → unit tests (2107 as of
-   2026-08-10: 40 shared + 542 backend + 1525 extension) → `pnpm test:scripts`.
+1. **ci** — install → build `shared` → typecheck ×3 → unit tests (2155 as of
+   2026-08-11: 40 shared + 562 backend + 1553 extension) → `pnpm test:scripts`.
+   **The extension figure is the one to distrust, and not because it drifts.** It is
+   1553 only when both build targets and both archives exist; in *this* job nothing but
+   `shared` is built, so three acceptance suites (`browser-floor`, `build-targets`,
+   `store-icon`) find no fresh `.output/`, decline to inspect it, and skip — 26 of the
+   1553 do not run here at all. That is deliberate and correct: no build is no evidence,
+   and no evidence must not read as a pass. They are revived two jobs down, in
+   `extension-build`, which builds both targets and then refuses a skip (see §4 there).
+   So this line's number is the suite's **size**, not this job's **coverage** — those are
+   different quantities, and reading the first as the second is exactly the mistake the
+   parenthesis below warns about in its other form (`DW-154`).
    *(Take that figure from a run, never from this line — it was left saying "816 as of
    2026-07-27" until 2026-08-10, by which point it was wrong by a factor of two and half of it
    was the extension count alone. A decorative number that is visibly stale teaches a reader

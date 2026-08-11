@@ -78,7 +78,7 @@ Two sign-in methods are offered, both via Supabase Auth:
 **Rationale:** Reka UI is unstyled, so we own styling. The UI surface is small (capture popup, cards panel, toggle, language selector, two small modals); CSS Modules keep styles local and readable inside the shadow boundary.
 
 ### DD-08 — Tree-shakeable icons
-**Decision:** If icons are needed, use a per-icon ESM import set (e.g. `lucide-vue-next`); no icon fonts or barrel imports.
+**Decision:** If icons are needed, use a per-icon ESM import set (e.g. `@tabler/icons-vue`, which is what the redesign actually uses across some twenty components); no icon fonts or barrel imports.
 **Rationale:** the content script is injected into every YouTube page; only the icons actually used should reach the bundle (memory / UI-render NFRs).
 
 ### DD-09 — Account UX across two surfaces (popup removed in Story 3.6)

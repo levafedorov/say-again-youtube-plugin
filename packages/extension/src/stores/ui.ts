@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import * as repo from '../lib/storage/ui-state-repository'
 import type { UiState } from '../lib/storage/ui-state'
+import { CARDS_SAVED_FLASH_MS, FLASH_NOTICE_MS } from '../lib/tuning'
 
 // UI panel state (Story 1.5): sidebar open/closed + "current video only" filter,
 // persisted in chrome.storage.local via the repository (DD §4.4/§4.5) so both
@@ -56,8 +57,9 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   // Redesign fix: a brief blue flash on the control-bar Cards button right after a save,
-  // for the same ~2s the "Saved!" banner shows — a quick confirmation that the card
-  // landed in the deck. Ephemeral (not persisted). Re-arming resets the timer.
+  // for exactly as long as the "Saved!" banner shows (they are ONE beat, so they share
+  // CARDS_SAVED_FLASH_MS — lib/tuning.ts §8) — a quick confirmation that the card landed
+  // in the deck. Ephemeral (not persisted). Re-arming resets the timer.
   const cardsSavedFlash = ref(false)
   let cardsSavedFlashTimer: ReturnType<typeof setTimeout> | null = null
   function flashCardsSaved() {
@@ -66,15 +68,16 @@ export const useUiStore = defineStore('ui', () => {
     cardsSavedFlashTimer = setTimeout(() => {
       cardsSavedFlash.value = false
       cardsSavedFlashTimer = null
-    }, 2000)
+    }, CARDS_SAVED_FLASH_MS)
   }
 
   // Ephemeral top-of-video flash notice (Story 4.3 review): a transient one-liner
   // rendered by content/App.vue in the same `.degraded` banner as "Limit reached",
-  // auto-clearing after 3s (mirrors App.vue's flashSaveFeedback timer). Lifted into
-  // the store so a deeply-nested component (e.g. the SidebarAccount dropdown, where
-  // a failed "Manage subscription" click lives) can raise the App.vue banner without
-  // drilling an event up through Sidebar. Not persisted.
+  // auto-clearing after FLASH_NOTICE_MS — the SAME beat App.vue's own save-failure and
+  // replay-failure toasts use (lib/tuning.ts §8). Lifted into the store so a
+  // deeply-nested component (e.g. the SidebarAccount dropdown, where a failed "Manage
+  // subscription" click lives) can raise the App.vue banner without drilling an event up
+  // through Sidebar. Not persisted.
   const flashNotice = ref<string | null>(null)
   let flashTimer: ReturnType<typeof setTimeout> | null = null
   function flash(message: string) {
@@ -83,7 +86,7 @@ export const useUiStore = defineStore('ui', () => {
     flashTimer = setTimeout(() => {
       flashNotice.value = null
       flashTimer = null
-    }, 3000)
+    }, FLASH_NOTICE_MS)
   }
 
   // Restore persisted state on mount (AC 1). Re-runs per /watch SPA navigation

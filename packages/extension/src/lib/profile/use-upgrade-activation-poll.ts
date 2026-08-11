@@ -1,4 +1,5 @@
 import { onScopeDispose, ref, type Ref } from 'vue'
+import { UPGRADE_POLL_INTERVAL_MS, UPGRADE_POLL_TIMEOUT_MS } from '../tuning'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Bounded post-upgrade activation poll (Story 4.3 — resolves the T-48 stub called
@@ -13,9 +14,10 @@ import { onScopeDispose, ref, type Ref } from 'vue'
 //
 // This composable closes that gap: when the user STARTS the upgrade (the Stripe
 // checkout tab just opened) the caller `arm()`s the poll, which re-pulls the profile
-// every INTERVAL_MS until either the account reads active (done) or a TIMEOUT_MS
-// budget runs out (give up quietly — the foreground re-pull still covers a very late
-// webhook, and the user can reopen the panel). `activating` drives a transient
+// every UPGRADE_POLL_INTERVAL_MS until either the account reads active (done) or the
+// UPGRADE_POLL_TIMEOUT_MS budget runs out (give up quietly — the foreground re-pull
+// still covers a very late webhook, and the user can reopen the panel; both intervals
+// are tuned in lib/tuning.ts §9). `activating` drives a transient
 // "Checking your subscription…" notice while the poll runs. It says CHECKING because
 // arming the poll only proves the checkout tab OPENED — the user may close it without
 // paying and still watch the notice for the whole budget.
@@ -24,9 +26,6 @@ import { onScopeDispose, ref, type Ref } from 'vue'
 // instead of waiting for the next interval — hidden tabs throttle timers to ~1/min,
 // so the return-to-tab event is the snappy path to reflect Pro right away.
 // ─────────────────────────────────────────────────────────────────────────────
-
-const INTERVAL_MS = 3000
-const TIMEOUT_MS = 60000
 
 export interface UpgradeActivationPoll {
   /** True while the poll is running — drives the "Checking your subscription…" notice. */
@@ -76,17 +75,17 @@ export function useUpgradeActivationPoll(opts: {
       stop()
       return
     }
-    timer = setTimeout(tick, INTERVAL_MS)
+    timer = setTimeout(tick, UPGRADE_POLL_INTERVAL_MS)
   }
 
   function arm() {
     if (opts.isActive()) return // already Pro — nothing to wait for
-    deadline = Date.now() + TIMEOUT_MS // (re-arming extends the budget)
+    deadline = Date.now() + UPGRADE_POLL_TIMEOUT_MS // (re-arming extends the budget)
     if (activating.value) return // a poll is already running
     activating.value = true
     // First re-pull after one interval: an immediate pull right as checkout opens is
     // pointless (the webhook has not fired yet). The foreground return `poke()`s sooner.
-    timer = setTimeout(tick, INTERVAL_MS)
+    timer = setTimeout(tick, UPGRADE_POLL_INTERVAL_MS)
   }
 
   function poke() {

@@ -17,8 +17,8 @@ vi.mock('wxt/storage', () => ({
 import {
   consumePendingCardReplay,
   setPendingCardReplay,
-  PENDING_CARD_REPLAY_TTL_MS,
 } from './pending-card-replay-repository'
+import { PENDING_CARD_REPLAY_TTL_MS } from '../tuning'
 
 const REC: PendingCardReplay = { cardId: 'card-1', videoId: 'VID', setAt: 1_000 }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createNavigationTrigger, NATIVE_NAV_GRACE_MS } from './navigation-trigger'
+import { createNavigationTrigger } from './navigation-trigger'
+import { NATIVE_NAV_GRACE_MS } from '../tuning'
 
 // The trigger is pure timing over two injected feeds, so the suite runs under the
 // package's `environment: 'node'` with fake timers — no DOM, no browser events.

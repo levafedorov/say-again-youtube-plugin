@@ -3,8 +3,8 @@ import {
   createSettleGate,
   whenYouTubeSettled,
   resetSettleLatchForTests,
-  SETTLE_TIMEOUT_MS,
 } from './youtube-settled'
+import { SETTLE_TIMEOUT_MS } from '../tuning'
 import type { YouTubePlayerAdapter } from '../adapters/youtube-player-adapter'
 
 // The gate is pure timing over injectable probes, so the suite runs under the

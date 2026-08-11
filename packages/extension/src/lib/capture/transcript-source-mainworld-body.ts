@@ -1,10 +1,11 @@
 import type { CaptionTimingSource } from './timing-source'
 import { parseJson3, parseJson3Cues, findSelectionStartMs, type TranscriptWord, type TranscriptCue } from './timedtext'
+import { PRECISE_HEAD_START_SEC } from '../tuning'
 
 // PROTOTYPE: json3 timedtext via main-world sniffer (response body).
 // The main-world sniffer posts the player's raw timedtext body; we parse it
 // directly (no re-fetch). Real per-word spoken times. No extra permissions.
-const HEAD_START_SEC = 0.3
+// The head-start applied to those times is tuned in lib/tuning.ts (§3).
 
 /**
  * The ONE conflict kind the MAIN-world sniffer may announce over this channel — a
@@ -157,7 +158,7 @@ export function createMainWorldBodyTimingSource(
     getTimeForSelection(range, currentTimeSec) {
       if (!words.length) return undefined
       const ms = findSelectionStartMs(words, range.toString(), currentTimeSec * 1000)
-      return ms == null ? undefined : Math.max(0, ms / 1000 - HEAD_START_SEC)
+      return ms == null ? undefined : Math.max(0, ms / 1000 - PRECISE_HEAD_START_SEC)
     },
     disconnect() {
       window.removeEventListener('message', onMessage)

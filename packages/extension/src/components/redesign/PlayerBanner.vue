@@ -92,6 +92,7 @@ import {
   IconLogout,
   IconLogin,
 } from '@tabler/icons-vue'
+import { CARDS_SAVED_FLASH_MS } from '../../lib/tuning'
 
 export type BannerStatus =
   | 'no-subtitles'
@@ -112,7 +113,7 @@ const props = withDefaults(
   }>(),
   {
     limitCount: 100,
-    savedTimeout: 2000,
+    savedTimeout: CARDS_SAVED_FLASH_MS,
   },
 )
 
@@ -122,8 +123,9 @@ const emit = defineEmits<{
   signIn: []
 }>()
 
-// The success banner is self-dismissing (mockup: ~2s). The timer only fires for
-// 'saved'; every other status is persistent until the parent changes it.
+// The success banner is self-dismissing, for the same beat the Cards button flashes
+// (CARDS_SAVED_FLASH_MS — lib/tuning.ts §8). The timer only fires for 'saved'; every
+// other status is persistent until the parent changes it.
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 function clearHideTimer() {
   if (hideTimer !== null) {

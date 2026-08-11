@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import {
-  landOnMoment,
-  cancelCurrentLanding,
-  LAND_POLL_MS,
-  LAND_TIMEOUT_MS,
-  HOLD_FOR_CARD_MS,
-} from './land-on-moment'
+import { landOnMoment, cancelCurrentLanding } from './land-on-moment'
+import { LAND_POLL_MS, LAND_TIMEOUT_MS, LAND_HOLD_FOR_CARD_MS } from '../tuning'
 
 // Pure timing over injected probes — `environment: 'node'`, fake timers, no DOM.
 
@@ -70,7 +65,7 @@ describe('landOnMoment', () => {
     // and the deadline that hands playback back if none ever does. The landing poll and
     // the arrival ceiling are both torn down.
     expect(vi.getTimerCount()).toBe(2)
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -90,7 +85,7 @@ describe('landOnMoment', () => {
     // The poll is torn down on landing — no second seek, ever.
     vi.advanceTimersByTime(LAND_POLL_MS * 10)
     expect(a.state.seeks).toEqual([TARGET])
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -238,7 +233,7 @@ describe('landOnMoment', () => {
 
     // The card opened and started the fragment — exactly what the hold was for.
     a.state.playing = true
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS * 2)
 
     expect(a.state.acts).toEqual(['hold'])
     expect(vi.getTimerCount()).toBe(0)
@@ -253,10 +248,10 @@ describe('landOnMoment', () => {
     landOnMoment(a.opts)
 
     a.state.playing = true // the card starts the fragment
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS / 4)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS / 4)
     a.state.playing = false // ...and pauses at the phrase end, deliberately
 
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS * 2)
 
     expect(a.state.acts).toEqual(['hold'])
     expect(a.state.playing).toBe(false)
@@ -270,7 +265,7 @@ describe('landOnMoment', () => {
     landOnMoment(a.opts)
     expect(a.state.playing).toBe(false)
 
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS)
 
     expect(a.state.acts).toEqual(['hold', 'release'])
     expect(a.state.playing).toBe(true)
@@ -345,7 +340,7 @@ describe('landOnMoment — the current landing belongs to the document', () => {
     expect(a.state.acts).toEqual(['hold'])
 
     cancelCurrentLanding()
-    vi.advanceTimersByTime(HOLD_FOR_CARD_MS * 2)
+    vi.advanceTimersByTime(LAND_HOLD_FOR_CARD_MS * 2)
 
     expect(a.state.acts).toEqual(['hold'])
     expect(a.state.playing).toBe(false)

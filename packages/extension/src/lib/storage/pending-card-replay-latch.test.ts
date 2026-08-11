@@ -3,8 +3,8 @@ import {
   getReplayLatch,
   setReplayLatch,
   clearReplayLatch,
-  REPLAY_LATCH_TTL_MS,
 } from './pending-card-replay-latch'
+import { REPLAY_LATCH_TTL_MS } from '../tuning'
 
 beforeEach(() => {
   clearReplayLatch()

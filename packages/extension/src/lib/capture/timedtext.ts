@@ -1,5 +1,15 @@
 // Shared YouTube timedtext (json3) parsing + selection→time matching.
 // Used by the json3-based prototype timing sources.
+//
+// How the flat word stream is cut into lines — the line-length guardrails and the
+// pause threshold — is tuned in lib/tuning.ts (§4).
+
+import {
+  MIN_CUE_WORDS,
+  MAX_CUE_WORDS,
+  PAUSE_GAP_MS,
+  DEFAULT_LAST_WORD_MS,
+} from '../tuning'
 
 export interface TranscriptWord {
   /** Normalized token (lowercase, punctuation-stripped) — the timing/match key. */
@@ -74,21 +84,6 @@ interface PunctWord {
 // non-Latin transcripts still segment sensibly.
 const CLAUSE_END_RE = /[.,!?;:…、。，！？；：]$/
 
-// Line-length guardrails (in words) for `parseJson3Cues` segmentation:
-//   • MIN — never break BELOW this, so a stray "Yes." / a tiny pause is merged forward
-//     into a line long enough to be a useful shadowing chunk ("not shorter than N").
-//   • MAX — always break AT this, so a fast run with no pause/punctuation in sight
-//     can't grow without bound.
-// Both are deliberately simple knobs — tune to taste.
-const MIN_CUE_WORDS = 4
-const MAX_CUE_WORDS = 12
-// A start-to-start gap at least this long between two consecutive words is treated as a
-// speech PAUSE — a natural phrase boundary and the primary break signal for the
-// punctuation-LESS auto-captions (ASR), which YouTube emits as lowercase words with no
-// periods/commas. (Manual captions add punctuation, which breaks first; ASR relies on
-// this.) Between-words spacing in fluent speech is ~200–400 ms, so 700 ms cleanly marks
-// a real pause. Tune to taste — lower = shorter, more frequent lines.
-const PAUSE_GAP_MS = 700
 
 /**
  * Flatten json3 events/segs into an ordered list of display words, preserving each
@@ -178,10 +173,6 @@ export function parseJson3Cues(json: unknown): TranscriptCue[] {
   flush()
   return out
 }
-
-// Nominal spoken length (ms) of a word when the selection ends at the very last
-// transcript word (no "next word start" to bound it) — see findSelectionEndMs.
-const DEFAULT_LAST_WORD_MS = 600
 
 /**
  * Locate the occurrence of `selectedText` in the transcript, returning the START INDEX of

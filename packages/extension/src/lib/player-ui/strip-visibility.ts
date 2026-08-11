@@ -12,6 +12,10 @@
 // and a .vue file cannot be unit-tested in this package (vitest runs in `node`, no DOM).
 // Keeping the decision here is what makes "the skeleton must never show during an ad"
 // an assertion instead of a hope — see strip-visibility.test.ts.
+//
+// The skeleton's appearance delay is tuned in lib/tuning.ts (§2).
+
+import { SKELETON_DELAY_MS } from '../tuning'
 
 /**
  * The suppression inputs, all read from the VideoPlayerAdapter once per frame. Every
@@ -77,23 +81,6 @@ export function showStrip(floor: CaptionLayerFloor, transcriptReady: boolean): b
 }
 
 /**
- * How long a video must have been waiting before the DW-71 skeleton may appear at all.
- *
- * The skeleton was built for the wait that takes seconds. In real use the transcript
- * usually arrives in two or three hundred milliseconds, so without a floor the shimmer
- * appears and vanishes on EVERY video opened: the eye catches the movement, nothing
- * informative happened, and it reads as a glitch rather than as progress. A flash of a
- * loading state is worse than showing nothing, and the standard remedy is to make the
- * indicator earn its appearance.
- *
- * 400 ms (Lev, 2026-07-29) sits above the common case and far below the waits worth
- * drawing — a transcript that lands under it is never announced, the strip simply
- * appears. Note which way this cuts: it can only ever REMOVE a skeleton, never add one,
- * so every suppression term above still decides on its own.
- */
-export const SKELETON_DELAY_MS = 400
-
-/**
  * Draw the DW-71 placeholder skeleton in the strip's place.
  *
  * The point of the whole change: when the transcript has not arrived we used to tell
@@ -116,7 +103,8 @@ export const SKELETON_DELAY_MS = 400
  *
  * `waitedMs` is how long this video has been waiting (now minus the transcript store's
  * `waitStartedAtMs`, which restarts per video). Below SKELETON_DELAY_MS nothing is
- * drawn — see that constant for why a flash is worse than silence. It defaults to
+ * drawn — see that constant in lib/tuning.ts (§2) for why a flash is worse than
+ * silence. It defaults to
  * "waited forever" so a caller that is not talking about time at all still gets the
  * pure decision; the one caller that renders (RollingSubtitles) always passes it.
  */

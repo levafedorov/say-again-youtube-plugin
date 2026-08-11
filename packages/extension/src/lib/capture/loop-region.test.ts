@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { computeLoopEnd, resolveLoopEnd, LOOP_DEFAULT_SPAN_SEC } from './loop-region'
+import { computeLoopEnd, resolveLoopEnd } from './loop-region'
+import { LOOP_DEFAULT_SPAN_SEC } from '../tuning'
 import type { TranscriptWord } from './timedtext'
 
 describe('computeLoopEnd', () => {

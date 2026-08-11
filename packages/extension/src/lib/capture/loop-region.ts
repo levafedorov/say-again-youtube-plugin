@@ -1,12 +1,12 @@
 import { findSelectionEndMs, type TranscriptWord } from './timedtext'
+import { LOOP_DEFAULT_SPAN_SEC } from '../tuning'
 
 // Pure helper for the capture popup's Loop (Story 5.4 / T-53 — a plain repeat, no
 // automatic looping or timing calibration). Given the transcript's ordered cue START
 // times (ms) and the captured phrase's start (seconds), the loop END is the NEXT cue's
 // start — i.e. the boundary of the cue the phrase falls in. When there is no usable
-// transcript, or the phrase is in the last cue, fall back to a fixed span so Loop still
-// works on captionless videos.
-export const LOOP_DEFAULT_SPAN_SEC = 6
+// transcript, or the phrase is in the last cue, fall back to a fixed span (tuned in
+// lib/tuning.ts, §3) so Loop still works on captionless videos.
 
 export function computeLoopEnd(
   cueStartsMs: number[],

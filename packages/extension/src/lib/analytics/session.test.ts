@@ -5,13 +5,14 @@ import { describe, it, expect } from 'vitest'
 // `isNewSession(lastActivityAt, now)` contract, plus the published signature.
 // The implementation has not been read.
 
-import { isNewSession, SESSION_IDLE_MS } from './session'
+import { isNewSession } from './session'
+import { ANALYTICS_SESSION_IDLE_MS } from '../tuning'
 
 const MIN = 60_000
 
 describe('the window is thirty minutes, named in one place', () => {
-  it('SESSION_IDLE_MS is thirty minutes', () => {
-    expect(SESSION_IDLE_MS).toBe(30 * MIN)
+  it('ANALYTICS_SESSION_IDLE_MS is thirty minutes', () => {
+    expect(ANALYTICS_SESSION_IDLE_MS).toBe(30 * MIN)
   })
 })
 
@@ -29,7 +30,7 @@ describe('the boundary itself — thirty minutes exactly, and a millisecond eith
   const now = 1_800_000_000_000
 
   it('one millisecond under thirty minutes is the SAME session', () => {
-    expect(isNewSession(now - SESSION_IDLE_MS + 1, now)).toBe(false)
+    expect(isNewSession(now - ANALYTICS_SESSION_IDLE_MS + 1, now)).toBe(false)
   })
 
   it('exactly thirty minutes ago is still the same session — the rule is "MORE than 30 minutes"', () => {
@@ -37,11 +38,11 @@ describe('the boundary itself — thirty minutes exactly, and a millisecond eith
     // the gap is not yet more than it, so no session starts. Pinning the boundary matters
     // because an off-by-one here is invisible in use and doubles or halves nothing measurable
     // — it just silently reclassifies the busiest moment of every evening.
-    expect(isNewSession(now - SESSION_IDLE_MS, now)).toBe(false)
+    expect(isNewSession(now - ANALYTICS_SESSION_IDLE_MS, now)).toBe(false)
   })
 
   it('one millisecond over thirty minutes is a NEW session', () => {
-    expect(isNewSession(now - SESSION_IDLE_MS - 1, now)).toBe(true)
+    expect(isNewSession(now - ANALYTICS_SESSION_IDLE_MS - 1, now)).toBe(true)
   })
 })
 

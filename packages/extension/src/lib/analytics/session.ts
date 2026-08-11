@@ -11,12 +11,14 @@
 // stamp and starts no session of its own, and a tab left open for hours with no
 // remount still opens a new session on the first thing the person does — which a
 // mount-time hook could not see at all.
+//
+// How long the idle window is, is tuned in lib/tuning.ts (§9).
 
-/** 30 minutes — the rolling idle window analytics tools use for the same purpose. */
-export const SESSION_IDLE_MS = 30 * 60 * 1000
+import { ANALYTICS_SESSION_IDLE_MS } from '../tuning'
 
 /**
- * True when `lastActivityAt` is absent or older than SESSION_IDLE_MS before `now`.
+ * True when `lastActivityAt` is absent or older than ANALYTICS_SESSION_IDLE_MS before
+ * `now`.
  *
  * A `lastActivityAt` in the FUTURE (a machine whose clock was wound back, or two
  * contexts with skewed clocks) yields false: the window has not lapsed, so no session
@@ -25,5 +27,5 @@ export const SESSION_IDLE_MS = 30 * 60 * 1000
  */
 export function isNewSession(lastActivityAt: number | null, now: number): boolean {
   if (lastActivityAt === null || !Number.isFinite(lastActivityAt)) return true
-  return now - lastActivityAt > SESSION_IDLE_MS
+  return now - lastActivityAt > ANALYTICS_SESSION_IDLE_MS
 }

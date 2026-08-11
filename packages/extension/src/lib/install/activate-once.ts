@@ -1,5 +1,7 @@
 // Deciding WHETHER this worker should activate the already-open tabs, and saying WHY (DD-34).
 //
+// The delay that lets `onInstalled` name the reason first is tuned in lib/tuning.ts (§9).
+//
 // `activate-open-tabs.ts` answers "which tabs, which files, which order". This answers the question
 // in front of it: this worker has just started — is now one of the moments a YouTube tab might be
 // holding none of our code?
@@ -38,27 +40,10 @@
 // One run under either reading. That is belt-and-braces on purpose, over a sentence nobody has been
 // able to verify.
 
+import { ACTIVATION_TRIGGER_GRACE_MS } from '../tuning'
+
 /** Why an activation ran. Carried into the durable record so a reader can tell the cases apart. */
 export type ActivationTrigger = 'install' | 'update' | 'first-worker-start-since-enable'
-
-/**
- * How long the worker-start path waits before acting, so that `onInstalled` — which arrives within
- * one or two milliseconds of the worker's module being evaluated, measured — gets to name the
- * reason when there is one.
- *
- * WITHOUT THIS DELAY THE FEATURE STILL WORKS AND THE RECORD LIES. The worker-start call is made
- * synchronously while the entrypoint's body runs, so it would always reach the claim first and
- * every install and every update would be filed as `first-worker-start-since-enable` — burying the
- * very distinction the record was added to make. The delay costs nothing where it applies: on
- * install and update `onInstalled` acts immediately and this timer finds the work done, and in the
- * two cases where no event ever comes (disable → enable, restart) a quarter of a second is
- * invisible against a page the user has not looked at yet — and far inside the ~5 s that restored
- * tabs take to finish loading.
- *
- * If the event were ever slower than this, the outcome is a MISLABELLED record, never a missed or
- * doubled activation: the module-scope guard below still allows exactly one run per worker.
- */
-export const ACTIVATION_TRIGGER_GRACE_MS = 250
 
 export interface ActivateOnceDeps {
   /** Takes the once-per-enable-session slot; `true` when THIS call took it. Never rejects. */

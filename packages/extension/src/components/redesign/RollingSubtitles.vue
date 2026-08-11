@@ -101,7 +101,14 @@ import {
   type CaptionLayerFloor,
 } from '../../lib/player-ui/strip-visibility'
 import { useLoop } from '../../lib/player-ui/use-loop'
-import { FALLBACK_HEAD_START_SEC, type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
+import { type SelectedPhrase } from '../../lib/capture/use-subtitle-capture'
+import {
+  FALLBACK_HEAD_START_SEC,
+  STRIP_FONT_MIN_PX,
+  STRIP_FONT_MAX_PX,
+  STRIP_FONT_WIDTH_RATIO,
+  STRIP_FS_SIDE_INSET_PCT,
+} from '../../lib/tuning'
 import { warmForTranslation } from '../../lib/warm-backend'
 // Analytics (DD-32). Everything this file raises is `strip_line` — a whole CAPTION LINE
 // replayed, which is a different act from replaying a phrase somebody chose to save.
@@ -183,31 +190,20 @@ const { mountEl, hostEl: stripHostRef } = useCaptionLayerHost(props.adapter, {
 // player, opposite the Cards button (top-left) — otherwise the two hosts overlap.
 const { mountEl: ctrlMountEl } = useControlBarHost(props.adapter, { narrowCorner: 'right', label: 'pill' })
 
-// --- Responsive subtitle sizing (tunable) -------------------------------------
+// --- Responsive subtitle sizing -----------------------------------------------
 // The current (live) line font grows with the PLAYER WIDTH, clamped so it is never
 // tiny or huge. Computed on the SAME layout-change path as positioning (resize /
 // theater / fullscreen / video-swap), never per frame, and published as the CSS
 // custom property `--sa-strip-font` on the strip host — SubtitleReel derives the
 // current line, neighbours, padding, gap and word-pill spacing from it, so the whole
-// strip scales as one block. All the knobs live here:
-const STRIP_FONT_MIN_PX = 14 // floor: small / narrow player never goes below this
-// Ceiling set to the standard (default, non-theater) 854px player's size (854 × 0.022 ≈
-// 18.8) so WIDE (theater) and FULLSCREEN don't blow the subtitles up — they render at the
-// same size as the normal player instead of growing to fill the extra width. Narrow players
-// still scale down toward the floor.
-const STRIP_FONT_MAX_PX = 19
-const STRIP_FONT_WIDTH_RATIO = 0.022 // current-line px per px of player width
+// strip scales as one block. The floor, ceiling and ratio are tuned in
+// lib/tuning.ts (§2).
 function currentLineFontPx(playerWidth: number): number {
   return Math.max(STRIP_FONT_MIN_PX, Math.min(STRIP_FONT_MAX_PX, playerWidth * STRIP_FONT_WIDTH_RATIO))
 }
 
-// FULLSCREEN horizontal inset (tunable). In fullscreen the player is edge-to-edge,
-// so a full-width strip runs its RIGHT edge under YouTube's fullscreen side controls
-// (like / dislike / comment / share column). We inset the strip symmetrically per
-// side so it stays centred and NARROWER — occupying the middle (100 − 2×inset)% of
-// the width — clearing those controls without hiding the strip. Windowed = 0 (full
-// width). Published as `--sa-strip-inset` on the strip host; the subzone reads it.
-const STRIP_FS_SIDE_INSET_PCT = 20 // 20% per side → middle 60% in fullscreen
+// FULLSCREEN horizontal inset: published as `--sa-strip-inset` on the strip host, and
+// the subzone reads it. How far it insets is tuned in lib/tuning.ts (§2).
 
 // --- Metrics ResizeObserver ---------------------------------------------------
 // The host lifecycle (create / re-attach / teardown) is owned by useCaptionLayerHost. Here
@@ -359,11 +355,10 @@ const active = computed(() => showStrip(floor.value, transcriptReady.value))
 // store for why the two ways of being wrong are not worth the same.
 //
 // The fourth term is how long THIS video has been waiting (the store restarts the mark
-// on every reset, i.e. on every SPA navigation). Under SKELETON_DELAY_MS we draw
-// nothing at all: the transcript usually lands in a couple of hundred milliseconds, and
-// a shimmer that appears and vanishes inside that window is a glitch on every video the
-// person opens rather than a sign of progress. It only ever removes a skeleton, so the
-// suppression floor above is untouched by it — and the plain "No subtitles here" notice
+// on every reset, i.e. on every SPA navigation). Under SKELETON_DELAY_MS we draw nothing
+// at all — see that constant in lib/tuning.ts (§2) for why a flash is worse than
+// silence. It only ever removes a skeleton, so the suppression floor above is untouched
+// by it — and the plain "No subtitles here" notice
 // is untouched too, since it is gated on `stillTrying` alone (App.vue) and already
 // carries its own settle delay; stacking a second one under it would only make the
 // truth arrive later.

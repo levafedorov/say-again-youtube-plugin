@@ -1,29 +1,27 @@
 import { onScopeDispose, ref, type Ref } from 'vue'
 import type { VideoPlayerAdapter } from '../adapters/video-player-adapter'
+import {
+  REPLAY_END_GUARD_SEC,
+  REPLAY_MIN_PLAY_SEC,
+  REPLAY_SAFETY_SLACK_MS,
+} from '../tuning'
 
 // Segment playback over the player (T-53), shared by the capture popup (a captured
 // fragment, App.vue), the strip's control-bar pill (the whole current line) and the deck
 // (a saved card). Two modes:
 //   • replay(a, b): play [a, b) ONCE, then PAUSE — the user resumes when they want. A
-//     replay pauses a hair BEFORE b (END_GUARD) so the clock stays inside the segment's
-//     line: the strip keeps that line current with its last word highlighted, instead of
-//     flipping to the next line (a segment's end IS the next cue's start).
+//     replay pauses a hair BEFORE b (the end guard) so the clock stays inside the
+//     segment's line: the strip keeps that line current with its last word highlighted,
+//     instead of flipping to the next line (a segment's end IS the next cue's start).
 //   • loop(a, b): repeat [a, b) with a silent gap the same length as the segment (so you
 //     can shadow it out loud), pausing AT b (the caller pins the strip's display).
 // `active` is true while replaying OR looping — the playback is "ours", used to suppress
 // hover-to-pause (an active loop/replay must not be interrupted by hovering the subs).
 // `looping` is true only in loop mode (drives the Loop button's lit state). Both auto-stop
 // on scope dispose so neither the rAF nor the gap timer leaks.
-const END_GUARD_SEC = 0.06
-// A segment must play at least this long before the guarded pause point — otherwise a very
-// short selection (a word whose next word starts < END_GUARD later) would pause on frame 1
-// and play nothing.
-const MIN_PLAY_SEC = 0.15
-// Wall-clock ceiling on ONE play pass, beyond its expected length: if the clock never
-// reaches the pause point within this window the video ended, stalled, or the user paused
-// it — release ownership so it can't strand `active` (and thus the hover-to-pause
-// suppression) true forever.
-const SAFETY_SLACK_MS = 1500
+//
+// The end guard, the minimum play length and the safety slack are tuned in
+// lib/tuning.ts (§3).
 
 export function useLoop(
   adapter: Pick<VideoPlayerAdapter, 'getCurrentTime' | 'seekTo' | 'pause' | 'play' | 'getPlaybackRate'>,
@@ -44,14 +42,14 @@ export function useLoop(
   let startSec = 0
   let endSec = 0
   // The clock point (sec) at which the current pass pauses — guarded a hair before the end
-  // but never before MIN_PLAY_SEC of playback.
+  // but never before REPLAY_MIN_PLAY_SEC of playback.
   let pausePoint = 0
   // While `inGap` (loop only) we're in the silent pause between repetitions — the rAF
   // keeps running but doesn't re-trigger the pause; the gap timer resumes playback.
   let inGap = false
   let gapTimer: ReturnType<typeof setTimeout> | null = null
-  // Bounds a single play pass (see SAFETY_SLACK_MS); armed when a pass starts, cleared when
-  // it reaches the pause point, re-armed each loop repetition.
+  // Bounds a single play pass (see REPLAY_SAFETY_SLACK_MS); armed when a pass starts,
+  // cleared when it reaches the pause point, re-armed each loop repetition.
   let safetyTimer: ReturnType<typeof setTimeout> | null = null
 
   function clearGap() {
@@ -88,7 +86,7 @@ export function useLoop(
         // leave it paused; if it ended, there's nothing to resume).
         if (active.value && !inGap) stop()
       },
-      segmentRealMs() + SAFETY_SLACK_MS,
+      segmentRealMs() + REPLAY_SAFETY_SLACK_MS,
     )
   }
 
@@ -141,9 +139,9 @@ export function useLoop(
     if (!adapter.seekTo(s)) return false // seekTo also plays
     startSec = s
     endSec = e
-    // Never pause before MIN_PLAY_SEC of playback, so a segment shorter than END_GUARD
-    // still plays instead of pausing on frame 1.
-    pausePoint = Math.max(s + MIN_PLAY_SEC, e - END_GUARD_SEC)
+    // Never pause before REPLAY_MIN_PLAY_SEC of playback, so a segment shorter than the
+    // end guard still plays instead of pausing on frame 1.
+    pausePoint = Math.max(s + REPLAY_MIN_PLAY_SEC, e - REPLAY_END_GUARD_SEC)
     mode = m
     active.value = true
     looping.value = m === 'loop'

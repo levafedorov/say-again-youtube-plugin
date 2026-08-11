@@ -41,6 +41,7 @@ artifacts cite them.
 | Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` — grouped **by trigger** (what makes an item get picked up), worst-first inside each group; the table at the top is the answer to "what should we fix next" |
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |
+| Where is the number that changes how something looks or feels? (the highlight's margin, the strip's font size, how long a notice stays up) | `packages/extension/src/lib/tuning.ts` — one file, sectioned by what you see on screen (DD-38). Pairs of numbers that must agree are enforced in `src/lib/tuning.invariants.test.ts`, and nowhere else. NOT to be confused with `src/lib/config.ts`, which is what the *build* injects |
 | What is broken in production, as Lev saw it (screenshots per version) | `prod-reports/<version>/` + its `README.md` |
 | How a batch of work flows from Lev to `main` (the picture) | `process/batch-process.drawio`; the small path: `process/fast-fix-process.drawio` |
 

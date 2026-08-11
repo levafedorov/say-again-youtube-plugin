@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { YouTubePlayerAdapter } from './youtube-player-adapter'
-import { cancelCurrentLanding, LAND_POLL_MS, LAND_TIMEOUT_MS } from '../navigation/land-on-moment'
+import { cancelCurrentLanding } from '../navigation/land-on-moment'
+import { LAND_POLL_MS, LAND_TIMEOUT_MS } from '../tuning'
 
 // The landing watcher armed by a cross-video deck jump (DD-23) outlives the Vue app on
 // purpose: it has to sit out a pre-roll ad, so it polls for up to five minutes. Because

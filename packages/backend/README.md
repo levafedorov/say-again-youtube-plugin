@@ -1,6 +1,6 @@
 # @say-again/backend
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-11
 
 Hono service — the single boundary between the extension and the outside world
 (Supabase auth + Postgres, Google Cloud Translation, Stripe). The extension never calls

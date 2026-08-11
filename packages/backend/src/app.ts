@@ -25,7 +25,7 @@ import type { BillingService } from './services/billing-service.js'
 import type { SubscriptionService } from './services/subscription-service.js'
 import type { StripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
 import type { AnalyticsService } from './services/analytics-service.js'
-import type { MiddlewareHandler } from 'hono'
+import type { RequireAuth } from './http/middleware/require-auth.js'
 import type { RateLimiter } from './http/middleware/rate-limit.js'
 
 export interface AppDeps {
@@ -47,7 +47,13 @@ export interface AppDeps {
   // answer 204 — they simply discard, which is exactly the unconfigured state a deploy
   // without `POSTHOG_API_KEY` is in. index.ts always injects the real one.
   analyticsService?: AnalyticsService
-  requireAuth: MiddlewareHandler
+  // Typed rather than a bare `MiddlewareHandler`: Hono declares
+  // `MiddlewareHandler<E extends Env = any>`, so the bare spelling erased the
+  // `Variables` the gate carries at exactly this seam. Writer and readers were then
+  // related only by each router restating the shape itself — which is what made
+  // `c.get('userId') as string` look load-bearing. `RequireAuth` is the one
+  // declaration both sides share.
+  requireAuth: RequireAuth
   // Optional per-IP rate limiter for the public routes (auth + translate +
   // webhook). When omitted (unit tests), those routes run unthrottled exactly as
   // before; index.ts injects a real limiter in production (Epic 3 retro audit).

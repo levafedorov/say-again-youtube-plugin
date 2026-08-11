@@ -48,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -119,8 +119,8 @@ function dimTextColor(i: number) {
 // Measure the viewed line and translate the reel so THAT line's centre sits at the
 // subzone centre. Measuring (rather than assuming a uniform row height) keeps the
 // live line reliably centred even though the current line is taller than the rest.
-const zoneEl = ref<HTMLElement | null>(null)
-const reelEl = ref<HTMLElement | null>(null)
+const zoneEl = useTemplateRef<HTMLElement>('zoneEl')
+const reelEl = useTemplateRef<HTMLElement>('reelEl')
 const offsetY = ref(0)
 const positioned = ref(false) // suppress the transition for the first placement
 

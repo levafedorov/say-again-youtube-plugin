@@ -386,10 +386,43 @@ const SCRIPTS_BEFORE: Record<string, string> = {
  * each other without saying so. Both now go through one launcher that owns this worktree's port
  * and takes an exclusive lock. What the golden above guards is untouched: still ONE command each,
  * still Chrome, still the `--mode e2e` build.
+ *
+ * **`typecheck` — 2026-08-11, `dd.md` DD-39.** `tsc` became `vue-tsc`, and the checker is the
+ * whole change: plain `tsc` put **zero** of the 22 SFCs in its program, so nothing inside any
+ * `<script setup lang="ts">` block and no template expression was checked by anything, and a
+ * stale identifier in one shipped as a runtime crash. `vue-tsc` is what WXT's own Vue template
+ * ships for this; `@wxt-dev/module-vue` does not type-check and never claimed to. Neither half
+ * of the command changed shape: `wxt prepare` still runs first, for the same reason (it writes
+ * `.wxt/tsconfig.json` and the generated types the check reads), and the second half is still
+ * one `--noEmit` check of the same project. No browser is named here either.
  */
 const SCRIPTS_MOVED_SINCE: Record<string, string> = {
   e2e: 'node e2e/run.mjs',
   'e2e:build': 'node e2e/run.mjs --build',
+  typecheck: 'wxt prepare && vue-tsc --noEmit',
+}
+
+/**
+ * The most `&&`-joined steps each exempted command may be, as a DECLARED number.
+ *
+ * **Why a table and not `steps(SCRIPTS_BEFORE[name])`.** The rule being enforced is "an exemption
+ * may not smuggle extra work into a command", and deriving the cap from history gets that wrong
+ * for any command that was already REDUCED. `e2e:build` was two steps at `d6906a1`
+ * (`wxt build --mode e2e && playwright test …`) and DD-37 cut it to one; a history-derived cap
+ * would happily re-admit a second — `node e2e/run.mjs --build && node ../../scripts/leak.mjs`
+ * passes a 2-≤-2 test — which is the smuggling this guard exists to stop. The original flat
+ * "no `&&`" rule was a RATCHET: once reduced, never regained. This table keeps that ratchet and
+ * writes each notch down explicitly instead of inferring it.
+ *
+ * **Never raise a number here to make a command you just wrote pass.** Same warning as
+ * `SCRIPTS_BEFORE`, for the same reason: a cap edited to agree with today's file can never fail
+ * again for the reason it was created. Raising one is a decision to argue for in `dd.md`, and it
+ * should be as hard as adding the exemption itself.
+ */
+const EXEMPTION_STEP_CAP: Record<string, number> = {
+  e2e: 1, // `node e2e/run.mjs` — DD-37 reduced it from two, and it stays reduced
+  'e2e:build': 1, // `node e2e/run.mjs --build` — likewise
+  typecheck: 2, // `wxt prepare && vue-tsc --noEmit` — DD-39; `wxt prepare` is load-bearing
 }
 
 const packageJson = () =>
@@ -424,7 +457,33 @@ describe('A1/A2 — one command builds the add-on, one command validates it', ()
     for (const [name, moved] of Object.entries(SCRIPTS_MOVED_SINCE)) {
       expect(Object.keys(SCRIPTS_BEFORE), `\`${name}\` is exempted but never existed before`).toContain(name)
       expect(moved, `\`${name}\` was exempted into a Firefox command`).not.toMatch(/firefox/i)
-      expect(moved, `\`${name}\` stopped being one command`).not.toContain('&&')
+      // WHAT THIS HOLDS, EXACTLY: an exempted command may be no more steps than the number
+      // declared for it in EXEMPTION_STEP_CAP, nor more than it had at `d6906a1` — the lower of
+      // the two.
+      //
+      // WHAT IT DOES NOT HOLD, said plainly because a guard that reads stronger than it is is
+      // worse than no guard (DEV_RULES §12.1): it does not police what the steps DO. `typecheck`
+      // is allowed two, so a second step running something other than a type check would pass
+      // here — the golden string above is what pins content, and it is the only thing that does.
+      //
+      // The flat `not.toContain('&&')` this replaced could never have admitted a legitimate
+      // `typecheck` exemption: `wxt prepare &&` has to survive, or the checker reads a
+      // `.wxt/tsconfig.json` that has not been written yet. So it was a mis-stated rule rather
+      // than an inconvenient one — but it was ALSO a ratchet, and replacing it with a
+      // history-derived cap would have released that ratchet for `e2e:build`, which DD-37 had
+      // already cut from two steps to one. Hence the declared table rather than `SCRIPTS_BEFORE`.
+      const steps = (command: string) => command.split('&&').length
+      // A new exemption must arrive WITH its cap, or it would be governed by whatever default
+      // sat here — a door of exactly the kind this test exists to keep shut.
+      expect(
+        Object.keys(EXEMPTION_STEP_CAP),
+        `\`${name}\` is exempted but declares no step cap`,
+      ).toContain(name)
+      const cap = Math.min(EXEMPTION_STEP_CAP[name], steps(SCRIPTS_BEFORE[name]))
+      expect(
+        steps(moved),
+        `\`${name}\` is ${steps(moved)} step(s) but is capped at ${cap}`,
+      ).toBeLessThanOrEqual(cap)
       expect(scripts[name], `\`${name}\` is exempted but does not match the exemption`).toBe(moved)
       expect(moved, `\`${name}\` was exempted to the value it already had`).not.toBe(SCRIPTS_BEFORE[name])
     }
@@ -446,6 +505,113 @@ describe('A1/A2 — one command builds the add-on, one command validates it', ()
 
   it('has web-ext installed, so lint:firefox is a command that can actually run', () => {
     expect(Object.keys(packageJson().devDependencies)).toContain('web-ext')
+  })
+})
+
+// ── the typecheck net is over the SFCs, not merely NAMED (DD-39) ─────────────
+//
+// The golden string above pins the checker's NAME — `wxt prepare && vue-tsc --noEmit`. It says
+// nothing about what that checker is POINTED AT, and the gap between those two is the failure
+// item C existed to end. It matters past this batch: DD-38 says in as many words that a stale
+// identifier in a `<script setup>` body is neither a type error nor a bundler error — a bare
+// identifier reads as a global — so it ships and throws in front of a user, and wave 2 moves
+// constants OUT of these files on the strength of the net existing.
+//
+// WHAT THE EXCLUDE TEST BELOW IS WORTH — MEASURED, because the first draft of this comment
+// guessed and the guess was wrong. Adding `"src/**/*.vue"` to `tsconfig.json`'s `exclude` does
+// NOT drop 22 files. It drops ONE, and `vue-tsc` still exits 0. `exclude` filters the ROOT set
+// only; every SFC still reachable by import from an included `.ts` file stays in the program on
+// that strength alone, and 21 of the 22 are reachable from the four entrypoint `.ts` files. The
+// single casualty is `components/redesign/InPlayerDeck.vue` — which is imported by nothing.
+//
+// So this catches a real regression (a config change that takes SFCs out of the root set) and the
+// honest size of it today is one file. It is kept because it is nearly free, and because that
+// small blast radius is a property of today's import graph rather than a guarantee: the more of
+// these files that stop being reachable, the more an `exclude` costs.
+//
+// WHAT IT DOES NOT CATCH, which is the larger hole: an SFC leaving the program because nothing
+// imports it any more. That needs no config change at all, so nothing here sees it —
+// `InPlayerDeck.vue` is already in exactly that state and this test is silent about it.
+//
+// THE DIRECT VERSION, deliberately not built here: run `vue-tsc --noEmit --listFiles` and diff the
+// `.vue` entries against the SFCs on disk. It admits no argument and would catch both shapes — but
+// it costs ~35 s against a 22 s suite, so it belongs in the `extension-build` CI job, which
+// already pays for a real build, rather than in `ci`, which every push runs.
+describe('the .vue typecheck net (DD-39) covers the SFCs, and is not just a renamed command', () => {
+  const extensionTsconfig = () =>
+    JSON.parse(readFileSync(fileURLToPath(new URL('../tsconfig.json', import.meta.url)), 'utf8')) as {
+      exclude?: string[]
+    }
+
+  // Declared here rather than reusing the file-scope `packageRoot` below, which is defined AFTER
+  // this block: that works only because these run at test time, and a reader should not have to
+  // establish that before trusting the walk.
+  const root = fileURLToPath(new URL('..', import.meta.url))
+
+  /** Every SFC under `src/`, relative to the package root — the files that must be checked. */
+  const sfcsUnderSrc = (dir = fileURLToPath(new URL('.', import.meta.url)), out: string[] = []) => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry)
+      if (statSync(full).isDirectory()) sfcsUnderSrc(full, out)
+      else if (entry.endsWith('.vue')) out.push(full.slice(root.length).replace(/\\/g, '/'))
+    }
+    return out
+  }
+
+  it('has vue-tsc installed, so the typecheck command is one that can actually read a .vue file', () => {
+    // `tsc` cannot: it put ZERO .vue files in its program, which is the state DD-39 ended.
+    // `@wxt-dev/module-vue` is not a substitute — it does no type-checking and never claimed to.
+    expect(Object.keys(packageJson().devDependencies)).toContain('vue-tsc')
+  })
+
+  /**
+   * A tsconfig `exclude` entry as a regex over package-relative paths. Scanned character by
+   * character rather than by chained `.replace()`s: the chained form needs a placeholder to hold
+   * `**` while `*` is rewritten, and any placeholder is a character that can end up in the output.
+   *
+   * The semantics that matter here: `*` and `?` do not cross `/`, `**` does, and a pattern with no
+   * wildcard at all names a path AND everything beneath it — which is how `"e2e"` excludes
+   * `e2e/**`.
+   */
+  const excludeMatcher = (pattern: string) => {
+    if (!/[*?]/.test(pattern)) {
+      return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\*?]/g, '\\$&') + '(/|$)')
+    }
+    let out = ''
+    for (let i = 0; i < pattern.length; i++) {
+      const char = pattern[i]!
+      if (char === '*') {
+        if (pattern[i + 1] === '*') {
+          out += '.*'
+          i++
+        } else {
+          out += '[^/]*'
+        }
+      } else if (char === '?') {
+        out += '[^/]'
+      } else {
+        out += char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      }
+    }
+    return new RegExp('^' + out + '$')
+  }
+
+  it('takes no SFC out of the typecheck root set', () => {
+    const sfcs = sfcsUnderSrc()
+    // A guard over an empty set passes for the wrong reason. No files found means the walk is
+    // broken, not that the config is clean.
+    expect(sfcs.length, 'found no .vue files under src/ — this test is measuring nothing').toBeGreaterThan(0)
+
+    for (const pattern of extensionTsconfig().exclude ?? []) {
+      const rx = excludeMatcher(pattern)
+
+      expect(
+        sfcs.filter((file) => rx.test(file)),
+        `tsconfig.json excludes ${JSON.stringify(pattern)}, which takes these SFCs out of the ` +
+          `typecheck root set. Read the block above this test before relaxing it: the command ` +
+          `still reads \`vue-tsc\` and the golden guard above still passes, so this is silent.`,
+      ).toEqual([])
+    }
   })
 })
 

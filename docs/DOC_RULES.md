@@ -1,6 +1,6 @@
 # Documentation Rules — SayAgain
 
-**Updated:** 2026-08-07
+**Updated:** 2026-08-10
 
 Companion to `DEV_RULES.md` (which governs how work is planned, built and merged)
 and `DELIVERY.md` (which governs how merged work reaches users). The entry point
@@ -142,3 +142,34 @@ The relationship: `prototype/` ⊂ `mvp/` ⊂ `release/` ⊂ `target/`
 10. **URS and SRS must stay in sync** — `urs.md` and `srs.md` are updated together. Any user-facing change in `srs.md` must be reflected in `urs.md` (user needs and user stories), and vice versa. A change to one without checking the other is incomplete.
 
 11. **One definition site per ID namespace** — every requirement/decision id (UN, CON, FR, NFR, A, AC, DD, UX-DR, T, KI, DW, P) is defined in exactly one file (see the table in `docs/README.md`); everything else cites it. Adding a namespace means adding it to that table.
+
+12. **The two registers carry a fixed, machine-checked header per entry.** `deferred-work.md` (DW) and `considerations.md` (T) are the only documents in the project that grow without bound — one is a queue, the other a reference book — and both had gone stale in ways nobody could see. This rule is what makes the staleness visible; `node scripts/registers.mjs` is what enforces it (`DEV_RULES.md` §12: a rule no script checks is a wish).
+
+    **Why a header rather than shorter entries.** The long prose in both files is a deliberate answer to a past failure — a short entry lost its context and nobody could rebuild it. Nothing here shortens an entry. The header makes the *summary* machine-readable so the detail can stay exactly as long as it needs to be, and be reached on demand instead of by reading the whole file.
+
+    **DW — one metadata line, immediately after the entry's first line, indented two spaces:**
+
+    ```
+    - **DW-60 — One permanently-failing outbox op blocks card hydration forever, silently (MEDIUM — …).**
+      — `MEDIUM` · trigger `when-touched` · area `sync` · found `2026-07-26` · checked `2026-07-26`
+      <the body, unchanged>
+    ```
+
+    - `severity` — `HIGH` | `MEDIUM-HIGH` | `MEDIUM` | `LOW-MED` | `LOW`. Where the entry's own title also carries a severity word — the older convention — the two must agree; the guard compares them, which is why the title is not edited to remove it.
+    - `trigger` — the **closed** list of conditions under which the item gets picked up, and the thing the open list is grouped by: `when-touched` (the code is next opened for any reason) · `before-event` (a named future event — a release, the first AMO submission) · `with-item` (together with another DW) · `if-observed` (only if it is ever actually seen) · `needs-lev` (blocked on a decision that is Lev's) · `none`. **`none` is a legal value and is never invented away.** An entry with no recorded trigger is a real defect in that entry, and the point of the value is that the guard can count them and the open list groups them where they cannot be missed.
+    - `area` — the subsystem, from a closed list: `capture` · `navigation` · `sync` · `auth` · `billing` · `translate` · `analytics` · `backend` · `browser-build` · `ui` · `harness` · `process`.
+    - `found` — when the entry was written. Taken from its provenance, which moves into the entry when the file is grouped by trigger instead of by source.
+    - `checked` — **the date the entry's claims were last verified against the code, or `never`.** This is the field the whole rule exists for. An entry may assert for a year something the code stopped doing — `DW-48` asserted a money leak the code contradicted, `DW-113`'s own count was wrong by more than an order of magnitude — and a stale entry is worse than a missing one because it looks authoritative. `never` is the honest and expected value for most of the file; writing a date that no verification produced is the one thing this field must never do.
+
+    **T — one status line, immediately under the `### T-nn` heading:**
+
+    ```
+    ### T-33 — Narrow cross-context `local:cards` write race accepted
+    **Status:** in force · area `sync` · decided `2026-06-23`
+    ```
+
+    - `Status` — `in force` | `narrowed <date>` | `superseded by <id> <date>` | `reversed <date>`. A trade-off that has been **reversed or built** leaves the body of the file for the `## Resolved` list at the end, one line, keeping its id (see below). The intermediate states stay in place, because a narrowed trade-off is still in force in the part that was not narrowed — and that part is what a reader needs.
+    - `area` — the same closed list as DW, and what the file is grouped by. A trade-off is a reference book entry: it is looked up by *subject*, never by urgency, and never by the date it was decided.
+    - `decided` — the date it was accepted, which is what the chronological sections used to carry.
+
+    **Both registers: an id retires, and never dangles.** A closed entry moves to `## Resolved` as one line carrying **the id it held**, so a citation written while it was open still lands on an answer. An id is never reused, and an id that was minted and abandoned gets a Resolved line saying so rather than becoming a silent hole. The guard fails on an id that is open and resolved at the same time — which is not hypothetical: seven DW entries were in both states at once for the whole of 2026-08-10, because a close-out wrote the Resolved lines and never removed the open entries.

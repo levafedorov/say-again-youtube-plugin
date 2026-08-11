@@ -26,7 +26,7 @@ artifacts cite them.
 | What must the system do? (FR/NFR/A/AC/CON registers) | `mvp/srs.md` |
 | How is it designed? (DD-01…37) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
 | What are the UX requirements + mockup map? (UX-DR) | `mvp/ux.md` |
-| What did we deliberately give up? (T-xx) | `mvp/considerations.md` |
+| What did we deliberately give up? (T-xx) | `mvp/considerations.md` — grouped **by subsystem**, because a trade-off is looked up by subject, never by urgency. Every row carries a `Status:` line saying whether it is still in force |
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |
 | What is the full product vision? | `target/urs.md`, `target/srs.md` |
 | What was the prototype? (frozen) | `prototype/` |
@@ -38,7 +38,7 @@ artifacts cite them.
 | Story statuses (generated — never hand-edit) | `…/implementation-artifacts/sprint-status.yaml` |
 | Which batches are open right now (managed by `scripts/batches.mjs`) | `…/implementation-artifacts/open-batches.md` |
 | What is happening inside the open batch | `…/implementation-artifacts/batch-journal.md` — **only on that batch's branch**, deleted at close-out |
-| Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` |
+| Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` — grouped **by trigger** (what makes an item get picked up), worst-first inside each group; the table at the top is the answer to "what should we fix next" |
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |
 | What is broken in production, as Lev saw it (screenshots per version) | `prod-reports/<version>/` + its `README.md` |
@@ -68,6 +68,8 @@ artifacts cite them.
 | DW-xx | `_bmad-output/implementation-artifacts/deferred-work.md` | deferred debt item |
 | Story N.M | `_bmad-output/planning-artifacts/epics.md` | story spec |
 | P1–P6 | `DELIVERY.md` §7 | production-rollout prerequisite — a code change that had to land before prod |
+
+**Two of these namespaces are machine-checked, and the other eleven are not.** `T-xx` and `DW-xx` are the only registers that grow without bound, and both had gone stale in ways nobody could see — on 2026-08-10 seven DW entries were open and resolved at the same time, and three T rows described a product that had changed. `DOC_RULES.md` rule 12 fixes the shape of an entry in each, and `node scripts/registers.mjs` enforces it: a missing or malformed header, an id both open and retired, a citation that resolves nowhere, a stale generated index. `--write` regenerates the indexes. It runs in CI through `pnpm test:scripts` (`scripts/registers.test.mjs`).
 
 **Two of these rows are not single-site namespaces, and that is deliberate.** `AC <story>.<n>`
 and `Story N.M` say *where to look* for a locally-scoped id, not that one file owns them all —

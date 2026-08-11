@@ -219,10 +219,32 @@ constants that moved are exactly what the e2e suite exercises: settle waits, rep
 `pnpm test:scripts` and `node scripts/registers.mjs` were additionally re-run on the final commit
 after the last register edits, since those two are the only gates a documentation-only commit can move.
 
-**Still outstanding before Lev sees this:** the live-YouTube run (`e2e/live/`), which is §13.2 duty 2
-and has no substitute — the page snapshots the 267 run against contain no YouTube router, no embedded
-player and no advertising, so a whole class of behaviour is invisible to them, and it is precisely the
-class whose constants moved.
+**The live-YouTube run (§13.2 duty 2) is done: `4 passed, 0 failed, 0 inconclusive`**, production build,
+main worktree, real youtube.com. It is the run with no substitute — the page snapshots the 267 e2e
+tests use contain no YouTube router, no embedded player and no advertising, so a whole class of
+behaviour is invisible to them, and it is precisely the class whose constants moved. What it actually
+exercised, in order: the real sniffer captured a live `/api/timedtext` body (963 + 9 190 + 32 623
+bytes) and the strip drew from it after 13 s; a drag on that live strip opened the capture popup; a
+deck jump to another video **waited out a real advertisement** (`ad=true` observed mid-wait) and landed
+held-paused at 120 s; and an abandoned jump did not yank the viewer 30 s later. Those four cover the
+five `LAND_*` values, the settle timings, the sniffer's retry budget and the strip's sizing — the most
+load-bearing part of what moved.
+
+**The card-limit atomicity probe is deliberately NOT run, and here is the evidence rather than the
+assertion.** `packages/backend/README.md`'s trigger list is "a diff that touches the enforcement
+path". The only enforcement-path file in this batch's diff is `app.ts`, and its entire non-comment
+change is two lines:
+
+```
+-import type { MiddlewareHandler } from 'hono'
++import type { RequireAuth } from './http/middleware/require-auth.js'
+-  requireAuth: MiddlewareHandler
++  requireAuth: RequireAuth
+```
+
+`cards-service.ts`, `cards-repository.ts`, `profiles-service.ts` and `supabase/migrations/` are
+untouched, and `MAX_BODY_BYTES` and the body-limit exemption list were fenced off all batch and
+verified unchanged at every merge. A probe run here would prove something true and unrelated.
 
 ## Wave 1 was merged first. Its own integration state, 2026-08-11
 

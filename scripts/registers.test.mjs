@@ -243,6 +243,32 @@ test('titleOf survives a bold span INSIDE the title', () => {
   assert.equal(titleOf(head), 'A title naming the language pair, which matters');
 });
 
+// Git checks these files out CRLF on Windows and LF on Linux. The first version of replaceIndex
+// always emitted `\n`, so the staleness check compared a generated `\n` block against a stored
+// `\r\n` one and reported the index out of date on EVERY run — on Windows only, while CI stayed
+// green. That is the same Windows-versus-Linux asymmetry the register already records for
+// `pnpm --filter '*'`, inverted, and it was caught on the first run from the trunk after the
+// merge. These three cases pin both directions.
+const idxFile = (block, eol) => ['# x', '', '<!-- registers:index:start -->', '', block, '', '<!-- registers:index:end -->', '', 'tail'].join(eol);
+
+test('replaceIndex is a no-op when the index is already current — LF', () => {
+  const file = idxFile('BLOCK', '\n');
+  assert.equal(replaceIndex(file, 'BLOCK'), file);
+});
+
+test('replaceIndex is a no-op when the index is already current — CRLF', () => {
+  const file = idxFile('BLOCK', '\r\n');
+  const out = replaceIndex(file, 'BLOCK');
+  assert.equal(out, file, 'this is the case that made the guard cry wolf on every Windows run');
+  assert.ok(!/[^\r]\n/.test(out), 'no bare LF may be introduced into a CRLF file');
+});
+
+test('replaceIndex writes a multi-line block in the file\'s own line ending', () => {
+  const out = replaceIndex(idxFile('OLD', '\r\n'), 'A\nB');
+  assert.ok(out.includes('A\r\nB'), 'the generated block must be re-joined with CRLF');
+  assert.ok(!/[^\r]\n/.test(out), 'and must leave no bare LF behind');
+});
+
 test('replaceIndex refuses a file with no markers rather than corrupting it', () => {
   assert.throws(() => replaceIndex('# nothing here', 'block'), /index markers not found/);
 });

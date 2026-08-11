@@ -43,8 +43,29 @@ distributed:
 ## Baseline (batch cut from `main` @26f8ed8)
 
 Taken before any change, so "behaviour-preserving" is measurable rather than asserted:
-`pnpm -r typecheck` green · `pnpm -r test` green, extension **1526 passed / 27 skipped** ·
-`pnpm test:scripts` green, **176 passed**.
+`pnpm -r typecheck` green · `pnpm -r test` green · `pnpm test:scripts` green, **176 passed**.
+
+**The extension baseline was first recorded as 1526 passed / 27 skipped. That number was wrong, and
+the way it was wrong is the point.** Three acceptance suites — `browser-floor`, `build-targets`,
+`store-icon` — are `describe.skipIf`-gated on a built artifact that is **newer than its own inputs**,
+and each watches a different input list (`browser-floor` watches all of `src/` plus `wxt.config.ts`,
+`package.json` and the lockfile; `store-icon` watches the icons and `wxt.config.ts` but **not**
+`package.json`). Nothing had been built, so 26 checks about the manifest, the packaging, the shipped
+icons and the bundle's JavaScript floor were inert while the run reported green. Switching a branch or
+running `pnpm install` is enough to make `package.json` newer than a build and silence two of the three.
+
+**The true baseline, taken with `build`, `build:firefox`, `zip` and `zip:firefox` all run first:
+1552 passed / 1 skipped.** Every suite number quoted from here on — in this journal and at the
+checkpoint — is taken that way, and is quoted **with its skipped count**, because a passed count on its
+own cannot distinguish "everything ran" from "26 things declined to".
+
+**CI does not have this hole, and it is worth being exact about that** rather than reporting a gap
+that does not exist. `.github/workflows/ci.yml`'s `ci` job does run `pnpm -r test` with nothing built —
+but the `extension-build` job builds both targets *and* both archives, re-runs the extension suite over
+them, and then **greps its own output for `acceptance: SKIPPING` and fails the job if it finds one**.
+That guard is already there, with a long comment explaining the exact defect it was written for. What
+has no such guard is the **local** run — a track's, and the batch branch's own §13.2 run, which is what
+this batch offers as its proof. Recorded as `DW-154`.
 
 ## Research stage — done, 2026-08-11
 

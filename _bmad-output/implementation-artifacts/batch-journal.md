@@ -141,6 +141,7 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 3 | **APPROVED at review.** Sent home for one line only — the `Updated:` date in `packages/backend/README.md`, whose content it changed (`DOC_RULES` rule 1). The review's other three findings are all shared documents and are the batch branch's, not a track's (§13.2 duty 3). |
 | `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 2 | **The orchestrator's surface list was wrong, not the work.** Finding 3 (Hono context typing) named `cards.ts` and `profile.ts` and missed `billing.ts:13,28`, which carries the identical local `Variables` type and the identical cast — so the finding was reported closed while one of its three consumers still had it. Sent home with `billing.ts` added to its surface, plus the single type annotation at `app.ts:50` that makes the finding close rather than appear to: with a bare `MiddlewareHandler` there, `Variables` is erased at the seam and the dropped casts are proved safe only by each router's own generic. `app.ts` stays fenced otherwise — `MAX_BODY_BYTES` and the exemption list are `DW-147`. |
 | `story/typecheck-vue-sfcs` (wave 1) | 2026-08-11 | — | implementation done; in adversarial review |
 
@@ -168,6 +169,28 @@ writing, not to trust the algorithm choice or its tests, but to verify against t
 the dev and prod projects** through the Supabase MCP and against the live discovery document. That is
 independence after the fact rather than before it. If the reviewer confirms the set, the risk is
 closed; if it cannot, the track goes home and a `test-author` runs properly.
+
+## Two errors the orchestrator made, corrected here rather than left standing
+
+**1. Both wave-1 tracks were told they could fix "the docs your own change invalidates (§7.2)", and
+`dd.md` was named.** That instruction was wrong: §13.2 duty 3 puts the *shared* documents — `dd.md`,
+`srs.md`/`urs.md`, `ux.md`, `considerations.md`, `DELIVERY.md`, the maps and the deferred register — on
+the **batch branch**, precisely because they have one definition site and two tracks editing them
+concurrently produce contradictions plus a merge conflict that hides them. Both tracks duly edited
+`docs/mvp/dd.md` — Track B in §5.2, Track C in DD-38's rationale. Different sections, so a clean merge
+is likely, but "likely" is what the rule exists to remove. **The edits stand and are correct; the
+conflict must be verified by hand at the merge, and every remaining shared-doc fix from either review
+is taken here.**
+
+**2. When the backend track was sent home, it was told that annotating `app.ts:50` as `RequireAuth`
+makes the seam type-safe. It does not.** Hono declares `MiddlewareHandler<E extends Env = any>`, so a
+bare `MiddlewareHandler` still assigns freely into `RequireAuth` — measured by the reviewer, and every
+route test passes exactly such a value with typecheck green. The annotation documents intent, costs
+nothing, and is worth keeping; it proves nothing. What genuinely improved is
+`createMiddleware<{ Variables: AuthVariables }>` in `require-auth.ts`, which makes `c.set('userId', …)`
+compiler-checked inside the middleware. The dropped `as string` casts are safe because each router
+declares `new Hono<{ Variables: AuthVariables }>()` — the same *declaration* the cast used to be, not a
+proof. Recorded so nobody later reads the seam as guaranteed.
 
 ## Measurements taken along the way
 

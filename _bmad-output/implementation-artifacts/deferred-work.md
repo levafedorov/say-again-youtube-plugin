@@ -2,7 +2,7 @@
 
 **Updated:** 2026-08-11
 
-This is the project's **debt register** (DEV_RULES §7): review findings and mid-story discoveries we deliberately did not fix yet. Items are cited as **DW-xx**; the next free id is **DW-158**, and an id is never reused.
+This is the project's **debt register** (DEV_RULES §7): review findings and mid-story discoveries we deliberately did not fix yet. Items are cited as **DW-xx**; the next free id is **DW-159**, and an id is never reused.
 
 **How to read it.** The open list is grouped by **trigger** — the condition under which an item actually gets picked up — because that is the question this file is opened to answer. It is not grouped by where an item came from; each entry carries its own source in its metadata line, and the introductions those source sections used to carry are kept verbatim under **Where these came from** at the end. Within a group, worst first.
 
@@ -24,7 +24,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 
 ## Read this first
 
-**122 open items.** Everything at `MEDIUM` and above is below, worst first — that table is the answer to "what should we fix next", and it is meant to be readable in under a minute. Everything else is reachable through the trigger sections that follow and through the `area` field.
+**123 open items.** Everything at `MEDIUM` and above is below, worst first — that table is the answer to "what should we fix next", and it is meant to be readable in under a minute. Everything else is reachable through the trigger sections that follow and through the `area` field.
 
 | id | severity | area | trigger | last checked against the code |  |
 |---|---|---|---|---|---|
@@ -70,7 +70,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 | **DW-154** | `MEDIUM` | `harness` | `when-touched` | 2026-08-11 | The suite run that a batch offers as its proof is the one run with no guard against silently sk… |
 | **DW-155** | `MEDIUM` | `harness` | `when-touched` | 2026-08-11 | The Firefox-archive check picks whichever archive it happens to list first, so one leftover zip… |
 
-**How much of this register has been re-read against the code:** 48 of 122 entries carry a verification date; **74 have never been re-checked since the day they were written**. That is not an accusation, it is the number this file could not produce before — a stale entry looks exactly like a live one, and `checked` is the only thing that tells them apart. **5** entries record no trigger at all, and are collected in their own section for that reason.
+**How much of this register has been re-read against the code:** 49 of 123 entries carry a verification date; **74 have never been re-checked since the day they were written**. That is not an accusation, it is the number this file could not produce before — a stale entry looks exactly like a live one, and `checked` is the only thing that tells them apart. **5** entries record no trigger at all, and are collected in their own section for that reason.
 
 | area | HIGH | MEDIUM-HIGH | MEDIUM | LOW-MED | LOW | total |
 |---|---|---|---|---|---|---|
@@ -82,7 +82,7 @@ This is the project's **debt register** (DEV_RULES §7): review findings and mid
 | `capture` |  |  |  | 2 | 3 | 5 |
 | `harness` |  |  | 8 | 2 | 11 | 21 |
 | `navigation` |  |  |  | 1 | 1 | 2 |
-| `process` |  |  | 5 |  | 7 | 12 |
+| `process` |  |  | 5 | 1 | 7 | 13 |
 | `sync` | 1 | 1 | 4 | 2 | 8 | 16 |
 | `translate` |  |  | 2 |  | 6 | 8 |
 | `ui` |  |  | 2 | 3 | 6 | 11 |
@@ -239,6 +239,9 @@ Not blocked on effort. Each one has a technical answer ready and a question unde
 ## Fix when that code is next opened — `when-touched` (40)
 
 The ordinary case, and the largest group: worth doing, not worth a trip of its own. Whoever opens the named file for any other reason should take the item riding on it.
+
+- **DW-158 — The register guard carries a hand-maintained copy of the "next free id", so every batch that files a debt item must remember to edit a script or the guard cries wolf (LOW-MED — the exact hand-maintained-state pattern the rules elsewhere forbid, sitting inside the thing that enforces them).** `scripts/registers.mjs:44` holds `export const NEXT_FREE = new Set(['DW-158', 'T-75'])`. Its job is honest — each register's header announces a next-free id, and that announcement is a promise rather than a citation, so the dangling-id check has to be told to ignore it. But the value is **written by hand**, in a second file, and it has to be changed every single time an id is allocated. **Measured in this batch: three separate times**, because entries were filed in three passes; each time the guard failed with `DW-<n> is cited somewhere but is defined nowhere`, on a register that was in fact perfectly correct. A guard that reports a problem which is not one is the failure `DEV_RULES` §12.1 opens by naming — *"a guard that is wrong is worse than no guard, because it blocks the normal path and teaches everyone to route around it"* — and the routing-around here is one keystroke: bump the number until it goes quiet, which is indistinguishable from bumping it without reading why. **The irony is load-bearing, not decorative:** the same file's own doc-comment explains that this exists because *"a hand-maintained state file goes stale, always — that is not a discipline problem, and it is not solved by resolving to be careful."* **Fix:** derive it. Both headers state the id in a fixed sentence (`the next free id is **DW-159**`); parse that sentence and treat whatever it names as the allowed non-citation, so the register stays the single source and the script stops holding a copy. Then assert the announced id is genuinely unused — which is a *stronger* check than exists today, because right now a header announcing an already-taken id passes silently. `scripts/registers.test.mjs` drives `checkRegisters` with synthetic registers, so the new behaviour is testable without touching the real files, and both false-positive shapes that test already protects stay untouched. **Fix when:** the next time `registers.mjs` is opened, or the next time somebody has to bump this number to make a correct register go green. [`scripts/registers.mjs:44,225`, `scripts/registers.test.mjs`]
+  — `LOW-MED` · trigger `when-touched` · area `process` · found `2026-08-11` · checked `2026-08-11` · from *the batch `config-and-stack-audit`*
 
 - **DW-157 — One knob moved into the tuning home and the number it multiplies stayed behind, so the retry budget is now half-visible (LOW-MED — the exact shape the home was built to end, shipped with a warning instead of a fix).** **What the person meets:** they press Play on a card captured in a *different* video. The right video opens, but its subtitles are still loading, so the extension waits and retries — up to 16 times, half a second apart, about eight seconds in total. On a slow connection where the transcript takes twelve seconds, the video opens and the phrase simply never plays. Somebody wanting to raise that budget is precisely the person `lib/tuning.ts` exists for. **Cause:** `MAX_REPLAY_ATTEMPTS = 16` now lives in `tuning.ts` §6, while the interval it multiplies is still a bare `500` in **two** places, `packages/extension/src/entrypoints/content/App.vue:904` and `:910`. The budget is a product of two numbers and one factor is in a file the reader of `tuning.ts` has no reason to open. **Why it shipped this way:** the `500` was not on the interface fixed before fan-out, and a batch does not grow (§13.10.1). The tuning entry does **say so out loud** — it names the interval, its file, and warns that turning either number alone changes the budget blindly — which is more honest than silence. But `DEV_RULES` §12 is explicit that a recorded intention is not an implementation, and the invariant test cannot hold this pair because it is not an invariant: the two numbers are multiplied, not required to agree, so neither is ever individually "wrong". **Two fixes, and the first is preferred:** (a) move the interval in as `PENDING_REPLAY_RETRY_MS = 500` adjacent to `MAX_REPLAY_ATTEMPTS`, the way the five `LAND_*` values are kept as one block, so the whole budget reads on one screen; (b) leave them apart but name the two bare `500`s locally and add an invariant asserting the product lands between 6 and 12 seconds, reading `App.vue` as text — which works, but adds a fifth text-matching guard to a batch that has already found four guards holding nothing. **Fix when:** `replayPendingCard` is next opened, or the first report of a cross-video card that opens the video and never plays the phrase. [`packages/extension/src/lib/tuning.ts` §6, `packages/extension/src/entrypoints/content/App.vue:904,910`]
   — `LOW-MED` · trigger `when-touched` · area `navigation` · found `2026-08-11` · checked `2026-08-11` · from *the batch `config-and-stack-audit`*

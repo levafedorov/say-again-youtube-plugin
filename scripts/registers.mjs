@@ -344,14 +344,28 @@ function tIndexBlock(tText) {
   return L.join('\n');
 }
 
+/**
+ * Splice a freshly generated index between the markers, in the line ending the file already uses.
+ *
+ * The line ending is not a detail here. Git checks these files out with CRLF on Windows and LF on
+ * Linux, so a version of this that always emitted `\n` compared a generated `\n` block against a
+ * stored `\r\n` one and declared the index stale on **every** run — on Lev's machine only, while
+ * CI stayed green, which is the same Windows-versus-Linux asymmetry the register already records
+ * for `pnpm --filter '*'`, inverted. A guard that is wrong is worse than no guard (`DEV_RULES.md`
+ * §12.1): it fires on the normal path and teaches everyone to ignore it. Found immediately after
+ * the merge, on the first run from the trunk.
+ */
 export function replaceIndex(text, block) {
   const s = text.indexOf(INDEX_START);
   const e = text.indexOf(INDEX_END);
   if (s === -1 || e === -1) throw new Error('index markers not found');
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const head = text.slice(0, s);
   const tail = text.slice(e);
-  const startLine = text.slice(s, text.indexOf('\n', s));
-  return `${head}${startLine}\n\n${block}\n\n${tail}`;
+  // the marker line ends with the file's own newline, whose `\r` must not be swallowed into it
+  const startLine = text.slice(s, text.indexOf('\n', s)).replace(/\r$/, '');
+  const body = block.split('\n').join(eol);
+  return `${head}${startLine}${eol}${eol}${body}${eol}${eol}${tail}`;
 }
 
 // ---------------------------------------------------------------- cli

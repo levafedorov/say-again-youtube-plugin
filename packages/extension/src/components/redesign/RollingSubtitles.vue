@@ -82,11 +82,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import SubtitleReel from './SubtitleReel.vue'
 import SubtitleSkeleton from './SubtitleSkeleton.vue'
 import ControlBarPill from './ControlBarPill.vue'
-import type { VideoPlayerAdapter } from '../../lib/adapters/video-player-adapter'
+import type { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { useTranscriptStore } from '../../stores/transcript'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
@@ -114,7 +114,14 @@ import { track } from '../../lib/analytics/track'
 
 const props = withDefaults(
   defineProps<{
-    adapter: VideoPlayerAdapter
+    // The CONCRETE YouTube adapter, not the platform-agnostic `VideoPlayerAdapter` (DD-39).
+    // This component is YouTube-coupled by construction — it teleports into YouTube's own
+    // caption layer and its control bar — and it reads two capabilities that live only on
+    // the concrete class: `captionsEnabled()` below, and the four `useControlBarHost` needs
+    // (`getVideo`, `landOnMoment`, `requestInPageNavigation`, `isMastheadRendered`). The
+    // prop was the only part of this file pretending otherwise; widening the interface to
+    // suit it is what DD-39 refuses.
+    adapter: YouTubePlayerAdapter
     // True while a capture popup is open over the video (App.vue selectedPhrase). The
     // popup owns the interaction then — hide the whole-line control-bar pill and stop
     // its loop so the two loops never fight over seekTo (7.5 review S-2).
@@ -135,7 +142,7 @@ const emit = defineEmits<{
   'update:playbackActive': [boolean]
 }>()
 
-const reelRef = ref<InstanceType<typeof SubtitleReel> | null>(null)
+const reelRef = useTemplateRef<InstanceType<typeof SubtitleReel>>('reelRef')
 const offLive = ref(false)
 
 // Draw our own soft-blue rounded highlight over a drag-selection (the strip CSS makes the

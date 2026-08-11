@@ -386,10 +386,20 @@ const SCRIPTS_BEFORE: Record<string, string> = {
  * each other without saying so. Both now go through one launcher that owns this worktree's port
  * and takes an exclusive lock. What the golden above guards is untouched: still ONE command each,
  * still Chrome, still the `--mode e2e` build.
+ *
+ * **`typecheck` — 2026-08-11, `dd.md` DD-39.** `tsc` became `vue-tsc`, and the checker is the
+ * whole change: plain `tsc` put **zero** of the 22 SFCs in its program, so nothing inside any
+ * `<script setup lang="ts">` block and no template expression was checked by anything, and a
+ * stale identifier in one shipped as a runtime crash. `vue-tsc` is what WXT's own Vue template
+ * ships for this; `@wxt-dev/module-vue` does not type-check and never claimed to. Neither half
+ * of the command changed shape: `wxt prepare` still runs first, for the same reason (it writes
+ * `.wxt/tsconfig.json` and the generated types the check reads), and the second half is still
+ * one `--noEmit` check of the same project. No browser is named here either.
  */
 const SCRIPTS_MOVED_SINCE: Record<string, string> = {
   e2e: 'node e2e/run.mjs',
   'e2e:build': 'node e2e/run.mjs --build',
+  typecheck: 'wxt prepare && vue-tsc --noEmit',
 }
 
 const packageJson = () =>
@@ -424,7 +434,20 @@ describe('A1/A2 — one command builds the add-on, one command validates it', ()
     for (const [name, moved] of Object.entries(SCRIPTS_MOVED_SINCE)) {
       expect(Object.keys(SCRIPTS_BEFORE), `\`${name}\` is exempted but never existed before`).toContain(name)
       expect(moved, `\`${name}\` was exempted into a Firefox command`).not.toMatch(/firefox/i)
-      expect(moved, `\`${name}\` stopped being one command`).not.toContain('&&')
+      // "Did not GROW a step", measured against what this command actually was — not a flat
+      // ban on `&&`. The rule this encodes is that an exemption may not smuggle extra work
+      // into a command, and the flat ban only expressed that while every exempted command
+      // happened to be a single one (`e2e`, `e2e:build`). `typecheck` has been two chained
+      // steps since it was written (`wxt prepare && …`), so the flat form would have refused
+      // its exemption for a property the command never had, and the only ways out would have
+      // been to delete the guard or to lie in SCRIPTS_BEFORE. This keeps the door shut in the
+      // direction that matters: `e2e` still cannot acquire a second step, and neither can
+      // `typecheck` acquire a third.
+      const steps = (command: string) => command.split('&&').length
+      expect(
+        steps(moved),
+        `\`${name}\` gained a step: it was ${steps(SCRIPTS_BEFORE[name]!)} command(s), it is now ${steps(moved)}`,
+      ).toBeLessThanOrEqual(steps(SCRIPTS_BEFORE[name]!))
       expect(scripts[name], `\`${name}\` is exempted but does not match the exemption`).toBe(moved)
       expect(moved, `\`${name}\` was exempted to the value it already had`).not.toBe(SCRIPTS_BEFORE[name])
     }

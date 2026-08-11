@@ -241,7 +241,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from 'vue'
+import { computed, ref, useTemplateRef, watch, onUnmounted } from 'vue'
 // Redesign standardises on Tabler icons — they match the wireframes exactly
 // (minimal-design-deck.html uses ti-* classes). Per-icon named imports.
 import {
@@ -394,7 +394,7 @@ const countText = computed(() => {
 
 // ---------- account dropdown (plain positioned menu, mirroring SidebarAccount) ----------
 const menuOpen = ref(false)
-const acctRef = ref<HTMLElement | null>(null)
+const acctRef = useTemplateRef<HTMLElement>('acctRef')
 
 function toggleMenu() {
   menuOpen.value = !menuOpen.value

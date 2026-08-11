@@ -143,7 +143,7 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 3 | **APPROVED at review.** Sent home for one line only — the `Updated:` date in `packages/backend/README.md`, whose content it changed (`DOC_RULES` rule 1). The review's other three findings are all shared documents and are the batch branch's, not a track's (§13.2 duty 3). |
 | `chore/backend-stack-hygiene` (wave 1) | 2026-08-11 | 2026-08-11, round 2 | **The orchestrator's surface list was wrong, not the work.** Finding 3 (Hono context typing) named `cards.ts` and `profile.ts` and missed `billing.ts:13,28`, which carries the identical local `Variables` type and the identical cast — so the finding was reported closed while one of its three consumers still had it. Sent home with `billing.ts` added to its surface, plus the single type annotation at `app.ts:50` that makes the finding close rather than appear to: with a bare `MiddlewareHandler` there, `Variables` is erased at the seam and the dropped casts are proved safe only by each router's own generic. `app.ts` stays fenced otherwise — `MAX_BODY_BYTES` and the exemption list are `DW-147`. |
-| `story/tuning-config-home` (wave 2) | 2026-08-11 | 2026-08-11, round 2 | **SENT HOME — the fourth empty guard of this batch, and the sharpest.** The move itself was called exemplary before anything was listed (48 of 48 values byte-identical *including expression form*, verified by a method independent of the author's: he read all 1391 diff lines and established that no added line contains a numeric literal at all, so a transposed digit was structurally impossible; one definition site each, no shims, no orphaned comments, the closed list honoured, +13 tests and not one existing `it` added or removed). It went home because `tuning.invariants.test.ts:206` matched `/periodInMinutes:\s*(\d+)/` against `background.ts` and the **first match in that file is a comment at line 76**, not the real `alarms.create` at line 81. Proved by two opposite mutations: changing the real alarm left the test green; changing only the prose made it fail. It passed at all only because all three numbers in that file happen to be 1. Returned with the pattern anchored to the alarm's own name and an exactly-one count — **and the author then found the same defect one layer down in the shared `readNumericConst` helper**, which sat under three of the thirteen cases, and fixed it at the root by reading comment-stripped source with the line count preserved. Focused re-review of that fix is in flight. |
+| `story/tuning-config-home` (wave 2) | 2026-08-11 | 2026-08-11, round 2 | **SENT HOME — the fourth empty guard of this batch, and the sharpest.** The move itself was called exemplary before anything was listed (48 of 48 values byte-identical *including expression form*, verified by a method independent of the author's: he read all 1391 diff lines and established that no added line contains a numeric literal at all, so a transposed digit was structurally impossible; one definition site each, no shims, no orphaned comments, the closed list honoured, +13 tests and not one existing `it` added or removed). It went home because `tuning.invariants.test.ts:206` matched `/periodInMinutes:\s*(\d+)/` against `background.ts` and the **first match in that file is a comment at line 76**, not the real `alarms.create` at line 81. Proved by two opposite mutations: changing the real alarm left the test green; changing only the prose made it fail. It passed at all only because all three numbers in that file happen to be 1. Returned with the pattern anchored to the alarm's own name and an exactly-one count — **and the author then found the same defect one layer down in the shared `readNumericConst` helper**, which sat under three of the thirteen cases, and fixed it at the root by reading comment-stripped source with the line count preserved. **Re-reviewed and APPROVED**: the reviewer re-ran its own two mutations and found the polarity now correct, ran 26 more (all 13 cases still bite; a commented-out declaration is ignored in both TypeScript and CSS; the one pathological construction it could build gives a *loud* refusal naming the file rather than a silent wrong number; the line-count-preserving strip reports true line numbers, checked against a real line 301). It also ruled that "never read a comment" is the right permanent property for that file — a coupling whose other half exists only in prose is not a coupling. **Merged.** A third round then took one README sentence home (see below). |
 | `story/typecheck-vue-sfcs` (wave 1) | 2026-08-11 | 2026-08-11, round 2 | **APPROVED conditional on two fixes, both on its own branch.** (1) Its repair of the `package.json` golden guard was confirmed a genuine repair — the old `not.toContain('&&')` rule could never have admitted any legitimate `typecheck` replacement, because `wxt prepare &&` has to survive — **but it overshot by exactly one command**, and the reviewer proved it by mutation rather than argument: restoring a second step to `e2e:build` is caught by the old rule and passes under the new one. The flat rule was a ratchet; measuring each command against its own history resets it for the one entry already reduced. Fix: a frozen `EXEMPTION_STEP_CAP` table, plus a comment that stops claiming a lock it no longer has. (2) Nothing asserts the net is actually **over** the SFCs — the golden string guards the checker's *name*, not what it checks, so one `exclude` pattern would empty the program with the command byte-identical and CI green. The `lucide-vue-next` references in `dd.md` DD-08 and `srs.md` A-10 were the review's third finding and are **not** the track's: shared documents, fixed on the batch branch (§13.2 duty 3). |
 
 Both wave-1 tracks are in review as of 2026-08-11. Wave 2 (`Track A`, the tuning home) is **not cut
@@ -193,7 +193,38 @@ compiler-checked inside the middleware. The dropped `as string` casts are safe b
 declares `new Hono<{ Variables: AuthVariables }>()` — the same *declaration* the cast used to be, not a
 proof. Recorded so nobody later reads the seam as guaranteed.
 
-## Wave 1 is merged. Integration state on the batch branch, 2026-08-11
+## Wave 2 is merged. THE BATCH IS COMPLETE. Integration state, 2026-08-11
+
+All three tracks are in. Numbers below are the ones to quote at the checkpoint; each is taken on the
+batch branch with **both targets and both archives freshly built and no stale archives present**, and
+each is quoted **with its skipped count**, because a passed count alone cannot tell "everything ran"
+from "26 things declined to" (`DW-154`, `DW-155`).
+
+| | result |
+|---|---|
+| `pnpm -r typecheck` | green — and the extension's is now `wxt prepare && vue-tsc --noEmit`, so for the first time it includes all 22 SFCs |
+| `packages/shared` | **40 passed / 0 skipped** |
+| `packages/backend` | **562 passed / 0 skipped** (baseline 542; +20 added, none weakened) |
+| `packages/extension` | **1568 passed / 0 skipped** (baseline 1555 measured the same way; +13 = the invariant suite) |
+| e2e, built extension in real Chromium | **267 passed**, 10.0 min |
+| `pnpm test:scripts` | **176 passed / 0 failed** |
+| `node scripts/registers.mjs` | ok |
+
+**The e2e run above is the one that matters and it was taken AFTER the tuning move landed**, on the
+merge commit of `story/tuning-config-home` — not the earlier 267 recorded further down, which was a
+deliberate pre-wave-2 run to isolate blame. Both produced 267; they are two different runs. Saying so
+explicitly because the integration review could not tell them apart from the repository, and the
+constants that moved are exactly what the e2e suite exercises: settle waits, replay, landing.
+
+`pnpm test:scripts` and `node scripts/registers.mjs` were additionally re-run on the final commit
+after the last register edits, since those two are the only gates a documentation-only commit can move.
+
+**Still outstanding before Lev sees this:** the live-YouTube run (`e2e/live/`), which is §13.2 duty 2
+and has no substitute — the page snapshots the 267 run against contain no YouTube router, no embedded
+player and no advertising, so a whole class of behaviour is invisible to them, and it is precisely the
+class whose constants moved.
+
+## Wave 1 was merged first. Its own integration state, 2026-08-11
 
 `pnpm install --frozen-lockfile` clean · `pnpm -r typecheck` green (the extension's is now
 `wxt prepare && vue-tsc --noEmit`) · `pnpm -r test`: shared **40**, backend **562**, extension
@@ -230,7 +261,18 @@ reports **1526 passed / 27 skipped**; `chore/backend-stack-hygiene`'s worktree r
 same total of 1553, on a branch that touches no extension file. If a test can silently skip depending
 on which worktree it runs in, then "the suite passed" means one thing in a track and a different thing
 on the batch branch — and this batch's entire proof of behaviour preservation is the suite. The track
-has been asked to identify the five and report, not to fix them. Unresolved as of this line.
+was asked to identify the five and report, not to fix them. **RESOLVED, and the answer was bigger than
+the question.** It is not five tests and it is not the worktree. Three acceptance suites are
+`describe.skipIf`-gated on a built artifact being newer than that suite's own input list, and the three
+lists differ — `browser-floor` watches all of `src/` plus `wxt.config.ts`, `package.json` and the
+lockfile; `store-icon` watches the icons and `wxt.config.ts` but **not** `package.json`. Measured:
+nothing built → **32** skipped; after `pnpm build` alone → **18**; with both targets and both archives
+→ **1**; and that last one was a fourth mechanism again (`DW-155`), after which it is **0**. The
+five-test gap was simply a build state in which `store-icon` considered itself fresh and the other two
+did not, which a branch switch or a `pnpm install` is enough to produce. Registered as `DW-154` and
+`DW-155`. The practical consequence for this batch is written into the integration-state table above:
+every quoted number is taken after building both targets and both archives, and is quoted with its
+skipped count.
 
 ## Questions for Lev (§13.7)
 
@@ -244,7 +286,19 @@ Never a block. The option already taken is part of the entry.
 
 ## Deferred (§13.8)
 
-Nothing from the acceptance criteria may appear here.
+Nothing from the acceptance criteria may appear here — and nothing does. Every row below is
+**discovery**: found along the way, outside the fence of any commissioned item, and therefore routed
+rather than started on (§13.3). The batch's own four items all shipped complete.
+
+Two classes are listed separately above under "Routing of discovery", because they are not this
+batch's deferrals at all — they are defects the audit found in code nobody commissioned it to change.
+This table is the work this batch itself created or uncovered and chose not to finish.
 
 | Item | Why it was deferred |
 |---|---|
+| **`DW-154`** — a local suite run has no guard against silently skipping 26 of its own checks, though CI's `extension-build` job has exactly that guard | The fix is a new repo-root script, which is tooling work outside every item's fence. The batch worked around it by building both targets and both archives before every quoted run — a discipline, which §12 says is not an implementation. |
+| **`DW-155`** — the Firefox-archive check reads whichever archive lists first, so one leftover zip from an older version silences it permanently | Found while chasing `DW-154`, in a test file no item owns. It costs a real fix in `build-targets.acceptance.test.ts`, and that file had already been opened once this batch by a different track. |
+| **`DW-156`** — `InPlayerDeck.vue` is imported by nothing, and that is the one shape the new typecheck guard cannot see | Two separate questions (is the component dead, and should the guard read `vue-tsc --listFiles`), neither answerable inside the item that surfaced them. The stronger guard costs ~35 s against a 22 s suite and belongs in a different CI job. |
+| **`DW-157`** — `MAX_REPLAY_ATTEMPTS` moved into the tuning home; the `500` ms interval it multiplies did not | The interval was not on the interface fixed before fan-out, and a batch does not grow (§13.10.1). The tuning entry names the other half out loud, which is honest but is a warning rather than a mechanism. |
+| **`DW-158`** — the register guard keeps a hand-written copy of the "next free id", bumped by hand three times in this batch alone | It is a change to a guard script with its own test, made while that guard was the thing checking this batch's own register edits. Fixing a guard from inside the work it is guarding is the one shape §12.1 treats as a bootstrap problem. |
+| The `~85` remaining hardcoded colours restating `theme-tokens.css`, four different success greens, and the triplicated (already drifted) `.tip` block — **`DW-151`** | The largest visual-risk change in the audit: ~15 components, in a product whose visual review is Lev's and cannot be parallelised (§4.5). Not behaviour-preserving in the way the rest of the batch was. |

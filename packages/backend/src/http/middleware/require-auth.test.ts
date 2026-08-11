@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { generateKeyPair, SignJWT } from 'jose'
 import type { KeyLike } from 'jose'
-import { verifyJwt } from './require-auth.js'
+import { verifyJwt, issuerFromJwksUrl } from './require-auth.js'
 import { DomainError } from '../../services/errors.js'
 
 // Generate a local EC keypair for tests — no JWKS HTTP fetch needed.
@@ -69,5 +69,88 @@ describe('verifyJwt', () => {
   it('AC5: rejects completely garbage input', async () => {
     const { getKey } = await makeTestKeys()
     await expect(verifyJwt('not.a.token', getKey)).rejects.toBeInstanceOf(DomainError)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The two guarantees added when the jose call was brought in line with jose's own
+// documented usage: pin the algorithm set, pin the issuer.
+// ---------------------------------------------------------------------------
+
+const ISSUER = 'https://ref.supabase.co/auth/v1'
+
+describe('verifyJwt — pinned algorithms', () => {
+  it('still accepts ES256, which is what both Supabase projects actually sign with', async () => {
+    const { privateKey, getKey } = await makeTestKeys()
+    const token = await signToken(privateKey, { sub: 'u1', aud: 'authenticated' })
+    await expect(verifyJwt(token, getKey)).resolves.toBe('u1')
+  })
+
+  it('also accepts RS256, so a project rotated onto an RSA signing key still works', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256')
+    const token = await new SignJWT({ sub: 'u2', aud: 'authenticated' })
+      .setProtectedHeader({ alg: 'RS256' })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey)
+    await expect(verifyJwt(token, async () => publicKey as KeyLike)).resolves.toBe('u2')
+  })
+
+  it('rejects an algorithm outside the pinned set even when the key verifies it', async () => {
+    // EdDSA is a perfectly valid signature that jose could check against this key —
+    // it is refused solely because the `algorithms` list does not name it. That is
+    // what proves the pin bites rather than being decorative.
+    const { privateKey, publicKey } = await generateKeyPair('EdDSA')
+    const token = await new SignJWT({ sub: 'u3', aud: 'authenticated' })
+      .setProtectedHeader({ alg: 'EdDSA' })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey)
+    await expect(
+      verifyJwt(token, async () => publicKey as KeyLike),
+    ).rejects.toBeInstanceOf(DomainError)
+  })
+})
+
+describe('verifyJwt — pinned issuer', () => {
+  it('accepts a token carrying the expected iss', async () => {
+    const { privateKey, getKey } = await makeTestKeys()
+    const token = await signToken(privateKey, {
+      sub: 'u1',
+      aud: 'authenticated',
+      iss: ISSUER,
+    })
+    await expect(verifyJwt(token, getKey, ISSUER)).resolves.toBe('u1')
+  })
+
+  it('rejects a correctly signed token minted by a different issuer', async () => {
+    const { privateKey, getKey } = await makeTestKeys()
+    const token = await signToken(privateKey, {
+      sub: 'u1',
+      aud: 'authenticated',
+      iss: 'https://someone-else.supabase.co/auth/v1',
+    })
+    await expect(verifyJwt(token, getKey, ISSUER)).rejects.toBeInstanceOf(DomainError)
+  })
+
+  it('rejects a token with no iss at all once an issuer is pinned', async () => {
+    const { privateKey, getKey } = await makeTestKeys()
+    const token = await signToken(privateKey, { sub: 'u1', aud: 'authenticated' })
+    await expect(verifyJwt(token, getKey, ISSUER)).rejects.toBeInstanceOf(DomainError)
+  })
+})
+
+describe('issuerFromJwksUrl', () => {
+  it('derives the Supabase issuer from the configured JWKS URL', () => {
+    expect(
+      issuerFromJwksUrl('https://ref.supabase.co/auth/v1/.well-known/jwks.json'),
+    ).toBe('https://ref.supabase.co/auth/v1')
+  })
+
+  it('returns undefined rather than guessing when the URL has an unexpected shape', () => {
+    // Declining to pin leaves us exactly where the code already was; a guessed issuer
+    // would reject every real token and lock out every user of that deploy.
+    expect(issuerFromJwksUrl('https://ref.supabase.co/keys')).toBeUndefined()
+    expect(issuerFromJwksUrl('not-a-url')).toBeUndefined()
   })
 })

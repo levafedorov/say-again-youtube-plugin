@@ -200,6 +200,11 @@ proof. Recorded so nobody later reads the seam as guaranteed.
 `docs/mvp/dd.md` was edited by both tracks and auto-merged without conflict — verified by hand,
 since §13.2 says it should not have been edited by either.
 
+**e2e on the integrated wave 1: 267 passed, 10.4 min**, run on the batch branch in the main worktree
+against the built extension. Run *before* wave 2 rather than only after it, deliberately: it is cheap
+insurance that isolates blame. If the suite goes red once the tuning move lands, this result says the
+cause is the tuning move and not something wave 1 left behind.
+
 Getting the extension to **0 skipped** took a third finding, and it is worth stating because it is
 the same disease in a third disguise: `build-targets.acceptance.test.ts:668` resolves the Firefox
 archive with `readdirSync(...).find(name => name.endsWith('-firefox.zip'))`, which takes whichever

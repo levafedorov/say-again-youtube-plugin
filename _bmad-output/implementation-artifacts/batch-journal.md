@@ -64,9 +64,32 @@ sending domain), `/translate` (30 / min, paid vendor) — stops binding.
   ONLY behind a trusted proxy that sets it … fine for the current deployment") is corrected in
   the same branch (§7.2).
 
+- **A7 — the trusted identity is authenticated, not merely conventional. Added by the
+  orchestrator 2026-08-12 after the track's first review, and it is a correction of A1 rather
+  than an addition to it.** A1 says the caller must not be able to influence their key. As first
+  built, they still could: the Cloud Run `run.app` URL is publicly reachable, no Worker sits on
+  that path to delete anything, so a caller who points at it and mints a fresh `x-sa-client-ip`
+  per request gets a fresh counter per request — the six-digit-code brute force DW-7 exists to
+  stop, unchanged, one hostname to the left. The identity header is therefore believed **only**
+  when a shared secret set by our edge matches. A test asserts that an otherwise-valid identity
+  header with a missing or wrong secret is ignored and keyed to `DIRECT_CLIENT_KEY`.
+  **Why this is not the batch growing:** it is what A1 already asked for, and §13.8 forbids
+  deferring a security hole outright — "the fix moved the hole" is not a state this item may
+  land in.
+- **A8 — an unusable configuration stops the service starting; it does not fail per request.**
+  A value that is not a legal HTTP header name (a pasted `NAME=value`, spaces instead of
+  hyphens) makes `Headers.get` throw, which the error seam turns into `500` on **every** request
+  to `/auth/*`, `/translate`, `/a` and `/webhooks/stripe` — while `/health`, which carries no
+  limiter, stays green and Cloud Run keeps the revision. Validation belongs at boot, where this
+  file's own rule already puts it: absent means the documented default, unparseable means
+  refuse to start. The same applies to the pair — `TRUSTED_CLIENT_IP_HEADER` without
+  `EDGE_SHARED_SECRET` is a boot failure, not a weaker mode (DD-40 rule 1).
+
 **Not in this item (fence):** moving throttling to the edge layer (the architectural direction
-DW-7 also records), per-email/per-account semantic limits, and a shared multi-instance store.
-Those stay `DW-7`'s open remainder.
+DW-7 also records), per-email/per-account semantic limits, a shared multi-instance store, IPv6
+/64 aggregation, and closing the `run.app` URL itself at the ingress. Those stay `DW-7`'s open
+remainder. Note the distinction A7 turns on: **making the bypass useless for defeating the
+throttle is in scope; making the URL unreachable is not.**
 
 ### Item 2 — DW-147, bulk upload capacity and the wipe that follows its failure
 
@@ -160,29 +183,46 @@ authors write against.
 
 **Item 1 — DW-7.**
 
+**Revised 2026-08-12 for A7 and A8** — the shapes below supersede the first version, and the
+track was returned to implement them.
+
 ```ts
 // packages/backend/src/config/env.ts
 interface BackendConfig {
-  /** DD-40. Absent ⇒ today's keying, unchanged. Lower-cased on read; blank ⇒ undefined. */
+  /** DD-40. Absent ⇒ today's keying, unchanged. Lower-cased on read; blank ⇒ undefined.
+   *  A8: a value that is not a legal HTTP header name THROWS at load, never per request. */
   trustedClientIpHeader: string | undefined   // from TRUSTED_CLIENT_IP_HEADER
+  /** A7. The value our edge sends in the fixed header `x-sa-edge-key`.
+   *  Required whenever trustedClientIpHeader is set; either alone THROWS at load. */
+  edgeSharedSecret: string | undefined        // from EDGE_SHARED_SECRET
 }
 
 // packages/backend/src/http/middleware/rate-limit.ts
-/** The one bucket every request that bypassed our edge shares (DD-40). */
+/** The one bucket every request that did not come through our edge shares (DD-40). */
 export const DIRECT_CLIENT_KEY = 'direct'
-export function getClientKey(c: Context, trustedHeader?: string): string
+/** Fixed name, secret value. Not configurable: the name protects nothing (DD-40). */
+export const EDGE_KEY_HEADER = 'x-sa-edge-key'
+export function getClientKey(
+  c: Context, trusted?: { header: string; secret: string },
+): string
 export function createRateLimiter(
-  deps?: { now?: () => number; trustedClientIpHeader?: string },
+  deps?: { now?: () => number; trusted?: { header: string; secret: string } },
 ): RateLimiter
 ```
 
 `getClientKey` semantics, exhaustively — there is no fourth branch:
 
-| `trustedHeader` | that header on the request | key |
-|---|---|---|
-| `undefined` | — | today's: `x-forwarded-for` first hop → socket peer → `'unknown'` |
-| set | present, non-blank | that value, trimmed. **`x-forwarded-for` is not consulted at all** |
-| set | absent or blank | `DIRECT_CLIENT_KEY` |
+| `trusted` | `x-sa-edge-key` on the request | the identity header on the request | key |
+|---|---|---|---|
+| `undefined` | — | — | today's: `x-forwarded-for` first hop → socket peer → `'unknown'` |
+| set | matches `secret` | present, non-blank | that value, trimmed. **`x-forwarded-for` is not consulted at all** |
+| set | matches `secret` | absent or blank | `DIRECT_CLIENT_KEY` |
+| set | absent or wrong | anything, including a self-minted identity header | `DIRECT_CLIENT_KEY` |
+
+The two configured-and-rejected rows are one branch, not two: **the identity header is read only
+after the secret has matched.** Passing the pair as one object rather than two optional strings
+is deliberate — it makes "header without secret" unrepresentable in the type, which is the same
+guarantee A8 asks the loader to enforce at boot.
 
 **Note for the test author, because A3 read literally cannot be met by a backend test —
 orchestrator, 2026-08-12, raised by the item-1 dev.** A3 says a caller who sends the trusted
@@ -393,7 +433,9 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
-| `fix/trusted-client-ip` (item 1) | 2026-08-12 — implementation | — | Implementation done at `1506cf6`: 4 files, no existing test touched, 562/29 unchanged (which is how A4 is *demonstrated* rather than asserted). Tests stage next. |
+| `fix/trusted-client-ip` (item 1) | 2026-08-12 — implementation | — | Implementation `1506cf6` (4 files, no existing test touched); tests `d168df1` (30 tests, written from the acceptance, committed before their first run, **all green first try**). Suite 592/31 from a 562/29 baseline. |
+| `fix/trusted-client-ip` (item 1) | 2026-08-12 — review | **RETURNED 2026-08-12** | Two findings, both fixable on the branch. (1) A value that is not a legal HTTP header name makes `Headers.get` throw → `500` on every throttled route while `/health` stays green — now **A8**. (2) The code comment claims the `run.app` bypass is "throttled as one caller"; it is not — a bypassing caller who sends the identity header themselves is not throttled at all, and the test whose name asserts that claim does not measure it. That is the defect **A7** now closes. Sent back with the revised public interface above. |
+| batch branch (mine, not a track) | — | — | Two of the review's findings were **not the track's** and were fixed here (§13.2 duty 3): the Worker source in `DELIVERY.md` §2.1.1 used `new Request(url, { ...request, headers })`, which copies **nothing** — verified on Node 24, `Object.keys({...request})` is `[]` — so every `POST` would have reached Cloud Run as a bodiless `GET` at deploy step 2, taking down sign-in, sign-up, translation, card saves and the Stripe webhook while `/health` stayed green. And the post-deploy check could not tell success from the outage DD-40 itself names, because both answer `429`; it now takes two observations. |
 | `fix/bulk-upload-capacity` (item 2) | 2026-08-12 — implementation | — | In flight. |
 | `fix/stripe-event-ordering` (item 3) | not yet cut | — | Serialized behind item 1 (`index.ts`). Item 1's `index.ts` edit is now in the batch's base for it, as planned. |
 
@@ -406,6 +448,7 @@ Never a block. The option already taken is part of the entry.
 | **DW-147 / B4 — what does the user actually see when their cards did not reach the cloud?** The extension has no `notifications` permission, and asking for one on a published listing is a store-review event. The cheapest honest signal is the cards-panel footer state that already exists for "server problem" (UX-DR-09). | **Reuse the existing `server-problem` footer state and its existing wording — no new string, no new permission.** The consequence, stated so it is a choice and not an oversight: the signal appears the next time a YouTube page with the sidebar is open, not at the instant of failure — someone who signs in on the auth tab and closes the browser sees nothing until then. The alternatives, if Lev wants one: (a) a dedicated footer wording, e.g. "Cards not synced yet" — one new string, no permission; (b) the player banner as well as the footer — more visible, noisier over the video; (c) a Chrome notification — instant, and costs a new permission on the listing. |
 | **DW-147 — the numbers.** `MAX_BULK_BODY_BYTES = 256 KB` (what `POST /cards/bulk` accepts) and `BULK_CHUNK_BUDGET_BYTES = 128 KB` (what one request may carry) are not user-visible on their own, but they decide how many round trips a first sign-in costs and how big a payload we will hold in memory. | **256 KB / 128 KB.** 256 KB is ~4× a realistic 100-card payload (~68 KB measured) and ¼ of the webhook's existing 1 MB bound; 128 KB means a normal first sign-in of up to 100 realistic cards is still **one request**, exactly as today. Chunking only engages for atypically large cards. |
 | **DW-44 — every subscription event now costs a live read from Stripe.** That makes Stripe's availability a dependency of processing an event Stripe itself sent, and it is a decision about money-adjacent behaviour rather than a purely technical one. | **Take the read.** It is what Stripe's own webhook documentation recommends for out-of-order delivery, it is the only option that closes the case where a cancellation outruns the purchase (no timestamp comparison can — that event matches no row yet), and the failure is already handled: a Stripe outage returns 503 and Stripe redelivers for up to three days. Volume is a handful of calls a day. |
+| **DW-7 — the deploy now needs a second secret, and rotating it costs a short window.** `EDGE_SHARED_SECRET` is what stops someone reaching the Cloud Run URL directly and minting their own client identity; it is generated once (`openssl rand -hex 32`) and pasted into two places, the Cloudflare Worker and the Cloud Run service. | **Take it.** Without it the fix moves the hole from one header to another instead of closing it, and §13.8 does not allow shipping that. The cost is one more value in the deploy: it must be set in the same revision as the header variable (the service refuses to start with one and not the other, deliberately), and rotating it later is a window in which everyone shares one counter, because the backend holds one secret rather than a list. Accepting two values during an overlap is the change to make if rotation ever becomes routine; it is not built now. |
 | **DW-7 — the "configured but absent" bucket is a deliberate self-inflicted outage risk.** If the Cloudflare Worker ever stops setting the header, every real user collapses into one counter and sign-in dies for everybody at ten attempts per fifteen minutes. | **Accept it, and make it reversible in one Cloud Run revision** by keeping the switch in configuration rather than code (`DELIVERY.md` §2.1.1 has the three-step deploy order, the forbidden order, and the rollback). The alternative — answering `403` to any request without the header — closes the `run.app` bypass outright but turns the same misconfiguration into an *immediate total* outage, and puts an ingress policy in a second middleware beside the limiter. If Lev would rather close the bypass, the right place is Cloud Run ingress, not the app. |
 
 ## Deferred (§13.8)

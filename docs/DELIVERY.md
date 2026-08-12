@@ -185,26 +185,44 @@ limiter read — was whatever the caller typed. Rotating one string per request 
 every request a new client, and every policy in the service stopped binding: the
 two six-digit-code routes, sign-in, password reset, and the paid `/translate`.
 
-**The Worker is the fix's edge half.** It sets a private header from
-`CF-Connecting-IP`, which Cloudflare's own network populates, and — the part that
-actually matters — **deletes any inbound copy first**, so a caller sending that
-header does not get to choose their key:
+**The Worker is the fix's edge half**, and it does two things. It sets a private
+header from `CF-Connecting-IP`, which Cloudflare's own network populates and which
+— the part that actually matters — it **deletes any inbound copy of first**. And it
+proves the request came through us at all, by carrying a **shared secret** the
+backend checks before it believes the first header. Without that second half the
+fix relocates the hole rather than closing it: the Cloud Run `run.app` URL is
+publicly reachable, no Worker sits on that path to delete anything, and a caller
+who points at it and mints their own `x-sa-client-ip` per request is throttled
+exactly as little as before (review finding, 2026-08-12 — see `DD-40`).
 
 ```js
 const ORIGIN = '<service>-<hash>-ey.a.run.app'
 // Must match TRUSTED_CLIENT_IP_HEADER on the Cloud Run service, exactly.
 const CLIENT_IP_HEADER = 'x-sa-client-ip'
+// Fixed name, secret VALUE. Must equal EDGE_SHARED_SECRET on the service.
+const EDGE_KEY_HEADER = 'x-sa-edge-key'
+const EDGE_SECRET = '<paste the same value as EDGE_SHARED_SECRET>'
 
 export default {
   async fetch(request) {
     const url = new URL(request.url)
     url.hostname = ORIGIN
-    const headers = new Headers(request.headers)
-    // Order is load-bearing: DELETE any value the caller supplied, THEN set ours.
-    headers.delete(CLIENT_IP_HEADER)
+    // A Request must be passed as the SECOND ARGUMENT to carry the method and the
+    // body across. `new Request(url, { ...request, headers })` looks equivalent and
+    // is not: a Request's properties live on its prototype, so the spread copies
+    // NOTHING — every POST would arrive at Cloud Run as a bodiless GET, and sign-in,
+    // sign-up, translation, card saves and the Stripe webhook would all fail at once
+    // while `/health` stayed green. Measured on Node 24: `Object.keys({...request})`
+    // is `[]`. This exact mistake shipped into this document on 2026-08-12 and was
+    // caught in review before anybody pasted it.
+    const proxied = new Request(url, request)
+    // Order is load-bearing: DELETE anything the caller supplied, THEN set ours.
+    proxied.headers.delete(CLIENT_IP_HEADER)
+    proxied.headers.delete(EDGE_KEY_HEADER)
     const clientIp = request.headers.get('CF-Connecting-IP')
-    if (clientIp) headers.set(CLIENT_IP_HEADER, clientIp)
-    return fetch(new Request(url, { ...request, headers }))
+    if (clientIp) proxied.headers.set(CLIENT_IP_HEADER, clientIp)
+    proxied.headers.set(EDGE_KEY_HEADER, EDGE_SECRET)
+    return fetch(proxied)
   },
 }
 ```
@@ -214,39 +232,78 @@ setting a placeholder — the backend's "configured but absent" rule is the hone
 answer to that case, and a placeholder would be a forged identity we minted
 ourselves.
 
+**The secret is a real secret**: generate it once (`openssl rand -hex 32`), paste
+the same value into the Worker and into `EDGE_SHARED_SECRET`. **Rotating it costs a
+window**, and that is a deliberate simplification: the backend holds one secret, not
+a list, so between changing it in one place and the other every request looks like
+an edge bypass and shares the `direct` bucket. The window is however long the two
+edits take. Rotate at a quiet hour; if that ever becomes unacceptable, accepting two
+values during an overlap is the change to make, and it is not made now because a
+rotation is not expected to be routine.
+
 **Deploy order — three steps, and the reverse order is an outage.**
 
 | # | Step | What is true after it | What is broken |
 |---|---|---|---|
-| 1 | Deploy the backend that reads `TRUSTED_CLIENT_IP_HEADER`, **leaving the variable unset** | Behaviour is byte-for-byte today's: the limiter still reads `X-Forwarded-For` | Nothing new. Today's vulnerability, unchanged |
-| 2 | Paste the Worker above into the Cloudflare dashboard | Every request through `api.say-again.app` carries `x-sa-client-ip`; the backend still ignores it | Nothing. The header is set and unread — a harmless window of any length |
-| 3 | Set `TRUSTED_CLIENT_IP_HEADER=x-sa-client-ip` on the Cloud Run service (a new revision, no code change) | The fix is live | Nothing, if step 2 really landed |
+| 1 | Deploy the backend that reads the two variables, **leaving both unset** | Behaviour is byte-for-byte today's: the limiter still reads `X-Forwarded-For` | Nothing new. Today's vulnerability, unchanged |
+| 2 | Paste the Worker above into the Cloudflare dashboard, with `EDGE_SECRET` filled in | Every request through `api.say-again.app` carries `x-sa-client-ip` and `x-sa-edge-key`; the backend still ignores both | Nothing — **if the Worker is correct.** Prove it with the one request below before moving on |
+| 3 | Set **both** `TRUSTED_CLIENT_IP_HEADER=x-sa-client-ip` **and** `EDGE_SHARED_SECRET=<the same value>` on the Cloud Run service, in one revision | The fix is live | Nothing, if step 2 really landed |
 
-**Never do step 3 before step 2.** With the variable set and the Worker not
-setting the header, *every* real request looks like a caller that bypassed the
-edge, so they all share one counter and the whole user base is throttled — sign-in
-dies at ten attempts per fifteen minutes for everybody. **The rollback is step 3
-in reverse:** clear the variable, one revision, back to today's behaviour. That
-reversibility is the reason the switch is configuration and not code.
+**Prove step 2 before step 3, with one request.** The Worker rewrites every request
+in the product, so a mistake in it is total rather than partial — and the specific
+mistake this document shipped on 2026-08-12 turned every `POST` into a bodiless
+`GET`, which leaves `/health` green and breaks sign-in, sign-up, translation, card
+saves and the Stripe webhook simultaneously. Send one real `POST` through the edge:
 
-**Verify it after step 3, by hand, once.** The claim being checked is behavioural,
-so check it behaviourally rather than trusting a paragraph — send six
-`POST /auth/password-reset` requests to `https://api.say-again.app` with six
-*different* forged `CF-Connecting-IP` values and a throwaway address in the body.
-The policy is 5 per hour, so:
+```
+curl -i -X POST https://api.say-again.app/auth/password-reset \
+  -H 'content-type: application/json' -d '{"email":"throwaway@example.com"}'
+```
 
-- the sixth must answer **`429 rate_limited`** → the edge is minting the identity,
-  the forgery is being discarded, and the fix is live;
-- if the sixth answers `200`, a forged `CF-Connecting-IP` is reaching the Worker
-  intact. Clear the variable immediately (rollback above) and re-open DD-40 —
-  Cloudflare's documentation states that the header carries the client IP for
-  inbound requests, but it does not anywhere state that a client-supplied value is
-  overwritten, which is why this check exists rather than a citation.
+`200` or `429` means the Worker is proxying the method and the body. **`404` or
+`405` means it is not** — the request arrived as a `GET`, and the Worker must be
+fixed before step 3, not after.
 
-**What this does not do:** the Cloud Run `run.app` URL stays publicly reachable, so
-the bypass still exists — it is now *throttled as one caller* instead of
-unthrottled as any caller it likes. Closing it is an ingress question and stays
-`DW-7`'s open remainder.
+**Never do step 3 before step 2**, and never set `TRUSTED_CLIENT_IP_HEADER` without
+`EDGE_SHARED_SECRET` — the service refuses to start on the second, which is the
+point. With the variables set and the Worker not sending the headers, *every* real
+request looks like a caller that bypassed the edge, so they all share one counter
+and the whole user base is throttled: sign-in dies at ten attempts per fifteen
+minutes for everybody. **The rollback is step 3 in reverse:** clear both variables,
+one revision, back to today's behaviour. That reversibility is the reason the
+switch is configuration and not code.
+
+**Verify it after step 3, by hand, once — and it takes TWO observations, not one.**
+The claim is behavioural, so check it behaviourally; but a single observation cannot
+tell success apart from the exact outage named above, because both produce the same
+`429` (review finding, 2026-08-12).
+
+1. **The forgery is discarded.** Send six `POST /auth/password-reset` to
+   `https://api.say-again.app` with six *different* forged `CF-Connecting-IP` values
+   and a throwaway address in the body. The policy is 5 per hour, so the **sixth
+   must answer `429 rate_limited`**. If it answers `200`, a forged
+   `CF-Connecting-IP` is reaching the Worker intact — clear both variables
+   immediately and re-open DD-40. Cloudflare's documentation says the header carries
+   the client IP inbound, but nowhere says a client-supplied value is overwritten,
+   which is why this is a check and not a citation.
+2. **Genuinely different callers are still separated.** Immediately afterwards, send
+   **one** identical request from a different real network — a phone on mobile data,
+   with wifi off. It **must answer `200`**. If it answers `429`, the header is not
+   arriving at all: every user in the product is sharing one counter right now.
+   Clear both variables immediately.
+
+Observation 1 alone is satisfied by the outage as well as by success. Both, together,
+are not.
+
+**What this does and does not do.** With the shared secret in place, a caller who
+points at the Cloud Run `run.app` URL directly cannot mint identities: they carry no
+valid `x-sa-edge-key`, so whatever they put in `x-sa-client-ip` is ignored and they
+all land in the single `direct` bucket — throttled as one caller. That is the
+difference between closing the hole and moving it, and it is why the secret exists.
+What remains open is narrower and is `DW-7`'s remainder: everyone behind one NAT
+shares a counter, an IPv6 /64 holder has 2^64 addresses and defeats a per-address
+throttle without forging anything, and the `run.app` URL is still reachable at all —
+closing *that* is an ingress question, not a limiter one.
 
 **Ordering constraint:** the domain must resolve to the deployed service **before**
 the first store submission (§8 step 10). Afterwards, changing the address costs a
@@ -266,6 +323,7 @@ the repo carries only names (`.env.example`), never values.
 | `TRANSLATE_DAILY_CHAR_BUDGET` (DD-36) | **optional** — unset is the normal local state and means `20000`; set it low to watch the refusal path by hand | — | **optional, and unset is a valid production state**, on the `POSTHOG_*` precedent: absent means the in-code default of `20000` characters per UTC day, which is what the service ships with. Set it on the service by hand only to move the number — the deploy passes no `--set-env-vars`, so a value set once survives every later deploy. **`0` is the kill switch**: the vendor is never called, every translation degrades to the pending path, and no code has to ship to pull it. |
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
 | `TRUSTED_CLIENT_IP_HEADER` (DD-40) | **leave unset** — unset is the required local state; set, every local request would look like an edge bypass and share one counter | — | **`x-sa-client-ip`, and it must equal the header the Worker sets** (§2.1.1). Set it **only after** the Worker is live; setting it first throttles the entire user base into one bucket. Unsetting it is the rollback, and takes one revision |
+| `EDGE_SHARED_SECRET` (DD-40) | **leave unset** — it is meaningless without the header above, and setting one without the other stops the service starting, deliberately | — | The value pasted into the Worker as `EDGE_SECRET` (§2.1.1), generated once with `openssl rand -hex 32`. **Set in the same revision as the header above.** It is what stops a caller reaching the `run.app` URL directly and minting their own client identity, so it is a secret in the ordinary sense: it goes in the deploy's secret store, never in the repository |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |

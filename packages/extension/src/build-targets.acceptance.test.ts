@@ -73,7 +73,11 @@ function without(manifest: Manifest, ...drop: string[]): Manifest {
 // ── the before-picture (see the file header for how it was obtained) ─────────
 
 const CHROME_MANIFEST_BEFORE: Manifest = {
-  name: 'SayAgain — Learn Languages by Shadowing YouTube',
+  // Renamed 2026-08-12 by Lev's decision: 'SayAgain — Shadowing on YouTube' (31 chars, inside
+  // both store ceilings), which also collapsed the Chrome/Firefox name split. The golden is a
+  // captured before-picture, so it is moved ONLY for a decided, recorded change like this one —
+  // never to agree with a drift nobody chose.
+  name: 'SayAgain — Shadowing on YouTube',
   description:
     'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
   permissions: ['storage', 'alarms', 'identity'],
@@ -309,18 +313,25 @@ describe('A4 — the Chrome manifest is what it was, minus one key and plus the 
 
 // ── the divergence list is itself the decision (DD-33's table) ───────────────
 
-describe('the two build targets differ in exactly the two keys DD-33 decided, and no third', () => {
-  it('differs only in `name` and `browser_specific_settings`', () => {
-    // The test that screams when a third per-browser branch appears. DD-33: "Exactly two keys
-    // differ, and the list is the decision … that is what makes A4's guarantee testable as a
-    // near-equality rather than as an argument about which differences were intended."
+describe('the two build targets differ in exactly the one key DD-33 decided, and no second', () => {
+  it('differs only in `browser_specific_settings`', () => {
+    // The test that screams when a per-browser branch appears that nobody decided. DD-33:
+    // "the list is the decision … that is what makes A4's guarantee testable as a near-equality
+    // rather than as an argument about which differences were intended."
+    //
+    // 2026-08-12: the list was `['browser_specific_settings', 'name']` until Lev renamed the
+    // extension to a 31-character title. `name` branched only because AMO caps a listing name at
+    // 45 characters and the Chrome name was 47; the new title clears both ceilings, so the
+    // branch is gone and one user-facing string has one home again. The list SHRANK, which is
+    // the direction that costs nothing — this assertion exists to catch a key appearing, not a
+    // key leaving.
     const chrome = chromeProd()
     const firefox = firefoxProd()
     const keys = new Set([...Object.keys(chrome), ...Object.keys(firefox)])
     const differing = [...keys]
       .filter((key) => JSON.stringify(chrome[key]) !== JSON.stringify(firefox[key]))
       .sort()
-    expect(differing).toEqual(['browser_specific_settings', 'name'])
+    expect(differing).toEqual(['browser_specific_settings'])
   })
 
   it('gives the Firefox build the same permissions, host permissions and action as Chrome', () => {

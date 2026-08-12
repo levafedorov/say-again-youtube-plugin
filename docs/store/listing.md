@@ -67,7 +67,7 @@ Current values, exactly as `wxt.config.ts` ships them (47 and 121 characters —
 inside the limits, which are 75 for the name and 132 for the summary):
 
 ```
-name:        SayAgain — Learn Languages by Shadowing YouTube
+name:        SayAgain — Shadowing on YouTube
 description: A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.
 ```
 

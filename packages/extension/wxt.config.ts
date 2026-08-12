@@ -152,9 +152,11 @@ export default defineConfig({
   // same reason: they run AFTER this, so the answer to "what is in the Firefox manifest" would
   // stop being readable in one file. A second config file per browser is refused likewise.
   //
-  // EXACTLY TWO KEYS BRANCH ON `browser`, and that list is the point rather than a detail:
-  //   • `name`                      — AMO caps it at 45 characters and Chrome's is 47
+  // EXACTLY ONE KEY BRANCHES ON `browser`, and that list is the point rather than a detail:
   //   • `browser_specific_settings` — present on Firefox, ABSENT on Chrome
+  // It was two until 2026-08-12: `name` branched as well, because AMO caps a listing name at
+  // 45 characters and the Chrome name was 47. The rename to a 31-character title cleared the
+  // ceiling for both stores, so that branch is gone and the name has one home again.
   // Everything else is identical because it is written once and not branched, which is what
   // makes "the Chrome manifest did not change" checkable as a near-equality with a one-key
   // exception list (wxt.config.test.ts) instead of an argument about which differences were
@@ -192,21 +194,24 @@ export default defineConfig({
       // speaking at all. It now names what the product IS ("a minimalist shadowing tool")
       // and who it is for, which is the same move the title made.
       //
-      // 2026-08-05: FIREFOX GETS A DIFFERENT NAME, and it is a forced move rather than a
-      // preference. AMO rejects any listing whose name exceeds 45 characters — `web-ext lint`
-      // fails with `JSON_INVALID /name`, so this is a hard gate and not advice — and the
-      // Chrome name above is 47. The Firefox variant is 44 and keeps all four words a learner
-      // types into store search (`Shadow`, `YouTube`, `Learn`, `Languages`); what it gives up
-      // is the `-ing` and the word order Lev chose on 2026-08-03.
+      // 2026-08-05: Firefox was given a DIFFERENT name, as a forced move — AMO rejects any
+      // listing whose name exceeds 45 characters (`web-ext lint` fails with `JSON_INVALID
+      // /name`, a hard gate rather than advice) and the Chrome name was 47. The cost was named
+      // at the time: a user-facing string had two homes, which is exactly the shape DD-31
+      // refused for `default_title`. The note ended by saying the honest fix — shortening the
+      // name for BOTH stores so it collapses back to one home — was a store-listing decision
+      // and therefore Lev's, not this file's.
       //
-      // The cost is named because it is real: a user-facing string now has two homes, which is
-      // exactly the shape DD-31 refused for `default_title`. It is accepted only because
-      // there is no third option that keeps Chrome's name, and the honest fix — shortening the
-      // name for BOTH stores, which collapses it back to one home — is a store-listing
-      // decision and therefore Lev's, not this file's.
-      name: isFirefox
-        ? 'SayAgain — Shadow YouTube to Learn Languages'
-        : 'SayAgain — Learn Languages by Shadowing YouTube',
+      // 2026-08-12: LEV MADE THAT DECISION, so the branch is gone and `name` is one string
+      // again. `SayAgain — Shadowing on YouTube` is **31 characters**, comfortably inside both
+      // ceilings, which is what removes the constraint rather than working around it. Note the
+      // deliberate loss, so nobody restores it by accident thinking it was an oversight: the
+      // title no longer carries `Learn` or `Languages`, two of the four words a learner types
+      // into store search, and those were added on purpose on 2026-08-03. Lev traded that reach
+      // for a shorter title that reads the same in both stores. `Shadowing` and `YouTube`
+      // remain, and `on` — dropped in 2026-08-03 to save room — comes back now that there is
+      // room. Changing this is still a release and not an edit (see the top of this note).
+      name: 'SayAgain — Shadowing on YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
       // `scripting` is DD-34's one cost: on install and on update the worker injects the

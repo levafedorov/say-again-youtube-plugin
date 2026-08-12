@@ -57,7 +57,10 @@ describe('the Chrome manifest', () => {
   // shows up — and it shows up as a diff naming the key, not as a mystery in the store.
   it('is exactly what it was before the Firefox target existed, minus browser_specific_settings and plus the fresh-install pair', async () => {
     expect(await manifestFor('chrome')).toEqual({
-      name: 'SayAgain — Learn Languages by Shadowing YouTube',
+      // Renamed 2026-08-12 (Lev). 'SayAgain — Shadowing on YouTube' is 31 characters, inside
+      // both store ceilings, which also removed the Chrome/Firefox name split this file used
+      // to have to reason about.
+      name: 'SayAgain — Shadowing on YouTube',
       description:
         'A minimalist shadowing tool, built right into YouTube. For those who want to practice a language in the flow of watching.',
       // `scripting` was added by batch/fresh-install (DD-34): the worker injects the content
@@ -161,17 +164,25 @@ describe('the Chrome manifest', () => {
 })
 
 describe('the Firefox manifest', () => {
-  it('fits inside AMO’s name limit, which the Chrome name does not', async () => {
+  // 2026-08-12: this used to assert the OPPOSITE of its second line — that the Chrome name
+  // did NOT fit AMO's limit, which is why the two targets carried different names at all. Lev
+  // renamed to a 31-character title, so BOTH now fit and the branch is gone. The assertion is
+  // kept and inverted rather than deleted: the limit is a hard AMO gate (`web-ext lint` fails
+  // with `JSON_INVALID /name`), so the day somebody lengthens the title again this is what
+  // says so, before the store does.
+  it('fits inside AMO’s name limit — and so does Chrome’s, which is why there is one name now', async () => {
     const firefoxName = (await manifestFor('firefox')).name as string
+    const chromeName = (await manifestFor('chrome')).name as string
 
     expect(firefoxName.length).toBeLessThanOrEqual(AMO_NAME_LIMIT)
-    // The reason the two names differ at all. Stated here so that a future reader who shortens
-    // the Chrome name — the honest fix, which collapses this back to one string — can see that
-    // the branch has become unnecessary rather than guessing.
-    expect(((await manifestFor('chrome')).name as string).length).toBeGreaterThan(AMO_NAME_LIMIT)
-    // The four words a learner types into store search survive the shortening. Losing one of
-    // them to save characters is a silent loss of reach, and nothing else would notice.
-    for (const word of ['Shadow', 'YouTube', 'Learn', 'Languages']) {
+    expect(chromeName.length).toBeLessThanOrEqual(AMO_NAME_LIMIT)
+    // One home, not two. This is the property the rename bought, and it is the one a future
+    // lengthening would silently take away by forcing the branch back.
+    expect(chromeName).toBe(firefoxName)
+    // What a learner types into store search. `Learn` and `Languages` were DROPPED by Lev's
+    // 2026-08-12 decision — a deliberate trade of reach for a title that reads the same in both
+    // stores — so only these two are guaranteed. Do not quietly re-add the other two here.
+    for (const word of ['Shadowing', 'YouTube']) {
       expect(firefoxName).toContain(word)
     }
   })
@@ -226,14 +237,19 @@ describe('the difference between the two targets', () => {
   // isolation — turns "the Chrome manifest did not change" from a checkable near-equality into
   // an argument about which differences were intended, which is precisely the argument nobody
   // wins six months later.
-  it('is exactly two keys, and that list is the decision', async () => {
+  // 2026-08-12: was two keys until the rename. `name` branched only because AMO caps a listing
+  // name at 45 characters and the Chrome name was 47; a 31-character title cleared both
+  // ceilings, so the branch went and this list shrank. Shrinking is the good direction — the
+  // point of the assertion is that the list is DECIDED, so a key appearing here that nobody
+  // chose is the failure it is looking for.
+  it('is exactly one key, and that list is the decision', async () => {
     const chrome = (await manifestFor('chrome')) as Record<string, unknown>
     const firefox = (await manifestFor('firefox')) as Record<string, unknown>
 
     const keys = [...new Set([...Object.keys(chrome), ...Object.keys(firefox)])]
     const differing = keys.filter((key) => JSON.stringify(chrome[key]) !== JSON.stringify(firefox[key]))
 
-    expect(differing.sort()).toEqual(['browser_specific_settings', 'name'])
+    expect(differing.sort()).toEqual(['browser_specific_settings'])
   })
 })
 

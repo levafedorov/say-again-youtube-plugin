@@ -299,7 +299,13 @@ const props = withDefaults(
     footerStatus: FooterStatus
     /** Why the list is empty — chooses the onboarding vs "none in this video" hint. */
     emptyReason?: EmptyReason
-    /** Dropdown email + counts. Defaults mirror the mockup's sample numbers. */
+    /**
+     * Dropdown email + counts. **The defaults are placeholders, not sample data.** They used
+     * to mirror the mockup — a real personal address, a real initial, and invented counts of
+     * 14 and 8 — which meant a private address and made-up figures were compiled into every
+     * store build. Nothing rendered them: both call sites (`content/App.vue`,
+     * `content/DashboardApp.vue`) bind all four. Changed 2026-08-12; keep them inert.
+     */
     email?: string
     avatarLabel?: string
     savedCount?: number
@@ -317,10 +323,10 @@ const props = withDefaults(
     filterAvailable: true,
     emptyReason: 'onboarding',
     email: 'you@example.com',
-    avatarLabel: 'L',
-    savedCount: 14,
+    avatarLabel: '?',
+    savedCount: 0,
     limitCount: 100,
-    inVideoCount: 8,
+    inVideoCount: 0,
     pro: false,
     dueCount: 0,
     reviewAvailable: true,

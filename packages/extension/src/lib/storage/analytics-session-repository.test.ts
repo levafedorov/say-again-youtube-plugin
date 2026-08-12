@@ -66,7 +66,7 @@ vi.mock('wxt/storage', () => {
 })
 
 import { touch, getLastActivityAt } from './analytics-session-repository'
-import { SESSION_IDLE_MS } from '../analytics/session'
+import { ANALYTICS_SESSION_IDLE_MS } from '../tuning'
 
 const MIN = 60_000
 const T0 = 1_700_000_000_000
@@ -96,12 +96,12 @@ describe('a person who has not been here for half an hour opens a session (SRS �
 
   it('exactly thirty minutes later does not — the rule is "more than" (SRS §4.19, `session_started`)', async () => {
     await touch(T0)
-    expect(await touch(T0 + SESSION_IDLE_MS)).toBe(false)
+    expect(await touch(T0 + ANALYTICS_SESSION_IDLE_MS)).toBe(false)
   })
 
   it('one millisecond past thirty minutes does', async () => {
     await touch(T0)
-    expect(await touch(T0 + SESSION_IDLE_MS + 1)).toBe(true)
+    expect(await touch(T0 + ANALYTICS_SESSION_IDLE_MS + 1)).toBe(true)
   })
 })
 

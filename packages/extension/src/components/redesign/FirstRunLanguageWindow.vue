@@ -73,7 +73,7 @@ export interface LanguageOption {
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { IconX, IconSearch, IconCheck } from '@tabler/icons-vue'
 
 const props = withDefaults(
@@ -96,8 +96,8 @@ const emit = defineEmits<{
 }>()
 
 const searchTerm = ref('')
-const inputEl = ref<HTMLInputElement | null>(null)
-const listEl = ref<HTMLElement | null>(null)
+const inputEl = useTemplateRef<HTMLInputElement>('inputEl')
+const listEl = useTemplateRef<HTMLElement>('listEl')
 // The keyboard-focused row (index into `filtered`). Arrow keys move it, Enter selects it.
 const activeIndex = ref(0)
 

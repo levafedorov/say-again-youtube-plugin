@@ -3,6 +3,7 @@
 // unknown/uncaught error becomes `internal` (500) with a generic message and
 // the real cause logged server-side only — no internals ever leak (AC7).
 import type { Context } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiError, ErrorCode } from '@say-again/shared'
 import { DomainError } from '../services/errors.js'
@@ -26,6 +27,24 @@ export function errorHandler(err: Error, c: Context): Response {
     }
     const body: ApiError = { error: { code: err.code, message: err.message } }
     return c.json(body, STATUS_BY_CODE[err.code])
+  }
+
+  // Hono's own error type, honoured per the canonical handler in its API → Exception
+  // docs (`if (err instanceof HTTPException) return err.getResponse()`). Nothing in
+  // `src/` throws one TODAY — both `bodyLimit` call sites deliberately override
+  // `onError` and throw our `validationFailed` instead, which is the right thing and
+  // stays. This branch is the FLOOR under that: a middleware added later (Hono's own
+  // middlewares raise HTTPException, and `basicAuth`/`jwt`/`bearerAuth` all do) would
+  // otherwise fall through to the clause below and be flattened into an opaque 500
+  // carrying "An unexpected error occurred." — losing the status and the reason the
+  // middleware went to the trouble of choosing. `getResponse()` returns the response
+  // the thrower built, so the middleware's own contract survives intact.
+  //
+  // It sits BELOW the DomainError branch on purpose: DomainError is our wire contract
+  // (AC7) and must keep winning. It cannot in fact conflict — the two classes are
+  // unrelated — but the order states which one is the house style.
+  if (err instanceof HTTPException) {
+    return err.getResponse()
   }
 
   // Unknown/uncaught → generic 500; real cause logged only (AC7).

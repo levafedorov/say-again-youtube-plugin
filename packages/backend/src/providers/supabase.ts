@@ -19,6 +19,20 @@ export function createSupabaseClient(
     //   stored session. Realtime is likewise never subscribed, so no socket is
     //   opened. If you ever need token refresh, do it explicitly per request —
     //   never via a background timer on these clients.
-    auth: { persistSession: false, autoRefreshToken: false, flowType: 'implicit' },
+    //
+    // `detectSessionInUrl: false` is the third flag Supabase's server-side guidance
+    // names, and it is here to be READ rather than to change behaviour: supabase-js
+    // already guards the URL scan behind a browser check, so in Node it never runs
+    // either way. Stated explicitly, a reader does not have to go and re-derive that
+    // a server with no `window.location` cannot pick a session out of a fragment.
+    //
+    // `flowType: 'implicit'` is NOT part of that guidance — it is our own documented
+    // decision (DD-05 / T-41) and must stay.
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      flowType: 'implicit',
+    },
   })
 }

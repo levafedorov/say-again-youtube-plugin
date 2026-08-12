@@ -1,19 +1,18 @@
 import { storage } from 'wxt/storage'
+import { PENDING_CARD_REPLAY_TTL_MS } from '../tuning'
 
 // One-shot reload-surviving handoff for cross-video deck replay (Story 8.2, DD-17).
 // Cross-video "play again" keeps the full page reload (navigateTo + ?t=), so the
 // "reopen this card on the destination" intent cannot live in memory (the in-memory
 // pending-upgrade pattern dies with the page). It is written here — awaited BEFORE
 // navigation — and consumed on content-script mount.
+//
+// The TTL that drops a stale record is tuned in lib/tuning.ts (§9).
 export interface PendingCardReplay {
   cardId: string
   videoId: string
   setAt: number // ms since epoch — stale records are dropped (TTL below)
 }
-
-// Long enough for a slow reload (pre-roll ad, cold cache); short enough that an
-// abandoned navigation can never pop a card days later (AC-77 resilience).
-export const PENDING_CARD_REPLAY_TTL_MS = 2 * 60 * 1000
 
 const pendingItem = storage.defineItem<PendingCardReplay | null>('local:pendingCardReplay', {
   fallback: null,

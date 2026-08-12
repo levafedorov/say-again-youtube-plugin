@@ -5,6 +5,7 @@
 import { Hono } from 'hono'
 import { TranslateRequestSchema, type TranslateResponse } from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
+import { parseJson, formatIssues } from '../request-validation.js'
 import type { TranslationService } from '../../services/translation-service.js'
 import type { RateLimiter, RateLimitPolicy } from '../middleware/rate-limit.js'
 import type { MiddlewareHandler } from 'hono'
@@ -12,11 +13,6 @@ import type { MiddlewareHandler } from 'hono'
 // /translate is public and triggers a PAID vendor call — throttle per IP to blunt
 // cost-amplification abuse (Epic 3 retro audit). Generous for real subtitle use.
 export const TRANSLATE_RATE_LIMIT: RateLimitPolicy = { limit: 30, windowMs: 60_000 }
-
-interface ZodIssue {
-  path: PropertyKey[]
-  message: string
-}
 
 // DW-99 — the body must be DECLARED as JSON, not merely parse as JSON.
 //
@@ -58,16 +54,6 @@ function declaresJson(contentType: string | undefined): boolean {
   return mediaType === JSON_MEDIA_TYPE
 }
 
-// Build a safe, field-level message from Zod issues — never a stack/SDK error.
-function formatIssues(issues: ZodIssue[]): string {
-  return issues
-    .map((issue) => {
-      const field = issue.path.length > 0 ? issue.path.join('.') : 'body'
-      return `${field}: ${issue.message}`
-    })
-    .join('; ')
-}
-
 export function createTranslateRoute(
   service: TranslationService,
   rateLimit?: RateLimiter,
@@ -89,16 +75,13 @@ export function createTranslateRoute(
       throw validationFailed('Content type must be application/json.')
     }
 
-    let raw: unknown
-    try {
-      raw = await c.req.json()
-    } catch {
-      throw validationFailed('Request body must be valid JSON.')
-    }
+    // Same helper the other JSON routes use, and the same message it always threw
+    // here — this route's inline copy of the try/catch was the fourth duplicate.
+    const raw = await parseJson(c)
 
     const parsed = TranslateRequestSchema.safeParse(raw)
     if (!parsed.success) {
-      throw validationFailed(formatIssues(parsed.error.issues as ZodIssue[]))
+      throw validationFailed(formatIssues(parsed.error.issues))
     }
 
     const translation = await service.translate(

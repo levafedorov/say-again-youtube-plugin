@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { IconRepeat, IconRotate } from '@tabler/icons-vue'
 import { resolveLoopEnd } from '../../lib/capture/loop-region'
 import { useLoop } from '../../lib/player-ui/use-loop'
@@ -55,13 +55,13 @@ import {
   createEmbeddedPlayer,
   createPlayerClock,
   isFatalPlayerError,
-  PLAYER_READY_TIMEOUT_MS,
   PLAYER_STATE,
   RELAY_URL,
   relayOrigin,
   type EmbeddedPlayerHandle,
   type PlayerEvent,
 } from '../../lib/review/embedded-player'
+import { PLAYER_READY_TIMEOUT_MS } from '../../lib/tuning'
 // Analytics (DD-32). Only the learner's OWN presses are replays here — see the note on
 // `armFirstPass` below, which is the card playing itself and is not one (SRS §4.19).
 import { track } from '../../lib/analytics/track'
@@ -84,7 +84,7 @@ const emit = defineEmits<{
 }>()
 
 const relayUrl = RELAY_URL
-const frameRef = ref<HTMLIFrameElement | null>(null)
+const frameRef = useTemplateRef<HTMLIFrameElement>('frameRef')
 
 let player: EmbeddedPlayerHandle | null = null
 let readyTimer: ReturnType<typeof setTimeout> | undefined
@@ -119,13 +119,20 @@ const { active, looping, replay, toggleLoop, stop } = useLoop({
     player.play()
     return true
   },
+  // `return !!player` is the SAME answer the sibling `seekTo` above computes, and it is
+  // appended rather than hoisted into an early return on purpose: the clock is set either
+  // way today, and reordering these three lines would change behaviour on a card whose
+  // player never arrived. useLoop reads neither return value; the boolean exists so the
+  // object honestly matches the adapter's typed-failure contract (DD-39, §4.2).
   pause: () => {
     clock.setPlaying(false)
     player?.pause()
+    return !!player
   },
   play: () => {
     clock.setPlaying(true)
     player?.play()
+    return !!player
   },
 })
 

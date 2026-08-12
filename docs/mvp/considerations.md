@@ -1,5 +1,5 @@
 # Considerations — SayAgain MVP
-**Updated:** 2026-08-10 | **Status:** Approved
+**Updated:** 2026-08-11 | **Status:** Approved
 
 ---
 
@@ -351,8 +351,8 @@ The next free id is **T-75**; an id is never reused, and a retired one keeps the
 **Status:** in force · area `auth` · decided `unrecorded`
 
 - **MVP choice:** JWT verification via JWKS (asymmetric keys), not via the legacy HS256 shared secret (Story 3.1, Task 0 / Task 5). The project was created recently and uses Supabase's new asymmetric keys (ES256/RS256); `SUPABASE_JWKS_URL` was already in `.env`. `jose` calls `createRemoteJWKSet` once at server start — the key cache refreshes automatically, and no per-request round-trip to Supabase Auth is made.
-- **Consequences:** `SUPABASE_JWT_SECRET` is not needed and not stored. On a Supabase key rotation, either restart the server or wait for the jose cache TTL. `jose` covers both verification paths with one library.
-- **Revisit when:** If Supabase ever reverts the project to legacy HS256, add `SUPABASE_JWT_SECRET` and switch to `jwtVerify(token, secret)`.
+- **Consequences:** `SUPABASE_JWT_SECRET` is not needed and not stored. On a Supabase key rotation, either restart the server or wait for the jose cache TTL. `jose` covers both verification paths with one library. **Since 2026-08-11 the accepted algorithm set is pinned explicitly** (`ACCEPTED_JWT_ALGORITHMS = ['ES256','RS256']` in `packages/backend/src/http/middleware/require-auth.ts`) rather than inferred from whatever key the JWKS happens to yield — which is what closes the algorithm-substitution class — **and that pin has an operational price, stated in the next line.**
+- **Revisit when:** If Supabase ever reverts the project to legacy HS256, add `SUPABASE_JWT_SECRET` and switch to `jwtVerify(token, secret)`. **And — this is the one that will actually happen — before any rotation that changes the signing key's TYPE.** Supabase lists `Ed25519` as coming soon, and rotating to it is an ordinary action in the dashboard (create a standby key, promote it). The moment such a key becomes current, every token the project issues carries an `alg` our list rejects, and the failure is not a quiet degradation: the extension's `authed-request.ts` answers a 401 by refreshing (which succeeds, because Supabase is fine), retrying, taking a second 401, and calling `onSessionLost('expired')` — i.e. an **involuntary sign-out for every user, repeating every time they sign back in**. The algorithm list must be widened in the **same deploy** as the rotation, never after it. Verified 2026-08-11: both the prod and dev projects carry exactly one `ES256`/`EC` key today, so the pin binds nothing that exists — the hazard is entirely in the future action.
 
 
 ### T-39 — Sign-out revokes only the refresh token

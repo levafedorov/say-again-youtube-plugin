@@ -10,20 +10,13 @@
 //
 // Plain TS with injectable feeds and no DOM at import time, so the timing is
 // unit-testable with fake timers — the same shape as `createSettleGate` (DD-20).
+//
+// How long the watchdog waits for the native event once the poll has seen a new URL is
+// tuned in lib/tuning.ts (§7).
+
+import { NATIVE_NAV_GRACE_MS } from '../tuning'
 
 export type NavTriggerSource = 'native' | 'fallback'
-
-// How long the watchdog waits for the native event once the poll has seen a new URL.
-//
-// Measured live on youtube.com (2026-07-24): YouTube changes the URL 0.3–1.1 s BEFORE
-// it fires `yt-navigate-finish`, so the poll routinely notices a navigation first. The
-// grace must outlast that gap, or a healthy navigation would route twice — once early
-// through the watchdog and again on the real event. 2 s is roughly twice the observed
-// worst case while bounding degraded-mode latency at poll (≤1 s) + grace ≈ 3 s.
-//
-// Getting this too SHORT degrades to today's behavior (an extra teardown+remount that
-// the mount counter absorbs), not to a broken one — the failure is graceful by design.
-export const NATIVE_NAV_GRACE_MS = 2000
 
 export interface NavigationTriggerOptions {
   /** Called once per navigation the extension should act on, with the source that won. */

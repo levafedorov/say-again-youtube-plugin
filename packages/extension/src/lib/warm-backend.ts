@@ -7,8 +7,9 @@
 // lose to that number outright, and neither loss reports itself — the deploy is green and
 // the logs are clean:
 //
-//   • DW-67 (review). The review card allows PLAYER_READY_TIMEOUT_MS = 6 s for the relay
-//     page PLUS YouTube's embed inside it before dropping to a silent text-only card
+//   • DW-67 (review). The review card allows PLAYER_READY_TIMEOUT_MS (lib/tuning.ts §3 —
+//     6 s at the time this was measured) for the relay page PLUS YouTube's embed inside
+//     it before dropping to a silent text-only card
 //     (AC-18, DD-27, T-65). The boot alone eats over half of a budget that must still
 //     cover an embed routinely needing 1–3 s, in the one feature whose whole point is
 //     listening. Warmed from the start screen: between "Review" being pressed and the

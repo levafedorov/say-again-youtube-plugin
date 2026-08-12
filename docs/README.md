@@ -1,6 +1,6 @@
 # Documentation Map
 
-Updated: 2026-08-10
+Updated: 2026-08-11
 
 The entry point to everything written about this project. Rules first, then the
 documents, then where every ID namespace is defined.
@@ -24,7 +24,7 @@ artifacts cite them.
 | What is the business? | `brs.md` |
 | What must the MVP do for the user? | `mvp/urs.md` |
 | What must the system do? (FR/NFR/A/AC/CON registers) | `mvp/srs.md` |
-| How is it designed? (DD-01…37) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
+| How is it designed? (DD-01…39) | `mvp/dd.md` + diagrams/mockups in `mvp/dd/` |
 | What are the UX requirements + mockup map? (UX-DR) | `mvp/ux.md` |
 | What did we deliberately give up? (T-xx) | `mvp/considerations.md` — grouped **by subsystem**, because a trade-off is looked up by subject, never by urgency. Every row carries a `Status:` line saying whether it is still in force |
 | What is broken and known? (KI-xx) | `mvp/known-issues.md` |
@@ -41,6 +41,7 @@ artifacts cite them.
 | Deferred debt register (DW-xx) | `…/implementation-artifacts/deferred-work.md` — grouped **by trigger** (what makes an item get picked up), worst-first inside each group; the table at the top is the answer to "what should we fix next" |
 | Narrative project history | `_bmad-output/decision-log.md` |
 | What do the e2e tests cover? | `packages/extension/e2e/COVERAGE.md` |
+| Where is the number that changes how something looks or feels? (the highlight's margin, the strip's font size, how long a notice stays up) | **Start in** `packages/extension/src/lib/tuning.ts` — one file, sectioned by what you see on screen (DD-38). Pairs of numbers that must agree are checked in `src/lib/tuning.invariants.test.ts` and nowhere else. Not to be confused with `src/lib/config.ts`, which is what the build injects. **It is deliberately not everything:** z-index, routine scoped CSS and the strip's geometry stayed put, and DD-38's "What explicitly does NOT move" is the **closed list** of what did — read it before concluding a number is missing |
 | What is broken in production, as Lev saw it (screenshots per version) | `prod-reports/<version>/` + its `README.md` |
 | How a batch of work flows from Lev to `main` (the picture) | `process/batch-process.drawio`; the small path: `process/fast-fix-process.drawio` |
 

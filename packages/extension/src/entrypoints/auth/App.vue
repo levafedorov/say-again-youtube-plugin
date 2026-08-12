@@ -275,7 +275,12 @@ async function handlePasswordUpdate() {
     // and show the "request a new code" message (handleCodeError) instead of the generic
     // "invalid code, email, or password" line.
     if (handleCodeError(e)) return
-    const apiError = (e as ApiError).error ? (e as ApiError) : { error: { code: 'internal', message: '' } }
+    // Annotated, not inferred: without it the literal's `code` widens to `string` and no
+    // longer satisfies `ErrorCode`. The annotation also makes a typo in the fallback code a
+    // compile error rather than a message that silently maps to nothing (DD-39).
+    const apiError: ApiError = (e as ApiError).error
+      ? (e as ApiError)
+      : { error: { code: 'internal', message: '' } }
     // validation_failed here can only be same_password — length/format is guarded
     // client-side before the call (the Save button is disabled until canSubmit, i.e.
     // a 6-digit code + an 8+-char new password).

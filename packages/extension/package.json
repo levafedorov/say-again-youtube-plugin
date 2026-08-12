@@ -6,7 +6,7 @@
     "dev": "wxt",
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox",
-    "typecheck": "wxt prepare && tsc --noEmit",
+    "typecheck": "wxt prepare && vue-tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "e2e": "node e2e/run.mjs",
     "e2e:build": "node e2e/run.mjs --build",
@@ -19,7 +19,6 @@
   "dependencies": {
     "@say-again/shared": "workspace:*",
     "@tabler/icons-vue": "^3.44.0",
-    "lucide-vue-next": "^0.474.0",
     "pinia": "^2.3.0",
     "reka-ui": "^2.0.0",
     "vue": "^3.5.0"
@@ -32,6 +31,7 @@
     "tslib": "^2.8.1",
     "typescript": "^5.5.0",
     "vitest": "^2.0.0",
+    "vue-tsc": "^3.3.9",
     "web-ext": "^10.6.0",
     "wxt": "^0.19.0"
   }

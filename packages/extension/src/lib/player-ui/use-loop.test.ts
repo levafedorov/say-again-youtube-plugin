@@ -169,12 +169,12 @@ describe('useLoop', () => {
   })
 
   describe('short segment', () => {
-    it('a segment shorter than the end-guard still plays at least MIN_PLAY_SEC (no frame-1 pause)', () => {
+    it('a segment shorter than the end-guard still plays at least REPLAY_MIN_PLAY_SEC (no frame-1 pause)', () => {
       const adapter = fakeAdapter()
       const scope = effectScope()
       const loop = scope.run(() => useLoop(adapter))!
 
-      loop.replay(1.0, 1.045) // 45 ms segment — shorter than END_GUARD (60 ms)
+      loop.replay(1.0, 1.045) // 45 ms segment — shorter than the end guard (60 ms)
       adapter.setTime(1.0)
       runFrame()
       expect(adapter.pause).not.toHaveBeenCalled() // pause point floored to 1.0 + 0.15

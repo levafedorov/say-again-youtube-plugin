@@ -125,7 +125,7 @@ export interface LanguageOption {
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import {
   IconSettings,
@@ -165,8 +165,8 @@ const emit = defineEmits<{
 // In-window navigation: the main list vs the language sub-screen.
 const view = ref<'main' | 'lang'>('main')
 const searchTerm = ref('')
-const inputEl = ref<HTMLInputElement | null>(null)
-const listEl = ref<HTMLElement | null>(null)
+const inputEl = useTemplateRef<HTMLInputElement>('inputEl')
+const listEl = useTemplateRef<HTMLElement>('listEl')
 // The keyboard-focused row in the language sub-screen (index into `filtered`).
 const activeIndex = ref(0)
 

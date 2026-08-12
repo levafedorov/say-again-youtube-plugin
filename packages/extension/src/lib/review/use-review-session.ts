@@ -4,6 +4,7 @@ import { useReviewStore } from '../../stores/review'
 import { dueCards } from './review-queue'
 import type { usePhrasesStore } from '../../stores/phrases'
 import { trackError } from '../analytics/track'
+import { REVIEW_TICK_MS } from '../tuning'
 import { playerFailureCode } from './player-failure-code'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -20,13 +21,6 @@ import { playerFailureCode } from './player-failure-code'
 // the session runs over (the app's phrases store), what "now" is, and how the sheet
 // and its player are wired.
 // ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * How often "now" is re-stamped for the due calculation. A frozen "now" would leave a
- * card saved after mount — or one whose interval elapsed while the panel sat open —
- * permanently absent from the badge. Slow on purpose: the badge is ambient, not a clock.
- */
-const REVIEW_TICK_MS = 30_000
 
 // The sheet's two presentational contracts, mirrored here rather than imported from
 // ReviewSheet.vue: the project type-checks with plain `tsc`, whose `*.vue` shim exposes

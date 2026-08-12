@@ -1,6 +1,6 @@
 # @say-again/backend
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-11
 
 Hono service — the single boundary between the extension and the outside world
 (Supabase auth + Postgres, Google Cloud Translation, Stripe). The extension never calls
@@ -52,7 +52,10 @@ answers with the **existing** `translation_unavailable` contract — the card st
   the public routes — `translate`, `auth`, the Stripe webhook; omitted in unit tests, so
   those run unthrottled)
 - `src/http/error-handler.ts` — the single `onError` seam that maps a domain error to the
-  standard `{ error: { code, message } }` body
+  standard `{ error: { code, message } }` body (and honours a Hono `HTTPException` before
+  falling back to a generic 500)
+- `src/http/request-validation.ts` — `parseJson` + `formatIssues`, the JSON-body plumbing
+  the routes share. It owns the wire text of a 400, so the route tests assert on its output
 - `src/providers/` — SDK boundaries (Supabase, Google Translate, Stripe)
 - `src/services/` — domain logic between routes and providers
 

@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-11
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -188,7 +188,7 @@ the repo carries only names (`.env.example`), never values.
 
 | Variable | local dev (`.env`) | GitHub Actions secrets | Cloud Run env vars |
 |---|---|---|---|
-| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values |
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWKS_URL` | dev values | — | prod values. **`SUPABASE_JWKS_URL` must keep the `/.well-known/jwks.json` ending** — the issuer verified on every request is derived from it by stripping exactly that suffix, so a differently-shaped URL silently stops the issuer being checked (`dd.md` §5.5). **Rotating the signing key: read the note under this table first.** |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PORTAL_RETURN_URL` | test-mode values | — | **live-mode values since 2026-07-29** (§8 step 11). The webhook secret is the one minted for the live endpoint `https://api.say-again.app/webhooks/stripe` — a test-mode secret against a live endpoint fails signature verification, silently, on every event. |
 | `GCP_PROJECT_ID` | value | — | value |
 | `TRANSLATE_DAILY_CHAR_BUDGET` (DD-36) | **optional** — unset is the normal local state and means `20000`; set it low to watch the refusal path by hand | — | **optional, and unset is a valid production state**, on the `POSTHOG_*` precedent: absent means the in-code default of `20000` characters per UTC day, which is what the service ships with. Set it on the service by hand only to move the number — the deploy passes no `--set-env-vars`, so a value set once survives every later deploy. **`0` is the kill switch**: the vendor is never called, every translation degrades to the pending path, and no code has to ship to pull it. |
@@ -203,6 +203,20 @@ the repo carries only names (`.env.example`), never values.
 | `WXT_REVIEW_RELAY_URL` | only when tunnelling for manual review testing | — (unset) | — (unset; defaults to the backend origin) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` (DD-32) | **optional** — unset is the normal local state; set them only to send real events from a laptop | — | **set once by hand on the service** (§8 step 12), like every other runtime secret |
 | `POSTHOG_ENVIRONMENT` (DD-32, AC-109) | leave unset — absent means `dev`, which is what a laptop should be | — | **`prod`, and it must actually be set.** Absent, the production service stamps every event `dev` and the production dashboards read zero. That is the loud failure the default is chosen for, not a safe one — see §8 step 12 |
+
+> **Before you rotate the JWT signing key in the Supabase dashboard — read this.**
+> The backend pins the algorithms it will accept: `ACCEPTED_JWT_ALGORITHMS = ['ES256','RS256']`
+> in `packages/backend/src/http/middleware/require-auth.ts`. Both projects carry an `ES256`
+> key today, so promoting a standby key of the **same type** is safe and needs nothing here.
+> **Promoting a key of a different type is not.** Supabase lists `Ed25519` as coming soon, and
+> the dashboard makes the switch a two-click action that looks purely operational. The moment
+> such a key becomes current, every token the project issues carries an `alg` this list
+> rejects — and the client turns that into an **involuntary sign-out for every user, repeating
+> each time they sign back in**: a 401 triggers a refresh, the refresh succeeds because
+> Supabase is healthy, the retry takes a second 401, and the extension concludes the session
+> is dead. Widen the list and deploy the backend **in the same change as the rotation**, never
+> after it. This warning lives here because the person doing the rotation opens this file and
+> the Supabase dashboard — not a middleware file in the backend (T-38).
 
 Notes:
 
@@ -255,8 +269,18 @@ Notes:
 Triggers: push to `main`, pull requests to `main`. **Four jobs** *(the fourth added
 2026-08-05 with the Firefox build target — see §6.7)*:
 
-1. **ci** — install → build `shared` → typecheck ×3 → unit tests (2107 as of
-   2026-08-10: 40 shared + 542 backend + 1525 extension) → `pnpm test:scripts`.
+1. **ci** — install → build `shared` → typecheck ×3 → unit tests (2155 as of
+   2026-08-11: 40 shared + 562 backend + 1553 extension) → `pnpm test:scripts`.
+   **The extension figure is the one to distrust, and not because it drifts.** It is
+   1553 only when both build targets and both archives exist; in *this* job nothing but
+   `shared` is built, so three acceptance suites (`browser-floor`, `build-targets`,
+   `store-icon`) find no fresh `.output/`, decline to inspect it, and skip — 26 of the
+   1553 do not run here at all. That is deliberate and correct: no build is no evidence,
+   and no evidence must not read as a pass. They are revived two jobs down, in
+   `extension-build`, which builds both targets and then refuses a skip (see §4 there).
+   So this line's number is the suite's **size**, not this job's **coverage** — those are
+   different quantities, and reading the first as the second is exactly the mistake the
+   parenthesis below warns about in its other form (`DW-154`).
    *(Take that figure from a run, never from this line — it was left saying "816 as of
    2026-07-27" until 2026-08-10, by which point it was wrong by a factor of two and half of it
    was the extension count alone. A decorative number that is visibly stale teaches a reader

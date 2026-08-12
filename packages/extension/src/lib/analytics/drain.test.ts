@@ -134,9 +134,14 @@ describe('the request is what the ingest route expects (DD-32)', () => {
 })
 
 describe('the body fits the backend’s 16 KB cap, or the queue jams for ever', () => {
-  it('names the cap in one place, at or under 16 KB', () => {
+  // The RELATION to the backend's own `MAX_BODY_BYTES` is deliberately NOT restated here.
+  // It used to be, with the server's cap hardcoded as `16 * 1024` — which meant that if
+  // the backend ever dropped to 8 KB this assertion would have stayed green while the
+  // real contract was broken. It now lives once, in `lib/tuning.invariants.test.ts`,
+  // which reads the number out of `packages/backend/src/app.ts` instead of repeating it
+  // (DD-38: every pair that must agree is written down in exactly one place).
+  it('names the cap in one place', () => {
     expect(MAX_DRAIN_BODY_BYTES).toBeGreaterThan(0)
-    expect(MAX_DRAIN_BODY_BYTES).toBeLessThanOrEqual(16 * 1024)
   })
 
   it('a full batch of fat events is trimmed rather than posted oversized', async () => {

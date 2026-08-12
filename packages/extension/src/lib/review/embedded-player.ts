@@ -8,13 +8,6 @@ import { REVIEW_RELAY_URL } from '../config'
 
 export const RELAY_CHANNEL = 'sayagain-review-player'
 
-/**
- * How long the card waits for the relay AND the player to report ready before giving
- * up and rendering text only (AC-18). Generous enough for a cold embed on a slow line,
- * short enough that a dead relay does not hold the learner up.
- */
-export const PLAYER_READY_TIMEOUT_MS = 6000
-
 export const RELAY_URL = REVIEW_RELAY_URL
 
 /** The relay's origin — the only origin whose messages we accept. */

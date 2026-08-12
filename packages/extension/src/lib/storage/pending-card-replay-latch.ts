@@ -14,6 +14,8 @@
 // within one document, so each remount re-opens the same replica until the user
 // dismisses it (or it expires). It is gone after a FULL reload (the module
 // re-initializes), so a plain reload never reopens a card — the one-shot guarantee holds.
+//
+// The TTL that bounds it (REPLAY_LATCH_TTL_MS) is tuned in lib/tuning.ts (§9).
 export interface ReplayLatch {
   cardId: string
   videoId: string
@@ -23,12 +25,6 @@ export interface ReplayLatch {
    *  without yanking playback back to the phrase start again. */
   opened?: boolean
 }
-
-// Generous window: it only has to outlast a fresh page's hydration churn plus any
-// pre-roll ad break (which can be a couple of unskippable spots). The latch is
-// naturally scoped to this document and this video and is cleared on dismiss, so a
-// long TTL costs nothing.
-export const REPLAY_LATCH_TTL_MS = 5 * 60 * 1000
 
 let latch: ReplayLatch | null = null
 

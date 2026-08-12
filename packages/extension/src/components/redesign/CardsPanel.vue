@@ -316,7 +316,7 @@ const props = withDefaults(
   {
     filterAvailable: true,
     emptyReason: 'onboarding',
-    email: 'flsfedorovlev@gmail.com',
+    email: 'you@example.com',
     avatarLabel: 'L',
     savedCount: 14,
     limitCount: 100,

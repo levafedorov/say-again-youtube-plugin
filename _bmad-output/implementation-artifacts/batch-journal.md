@@ -102,6 +102,19 @@ The comment at `:791-792` states the invariant this breaks in so many words.
   raised or replaced deliberately, never removed. There is a test for the rejection.
 - **B7.** Whatever ordering the upload uses, the server's keep-newest-on-overflow backstop
   still ends up holding the **newest** cards, not the oldest. A test pins it.
+- **B8.** `POST /cards/bulk` is rate-limited. **Added by the orchestrator 2026-08-12, after the
+  architecture stage, and it is not a widening of the item — it is the other half of the change
+  the item already makes.** The route takes no limiter today (`createCardsRoute(service,
+  requireAuth)`, unlike `/translate`, `/auth`, `/a` and the webhook), which is survivable while
+  its bodies are capped at 16 KB and stops being survivable the moment DD-41 raises that to
+  256 KB: the same authenticated caller then gets a 16× larger body with nothing bounding the
+  rate. A change that widens an attack surface bounds it in the same change; deferring it would
+  put a security item on the deferred list, which §13.8 forbids outright. **The surface map does
+  not move at all:** `deps.rateLimit` already exists on `AppDeps` and `createCardsRoute` is
+  called from `app.ts:163` — a file item 2 already owns — so this is `cards.ts` + `app.ts` and
+  touches `index.ts` nowhere. The policy's numbers are the track's technical call; a first
+  sign-in is a handful of requests, so anything that leaves a legitimate merge unthrottled at
+  the chunk count DD-41 can produce is acceptable.
 
 **Not in this item (fence):** the sync-health surface `DW-2`/`DW-60`/`DW-133` want, any change
 to hydration's cloud-is-authoritative rule (DD-26), and card-level length limits.
@@ -276,6 +289,15 @@ invent one: **item 1 owns the file**, and item 3 either cuts its branch after it
 on the batch branch, or takes its `index.ts` edit as a conflict for the orchestrator to resolve
 at merge. Which of the two is the orchestrator's call; the fact is recorded here so it is made
 before the branches are cut and not discovered at merge.
+
+**Orchestrator's call, 2026-08-12: item 3 SERIALIZES behind item 1.** §4.1 says overlapping
+surfaces serialize with no exceptions, and "the edits are forty lines apart" is exactly the
+"we'll be careful" the rule refuses. So: items 1 and 2 are cut now and run in parallel; item 3
+is cut **from the batch branch after item 1 has merged into it**, which also puts item 1's
+`index.ts` in item 3's base rather than in a conflict. It costs nothing on the critical path —
+item 2 is by far the longest track (shared + backend + extension + e2e), and items 1 and 3 run
+end to end inside its span. Concurrency stays at two, under §4.5's ceiling, with no track
+needing live visual review.
 
 *(It was not avoidable by design. `index.ts` is the composition root, and both items add a
 collaborator; the only ways out were to read env in the service — which breaks the one-env-home

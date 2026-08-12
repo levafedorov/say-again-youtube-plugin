@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-11
+**Updated:** 2026-08-12
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/config-and-stack-audit` | 2026-08-11 | One tuning-config home for the project's adjustable constants, plus a stack best-practices audit of extension + backend and the behaviour-preserving fixes it justifies |

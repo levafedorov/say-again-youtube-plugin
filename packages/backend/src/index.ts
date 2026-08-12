@@ -132,7 +132,11 @@ function main(): void {
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
-    const rateLimit = createRateLimiter()
+    // DD-40: the identity it keys on comes from configuration. Unset — local dev and the
+    // e2e harness — is today's X-Forwarded-For keying, unchanged.
+    const rateLimit = createRateLimiter({
+      trustedClientIpHeader: config.trustedClientIpHeader,
+    })
     app = createApp({
       translationService,
       identityProvider,

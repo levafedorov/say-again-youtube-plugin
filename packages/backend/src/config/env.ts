@@ -29,6 +29,14 @@
 // unreadable" shape — absent means the documented default, a value nobody can parse is a
 // startup failure. It is the one variable here whose accepted range INCLUDES zero.
 
+// DD-40: TRUSTED_CLIENT_IP_HEADER is optional on the POSTHOG_API_KEY precedent — absent
+// means the rate limiter keys exactly as it did before, which is the state local dev, the
+// unit suite and the e2e harness are in and must stay in. There is nothing to validate
+// beyond "is it blank": any header name is a legal value, and a name that does not match
+// the one our edge Worker sets is not detectable here — it presents on the first request
+// as every caller sharing one bucket, and is cleared by unsetting this variable
+// (docs/DELIVERY.md §2.1.1 has the three-step deploy order and the rollback).
+
 import type { AnalyticsEnvironment } from '@say-again/shared'
 
 export interface BackendConfig {
@@ -83,6 +91,24 @@ export interface BackendConfig {
    * than a code deploy on the day abuse actually starts.
    */
   translateDailyCharBudget: number
+  /**
+   * The name of the private header our own Cloudflare Worker sets from `CF-Connecting-IP`
+   * — the whole switch for DD-40. From `TRUSTED_CLIENT_IP_HEADER`.
+   *
+   * **Absent or blank means today's keying, unchanged**: `x-forwarded-for` first hop →
+   * socket peer → `'unknown'`. That is the unconfigured state, not a fallback anyone has
+   * to reason about at runtime, and it is what keeps the unit suite, `pnpm dev:backend`
+   * and the e2e harness byte-for-byte as they were.
+   *
+   * **Present means the limiter reads that header and nothing else**, and a request that
+   * arrives without it — one that reached Cloud Run without passing our edge — is keyed
+   * to one shared bucket (`DIRECT_CLIENT_KEY`).
+   *
+   * Lower-cased on read, because header names are case-insensitive and the operator
+   * types this value by hand. Its value must equal the header the Worker sets
+   * (`docs/DELIVERY.md` §2.1.1, where both are written down side by side).
+   */
+  trustedClientIpHeader: string | undefined
 }
 
 const REQUIRED_VARS = [
@@ -225,5 +251,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): BackendConfig 
     translateDailyCharBudget: resolveTranslateDailyCharBudget(
       source.TRANSLATE_DAILY_CHAR_BUDGET,
     ),
+    // Blank ⇒ undefined ⇒ the unconfigured branch (DD-40), and lower-cased because
+    // header names are case-insensitive but a Map key is not.
+    trustedClientIpHeader: blankToUndefined(source.TRUSTED_CLIENT_IP_HEADER)?.toLowerCase(),
   }
 }

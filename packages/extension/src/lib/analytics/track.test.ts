@@ -169,13 +169,20 @@ describe('what lands is the scrubbed event and nothing more (AC-102)', () => {
   it('a call site that passes an account sends none of it', async () => {
     track('phrase_saved', {
       word_count: 1,
-      email: 'flsfedorovlev@gmail.com',
+      email: 'learner@example.com',
       user_id: '3f1a0000-0000-4000-8000-000000000001',
       access_token: 'eyJhbGciOiJIUzI1NiJ9.payload.sig',
     })
     await flush()
     const blob = JSON.stringify(queue())
-    expect(blob).not.toContain('gmail')
+    // Assert on the address that was actually PASSED IN. The previous version looked for
+    // 'gmail' while the call site passed a gmail.com address; swapping the address without
+    // moving this line would have left an assertion that passes because its needle was never
+    // in the haystack. Two fragments rather than the whole string, so a scrub that mangles
+    // half the address still fails. Mutation-checked 2026-08-12: flipping this to `toContain`
+    // fails, so it is measuring the scrub and not passing vacuously.
+    expect(blob).not.toContain('learner')
+    expect(blob).not.toContain('example.com')
     expect(blob).not.toContain('eyJ')
     expect(blob).not.toContain('3f1a0000')
   })

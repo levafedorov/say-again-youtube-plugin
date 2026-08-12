@@ -124,9 +124,51 @@ export const FREE_CARD_LIMIT = 100
 // ever runs — which would look like a merge bug, not a constant mismatch.
 export const MAX_BULK_CARDS = FREE_CARD_LIMIT
 
+// ---------------------------------------------------------------------------
+// The bulk-upload SIZE contract, in bytes (DD-41). One definition site, one unit,
+// imported by the backend route, by the extension's uploader and by the e2e fake
+// backend — so the two sides of the wire cannot disagree about it.
+//
+// WHY BYTES AND NOT CARDS, because this is the trap the pair exists to close:
+// `CardSchema` above puts NO length limit on `phrase_text`, `video_title` or
+// `video_url`. So "100 cards" is not a bounded number of bytes — not approximately,
+// but in principle. Any cap derived from a measured "realistic card is ~679 bytes"
+// encodes an assumption the schema does not enforce, and the first user who saves an
+// unusually long caption line re-opens the hole silently. That is exactly how
+// DW-147 happened: a 100-card payload (~68 KB measured) against the backend's 16 KB
+// global body cap, whose failure then let the sign-in hydrate delete the user's
+// local cards.
+//
+// So the count cap (MAX_BULK_CARDS, a POLICY about how many cards an account may
+// push) and the byte caps below (a TRANSPORT bound) are deliberately independent:
+// raising the free tier can no longer re-open this defect at all.
+// ---------------------------------------------------------------------------
+
+/**
+ * Most a `POST /cards/bulk` request body may be. Enforced by that route's OWN
+ * `bodyLimit` — the route is the second exact-path opt-out from the backend's
+ * global 16 KB cap, beside `/webhooks/stripe` (DD-41).
+ *
+ * 256 KB is ~4x a realistic 100-card payload and a quarter of the webhook's
+ * existing 1 MB bound: generous without being unbounded.
+ */
+export const MAX_BULK_BODY_BYTES = 256 * 1024
+
+/**
+ * Most the CLIENT may put in one bulk request. Strictly less than
+ * `MAX_BULK_BODY_BYTES`, so a chunk packed against this budget can never be a
+ * request the endpoint refuses (DD-41).
+ *
+ * 128 KB leaves comfortable headroom for the JSON envelope and keeps a normal
+ * first sign-in of up to 100 realistic cards a SINGLE request, exactly as before —
+ * chunking only engages for atypically large cards.
+ */
+export const BULK_CHUNK_BUDGET_BYTES = 128 * 1024
+
 // Bulk upload payload for POST /cards/bulk (Story 3.5, first-sign-in merge). An array of
 // Cards capped at MAX_BULK_CARDS — an over-cap or abusive payload is rejected as
-// validation_failed before the service ever runs (AC9).
+// validation_failed before the service ever runs (AC9). The byte bound is a SEPARATE
+// check (MAX_BULK_BODY_BYTES above), because this one cannot express it: see the note.
 export const BulkCardsRequestSchema = z.array(CardSchema).check(z.maxLength(MAX_BULK_CARDS))
 
 export type BulkCardsRequest = z.infer<typeof BulkCardsRequestSchema>

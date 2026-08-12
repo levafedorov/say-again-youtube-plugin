@@ -65,6 +65,9 @@ function mergeDeps(overrides: Partial<MergeDeps> = {}): MergeDeps {
     getLocalSettings: vi.fn(async () => SETTINGS),
     bulkUploadCards: vi.fn(async () => ({ ok: true }) as const),
     mergeProfileSettings: vi.fn(async () => ({ ok: true }) as const),
+    // DD-41: the durable "cards not in the cloud yet" flag the upload block maintains.
+    setUploadPending: vi.fn(async () => {}),
+    clearUploadPending: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -80,6 +83,8 @@ function syncDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     listCards: vi.fn(async () => ({ ok: true as const, cards: [makeCard(1)] })),
     applyHydration: vi.fn(async () => {}),
     getSignOutEpoch: vi.fn(() => 0),
+    // DD-41: no bulk upload outstanding unless a test says otherwise.
+    isUploadPending: vi.fn(async () => false),
     ...overrides,
   }
 }

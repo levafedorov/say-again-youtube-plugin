@@ -80,6 +80,11 @@ export interface AppDeps {
 // comfortably covers a 1000-char multibyte `text` plus the JSON envelope.
 const MAX_BODY_BYTES = 16 * 1024
 
+// The routes that opt OUT of the global cap above, by exact path. Each one mounts a
+// larger, still-bounded limit of its own inside its factory — never none (see the
+// middleware below for which bound belongs to which path).
+const BODY_LIMIT_EXEMPT_PATHS = new Set(['/webhooks/stripe', '/cards/bulk'])
+
 // The "no analytics collaborator was injected" stand-in: accept and discard, which is
 // byte-for-byte what the real service does when no PostHog key is configured.
 const DISCARDING_ANALYTICS: AnalyticsService = {
@@ -132,14 +137,25 @@ export function createApp(deps: AppDeps): Hono {
       throw validationFailed('Request body is too large.')
     },
   })
-  // The Stripe webhook is EXEMPT from the 16 KB global cap (AC8): real Stripe
-  // events routinely exceed it, and rejecting them pre-handler would make Stripe
-  // redeliver forever. It enforces its OWN, larger 1 MB bound inside its factory.
-  // The exemption is the EXACT path, not the /webhooks/ prefix — a future webhook
-  // route must opt out here deliberately, so it can never run uncapped by accident
-  // (review 2026-07-07).
+  // Two routes are EXEMPT from the 16 KB global cap, and each enforces its OWN,
+  // larger bound inside its own factory:
+  //
+  //   /webhooks/stripe — real Stripe events (expanded subscription/checkout
+  //     objects) routinely exceed 16 KB, and rejecting them pre-handler would make
+  //     Stripe redeliver forever (AC8). Its own bound is 1 MB.
+  //   /cards/bulk — the first-sign-in merge sends up to MAX_BULK_CARDS cards in one
+  //     array; a realistic 100-card payload is ~68 KB, so the global cap rejected it
+  //     pre-handler and the failed merge then let the client's hydrate delete the
+  //     user's local cards (DW-147, DD-41). Its own bound is MAX_BULK_BODY_BYTES.
+  //
+  // Each exemption is the EXACT path, never a prefix — a future route under
+  // /webhooks/ or /cards/ must opt out here deliberately, so it can never run
+  // uncapped by accident (review 2026-07-07). The list is a Set for the same
+  // reason: adding a third entry must not mean editing a boolean expression.
+  //
+  // The global 16 KB default is unchanged for every other route.
   app.use(async (c, next) => {
-    if (c.req.path === '/webhooks/stripe') return next()
+    if (BODY_LIMIT_EXEMPT_PATHS.has(c.req.path)) return next()
     return globalBodyLimit(c, next)
   })
   // Mounted first and dependency-free (CI/CD prereq P4): the platform health check has
@@ -160,7 +176,11 @@ export function createApp(deps: AppDeps): Hono {
   app.route('/a', createAnalyticsRoute(deps.analyticsService ?? DISCARDING_ANALYTICS, deps.rateLimit))
   app.route('/translate', createTranslateRoute(deps.translationService, deps.rateLimit))
   app.route('/auth', createAuthRoute(deps.identityProvider, deps.requireAuth, deps.rateLimit))
-  app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth))
+  // The limiter reaches this route for POST /cards/bulk ONLY (DD-41 / B8): that is
+  // the one path whose body bound is 16x the global one, and a widened body with
+  // nothing bounding the rate is a wider hole than the one being closed. The rest of
+  // /cards is unchanged — still auth-gated, still under the global 16 KB cap.
+  app.route('/cards', createCardsRoute(deps.cardsService, deps.requireAuth, deps.rateLimit))
   app.route('/profile', createProfileRoute(deps.profilesService, deps.requireAuth))
   app.route('/billing', createBillingRoute(deps.billingService, deps.requireAuth))
   app.route(

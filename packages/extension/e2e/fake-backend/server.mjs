@@ -32,6 +32,12 @@ import { createServer } from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+// The bulk-upload size contract, from the ONE place it is defined (DD-41). Imported
+// rather than copied for exactly the reason the rule above gives: a hand-copied number
+// is how this fake would drift LOOSER than the real service with nothing to notice it.
+// (Needs `pnpm --filter @say-again/shared build` — this file is plain Node and resolves
+// the package's compiled dist/, like the backend does.)
+import { BULK_CHUNK_BUDGET_BYTES, MAX_BULK_BODY_BYTES } from '@say-again/shared'
 
 const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3100)
 const nowSec = () => Math.floor(Date.now() / 1000)
@@ -174,15 +180,48 @@ function sendJson(res, status, body) {
 const apiError = (res, status, code, message = code) => sendJson(res, status, { error: { code, message } })
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function readBody(req) {
+async function readBodyWithSize(req) {
   const chunks = []
   for await (const c of req) chunks.push(c)
-  const raw = Buffer.concat(chunks).toString('utf8')
+  const buf = Buffer.concat(chunks)
+  const raw = buf.toString('utf8')
   try {
-    return raw ? JSON.parse(raw) : {}
+    return { value: raw ? JSON.parse(raw) : {}, bytes: buf.byteLength }
   } catch {
-    return {}
+    return { value: {}, bytes: buf.byteLength }
   }
+}
+
+async function readBody(req) {
+  return (await readBodyWithSize(req)).value
+}
+
+// --- body-size caps, mirroring the real backend ------------------------------
+// Until DD-41 this file had NO body cap at all, and that is precisely the "looser
+// than the real thing" failure the rule at the top of this file warns about: the
+// 60-card merge spec passed here while the real service would have refused the same
+// request with a 400, and DW-147 (a first sign-in deleting the user's cards) was
+// invisible to the whole suite.
+//
+// The real backend's shape, mirrored: ONE global cap mounted before routing, with
+// exact-path opt-outs that carry their own, larger bound
+// (packages/backend/src/app.ts + the route factories).
+//
+// The 16 KB number is hand-copied because it lives in the backend's app.ts and has no
+// home in `shared` (DD-38's couplings table records why the analytics-drain pair is
+// still checked by reading that file as text). The bulk numbers below are imported,
+// which is what DD-41 changed.
+const GLOBAL_MAX_BODY_BYTES = 16 * 1024
+// Exempt exact paths. `/webhooks/stripe` is not served here at all — the extension
+// never calls it — so `/cards/bulk` is the only entry this fake needs.
+const BODY_LIMIT_EXEMPT_PATHS = new Set(['/cards/bulk'])
+
+/** The declared size of the request body, or 0 when there is none. `fetch` always sets
+ *  Content-Length for a string body, which is every request the extension makes — this
+ *  is the harness's stand-in for Hono's streaming `bodyLimit`, not a copy of it. */
+function declaredBodyBytes(req) {
+  const n = Number(req.headers['content-length'])
+  return Number.isFinite(n) ? n : 0
 }
 
 // --- CORS, mirroring packages/backend/src/http/middleware/cors.ts ------------
@@ -444,6 +483,20 @@ const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => 
   // A preflight is answered on ANY path, including the control API, and never falls
   // through to routing — so it advances no counter and writes no `unhandled` line.
   if (method === 'OPTIONS') return answerPreflight(res)
+
+  // --- global body cap: mounted here because the real one is global middleware --
+  // Same position in the request's life as the real backend's (before routing,
+  // before any handler), same status and same error code, and the same exact-path
+  // opt-out list. `/__test/*` is excluded because it is the harness's own control
+  // plane, not the product's API — a spec that seeds sixty cloud cards through
+  // /__test/config is not a client sending an over-cap request.
+  if (
+    !pathname.startsWith('/__test/') &&
+    !BODY_LIMIT_EXEMPT_PATHS.has(pathname) &&
+    declaredBodyBytes(req) > GLOBAL_MAX_BODY_BYTES
+  ) {
+    return apiError(res, 400, 'validation_failed', 'fake-backend: request body is too large')
+  }
 
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
@@ -772,7 +825,28 @@ const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => 
     return sendJson(res, 200, { ok: true })
   }
   if (pathname === '/cards/bulk' && method === 'POST') {
-    const arr = await readBody(req)
+    const { value: arr, bytes } = await readBodyWithSize(req)
+    // The route's OWN cap, the one it opted out of the global 16 KB for. Mirrors
+    // `bodyLimit(MAX_BULK_BODY_BYTES)` in the real factory: same status, same code.
+    if (bytes > MAX_BULK_BODY_BYTES) {
+      return apiError(res, 400, 'validation_failed', 'fake-backend: bulk body is too large')
+    }
+    // STRICTER than the real backend, on purpose and in the one direction this file is
+    // allowed to be. `BULK_CHUNK_BUDGET_BYTES` is the client's own promise about what
+    // it will ever build (DD-41): the packer must never emit a chunk above it. The real
+    // service would accept such a request, so this cannot mask a server bug — it can
+    // only catch a CLIENT one, which is exactly the regression that would otherwise
+    // reappear the first time somebody changes the chunker. Same status and code as the
+    // cap above, so nothing downstream can tell a specific refusal apart from a general
+    // one and start depending on which line fired.
+    if (bytes > BULK_CHUNK_BUDGET_BYTES) {
+      return apiError(
+        res,
+        400,
+        'validation_failed',
+        'fake-backend: bulk chunk exceeds the client budget',
+      )
+    }
     if (Array.isArray(arr)) {
       // Record everything received (assertions), then mirror the REAL backend's
       // free/anon limit backstop: keep existing cloud cards, fill the remaining free

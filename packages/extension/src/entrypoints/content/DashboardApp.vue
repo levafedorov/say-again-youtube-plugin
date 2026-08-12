@@ -136,6 +136,12 @@ import {
   type TranslationRetryState,
 } from '../../lib/storage/translation-retry-repository'
 import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+// DD-41 / DW-147 — same id-free read as the watch page: "your cards have not reached
+// the cloud". The worker owns the per-account flag; this surface only sees a boolean.
+import {
+  isAnyUploadPending,
+  watchAnyUploadPending,
+} from '../../lib/storage/merged-accounts-repository'
 import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
@@ -176,11 +182,20 @@ const cardsAccount = computed<AccountState>(() => {
   return authStore.signedIn ? 'signedIn' : 'guest'
 })
 
+// DD-41: the sign-in bulk upload has not (yet) put this device's cards in the cloud.
+// Primed on mount, kept current by the storage watch — the same live copy the watch
+// page keeps, because the dashboard is reached from the same sidebar.
+const cardsUploadPending = ref(false)
+
 // Off-watch there is no transcript ("no subtitles here" is meaningless) and no
-// translate-derived connectivity signal, so the footer is just limit → auto.
-const cardsFooterStatus = computed<FooterStatus>(() =>
-  phrasesStore.atLimit ? 'limit' : 'auto',
-)
+// translate-derived connectivity signal, so the footer is limit → server-problem →
+// auto. The middle one is DD-41 / B4: a failed sign-in upload wears the existing
+// "Server problem" state, since the cards are on the device and not in the cloud.
+const cardsFooterStatus = computed<FooterStatus>(() => {
+  if (phrasesStore.atLimit) return 'limit'
+  if (cardsUploadPending.value) return 'server-problem'
+  return 'auto'
+})
 
 const cardsEmail = computed(() => authStore.email ?? '')
 const cardsAvatarLabel = computed(() => (authStore.email ? authStore.email[0]!.toUpperCase() : 'U'))
@@ -315,6 +330,7 @@ watch(
 
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
+let unwatchUploadPending: (() => void) | null = null
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 
 onMounted(() => {
@@ -324,6 +340,11 @@ onMounted(() => {
     .then(applyRetryState)
     .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
   unwatchRetry = watchRetryState(applyRetryState)
+  // DD-41 / B4 — the footer's "your cards are not in the cloud" signal. Torn down below.
+  isAnyUploadPending()
+    .then((pending) => { cardsUploadPending.value = pending })
+    .catch((err) => console.error('[SayAgain] failed to read the upload-pending flag', err))
+  unwatchUploadPending = watchAnyUploadPending((pending) => { cardsUploadPending.value = pending })
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   authStore.refresh().catch((err) => console.error('[SayAgain] failed to pull auth session', err))
@@ -360,6 +381,8 @@ onUnmounted(() => {
   unwatchCards = null
   unwatchRetry?.()
   unwatchRetry = null
+  unwatchUploadPending?.()
+  unwatchUploadPending = null
 })
 
 // ---- Epic 12 (Stories 12.2 / 12.4): the review session ----------------------------

@@ -141,10 +141,207 @@ Portal return URL, and the statement descriptor.
 
 Written before fan-out; the test authors work from this and never from the diff.
 
-**Pending the architecture stage.** DW-7's trusted-header contract, DW-147's cap strategy and
-DW-44's ordering mechanism are design decisions with more than one defensible answer; the
-`architect` agent settles them on this branch and writes the `DD-xx`. The exact signatures land
-here the moment it reports, before any track is cut.
+**Settled 2026-08-12 by the architecture stage — `DD-40` (DW-7), `DD-41` (DW-147), `DD-42`
+(DW-44) in `docs/mvp/dd.md`.** Read the DD for *why*; this section is only the shapes the test
+authors write against.
+
+**Item 1 — DW-7.**
+
+```ts
+// packages/backend/src/config/env.ts
+interface BackendConfig {
+  /** DD-40. Absent ⇒ today's keying, unchanged. Lower-cased on read; blank ⇒ undefined. */
+  trustedClientIpHeader: string | undefined   // from TRUSTED_CLIENT_IP_HEADER
+}
+
+// packages/backend/src/http/middleware/rate-limit.ts
+/** The one bucket every request that bypassed our edge shares (DD-40). */
+export const DIRECT_CLIENT_KEY = 'direct'
+export function getClientKey(c: Context, trustedHeader?: string): string
+export function createRateLimiter(
+  deps?: { now?: () => number; trustedClientIpHeader?: string },
+): RateLimiter
+```
+
+`getClientKey` semantics, exhaustively — there is no fourth branch:
+
+| `trustedHeader` | that header on the request | key |
+|---|---|---|
+| `undefined` | — | today's: `x-forwarded-for` first hop → socket peer → `'unknown'` |
+| set | present, non-blank | that value, trimmed. **`x-forwarded-for` is not consulted at all** |
+| set | absent or blank | `DIRECT_CLIENT_KEY` |
+
+**Note for the test author, because A2 read literally would contradict the third row:** A2's
+"two genuinely different clients never share a counter" is a statement about the *configured,
+normal* path — two requests carrying different values of the trusted header must get different
+keys, and a caller who additionally forges `x-forwarded-for` must not move their key. Requests
+arriving *without* the trusted header share `DIRECT_CLIENT_KEY` **by design** (DD-40) and a
+test asserting otherwise is testing the wrong thing.
+
+**Item 2 — DW-147.**
+
+```ts
+// packages/shared/src/cards.ts — the size contract, one definition site, one unit
+/** Most a POST /cards/bulk body may be. Enforced by the route's own bodyLimit. */
+export const MAX_BULK_BODY_BYTES = 256 * 1024
+/** Most the client may put in ONE bulk request. Strictly less than the above. */
+export const BULK_CHUNK_BUDGET_BYTES = 128 * 1024
+
+// packages/extension/src/lib/sync/merge-service.ts
+/** Packs newest-first cards into chunks that each serialise within `budget`.
+ *  A card that alone exceeds `budget` cannot be sent: it is returned in `oversized`
+ *  and never emitted in a chunk. Order within and across chunks stays newest-first. */
+export function chunkCardsByBytes(
+  cards: Card[], budget: number,
+): { chunks: Card[][]; oversized: Card[] }
+
+export interface MergeDeps { /* …existing… */
+  setUploadPending(userId: string): Promise<void>
+  clearUploadPending(userId: string): Promise<void>
+}
+// runMerge sends chunks SEQUENTIALLY, newest chunk first. Any chunk failing, or any
+// oversized card, ⇒ { status: 'failed' } with the pending flag left set and markMerged
+// not called. 'inactive' / 'already-merged' return before the upload block and are
+// unchanged in every respect, including never touching the flag.
+
+// packages/extension/src/lib/storage/merged-accounts-repository.ts
+export async function isUploadPending(userId: string): Promise<boolean>
+export async function setUploadPending(userId: string): Promise<void>
+export async function clearUploadPending(userId: string): Promise<void>
+
+// packages/extension/src/lib/sync/sync-engine.ts — a FOURTH hydrate guard, beside the
+// three that already exist (drained outbox, DW-51 re-read, DD-29 sign-out epoch)
+export interface SyncPassDeps { /* …existing… */
+  isUploadPending(): Promise<boolean>
+}
+// The flush still runs. Only the hydrate is skipped, and the pass reports hydrated:false.
+```
+
+Server side: `POST /cards/bulk` becomes the **second exact-path opt-out** from the global
+16 KB cap in `app.ts` and mounts `bodyLimit(MAX_BULK_BODY_BYTES)` in its own factory, mapping
+an over-cap body to `validation_failed` (400) through the one error seam — the same shape
+`/webhooks/stripe` already has. The e2e fake backend enforces both numbers, imported from
+`@say-again/shared`.
+
+**Item 3 — DW-44.**
+
+```ts
+// packages/backend/src/providers/stripe-subscriptions.ts  (new; wraps the Stripe client
+// index.ts ALREADY builds — no new client, no new env var)
+export interface StripeSubscriptions {
+  /** Current state, read live. Throws the raw Stripe error; the service classifies it. */
+  retrieve(subscriptionId: string): Promise<Stripe.Subscription>
+}
+export function createStripeSubscriptions(stripe: Stripe): StripeSubscriptions
+
+// packages/backend/src/providers/stripe-events-repository.ts  (new)
+export interface StripeEventsRepository {
+  wasProcessed(eventId: string): Promise<boolean>
+  /** Insert-on-conflict-do-nothing. Called AFTER the status write succeeds, never before. */
+  markProcessed(eventId: string, eventType: string): Promise<void>
+}
+
+// packages/backend/src/providers/profiles-repository.ts — the write becomes conditional
+setSubscriptionByStripeCustomerId(
+  stripeCustomerId: string, status: string, syncedAt: string,
+): Promise<{ matched: boolean }>
+setSubscriptionByUserId(
+  userId: string, status: string, stripeCustomerId: string, syncedAt: string,
+): Promise<{ matched: boolean; previousCustomerId: string | null }>
+// Both go through public.apply_subscription_status(...), which updates only when
+// subscription_synced_at IS NULL OR subscription_synced_at < p_synced_at (strict <).
+// `syncedAt` is OUR clock at the moment of the Stripe read — never event.created.
+
+// packages/backend/src/services/subscription-service.ts
+export interface SubscriptionServiceDeps { /* …existing… */
+  subscriptions: StripeSubscriptions
+  events: StripeEventsRepository
+}
+```
+
+Migration: **one** new file, `supabase/migrations/20260812090000_stripe_event_ordering.sql`
+— `profiles.subscription_synced_at`, the `stripe_processed_events` table, and
+`public.apply_subscription_status(...)` (`security invoker`, `search_path = ''`, `execute`
+granted to `service_role` only). Additive; safe on a populated database; applied **before**
+the backend that calls it.
+
+## Surface map (§13.5, checked against §4.1)
+
+**One collision, and it is real: `packages/backend/src/index.ts` is needed by items 1 and 3.**
+Everything else is disjoint. The two edits are single lines in different, distant parts of
+`main()` — item 1 at the `createRateLimiter()` call (~line 135), item 3 at the
+`createSubscriptionService()` call (~line 97), about forty lines apart — so git would merge
+them without complaint. §4.1 does not have a "far enough apart" clause and this map does not
+invent one: **item 1 owns the file**, and item 3 either cuts its branch after item 1 has landed
+on the batch branch, or takes its `index.ts` edit as a conflict for the orchestrator to resolve
+at merge. Which of the two is the orchestrator's call; the fact is recorded here so it is made
+before the branches are cut and not discovered at merge.
+
+*(It was not avoidable by design. `index.ts` is the composition root, and both items add a
+collaborator; the only ways out were to read env in the service — which breaks the one-env-home
+rule — or to hang `retrieve()` off `StripeWebhookVerifier`, which merges "verify a signature"
+with "read a subscription" purely to dodge a wiring line. Both were rejected in DD-42.)*
+
+### Item 1 — DW-7, `fix/trusted-client-ip`
+
+| Owns | Note |
+|---|---|
+| `packages/backend/src/http/middleware/rate-limit.ts` | incl. A6: the stale header comment at `:19-22` |
+| `packages/backend/src/http/middleware/rate-limit.test.ts` | |
+| `packages/backend/src/config/env.ts` | + its test file |
+| `packages/backend/src/index.ts` | **shared with item 3 — this item owns it** |
+| `packages/backend/.env.example` | the name only, never a value |
+
+**Does not touch:** `docs/DELIVERY.md` — §2.1.1 (the Worker source, the three-step deploy order
+and the post-deploy check) is already written on this branch by the architecture stage, because
+it is a shared rulebook (§13.2 duty 3). A5 is satisfied before fan-out; the track implements
+against it and must not edit it.
+
+### Item 2 — DW-147, `fix/bulk-upload-capacity`
+
+| Owns | Note |
+|---|---|
+| `packages/shared/src/cards.ts` | + its test — the byte contract and the B2 invariant live here |
+| `packages/backend/src/app.ts` | the second exact-path opt-out |
+| `packages/backend/src/http/routes/cards.ts` | + `cards.test.ts` — the route's own cap, B6's rejection test |
+| `packages/extension/src/lib/sync/merge-service.ts` | + its test — the chunker, sequential newest-first |
+| `packages/extension/src/lib/sync/merge-api.ts` | + its test |
+| `packages/extension/src/lib/sync/sync-engine.ts` | + its test — the fourth hydrate guard |
+| `packages/extension/src/lib/storage/merged-accounts-repository.ts` | + its test — the upload-pending flag |
+| `packages/extension/src/entrypoints/background.ts` | wiring only: pass the new deps |
+| `packages/extension/src/entrypoints/content/App.vue` + `content/DashboardApp.vue` | B4: drive the existing `server-problem` footer status from the flag (`cardsFooterStatus`, `App.vue:804` / `DashboardApp.vue:181`) |
+| `packages/extension/e2e/fake-backend/server.mjs` | B5: both caps, imported from `shared` |
+| `packages/extension/e2e/merge.spec.ts` + new spec(s) + `e2e/COVERAGE.md` | the only item adding e2e |
+
+**Not touched, deliberately:** `packages/extension/src/components/redesign/CardsPanel.vue` —
+`FooterStatus` already has `'server-problem'` and its rendering already exists, so B4 needs no
+component change. If the track finds it does, that is a finding for the checkpoint, not a
+widening.
+
+### Item 3 — DW-44, `fix/stripe-event-ordering`
+
+| Owns | Note |
+|---|---|
+| `packages/backend/src/services/subscription-service.ts` | + its test |
+| `packages/backend/src/providers/profiles-repository.ts` | + its test — the write goes through the RPC |
+| `packages/backend/src/providers/stripe-subscriptions.ts` | **new** + test |
+| `packages/backend/src/providers/stripe-events-repository.ts` | **new** + test |
+| `packages/backend/src/http/routes/webhooks-stripe.integration.test.ts` | C1/C2/C3 end to end |
+| `supabase/migrations/20260812090000_stripe_event_ordering.sql` | **new**, the only migration in the batch |
+| `packages/backend/src/index.ts` | **shared with item 1, which owns it — see above** |
+
+**Not touched:** `packages/backend/src/config/env.ts` (no new variable — the Stripe client
+already exists), `packages/backend/src/app.ts`, `packages/backend/src/http/routes/webhooks-stripe.ts`
+(the service's signature change is internal), and `webhooks-stripe.test.ts` — whose 16 KB
+exemption block pairs `/webhooks/stripe` against `/translate`, not `/cards/bulk`, so item 2's
+change to the exemption list does not reach it.
+
+### Shared documents — nobody's track
+
+`docs/mvp/dd.md`, `docs/mvp/srs.md`, `docs/mvp/urs.md`, `docs/mvp/considerations.md`,
+`docs/DELIVERY.md` and this journal are written on the batch branch only (§13.2 duty 3). They
+are already updated for all three decisions. A track that finds one of them wrong records it as
+a finding; it does not edit it.
 
 ## Out and back
 
@@ -159,6 +356,10 @@ Never a block. The option already taken is part of the entry.
 
 | Question | Option taken |
 |---|---|
+| **DW-147 / B4 — what does the user actually see when their cards did not reach the cloud?** The extension has no `notifications` permission, and asking for one on a published listing is a store-review event. The cheapest honest signal is the cards-panel footer state that already exists for "server problem" (UX-DR-09). | **Reuse the existing `server-problem` footer state and its existing wording — no new string, no new permission.** The consequence, stated so it is a choice and not an oversight: the signal appears the next time a YouTube page with the sidebar is open, not at the instant of failure — someone who signs in on the auth tab and closes the browser sees nothing until then. The alternatives, if Lev wants one: (a) a dedicated footer wording, e.g. "Cards not synced yet" — one new string, no permission; (b) the player banner as well as the footer — more visible, noisier over the video; (c) a Chrome notification — instant, and costs a new permission on the listing. |
+| **DW-147 — the numbers.** `MAX_BULK_BODY_BYTES = 256 KB` (what `POST /cards/bulk` accepts) and `BULK_CHUNK_BUDGET_BYTES = 128 KB` (what one request may carry) are not user-visible on their own, but they decide how many round trips a first sign-in costs and how big a payload we will hold in memory. | **256 KB / 128 KB.** 256 KB is ~4× a realistic 100-card payload (~68 KB measured) and ¼ of the webhook's existing 1 MB bound; 128 KB means a normal first sign-in of up to 100 realistic cards is still **one request**, exactly as today. Chunking only engages for atypically large cards. |
+| **DW-44 — every subscription event now costs a live read from Stripe.** That makes Stripe's availability a dependency of processing an event Stripe itself sent, and it is a decision about money-adjacent behaviour rather than a purely technical one. | **Take the read.** It is what Stripe's own webhook documentation recommends for out-of-order delivery, it is the only option that closes the case where a cancellation outruns the purchase (no timestamp comparison can — that event matches no row yet), and the failure is already handled: a Stripe outage returns 503 and Stripe redelivers for up to three days. Volume is a handful of calls a day. |
+| **DW-7 — the "configured but absent" bucket is a deliberate self-inflicted outage risk.** If the Cloudflare Worker ever stops setting the header, every real user collapses into one counter and sign-in dies for everybody at ten attempts per fifteen minutes. | **Accept it, and make it reversible in one Cloud Run revision** by keeping the switch in configuration rather than code (`DELIVERY.md` §2.1.1 has the three-step deploy order, the forbidden order, and the rollback). The alternative — answering `403` to any request without the header — closes the `run.app` bypass outright but turns the same misconfiguration into an *immediate total* outage, and puts an ingress policy in a second middleware beside the limiter. If Lev would rather close the bypass, the right place is Cloud Run ingress, not the app. |
 
 ## Deferred (§13.8)
 

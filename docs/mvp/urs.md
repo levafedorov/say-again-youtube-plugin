@@ -1,5 +1,5 @@
 # URS — SayAgain MVP
-**Updated:** 2026-08-07 | **Status:** Approved
+**Updated:** 2026-08-12 | **Status:** Approved
 
 ---
 
@@ -151,7 +151,8 @@ Tiers:
 - As a learner, I can sign up and sign in with my Google account instead of an email and password, so I don't have to manage another password.
 - As a learner, when I sign up with an email and password, I confirm my email address by entering a code from a confirmation email before my account becomes active, so the account is tied to an address I control.
 - As a learner, if I forget my password, I can request a reset code by email and set a new password, so I regain access without losing my phrases.
-- As a learner, when I sign in for the first time, the phrases I saved locally are uploaded to my account so I don't lose them.
+- As a learner, when I sign in for the first time, the phrases I saved locally are uploaded to my account so I don't lose them — **however many I saved before signing up**, not just the first couple of dozen (`srs.md` NFR23, AC-113).
+- As a learner, if that upload does not go through, **my phrases stay on my computer** — signing in never empties my collection — and the extension tells me quietly that they are not in the cloud yet, so I know to try again rather than discovering later that they are gone (`srs.md` NFR23, AC-114).
 - As a learner, I stay signed in over time without re-typing my password, until I explicitly sign out.
 - As a learner, I can use the extension in Chrome and in Firefox on desktop, and it behaves the same way in both (Firefox needs version 128 or newer — `srs.md` NFR18, CON-01).
 - As a learner on Firefox, I am asked at install whether SayAgain may collect anonymous usage data, and it collects none unless I say yes (`srs.md` CON-13). On Chrome there is no such prompt and the data is collected.
@@ -164,6 +165,7 @@ Tiers:
 - As a learner, I can subscribe to remove the card limit and save an unlimited number of phrases.
 - As a learner, I can open a billing page from the extension to manage or cancel my subscription myself.
 - As a learner, when my subscription ends, my account returns to the free tier; my existing cards stay viewable, but I cannot save new ones while I am over the 100-card limit.
+- As a learner, when I cancel, **the cancellation sticks** — even if I subscribe and cancel within the same minute, my account does not quietly stay on the paid tier because two messages from the payment provider arrived in the wrong order (`srs.md` NFR24, AC-115).
 
 **Switching the extension off and on**
 

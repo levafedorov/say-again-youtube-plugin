@@ -1,6 +1,6 @@
 # Delivery Rules — SayAgain
 
-**Updated:** 2026-08-11
+**Updated:** 2026-08-12
 
 Third rulebook, alongside `DEV_RULES.md` (how work is planned, branched and merged)
 and `DOC_RULES.md` (how it is written down). This one governs what happens **after**
@@ -176,6 +176,78 @@ places — the Worker and nothing else. Re-creating the service (new hash) means
 editing the Worker. That is still cheaper than a store review cycle, which is the
 whole point of §2.1, but it is not zero.
 
+#### 2.1.1 The Worker also mints the client identity the backend throttles on (DD-40)
+
+The rate limiter used to key its counters on `X-Forwarded-For`, which the caller
+writes. Cloudflare **appends** to that header rather than replacing it, and the
+Worker above copies inbound headers verbatim, so the first entry — the one the
+limiter read — was whatever the caller typed. Rotating one string per request made
+every request a new client, and every policy in the service stopped binding: the
+two six-digit-code routes, sign-in, password reset, and the paid `/translate`.
+
+**The Worker is the fix's edge half.** It sets a private header from
+`CF-Connecting-IP`, which Cloudflare's own network populates, and — the part that
+actually matters — **deletes any inbound copy first**, so a caller sending that
+header does not get to choose their key:
+
+```js
+const ORIGIN = '<service>-<hash>-ey.a.run.app'
+// Must match TRUSTED_CLIENT_IP_HEADER on the Cloud Run service, exactly.
+const CLIENT_IP_HEADER = 'x-sa-client-ip'
+
+export default {
+  async fetch(request) {
+    const url = new URL(request.url)
+    url.hostname = ORIGIN
+    const headers = new Headers(request.headers)
+    // Order is load-bearing: DELETE any value the caller supplied, THEN set ours.
+    headers.delete(CLIENT_IP_HEADER)
+    const clientIp = request.headers.get('CF-Connecting-IP')
+    if (clientIp) headers.set(CLIENT_IP_HEADER, clientIp)
+    return fetch(new Request(url, { ...request, headers }))
+  },
+}
+```
+
+If `CF-Connecting-IP` is somehow absent, the Worker sets **nothing** rather than
+setting a placeholder — the backend's "configured but absent" rule is the honest
+answer to that case, and a placeholder would be a forged identity we minted
+ourselves.
+
+**Deploy order — three steps, and the reverse order is an outage.**
+
+| # | Step | What is true after it | What is broken |
+|---|---|---|---|
+| 1 | Deploy the backend that reads `TRUSTED_CLIENT_IP_HEADER`, **leaving the variable unset** | Behaviour is byte-for-byte today's: the limiter still reads `X-Forwarded-For` | Nothing new. Today's vulnerability, unchanged |
+| 2 | Paste the Worker above into the Cloudflare dashboard | Every request through `api.say-again.app` carries `x-sa-client-ip`; the backend still ignores it | Nothing. The header is set and unread — a harmless window of any length |
+| 3 | Set `TRUSTED_CLIENT_IP_HEADER=x-sa-client-ip` on the Cloud Run service (a new revision, no code change) | The fix is live | Nothing, if step 2 really landed |
+
+**Never do step 3 before step 2.** With the variable set and the Worker not
+setting the header, *every* real request looks like a caller that bypassed the
+edge, so they all share one counter and the whole user base is throttled — sign-in
+dies at ten attempts per fifteen minutes for everybody. **The rollback is step 3
+in reverse:** clear the variable, one revision, back to today's behaviour. That
+reversibility is the reason the switch is configuration and not code.
+
+**Verify it after step 3, by hand, once.** The claim being checked is behavioural,
+so check it behaviourally rather than trusting a paragraph — send six
+`POST /auth/password-reset` requests to `https://api.say-again.app` with six
+*different* forged `CF-Connecting-IP` values and a throwaway address in the body.
+The policy is 5 per hour, so:
+
+- the sixth must answer **`429 rate_limited`** → the edge is minting the identity,
+  the forgery is being discarded, and the fix is live;
+- if the sixth answers `200`, a forged `CF-Connecting-IP` is reaching the Worker
+  intact. Clear the variable immediately (rollback above) and re-open DD-40 —
+  Cloudflare's documentation states that the header carries the client IP for
+  inbound requests, but it does not anywhere state that a client-supplied value is
+  overwritten, which is why this check exists rather than a citation.
+
+**What this does not do:** the Cloud Run `run.app` URL stays publicly reachable, so
+the bypass still exists — it is now *throttled as one caller* instead of
+unthrottled as any caller it likes. Closing it is an ingress question and stays
+`DW-7`'s open remainder.
+
 **Ordering constraint:** the domain must resolve to the deployed service **before**
 the first store submission (§8 step 10). Afterwards, changing the address costs a
 review cycle.
@@ -193,6 +265,7 @@ the repo carries only names (`.env.example`), never values.
 | `GCP_PROJECT_ID` | value | — | value |
 | `TRANSLATE_DAILY_CHAR_BUDGET` (DD-36) | **optional** — unset is the normal local state and means `20000`; set it low to watch the refusal path by hand | — | **optional, and unset is a valid production state**, on the `POSTHOG_*` precedent: absent means the in-code default of `20000` characters per UTC day, which is what the service ships with. Set it on the service by hand only to move the number — the deploy passes no `--set-env-vars`, so a value set once survives every later deploy. **`0` is the kill switch**: the vendor is never called, every translation degrades to the pending path, and no code has to ship to pull it. |
 | `GOOGLE_APPLICATION_CREDENTIALS` (file path) | path to the local key file | — | **absent** — the attached service account supplies credentials automatically (ADC, prereq P3) |
+| `TRUSTED_CLIENT_IP_HEADER` (DD-40) | **leave unset** — unset is the required local state; set, every local request would look like an edge bypass and share one counter | — | **`x-sa-client-ip`, and it must equal the header the Worker sets** (§2.1.1). Set it **only after** the Worker is live; setting it first throttles the entire user base into one bucket. Unsetting it is the rollback, and takes one revision |
 | `PORT` | optional (default 3000) | — | absent (Cloud Run injects `PORT`) |
 | `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` / `CLOUD_RUN_RUNTIME_SA` | — | ✔ as **variables**, not secrets — WIF creates no credential (§5.2) | — |
 | `SUPABASE_ACCESS_TOKEN` / `SUPABASE_DB_PASSWORD` (prod), plus the `SUPABASE_PROJECT_REF` **variable** | — | ✔ (migration step of the deploy workflow only) | — |

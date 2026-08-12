@@ -184,6 +184,28 @@ export function createRateLimiter(
 | set | present, non-blank | that value, trimmed. **`x-forwarded-for` is not consulted at all** |
 | set | absent or blank | `DIRECT_CLIENT_KEY` |
 
+**Note for the test author, because A3 read literally cannot be met by a backend test —
+orchestrator, 2026-08-12, raised by the item-1 dev.** A3 says a caller who sends the trusted
+header themselves must not get to choose their key. A request that reaches the backend carrying
+that header is **physically indistinguishable** from one our Worker stamped — same header, same
+place — so there is nothing for backend code to discriminate on. The discarding is the Worker's
+`headers.delete()` before its `set()` (`DELIVERY.md` §2.1.1), and DD-40 calls that deletion the
+load-bearing half. **The substance of A3 is unchanged; only where it is proved moves**, and it
+splits in two:
+
+- **A3a — provable here, and it is the test to write.** With the variable set, the key comes
+  from the trusted header **only**: a forged `x-forwarded-for` alongside it does not move the
+  key by one character, and `x-forwarded-for` is not consulted as a preference or as a fallback.
+- **A3b — not a unit test, and it is already written.** The end-to-end proof that a forged copy
+  does not survive the edge is the post-deploy check in `DELIVERY.md` §2.1.1: six
+  `POST /auth/password-reset` to `https://api.say-again.app` with six different forged
+  `CF-Connecting-IP` values, the sixth of which must answer `429` (the policy is 5/hour). It
+  goes on Lev's manual check-list at the checkpoint, and it is the reason the deploy order in
+  §2.1.1 is part of the design rather than an operational note.
+
+A test that sends the trusted header to the backend and expects it to be ignored is testing the
+wrong half of the contract, and returning the track for it would be a false rejection.
+
 **Note for the test author, because A2 read literally would contradict the third row:** A2's
 "two genuinely different clients never share a counter" is a statement about the *configured,
 normal* path — two requests carrying different values of the trusted header must get different
@@ -371,6 +393,9 @@ Who holds what, and what came back. A returned item names the track it went home
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `fix/trusted-client-ip` (item 1) | 2026-08-12 — implementation | — | Implementation done at `1506cf6`: 4 files, no existing test touched, 562/29 unchanged (which is how A4 is *demonstrated* rather than asserted). Tests stage next. |
+| `fix/bulk-upload-capacity` (item 2) | 2026-08-12 — implementation | — | In flight. |
+| `fix/stripe-event-ordering` (item 3) | not yet cut | — | Serialized behind item 1 (`index.ts`). Item 1's `index.ts` edit is now in the batch's base for it, as planned. |
 
 ## Questions for Lev (§13.7)
 
@@ -387,5 +412,12 @@ Never a block. The option already taken is part of the entry.
 
 Nothing from the acceptance criteria may appear here.
 
+Register entries are written in ONE pass on this branch before the checkpoint, not as they are
+found — `deferred-work.md`'s index is generated (`node scripts/registers.mjs --write`) and eight
+separate rewrites of it would be eight merge surfaces for nothing. Until that pass runs, this
+table is the record, and nothing here may be lost.
+
 | Item | Why it was deferred |
 |---|---|
+| **IPv6 /64 aggregation for the throttle.** A caller with a routed /64 has 2^64 addresses and defeats per-address throttling **without forging anything** — DD-40 closes the forgery hole and explicitly does not close this one. | Outside item 1's fence, and genuinely in tension with its own acceptance: aggregating to /64 makes two genuinely different clients in one prefix share a counter, which A2 forbids. **Note this is not merely deferred — DD-40 already asserts in writing that it "is recorded as separate debt".** That sentence is false until the register pass runs, so the pass is not optional. Raised by the item-1 dev. |
+| **Eight findings from the architecture stage**, worst first: `POST /cards/bulk` had no rate limiter (**withdrawn from this list — it became acceptance B8 and is being fixed**); migration `20260801093000_cards_within_limit_fns.sql` says in its own header it is "believed not applied to prod (unverified)"; `CardSchema` has no length limit on `phrase_text`/`video_title`/`video_url`, so one oversized card can never sync (DD-41 handles it losslessly but the account stops syncing down); `stripe_processed_events` has no pruning; `MAX_BODY_BYTES`/`MAX_DRAIN_BODY_BYTES` should move to `shared/` now that the home DD-38 asked for exists; `parseErrorCode` collapses every unrecognised error envelope to `'internal'`, so the client can never tell the user why an upload failed; the `already-merged` wake-up path still hydrates without re-uploading. | All outside the three items' fences (§13.8: discovery outside the fence is deferrable). None leaves a user on a broken path that this batch is not already fixing, and none is a security or money hole left open — B8 was the one that was, and it was pulled INTO the batch rather than deferred. |

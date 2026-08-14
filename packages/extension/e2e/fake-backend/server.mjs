@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url'
 // is how this fake would drift LOOSER than the real service with nothing to notice it.
 // (Needs `pnpm --filter @say-again/shared build` — this file is plain Node and resolves
 // the package's compiled dist/, like the backend does.)
-import { BULK_CHUNK_BUDGET_BYTES, MAX_BULK_BODY_BYTES } from '@say-again/shared'
+import { BULK_CHUNK_BUDGET_BYTES, MAX_BULK_BODY_BYTES, MAX_BULK_CARDS } from '@say-again/shared'
 
 const PORT = Number(process.env.FAKE_BACKEND_PORT ?? 3100)
 const nowSec = () => Math.floor(Date.now() / 1000)
@@ -76,6 +76,20 @@ function defaultState() {
     // still in flight, not hope it lands inside a guessed window.
     cardsGet: { mode: 'ok' },
     cardsPost: { mode: 'ok' }, // 'ok' | 'limit' (403 limit_reached) | 'unavailable' (503)
+    // POST /cards/bulk — the first-sign-in merge upload (DW-147, DD-41). This is the ONE
+    // request in the product whose failure must NOT be followed by a hydrate: hydration
+    // treats the cloud as authoritative (DD-26), so running it after a failed upload
+    // deletes every local card that never made it up. These modes exist so a spec can
+    // make the upload fail on purpose and then look at what is still on the device.
+    //   'ok'          → store it, applying the keep-newest backstop further down
+    //   'unavailable' → 503 (transient: the merge reports 'failed' and retries later)
+    //   'network'     → destroy the socket (no connectivity at all)
+    //   'validation'  → 400 validation_failed — the shape DW-147 actually had in the
+    //                   field, where the body was refused before the handler saw it
+    // These are FAILURE modes, NOT a way to switch the byte caps off. Those caps are
+    // unconditional, for the reason at the top of this file: a fake that can be asked to
+    // accept what the real service refuses has stopped being a mirror.
+    cardsBulk: { mode: 'ok' },
     // POST /cards/:id/review (Epic 12, DD-26).
     //   'ok'          → apply the SAME last-write-wins rule the real backend applies
     //   'unavailable' → 503 (transient: the op must stay queued)
@@ -123,6 +137,14 @@ function defaultState() {
     counts: {
       refresh: 0, profileGet: 0, cardsGet: 0, cardsPost: 0, cardsDelete: 0, cardsReview: 0,
       translate: 0, signout: 0, analyticsIngest: 0, uninstall: 0,
+      // POST /cards/bulk uploads that got PAST all three caps and reached the handler,
+      // and — separately, exactly as `translateBadMediaType` is kept separate — the ones
+      // a cap refused. Two counters rather than one because the two answer opposite
+      // questions: `cardsBulk` is "how many requests did a first sign-in cost" (DD-41
+      // promises ONE for a realistic hundred cards), and `cardsBulkRefused` is "did the
+      // client build a request the endpoint will not take", which IS the DW-147 defect.
+      // A single counter conflating them would let the defect satisfy the promise.
+      cardsBulk: 0, cardsBulkRefused: 0,
       // POST /translate refused for a non-JSON media type. Counted SEPARATELY and
       // `translate` is NOT incremented for it, so a spec asserting "the vendor was
       // called exactly once" can never be satisfied by a request that was refused
@@ -500,6 +522,24 @@ const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => 
 
   // --- control API ---------------------------------------------------------
   if (pathname === '/__test/health') return sendJson(res, 200, { ok: true })
+  // The caps this server enforces, as numbers a spec can read. It exists because a spec
+  // CANNOT import them: `@say-again/shared` is ESM-only (its package exports declare an
+  // `import` condition and no `require` one), and Playwright loads `*.spec.ts` through
+  // CommonJS, so `import { MAX_BULK_BODY_BYTES } from '@say-again/shared'` fails to
+  // resolve at load time — the whole file errors before a single test runs.
+  //
+  // Serving them from here is better than the copy that alternative would force, and not
+  // merely equivalent: a spec that reads this is asserting against the number the fake
+  // ACTUALLY ENFORCES, one import away from `shared`'s single definition site, so a cap
+  // that moves moves the assertion with it and a fake that drifts from `shared` cannot
+  // hide behind a constant the spec brought with it.
+  if (pathname === '/__test/limits')
+    return sendJson(res, 200, {
+      globalMaxBodyBytes: GLOBAL_MAX_BODY_BYTES,
+      maxBulkBodyBytes: MAX_BULK_BODY_BYTES,
+      bulkChunkBudgetBytes: BULK_CHUNK_BUDGET_BYTES,
+      maxBulkCards: MAX_BULK_CARDS,
+    })
   if (pathname === '/__test/state')
     return sendJson(res, 200, {
       counts: state.counts,
@@ -829,6 +869,7 @@ const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => 
     // The route's OWN cap, the one it opted out of the global 16 KB for. Mirrors
     // `bodyLimit(MAX_BULK_BODY_BYTES)` in the real factory: same status, same code.
     if (bytes > MAX_BULK_BODY_BYTES) {
+      state.counts.cardsBulkRefused++
       return apiError(res, 400, 'validation_failed', 'fake-backend: bulk body is too large')
     }
     // STRICTER than the real backend, on purpose and in the one direction this file is
@@ -840,12 +881,42 @@ const server = createServer({ joinDuplicateHeaders: true }, async (req, res) => 
     // cap above, so nothing downstream can tell a specific refusal apart from a general
     // one and start depending on which line fired.
     if (bytes > BULK_CHUNK_BUDGET_BYTES) {
+      state.counts.cardsBulkRefused++
       return apiError(
         res,
         400,
         'validation_failed',
         'fake-backend: bulk chunk exceeds the client budget',
       )
+    }
+    // The COUNT cap, which is a different cap in a different unit and is not implied by
+    // either of the byte caps above — `CardSchema` limits no string's length, so no
+    // number of bytes bounds a number of cards and vice versa (DD-41). The real route
+    // gets this from `BulkCardsRequestSchema`'s `maxLength(MAX_BULK_CARDS)`, which
+    // rejects before the handler, with the same `400 validation_failed` every other
+    // schema failure produces. Counted as a refusal for the same reason those are.
+    if (Array.isArray(arr) && arr.length > MAX_BULK_CARDS) {
+      state.counts.cardsBulkRefused++
+      return apiError(res, 400, 'validation_failed', 'fake-backend: too many cards in one bulk')
+    }
+    // Past all three caps: this is a request the real endpoint would have handed to its
+    // handler, so it counts as one. Counted BEFORE the scripted failure modes, the same
+    // way `cardsPost` is: a 503 is the server failing to store a request it accepted,
+    // which is a different fact from a request it refused to read.
+    state.counts.cardsBulk++
+    const bulk = state.cardsBulk
+    if (bulk.mode === 'network') {
+      // A genuine connectivity failure: abort the socket so the extension's fetch
+      // REJECTS. The merge reports 'failed' and the upload-pending flag stays set.
+      res.destroy()
+      return
+    }
+    if (bulk.mode === 'unavailable') return apiError(res, 503, 'service_unavailable')
+    if (bulk.mode === 'validation') {
+      // DW-147's own shape: the endpoint refuses the body outright. Scripted rather than
+      // produced by an over-cap payload on purpose — a spec about what happens AFTER a
+      // failed upload should not have to build a 256 KB request to get one.
+      return apiError(res, 400, 'validation_failed', 'fake-backend: bulk upload refused')
     }
     if (Array.isArray(arr)) {
       // Record everything received (assertions), then mirror the REAL backend's

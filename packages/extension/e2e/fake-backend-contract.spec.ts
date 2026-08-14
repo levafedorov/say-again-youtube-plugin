@@ -2,7 +2,15 @@ import http from 'node:http'
 import net from 'node:net'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
-import { BACKEND_ORIGIN, backendState } from './helpers'
+import {
+  BACKEND_ORIGIN,
+  backendLimits,
+  backendState,
+  jsonByteLength,
+  makeCards,
+  makeRealisticCard,
+  makeRealisticCards,
+} from './helpers'
 
 // The fake backend's OWN contract — the one file here that tests the harness instead of
 // the product (dd.md DD-11: "the fake backend may be stricter than the real one; it may
@@ -369,5 +377,135 @@ test.describe('the fake backend answers browser preflights the way the real one 
     const before = await counters(request)
     await raw('OPTIONS', '/translate', { headers: { origin: CHROME_ORIGIN, 'access-control-request-method': 'POST' } })
     expect(await counters(request)).toEqual(before)
+  })
+})
+
+test.describe('the fake backend caps request bodies the way the real one does (DW-147, DD-41)', () => {
+  // The third strictness rule, and the one that cost a user their cards before it existed.
+  // Until DD-41 this fake had NO body cap at all, while the real backend refused every
+  // request over 16 KB before routing. So `merge.spec.ts` signed in with sixty cards and
+  // watched them arrive, green, for months — over a request the real service answered
+  // `400 validation_failed`, after which the sign-in hydrate deleted the user's local
+  // cards. That is the exact disease the top of this file describes, in its most expensive
+  // form: the suite was not merely failing to test the client, it was actively vouching
+  // for a payload the product could not send.
+  //
+  // What is pinned here is the SHAPE, not any particular number: one global cap with
+  // exact-path opt-outs, each opt-out carrying its own larger bound, every refusal
+  // `400 validation_failed`. The numbers themselves are READ FROM THE SERVER
+  // (`backendLimits`), which imports them from `shared`'s single definition site — so a
+  // cap that moves moves these assertions with it, instead of leaving a constant here
+  // that goes on passing for the wrong reason.
+
+  /** A bearer, because everything under `/cards` is protected here. Sent even where the
+   *  cap fires first, so a failure can never be a 401 wearing a cap's clothes. */
+  const AUTH = { authorization: 'Bearer e2e-token', 'content-type': 'application/json' }
+
+  /** A well-formed bulk body of at least `bytes` bytes: one real card whose phrase is
+   *  padded out. ASCII padding, so a byte added is a byte on the wire. */
+  function bulkBodyOfAtLeast(bytes: number): string {
+    const card = makeRealisticCard(1, { phrase_text: '' })
+    const pad = Math.max(1, bytes - jsonByteLength([card]) + 1)
+    return JSON.stringify([{ ...card, phrase_text: 'x'.repeat(pad) }])
+  }
+
+  function expectValidationFailed(res: RawResponse): void {
+    expect(res.status).toBe(400)
+    const error = parse(res).error as { code?: unknown; message?: unknown }
+    expect(error?.code).toBe('validation_failed')
+    // The wording belongs to the real route, as everywhere else in this file.
+    expect(String(error?.message ?? '').length).toBeGreaterThan(0)
+  }
+
+  test('an ordinary route still refuses a body over the global cap', async ({ request }) => {
+    // `POST /cards` never opted out, so the global cap is the whole story for it — and it
+    // is the control for the case below: without this, "bulk accepts 70 KB" could just
+    // mean the fake caps nothing at all, which is precisely the state DD-41 found it in.
+    const { globalMaxBodyBytes } = await backendLimits(request)
+    const oneFatCard = JSON.stringify(
+      makeRealisticCard(1, { phrase_text: 'x'.repeat(globalMaxBodyBytes + 1024) }),
+    )
+    expect(Buffer.byteLength(oneFatCard)).toBeGreaterThan(globalMaxBodyBytes)
+    expectValidationFailed(await raw('POST', '/cards', { headers: AUTH, body: oneFatCard }))
+  })
+
+  test('a first sign-in payload of a hundred real cards is accepted — the bulk route opts out of that cap', async ({ request }) => {
+    // ~70 KB, several times over the global cap, and the exact request DW-147 was about.
+    // If this ever answers 400, the client can no longer complete a first sign-in and the
+    // product loses cards; it is the happy path this whole item exists to restore.
+    const limits = await backendLimits(request)
+    const payload = JSON.stringify(makeRealisticCards(limits.maxBulkCards))
+    expect(Buffer.byteLength(payload)).toBeGreaterThan(limits.globalMaxBodyBytes)
+    expect(Buffer.byteLength(payload)).toBeLessThan(limits.bulkChunkBudgetBytes)
+
+    const res = await raw('POST', '/cards/bulk', { headers: AUTH, body: payload })
+    expect(res.status).toBe(200)
+
+    const state = await backendState(request)
+    expect(state.cardIds).toHaveLength(limits.maxBulkCards)
+    expect(state.counts.cardsBulk).toBe(1)
+    expect(state.counts.cardsBulkRefused).toBe(0)
+  })
+
+  test('a bulk body over the route’s own cap is refused with 400 validation_failed, and nothing is stored', async ({ request }) => {
+    // The cap is raised deliberately, never removed (B6). A body past the route's own
+    // bound still gets the real route's answer.
+    const { maxBulkBodyBytes } = await backendLimits(request)
+    expectValidationFailed(
+      await raw('POST', '/cards/bulk', { headers: AUTH, body: bulkBodyOfAtLeast(maxBulkBodyBytes) }),
+    )
+
+    const state = await backendState(request)
+    expect(state.cardIds).toEqual([])
+    // Counted as a refusal and NOT as an upload — the same separation `translate` and
+    // `translateBadMediaType` keep, so a spec asserting "the merge cost one request" can
+    // never be satisfied by a request that was thrown away unread.
+    expect(state.counts.cardsBulkRefused).toBe(1)
+    expect(state.counts.cardsBulk).toBe(0)
+  })
+
+  test('a bulk body over the CLIENT’s own chunk budget is refused too — the one place this fake is deliberately stricter', async ({ request }) => {
+    // Between the client's budget and the route's cap: the real service would accept
+    // this, so the refusal cannot mask a server bug. It can only ever catch a CLIENT one
+    // — a packer that stopped honouring the budget it promised to honour, which is the
+    // regression that would otherwise walk straight back in the first time somebody edits
+    // `chunkCardsByBytes`.
+    const { bulkChunkBudgetBytes, maxBulkBodyBytes } = await backendLimits(request)
+    const bytes = Math.floor((bulkChunkBudgetBytes + maxBulkBodyBytes) / 2)
+    expect(bytes).toBeGreaterThan(bulkChunkBudgetBytes)
+    expect(bytes).toBeLessThan(maxBulkBodyBytes)
+
+    expectValidationFailed(await raw('POST', '/cards/bulk', { headers: AUTH, body: bulkBodyOfAtLeast(bytes) }))
+    expect((await backendState(request)).cardIds).toEqual([])
+  })
+
+  test('a bulk of more cards than one request may carry is refused, however little it weighs', async ({ request }) => {
+    // The COUNT cap, which the real route gets from `BulkCardsRequestSchema`'s
+    // `maxLength(MAX_BULK_CARDS)`. It is a separate cap in a separate unit and neither
+    // byte cap implies it: `CardSchema` limits no string's length, so no number of bytes
+    // bounds a number of cards — which is the whole architectural point of DD-41. Sent
+    // deliberately TINY, so the only thing that can refuse it is the count.
+    const limits = await backendLimits(request)
+    // `makeCards` mints the harness's SMALL card on purpose here — the payload has to be
+    // comfortably inside both byte caps, so that a refusal can only be about the count.
+    const tooMany = JSON.stringify(makeCards(limits.maxBulkCards + 1))
+    expect(Buffer.byteLength(tooMany)).toBeLessThan(limits.bulkChunkBudgetBytes)
+
+    expectValidationFailed(await raw('POST', '/cards/bulk', { headers: AUTH, body: tooMany }))
+    expect((await backendState(request)).cardIds).toEqual([])
+  })
+
+  test('the harness’s own control plane is not capped — seeding sixty cloud cards is not a client request', async ({ request }) => {
+    // `/__test/*` is the harness talking to itself, not the product's API, so the cap
+    // deliberately does not apply. It has to be pinned: a well-meaning "apply the cap
+    // everywhere" tidy-up would break `merge.spec.ts`'s sixty-card cloud seed, and it
+    // would break it with a 400 that reads as the product refusing something.
+    const { globalMaxBodyBytes } = await backendLimits(request)
+    const sixty = makeRealisticCards(60)
+    expect(jsonByteLength(sixty)).toBeGreaterThan(globalMaxBodyBytes)
+
+    const res = await request.post(`${BACKEND_ORIGIN}/__test/config`, { data: { cards: sixty } })
+    expect(res.status()).toBe(200)
+    expect((await backendState(request)).cardIds).toHaveLength(60)
   })
 })

@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-12
+**Updated:** 2026-08-14
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -46,9 +46,21 @@ harness's control plane, not the product's API, so seeding sixty cloud cards is 
 sending an over-cap request. One check is deliberately **stricter** than the real backend,
 which is the one direction allowed: a `/cards/bulk` body above **`BULK_CHUNK_BUDGET_BYTES`**
 is refused because the client promised never to build one, so that refusal can only ever
-catch a client regression. Both bulk numbers are imported from `@say-again/shared` rather
-than copied. **No spec asserts these caps yet** — they are harness behaviour added with the
-fix, and the specs that pin them are still to be written.
+catch a client regression. The count cap `MAX_BULK_CARDS` is enforced too — a separate cap
+in a separate unit, and neither byte cap implies it, since `CardSchema` limits no string's
+length. All three numbers are imported from `@say-again/shared` rather than copied.
+
+**Those caps are pinned by specs now**, which is what makes the paragraph above a claim
+rather than a hope: `fake-backend-contract.spec.ts` asserts every one of them (an ordinary
+route still refused over the global cap, the bulk route exempt from it, each bulk bound
+refusing with `400 validation_failed`, and `/__test/*` deliberately outside all of it), and
+`bulk-upload-capacity.spec.ts` drives the whole DW-147 story through the browser — a real
+sign-in carrying a hundred realistically-sized cards, and a refused upload after which the
+user must still have their cards. The numbers are **read from the running fake** through
+`GET /__test/limits` rather than copied into the specs: `@say-again/shared` is ESM-only and
+Playwright loads specs through CommonJS, so a direct import fails the file at load time —
+and reading the server's own numbers is the better answer anyway, because a cap that moves
+moves the assertions with it.
 
 ## Shared helpers (`helpers.ts`)
 
@@ -60,6 +72,10 @@ fix, and the specs that pin them are still to be written.
 | `seedSignedIn` | Seed a session straight into storage (`auth-session` + `profile-cache`) so a spec starts signed in — `{ pro: true }` gives `subscription_status: 'active'` and no card limit — without driving a real auth flow. |
 | `seedCards(makeCard/makeCards)` | Seed `local:cards` (+ `cards$` **v2**) before the page mounts, so the store hydrates from them. The version MUST track `CARDS_SCHEMA_VERSION` — left behind, every seeded spec would run the storage migration over its own fixture. Seeds carry the five `srs_*` fields and `phrase_end_seconds`; a card is due at its own `created_at` unless `srs_due_at` is overridden. **`makeCard` mints a real uuid — `00000000-0000-4000-8000-<i>` — and it has to.** `listCards` validates `GET /cards` against `CardSchema`, whose `id` is `z.uuid()`, and one bad id makes the whole list a contract mismatch, so the sync pass skips hydration in silence; on disk nothing validates anything, so the failure never surfaces and the spec goes green having hydrated nothing. The ids used to be `seed-0001`, which is how that went unnoticed across a whole file (see the note under Story 12.3). A spec that overrides `id` by hand must spell a real uuid itself. |
 | `makeDueCards(n, minutesAgo)` | N cards all due in the past, with ascending save dates — the shape a review spec wants (Epic 12). |
+| `makeRealisticCard` / `makeRealisticCards(n)` | The same card at the size a real one is (~700–900 bytes): a genuine YouTube title, a phrase the length a caption line actually is, and a translation. **The translation is Cyrillic on purpose** — the caps are written in BYTES, and a Russian caption is roughly two bytes per character on the wire, so an all-ASCII fixture would understate a real payload by a third and the harness would be back to proving nothing. This is where the "realistic" in DW-147's acceptance is pinned; `makeCard`'s deliberate tininess (`seeded phrase 3`, a two-word title) is exactly how a hundred cards used to fit in a couple of kilobytes and no body cap ever noticed them. |
+| `jsonByteLength` | A value's size as JSON in **bytes** — not `JSON.stringify(x).length`, which counts UTF-16 units and reports a Cyrillic translation at half its wire size. |
+| `backendLimits` | The caps the fake enforces, read from `GET /__test/limits`: `globalMaxBodyBytes`, `maxBulkBodyBytes`, `bulkChunkBudgetBytes`, `maxBulkCards`. Read rather than imported because `@say-again/shared` is ESM-only and Playwright loads specs through CommonJS — a direct import throws at load time, before a single test runs. The fake imports them from `shared`'s one definition site, so a spec reading this is one hop from the real contract and can never carry a stale copy of it. |
+| `readUploadPendingUserIds` | The accounts whose card upload is known to be outstanding — `local:upload-pending-user-ids` (DD-41), a bare unversioned list like `merged-user-ids` beside it. Non-empty means the sign-in bulk did not finish, so `runSyncPass` must refuse to hydrate; it is the one durable trace a failed upload leaves, which is how a spec proves the guard is **armed** instead of inferring it from something not having happened. |
 | `seedSettings` | Seed `local:settings` (+ `settings$` **v2**). Setting `native_language` makes a selection open the capture popup directly instead of the first-run language window (Story 6.3). |
 | `seedUiState` | Seed `local:ui` (+ `ui$` **v6**) at the CURRENT shape — `deck_open` is the ONE shared open state for both surfaces (DD-30). Defaults put a RETURNING user on screen (hint retired, language prompt done) so no onboarding overlay sits on top of what the spec is looking at. The version MUST track `UI_STATE_SCHEMA_VERSION`, same trap as `seedCards`. |
 | `seedLegacyUiStateV5` | Seed the **pre-upgrade** `local:ui` — two separate open flags (`cards_panel_open` / `dashboard_open`) — and leave `ui$` at **v5** so the real WXT migration chain runs on the extension's first read (DD-30). The only helper that seeds a stale version deliberately; do not fix it forward. |
@@ -288,7 +304,36 @@ Drives a REAL sign-in through the auth page. (This bulk fires synchronously on
 | Test | Verifies |
 |---|---|
 | merge › an already-merged account re-uploads its local cards on sign-in | Seed `merged-user-ids: ['user-1']` (so the OLD one-shot merge would skip) + local cards with NO outbox ops → a real sign-in → the fake backend's `received.bulk` contains all the seeded card ids (the re-runnable merge carried them up despite the account already being merged). |
-| merge › cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped | 2026-07-22 free-account limit fix: seed 60 cloud cards (older) + 60 local (newer) → a real sign-in → the client ships all 60 local cards and the SERVER does the capping, so the CLOUD settles at EXACTLY 100 (60 cloud kept + newest 40 local) and the 20 oldest local cards never reach it. The assertions are on the cloud, not on the local deck: the down-sync that would shrink the deck is alarm-driven and not observable inside the test's window, and the test says so in a comment. The fake backend mirrors the real server's keep-newest-within-limit bulk backstop. The 60 cloud seeds carry uuids from their own range (`c10dc10d-…`), so a failure says at a glance which side a surviving card came from — and so the list is one `listCards` will accept, which is the rule for anything put into the fake cloud. |
+| merge › cloud already has 60 cards + 60 local on sign-in → the deck caps at 100, oldest local dropped | **Still passes against the now-capped fake (B5)** — 60 realistically-unrealistic seeded cards are about two kilobytes, comfortably inside one chunk, which is exactly why this spec could never have caught DW-147. 2026-07-22 free-account limit fix: seed 60 cloud cards (older) + 60 local (newer) → a real sign-in → the client ships all 60 local cards and the SERVER does the capping, so the CLOUD settles at EXACTLY 100 (60 cloud kept + newest 40 local) and the 20 oldest local cards never reach it. The assertions are on the cloud, not on the local deck: the down-sync that would shrink the deck is alarm-driven and not observable inside the test's window, and the test says so in a comment. The fake backend mirrors the real server's keep-newest-within-limit bulk backstop. The 60 cloud seeds carry uuids from their own range (`c10dc10d-…`), so a failure says at a glance which side a surviving card came from — and so the list is one `listCards` will accept, which is the rule for anything put into the fake cloud. |
+
+### DW-147 / DD-41 — the first sign-in that used to delete the user's cards — `bulk-upload-capacity.spec.ts`
+
+The defect, as the person met it: they save phrases for a week without an account, sign in,
+and their cards are gone — permanently, with nothing on screen to say so. Three things in a
+row, none visible on its own. The backend capped **every** request body at 16 KB; the client
+is allowed to send a hundred cards and a real card is ~700 bytes, so a full deck is ~70 KB
+and the upload was refused before the handler read it. The sign-in path awaited that failure,
+ignored it, and ran the hydrate — which treats the cloud as authoritative (DD-26). The cloud
+was empty. So was the deck a moment later.
+
+**Why `merge.spec.ts` above did not catch this, which is the part worth remembering.** It
+signs in with sixty cards and watches them arrive, and it passed throughout the defect's
+entire life — because the fake backend had **no body cap of any kind**, so the harness could
+prove what the CLIENT does and could never prove what the SERVICE accepts, and sixty
+deliberately-tiny seeded cards came to about two kilobytes anyway. Both halves had to change:
+the fake now enforces the real caps, and these cases carry a payload at the real maximum, at
+the real size (`makeRealisticCards` — see the helpers table for why the translation is
+Cyrillic). All three drive a **real** sign-in through the auth page, because the merge fires
+on `session-established` and this is a test about that moment.
+
+| Test | Verifies |
+|---|---|
+| bulk-upload-capacity › signing in after saving a hundred real phrases puts every one of them in the cloud, and the deck still holds them all | **B1.** A subscriber (so the account's own free-tier backstop cannot be what truncates the payload — the only question is whether the request FITS), a hundred realistic local cards, and one card the CLOUD alone has. The fixture's size is asserted before anything is sent: bigger than the global cap the pre-fix service applied to this route, smaller than `bulkChunkBudgetBytes`, and >600 bytes a card — so nobody can shrink it back into meaninglessness without this line going red and saying why. Then: all hundred ids in `received.bulk`, `cardsBulkRefused` still 0, and `cardsBulk` **exactly 1** (DD-41's promise that a realistic first sign-in is still ONE request). The deck afterwards holds 101 — the hundred plus the other laptop's card, which is the positive control: it can only be there because the hydrate genuinely ran. Finally `upload-pending-user-ids` is empty, so nothing is left suppressing future hydrations. |
+| bulk-upload-capacity › a deck of unusually long captions is sent in several requests, newest first, and still arrives whole | The **chunker**, and the only place it is visible from outside — every other spec here, before and after, sends exactly one request. A hundred cards with a dense caption line and a long translation come to more than `bulkChunkBudgetBytes`, so the client must split them: `cardsBulk` **> 1**, `cardsBulkRefused` **0** (the fake holds the client to its own budget, so a packer that shipped the whole array would count as a refusal, not an upload), the **first** card of the **first** request is the **newest** local card, and all hundred are in the cloud at the end. That ordering is a correctness requirement rather than tidiness: the server keeps the longest prefix of an incoming array that fits the remaining free slots, so "newest wins on overflow" only survives chunking if the newest cards take the slots first. The packer's arithmetic and `B7`'s overflow rule stay with the unit tests; what this asserts is the order that actually reached the wire. |
+| bulk-upload-capacity › when the cloud refuses the upload, every card is still on the device and the panel says the server had a problem | **B3 + B4 in one scenario**, because they are one moment: `cardsBulk: { mode: 'validation' }` refuses the upload, and the cloud holds one card this device has never seen — which is the whole design, since hydration is cloud-authoritative, so had it run the deck would BE that single card. Asserted **data first**, deliberately (the probe below is why): the deck still holds exactly the five local cards and the cloud's card is absent; then `counts.cardsGet` is **0** — the guard sits before the download, so the list was never even fetched, which is the sharpest available reading of "the hydrate did not run". Before either, the test waits on two positive signals so it is not asserting into an empty room: the upload was attempted (`counts.cardsBulk` moved) and the durable guard is armed (`upload-pending-user-ids` = `['user-1']`). **Then B4:** open the watch snapshot, feed a transcript (the footer's priority is limit → no-subtitles → server-problem, so without one this would be measuring the wrong line), open the panel, and the footer shows the existing **"Server problem"** state — Lev's call: no new string, no new component, no new permission — with the cards it is warning about still on screen. A signal over an empty deck would be a worse outcome than silence. |
+
+**Would they have failed before the fix?** Yes, and it was measured rather than reasoned
+— see the probe note at the end of this file.
 
 ### Stories 5.2 / 5.3 — control-bar Cards button & slide-in panel — `cards-panel.spec.ts`
 The redesign's Cards button is Teleported into the player's control bar by
@@ -1085,10 +1130,17 @@ type", the exact shape of the regression, is a request it cannot make.
 | the answer to a real translation carries the same origin verdict as the preflight | The reflection is global, not preflight-only. The denied request is still **served** — CORS is a gate in the browser, not a firewall — but the browser is told nothing that would let a page read the answer. |
 | the backend never invites a browser to send cookies | `Access-Control-Allow-Credentials` is absent from both the preflight and the answer. A deliberate omission in the real middleware: this backend authenticates with a bearer token it sets itself, and a fake that quietly set the header would teach the suite a contract the product does not have. |
 | a preflight is not mistaken for a translation | The whole counter set is unchanged by an `OPTIONS`, so a preflight can never be mistaken for a call to the vendor. |
+| an ordinary route still refuses a body over the global cap | **DW-147.** `POST /cards` never opted out, so the global cap is the whole story for it — and it is the control for the next row: without it, "bulk accepts 70 KB" could just mean the fake caps nothing at all, which is precisely the state DD-41 found it in. |
+| a first sign-in payload of a hundred real cards is accepted — the bulk route opts out of that cap | ~70 KB, several times the global cap, and the exact request DW-147 was about. If this ever answers 400 the client can no longer complete a first sign-in and the product loses cards, so it is the happy path the whole item exists to restore. One request, `cardsBulk` 1, `cardsBulkRefused` 0, all hundred stored. |
+| a bulk body over the route's own cap is refused with 400 validation_failed, and nothing is stored | **B6** — the cap is raised deliberately, never removed. Counted as `cardsBulkRefused` and **not** as `cardsBulk`, the same separation `translate`/`translateBadMediaType` keep, so "the merge cost one request" can never be satisfied by a request thrown away unread. |
+| a bulk body over the CLIENT's own chunk budget is refused too — the one place this fake is deliberately stricter | Between `bulkChunkBudgetBytes` and `maxBulkBodyBytes`: the real service would accept this, so the refusal cannot mask a server bug — it can only ever catch a CLIENT one, a packer that stopped honouring the budget it promised. That is the regression that would otherwise walk back in the first time somebody edits `chunkCardsByBytes`. |
+| a bulk of more cards than one request may carry is refused, however little it weighs | The COUNT cap the real route gets from `BulkCardsRequestSchema`'s `maxLength(MAX_BULK_CARDS)`. Sent as deliberately SMALL cards, comfortably inside both byte caps, so the only thing that can refuse it is the count — which is DD-41's architectural point restated as a test: `CardSchema` limits no string's length, so no number of bytes bounds a number of cards, or the other way round. |
+| the harness's own control plane is not capped — seeding sixty cloud cards is not a client request | `/__test/*` is the harness talking to itself, not the product's API. It has to be pinned: a well-meaning "apply the cap everywhere" tidy-up would break `merge.spec.ts`'s sixty-card cloud seed, and would break it with a `400` that reads as the product refusing something. |
 
 **Proved able to fail.** Removing the fake's strict reading of a repeated `Content-Type`
 turns the twice-declared case red; the same check was made against the real backend stood
 up under `@hono/node-server`, whose raw bytes the header expectations were captured from.
+The body-cap rows were checked the same way — see the probe note at the end of this file.
 
 ## Fake backend control API (`fake-backend/server.mjs`)
 
@@ -1097,7 +1149,8 @@ up under `@hono/node-server`, whose raw bytes the header expectations were captu
 | `GET /__test/health` | Readiness probe (Playwright waits on it). |
 | `POST /__test/reset` | Restore default responses (auto-called before every test). |
 | `POST /__test/config` | Shallow-merge config, e.g. `{ translate: { mode: 'unavailable' } }`, `{ cards: [...] }`, `{ billing: { mode: 'not_found' } }`. |
-| `GET /__test/state` | Read `{ counts, received, cardIds, cards, cardsGetHeld }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). `counts.translateBadMediaType` counts translations refused for their content type, **separately** from `counts.translate` — so "the vendor was called once" can never be satisfied by a request that was refused before the vendor was reached. |
+| `GET /__test/state` | Read `{ counts, received, cardIds, cards, cardsGetHeld }` for assertions (e.g. exactly one refresh, or the resulting cloud card ids after a bulk). `counts.translateBadMediaType` counts translations refused for their content type, **separately** from `counts.translate` — so "the vendor was called once" can never be satisfied by a request that was refused before the vendor was reached. `counts.cardsBulk` / `counts.cardsBulkRefused` keep the same separation for the upload: the first is "how many requests did this sign-in cost" (DD-41 promises ONE for a realistic hundred cards), the second is "did the client build a request the endpoint will not take" — which IS the DW-147 defect, so one counter conflating them would let the defect satisfy the promise. |
+| `GET /__test/limits` | The caps this server enforces, as numbers: `{ globalMaxBodyBytes, maxBulkBodyBytes, bulkChunkBudgetBytes, maxBulkCards }`. It exists because a spec **cannot import them** — `@say-again/shared` is ESM-only (its exports declare `import` and no `require`) and Playwright loads `*.spec.ts` through CommonJS, so the import throws before a single test runs. Serving them is better than the copy that would otherwise be forced: a spec reading this asserts against the number the fake **actually enforces**, one import away from `shared`'s single definition site. |
 | `OPTIONS` (any path) | 204 with the real CORS middleware's `Access-Control-Allow-Methods` / `-Allow-Headers` / `-Max-Age` / `Vary`, and the origin reflected only for a `moz-extension:` or `chrome-extension:` origin — never `Access-Control-Allow-Credentials`. **One global preamble, answered before routing**, mirroring the real middleware; the same reflection is on every non-`OPTIONS` response. **Not scriptable**, deliberately. |
 | `POST /translate` | **First, unconditionally: a body whose media type is not `application/json` is refused `400 { error: { code: 'validation_failed' } }`** — before the counter and before the body is read, mirroring the real route (parameters and casing tolerated the same way, an **absent** header refused). Then `ok` → `{ translation: "[<lang>] <text>" }`; `unavailable` → 503 (→ "Server problem"); `network` → aborts the socket (→ `network_error` → "Offline"); `delay` → wait then ok; `malformed` → **200 with no `translation` field** — the backend keeping its promise to answer and breaking the contract in the body, which is the condition behind `error_occurred` / `backend_contract_mismatch` (DD-32). |
 | `POST /a/e` | Anonymous analytics ingest (DD-32). **Public — no bearer**, deliberately: the body carries no account data and a token would attach an identity to the one thing built not to have one, so it sits above the auth gate exactly as the real route does. `analytics.mode`: `ok` → 204 and the batch is "forwarded" into `received.analyticsForwarded` with `environment` stamped from `analytics.environment` (the real service's rule, mirrored here the way `/cards/bulk` mirrors the real limit backstop) \| `unconfigured` → 204 and **nothing forwarded**, the state a build with no key is in and one the client must not be able to detect \| `unavailable` → 503 \| `network` → socket destroyed. Bodies land in `received.analytics` **verbatim**, counted in `counts.analyticsIngest`. |
@@ -1106,7 +1159,7 @@ up under `@hono/node-server`, whose raw bytes the header expectations were captu
 | `POST /auth/refresh` | Public. `refreshMode`: `ok` → rotated session; `unauthenticated` → 401 (drives involuntary sign-out); `unavailable` → 503. |
 | `POST /auth/signin`\|`signup`\|`confirm-email`\|`password-reset`\|`password-update`\|`oauth/google`\|`signout` | Auth-page flows; scriptable failure modes (`signin.mode='invalid'`, `signup.mode='exists'`, `confirmEmail.mode='invalid'`). |
 | `GET`\|`PATCH /profile`, `POST /profile/merge` | Profile down/up-sync + first-sign-in settings merge; `PATCH` recorded in `received.profilePatch`. |
-| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. `cardsGet.mode`: `ok` (default) \| `hold` — the GET is counted and time-stamped **on arrival** and then PARKED, leaving the extension's fetch open, which is the only way to put a real user action inside a sync pass's network round trip (DW-51). Arrival times land in `received.cardsGetAt`. |
+| `GET`\|`POST /cards`, `POST /cards/bulk`, `DELETE /cards/:id` | Cloud cards; `cardsPost.mode` (`limit`/`unavailable`); `/cards/bulk` mirrors the real keep-newest-within-`card_limit` backstop; sent cards recorded in `received.cards`/`received.bulk`. **`/cards/bulk` is capped three ways before any of that** (DD-41), each answering `400 validation_failed`: `maxBulkBodyBytes` (its own bound, the reason it is the exact-path opt-out from the global cap), `bulkChunkBudgetBytes` (**stricter than the real service on purpose** — the client promised never to build one, so this can only ever catch a client regression) and `maxBulkCards` (a cap in a different unit that neither byte cap implies). None of the three is scriptable, for the reason at the top of `server.mjs`. What IS scriptable is failure: `cardsBulk.mode` — `ok` \| `unavailable` (503) \| `network` (socket destroyed) \| `validation` (400, DW-147's own field shape) — so a spec can make the upload fail and then look at what is still on the device. `cardsGet.mode`: `ok` (default) \| `hold` — the GET is counted and time-stamped **on arrival** and then PARKED, leaving the extension's fetch open, which is the only way to put a real user action inside a sync pass's network round trip (DW-51). Arrival times land in `received.cardsGetAt`. |
 | `POST /__test/release-cards` | Let go of every parked `GET /cards` and put the route back to `ok` (pass `{ keepHolding: true }` to park the next one too). Answers `{ released, at }`, where `at` is the server's clock at the instant it let go — the reference point for "how long until the next fetch arrived", recorded alongside in `received.cardsGetReleasedAt`. `/__test/reset` flushes anything parked before the state it belongs to disappears, so a wedged socket cannot leak into the next test. |
 | `POST /cards/:id/review` | Rating sync (12.3). Applies the real repository's CONDITIONAL update — a stored rating that is already newer wins and the call still answers 200 (zero rows affected is a success). `cardsReview.mode`: `ok` \| `unavailable` (503) \| `network` (socket destroyed) \| `not-found` (404). Counted in `counts.cardsReview`, bodies in `received.reviews`. |
 | `GET /review-player.html` | The review relay page (12.4), served to the browser as `https://relay.sayagain.test/review-player.html` via the `fixtures.ts` route. `reviewPlayer.mode: 'missing'` → 404, which is how "an unreachable relay" is staged. |
@@ -1266,6 +1319,28 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   policy, and the 152/153 refusals themselves stay manual/canary — see
   `docs/temp/review-embedded-player-feasibility.md`.
 
+- **The bulk-upload SIZE CONTRACT as an invariant, and the packer's own arithmetic**
+  (DW-147 `B2` and `B7`, DD-41 — **not** `B6`, whose rejection IS asserted above) — the
+  harness proves the caps are *enforced* and that
+  the client's payload *fits* them, both of which it can see on the wire. What it cannot
+  see is the relationship: that `BULK_CHUNK_BUDGET_BYTES < MAX_BULK_BODY_BYTES` and that
+  no chunk the packer emits can ever serialise above the budget **for any card content**.
+  That is a property of `chunkCardsByBytes` over inputs no fixture enumerates, and a
+  browser run of one payload cannot establish it — a test that tried would be asserting a
+  universal from a single example. It lives in the shared/extension **unit tests**, which
+  own the ordering rule (`B7`, newest-first prefix survival) for the same reason: the
+  server-side overflow policy is exercised there against the cases a real merge does not
+  produce. The e2e side asserts the one thing the unit side cannot — that the client and
+  the service, built separately, agree on the wire, and (in the long-caption case above)
+  that the order the packer promises is the order that actually left the browser.
+- **The upload-pending signal reaching a user who never opens YouTube again** (DD-41,
+  `B4`) — the chosen signal is the cards-panel footer, so it exists only while a YouTube
+  page with the sidebar is open. `bulk-upload-capacity.spec.ts` asserts it at that next
+  visit, which is the whole of what the design promises. Somebody who signs in on the auth
+  tab and closes the browser is told nothing until then, and no spec here can change that:
+  it is a property of the option taken, recorded as Lev's open question in the batch
+  journal (a Chrome notification would close it and costs a new permission on a published
+  listing).
 - **Every Firefox behaviour that needs seeded state** — a signed-in session, saved
   cards, settings, the review deck, the free-card limit, the toolbar flag. Not a gap
   someone forgot to fill: Firefox MV3 exposes no service worker and no background page to
@@ -1275,3 +1350,22 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   renders), and the table beside it says where each uncovered piece is covered instead —
   unit tests, `lint:firefox` in CI, or Lev's manual check-list. A state-seeding bridge is
   deferred with its two candidate shapes.
+
+## The DW-147 specs, proved able to fail (2026-08-14)
+
+A spec that passes both before and after a fix proves nothing, and the DW-147 specs are
+the ones where that mattered most: the whole reason this defect survived to production is
+that an existing spec (`merge.spec.ts`) went green over it for months. So each new case was
+run against a deliberately broken tree and watched to go red. Three probes, each reverted
+immediately; recorded here because "we believe it would have failed" is not the same claim
+as "we watched it fail".
+
+| Probe — what was broken | What went red |
+|---|---|
+| **The fake given the pre-fix BACKEND's shape**: `/cards/bulk` removed from the exact-path opt-out, so the global 16 KB cap applies to it exactly as it did before DD-41. | Both B1 cases. The hundred-card sign-in never reached the cloud (101 expected, far fewer arrived) and the long-caption sign-in shipped nothing. Also the contract row asserting the route is exempt — `200` expected, `400` received. This is the defect itself, reproduced. |
+| **The fake given its own pre-fix state**: all three bulk caps and the global cap disabled — no body limit of any kind, which is what this file enforced until the fix. | Exactly the four refusal rows in `fake-backend-contract.spec.ts`, and nothing else. The two acceptance rows stayed green, which is correct: they are happy paths and a fake that caps nothing still serves them. |
+| **The fix's fourth hydration guard removed** from `runSyncPass` (`sync-engine.ts`), rebuilt, so a failed upload is once again followed by a hydrate. | The B3 + B4 case, on its FIRST assertion — the deck. Five local cards expected, one received: `c10dc10d-…7`, the card the cloud alone had. That is the data loss, seen from outside, in the shape the user reported it. |
+
+The last one is why the assertions in that spec are ordered **data first**. With the
+`counts.cardsGet` check leading, the probe reported only "the list was fetched" — true, and
+the wrong headline. Reordered, the failure says the cards are gone.

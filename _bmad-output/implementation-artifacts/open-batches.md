@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-12
+**Updated:** 2026-08-14
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in

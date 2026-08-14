@@ -356,7 +356,11 @@ A one-time "Select a phrase to save it" pill in the player's caption layer, show
 ### Epic 7 (+ Story 8.1) — rolling subtitle strip — `strip.spec.ts`
 The biggest spec file (19 tests): Epic 7's strip itself, the **Story 8.1** solid-plate
 legibility fix, and the redesign's selection / loop / capture polish that all lives on the
-same surface. OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
+same surface. **What this file proves is that the strip DRAWS; that it KEEPS drawing is
+proved live** — see `live/checks/strip-persists.mjs` and the note in "Not automatable here"
+below. Every test here hands the extension one transcript and never sends a second, so a
+strip that appears correctly and then dies mid-playback (the 1.2.1 report) is invisible to
+the whole file by construction. OUR strip replaces the native caption line. Fed by a `postStripTranscript(page, body, videoId)` helper — the videoId MUST match the current `?v=` (SMOKE_TEST) or the never-worse-than-native floor keeps the strip off (the other transcript helpers omit it on purpose). The clock is a `setClock(page, s)` helper that sets `video.currentTime`. The strip lives in an open shadow host `[data-sayagain-strip]` inside `#movie_player` (Playwright pierces it); the karaoke pill is asserted by its warm-sand `rgb(236,199,156)` background. Uses distinct words (alpha/bravo/…) so `getByText` never matches the fixture's own native caption line.
 | Test | Verifies |
 |---|---|
 | strip › renders our own strip with the transcript lines when a matching transcript is live (7.1) | No strip lines before a transcript; after posting a matching-videoId transcript the strip draws OUR line inside the player. |
@@ -1175,6 +1179,19 @@ These stay manual / canary / unit-tested — the harness can't meaningfully cove
   that runs the whole chain from YouTube's own caption request through to our strip
   drawing and a phrase being captured off it. Run it after touching the sniffer, the
   transcript store or the strip's draw gate; see `live/README.md`.
+- **The strip STAYING drawn — over time and across seeks.** Every strip spec above posts
+  exactly one transcript and never posts another, which is not an oversight but a property
+  of the fixtures: a snapshot page has no YouTube player, so nothing there can issue a
+  second `/api/timedtext` — and a second arrival, or an ad break starting mid-strip, is what
+  the **1.2.1 blank-strip defect** turns on (our strip replaced by the DW-71 placeholder
+  five to ten seconds in, and again after every seek, while native captions carry on:
+  `prod-reports/1.2.1/image.png`). Covered **live** by `live/checks/strip-persists.mjs`,
+  which watches an untouched playing video for 45 s of judgeable time and then seeks
+  forward, back and by clicking the progress bar. It is the only test anywhere that tells
+  the **real strip**, the **DW-71 placeholder** and **neither** apart — they share one
+  shadow host, so a check asserting "our UI is mounted" passes on the broken build. Run it
+  after touching the transcript store, `strip-visibility.ts` or the strip's draw gate; see
+  `live/README.md` for the three-state table and the `LIVE_VIDEO_LONG_CAPTIONS` requirement.
 - **Real external services** — Supabase email OTP (3.1), password-reset email
   (3.3), Google OAuth consent (3.2), real Stripe payment / cancel round-trips
   (4.2 pay, 4.3 cancel), Supabase RLS / cross-user isolation (3.4/3.5/3.7). Their

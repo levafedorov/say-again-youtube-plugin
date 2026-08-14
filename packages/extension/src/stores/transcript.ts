@@ -91,7 +91,43 @@ export const useTranscriptStore = defineStore('transcript', () => {
     return distinctStarts >= w.length * PER_WORD_TIMING_RATIO
   })
 
+  // Accept a transcript ONLY for the video this store is currently waiting on — the same
+  // tag-match discipline setCaptionTracks and markAutoCaptionsExhausted below already
+  // apply, and for a sharper reason than a late reply from the page we just left.
+  //
+  // WHAT ARRIVES HERE THAT IS NOT OURS, measured rather than imagined (2026-08-14, the
+  // real extension against live youtube.com): while a watch page was playing
+  // `dQw4w9WgXcQ`, YouTube's own player fetched
+  // `/api/timedtext?v=rzO81StoLZM&lang=cs&tlang=en&fmt=json3` — the caption track of the
+  // AD it was about to show ("S novým Jarem je mytí účinnější"), a different video
+  // entirely, fetched in the same document by the same player, on the same wire. The
+  // sniffer tags it correctly with the AD's id and hands it over; before this guard the
+  // store simply took it, and `videoId` then named a video the viewer was not watching.
+  // The strip's readiness test (RollingSubtitles: captured && videoId !== '' && videoId
+  // === the video on screen) went false, the DW-71 skeleton took the strip's place, and
+  // NOTHING repaired it — the words were still there, so no retry, no exhaustion, no
+  // notice: just a shimmer over a video whose transcript we were holding all along.
+  // That is the 1.2.1 defect in the prod report.
+  //
+  // THREE STATES, NOT TWO. "We do not know which video yet" is not "this is a different
+  // video", and collapsing them is how a naive guard breaks the product the other way:
+  // App.vue mounts with `reset(adapter.getCurrentVideoId())`, which is '' when the URL
+  // has not answered, and a strict equality test would then reject the FIRST real
+  // transcript for ever and the strip would never appear at all.
+  //   • an arriving transcript with NO video id is dropped — `videoId` is never SET to
+  //     '' by an arrival, because '' is reserved for "not known yet" and an arrival
+  //     claiming it would put the store back into a state it has already left;
+  //   • while `videoId` is '' we do not know, so we adopt what arrives;
+  //   • otherwise it must match, or it belongs to something else and is dropped.
+  //
+  // Deliberately HERE and not in the feeder or the sniffer. The sniffer is MAIN-world
+  // page code that survives an extension update (see timedtext-sniffer.content.ts), so a
+  // rule placed there would not reach an already-open tab; and the isolated side is the
+  // only one that knows which video the app is mounted on. One boundary, next to the two
+  // guards that already state the same rule.
   function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {
+    if (next.videoId === '') return
+    if (videoId.value !== '' && next.videoId !== videoId.value) return
     videoId.value = next.videoId
     // Cap defensively (7.2): a normal video is under the limit so this is a no-op and
     // the full transcript is kept; only a pathological multi-hour track is trimmed.

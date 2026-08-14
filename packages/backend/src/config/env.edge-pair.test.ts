@@ -120,11 +120,12 @@ describe('A8 — the two variables are one setting, and half of it is a boot fai
   })
 })
 
-// The one wrong-but-legal name the loader CAN decide. Added after this file's author
-// finished, as a criterion Lev added on the second return (2026-08-14) — hence it is here
-// rather than in the blind set proper. Spelled literally, on this suite's convention for
-// the edge key header (see src/http/invalid-header-name-damage.test.ts): the name is fixed
-// public interface, not configuration, so a test may state it.
+// The wrong-but-legal names the loader CAN decide. Added after this file's author
+// finished, as a criterion Lev added on the second return (2026-08-14) and WIDENED on the
+// integration review the same day — hence they are here rather than in the blind set
+// proper. Spelled literally, on this suite's convention for the edge key header (see
+// src/http/invalid-header-name-damage.test.ts): the names are fixed public interface, not
+// configuration, so a test may state them.
 const EDGE_KEY_HEADER = 'x-sa-edge-key'
 
 describe('A8 — the identity variable may not be set to the secret\'s own header', () => {
@@ -150,12 +151,89 @@ describe('A8 — the identity variable may not be set to the secret\'s own heade
     ).toThrow(EnvValidationError)
   })
 
-  it('still accepts a normal identity header name — the check is this one value, not a pattern', () => {
+  it('still accepts a normal identity header name — the check is a closed set, not a pattern', () => {
     const config = load({
       TRUSTED_CLIENT_IP_HEADER: 'x-sa-client-ip',
       EDGE_SHARED_SECRET: A_REAL_SECRET,
     })
     expect(config.trustedClientIpHeader).toBe('x-sa-client-ip')
+  })
+
+  it('names the header the Worker really stamps as the value to use, not an invented one', () => {
+    // The message's whole job is to end the operator's confusion in one read. A name our
+    // Worker has never set would send them from one legal-but-wrong value to another.
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: EDGE_KEY_HEADER, EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(/x-sa-client-ip/s)
+  })
+})
+
+// The quiet half of the same check, and the worse one. The edge-key case above fails
+// LOUDLY — everyone shares one counter, sign-in dies, someone notices. These fail
+// SILENTLY: the service boots green, health, sign-in, translation and payment all work,
+// the console field looks correctly filled, and the limiter binds nobody, because the
+// counter key is a string the caller writes and can change on every request. That is DW-7
+// reopened by configuration alone. `x-forwarded-for` is the one an operator reaches for
+// first — the variable is literally called "trusted client IP header", and Cloudflare only
+// APPENDS to the caller's own value rather than replacing it.
+const CALLER_WRITABLE_HEADERS = [
+  'x-forwarded-for',
+  'forwarded',
+  'x-real-ip',
+  'cf-connecting-ip',
+  'true-client-ip',
+]
+
+describe('A8 — the identity variable may not name a header the caller can write', () => {
+  it.each(CALLER_WRITABLE_HEADERS)('refuses to start when it is set to %s', (name) => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: name, EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('refuses x-forwarded-for — the obvious wrong answer, and the exact DW-7 hole', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('refuses cf-connecting-ip — DD-40 records that a client value is nowhere promised to be overwritten', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: 'cf-connecting-ip', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('refuses them however they are cased or padded — header names are case-insensitive', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: '  X-Forwarded-For  ', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: 'CF-Connecting-IP', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('says which variable is wrong, which name it refused, and what to set instead', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: 'X-Forwarded-For', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(/TRUSTED_CLIENT_IP_HEADER.*x-forwarded-for.*x-sa-client-ip/s)
+  })
+
+  it('still accepts the header the Worker actually stamps', () => {
+    const config = load({
+      TRUSTED_CLIENT_IP_HEADER: 'x-sa-client-ip',
+      EDGE_SHARED_SECRET: A_REAL_SECRET,
+    })
+    expect(config.trustedClientIpHeader).toBe('x-sa-client-ip')
+  })
+
+  it('does not refuse a name that merely resembles one of them', () => {
+    // The check is membership in a closed set, not a substring or prefix rule — a
+    // deployment that legitimately stamps e.g. x-sa-forwarded-for must still boot.
+    const config = load({
+      TRUSTED_CLIENT_IP_HEADER: 'x-sa-forwarded-for',
+      EDGE_SHARED_SECRET: A_REAL_SECRET,
+    })
+    expect(config.trustedClientIpHeader).toBe('x-sa-forwarded-for')
   })
 })
 

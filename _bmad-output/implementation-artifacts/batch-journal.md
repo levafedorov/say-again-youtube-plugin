@@ -85,6 +85,17 @@ sending domain), `/translate` (30 / min, paid vendor) — stops binding.
   refuse to start. The same applies to the pair — `TRUSTED_CLIENT_IP_HEADER` without
   `EDGE_SHARED_SECRET` is a boot failure, not a weaker mode (DD-40 rule 1).
 
+- **A9 — the one wrong header name that IS decidable is refused at load. Added by the
+  orchestrator 2026-08-14 from the second review, and it is A8 applied rather than a new idea.**
+  An operator who types `TRUSTED_CLIENT_IP_HEADER=x-sa-edge-key` — the *secret's* header name in
+  the *identity* variable — boots green today: the name is a legal token, so A8's validation
+  passes. Then every request through our edge keys on the **secret's own value**, so the whole
+  user base shares one counter (the loud outage DD-40 names by name), and the secret is left
+  sitting in memory as a map key. DD-40 is right that a "legal but wrong" name cannot be caught
+  in general — but this is the one value we know for certain it must not be, and refusing it is
+  a single comparison. Deferring it is not available: it leaves every user on a broken path,
+  which §13.8 forbids outright.
+
 **Not in this item (fence):** moving throttling to the edge layer (the architectural direction
 DW-7 also records), per-email/per-account semantic limits, a shared multi-instance store, IPv6
 /64 aggregation, and closing the `run.app` URL itself at the ingress. Those stay `DW-7`'s open
@@ -435,6 +446,7 @@ Who holds what, and what came back. A returned item names the track it went home
 |---|---|---|---|
 | `fix/trusted-client-ip` (item 1) | 2026-08-12 — implementation | — | Implementation `1506cf6` (4 files, no existing test touched); tests `d168df1` (30 tests, written from the acceptance, committed before their first run, **all green first try**). Suite 592/31 from a 562/29 baseline. |
 | `fix/trusted-client-ip` (item 1) | 2026-08-12 — review | **RETURNED 2026-08-12** | Two findings, both fixable on the branch. (1) A value that is not a legal HTTP header name makes `Headers.get` throw → `500` on every throttled route while `/health` stays green — now **A8**. (2) The code comment claims the `run.app` bypass is "throttled as one caller"; it is not — a bypassing caller who sends the identity header themselves is not throttled at all, and the test whose name asserts that claim does not measure it. That is the defect **A7** now closes. Sent back with the revised public interface above. |
+| `fix/trusted-client-ip` (item 1) | 2026-08-14 — A7/A8 + blind tests | **RETURNED 2026-08-14 (second time)** | Substance accepted: A1, A2, A3a, A4, A7, A8 all verified, and the reviewer measured rather than trusted — disabling A7's authentication turned 11 tests red, disabling the whole `trusted` branch turned 32 of 41 red. Two small things home. (1) **A new false claim in the very comment that got this track returned the first time**: "tolerable only because nothing publicly reachable runs that way" — untrue, since `DELIVERY.md` §2.1.1 step 1 deploys production with both variables unset and leaves it that way until two manual steps are done. (2) **A test guarding the headline claim passes on unfixed code**: with no socket in unit tests every request keys to `'unknown'`, so its 429 arrives by accident — the same trap the test author had found and fixed in the sibling file. Plus one addition of mine, below. |
 | batch branch (mine, not a track) | — | — | Two of the review's findings were **not the track's** and were fixed here (§13.2 duty 3): the Worker source in `DELIVERY.md` §2.1.1 used `new Request(url, { ...request, headers })`, which copies **nothing** — verified on Node 24, `Object.keys({...request})` is `[]` — so every `POST` would have reached Cloud Run as a bodiless `GET` at deploy step 2, taking down sign-in, sign-up, translation, card saves and the Stripe webhook while `/health` stayed green. And the post-deploy check could not tell success from the outage DD-40 itself names, because both answer `429`; it now takes two observations. |
 | `fix/bulk-upload-capacity` (item 2) | 2026-08-12 — implementation | — | In flight. |
 | `fix/stripe-event-ordering` (item 3) | not yet cut | — | Serialized behind item 1 (`index.ts`). Still waiting: item 1 has not merged into the batch, so its `index.ts` edit is not yet in item 3's base. |

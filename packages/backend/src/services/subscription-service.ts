@@ -16,9 +16,10 @@
 //   * the write is conditional on `subscription_synced_at`, stamped at the moment WE
 //     read from Stripe and compared with a strict `<` inside the SQL function — this
 //     closes the concurrent-handler window that re-reading alone leaves open;
-//   * the `event.id` journal is CHECKED before processing and WRITTEN after it
-//     succeeds, never before (see recordProcessed below for why the order is the
-//     decision and not a detail).
+//   * the `event.id` journal is CHECKED before processing and WRITTEN after a status
+//     write has actually LANDED — never before, and never for a delivery that wrote
+//     nothing (see recordProcessed below: the order and the narrowness are both
+//     decisions, not details).
 // Nothing here reads `event.created`: it is second-resolution, and a cancel flow
 // genuinely emits customer.subscription.updated and .deleted inside the same second,
 // where a strict `<` drops the second event and a `<=` restores last-writer-wins.
@@ -196,11 +197,14 @@ export function createSubscriptionService(
   // subscription live, finds it already `canceled`, and writes `canceled`. A version
   // of this fix that re-read only on the customer.subscription.* arm would leave the
   // window wide open while looking finished.
+  // Returns whether a status write LANDED — the only thing the journal records (see
+  // recordProcessed). Every early return below is a "no", including the ones we
+  // classify as permanent.
   async function handleCheckoutSession(
     eventId: string,
     type: string,
     session: Stripe.Checkout.Session,
-  ): Promise<void> {
+  ): Promise<boolean> {
     // The event fires when the SESSION completes, not when money settles. Only a
     // subscription-mode session may activate — a payment/setup-mode session on
     // the same Stripe account must never mint a subscription.
@@ -210,7 +214,7 @@ export function createSubscriptionService(
         sessionId: session.id,
         mode: session.mode,
       })
-      return
+      return false
     }
     // 'paid' = settled now; 'no_payment_required' = a legitimate completion with
     // nothing due today (e.g. a trial). 'unpaid' = async payment still pending —
@@ -221,7 +225,7 @@ export function createSubscriptionService(
         sessionId: session.id,
         paymentStatus: session.payment_status,
       })
-      return
+      return false
     }
     const userId = session.client_reference_id
     // Missing user linkage is a DATA problem redelivery can't fix (AC12): a checkout
@@ -232,7 +236,7 @@ export function createSubscriptionService(
         eventId,
         sessionId: session.id,
       })
-      return
+      return false
     }
     if (!UUID_RE.test(userId)) {
       logger.warn('[subscription] client_reference_id is not a UUID; acknowledging', {
@@ -240,7 +244,7 @@ export function createSubscriptionService(
         sessionId: session.id,
         clientReferenceId: userId,
       })
-      return
+      return false
     }
     // The one thing this arm still takes from the payload: WHICH subscription to go
     // and look at. That is an address, not a fact about its state. A completed, paid
@@ -252,10 +256,10 @@ export function createSubscriptionService(
         sessionId: session.id,
         userId,
       })
-      return
+      return false
     }
     const read = await readSubscriptionLive({ eventId, type }, subscriptionId)
-    if (read === null) return
+    if (read === null) return false
     const { subscription, syncedAt } = read
     // The customer id comes from the LIVE subscription, not from the session: it is
     // the id every later customer.subscription.* event will carry, so it is the one
@@ -268,7 +272,7 @@ export function createSubscriptionService(
         userId,
         subscriptionId,
       })
-      return
+      return false
     }
     const mapping = mapSubscriptionStatus(subscription.status)
     if ('noop' in mapping) {
@@ -288,7 +292,7 @@ export function createSubscriptionService(
         status: subscription.status,
         unknownStatus: Boolean(mapping.unknown),
       })
-      return
+      return false
     }
     let result: { matched: boolean; previousCustomerId: string | null }
     try {
@@ -306,7 +310,7 @@ export function createSubscriptionService(
           customerId,
           err,
         })
-        return
+        return false
       }
       logger.error('[subscription] setSubscriptionByUserId failed', { eventId, userId }, err)
       throw serviceUnavailable('Subscription store is temporarily unavailable.', err)
@@ -319,7 +323,7 @@ export function createSubscriptionService(
         userId,
         customerId,
       })
-      return
+      return false
     }
     // Repeat checkout (review decision 2026-07-07): Payment Links create a NEW
     // Stripe customer per purchase, so a second buy replaces the stored id and
@@ -331,26 +335,30 @@ export function createSubscriptionService(
         { eventId, userId, previousCustomerId: result.previousCustomerId, customerId },
       )
     }
+    // The status write landed — the one outcome the journal records.
+    return true
   }
 
   // customer.subscription.updated / .deleted. The event tells us WHICH subscription
   // changed; everything we act on — its status and its customer — comes from the
   // live read, so two events delivered in either order land on the same state.
+  // Returns whether a status write LANDED — see handleCheckoutSession and
+  // recordProcessed. Every early return below is a "no".
   async function handleSubscriptionEvent(
     eventId: string,
     type: string,
     sub: Stripe.Subscription,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const subscriptionId = subscriptionIdOf(sub?.id)
     if (!subscriptionId) {
       logger.warn('[subscription] subscription event has no subscription id; acknowledging', {
         type,
         eventId,
       })
-      return
+      return false
     }
     const read = await readSubscriptionLive({ eventId, type }, subscriptionId)
-    if (read === null) return
+    if (read === null) return false
     const { subscription, syncedAt } = read
     const customerId = customerIdOf(subscription.customer)
     if (!customerId) {
@@ -359,7 +367,7 @@ export function createSubscriptionService(
         eventId,
         subscriptionId,
       })
-      return
+      return false
     }
     const mapping = mapSubscriptionStatus(subscription.status)
     if ('noop' in mapping) {
@@ -373,7 +381,7 @@ export function createSubscriptionService(
           status: subscription.status,
         })
       }
-      return
+      return false
     }
 
     let matched: boolean
@@ -391,7 +399,7 @@ export function createSubscriptionService(
           customerId,
           err,
         })
-        return
+        return false
       }
       logger.error(
         '[subscription] setSubscriptionByStripeCustomerId failed',
@@ -411,7 +419,12 @@ export function createSubscriptionService(
         eventId,
         customerId,
       })
+      // Nothing was written, so nothing is journalled: if the profile turns up
+      // within Stripe's three days of redeliveries, the next one can still land.
+      return false
     }
+    // The status write landed — the one outcome the journal records.
+    return true
   }
 
   // THE JOURNAL CHECK, before any processing (C2). A failure to READ the journal is
@@ -446,6 +459,35 @@ export function createSubscriptionService(
   // and skips, and the write is lost for good — the very failure DW-44 exists to
   // prevent.
   //
+  // AND IT IS WRITTEN ONLY WHEN A STATUS WRITE ACTUALLY LANDED. Every branch that
+  // returns without writing — a missing linkage, a non-UUID reference, an unknown
+  // customer, a no-op status, a `resource_missing` subscription — leaves NO journal
+  // row, so a redelivery is processed again from scratch. Do not "tidy" this into
+  // journalling everything we handled; the asymmetry is the whole point:
+  //
+  //   * Journalling a delivery that wrote nothing buys nothing. There is no
+  //     duplicated effect to suppress — that is what "wrote nothing" means. It saves
+  //     at most one repeated Stripe read on a redelivery.
+  //   * It costs the last door. Every one of those branches is a CLASSIFICATION —
+  //     our judgement that the problem is permanent and a redelivery cannot fix it.
+  //     If any of those judgements is ever wrong in the direction of "actually it
+  //     was temporary", the journal turns a recoverable miss into a permanent one,
+  //     and on this path the thing lost is a purchase somebody has already paid for.
+  //     `resource_missing` is the live example: the reasoning for calling it
+  //     permanent (a cancelled subscription stays retrievable with status
+  //     'canceled', so a 404 means genuine drift) is sound for a subscription that
+  //     ever existed, and says nothing about read-after-write consistency on one
+  //     created moments ago. We have not measured that window and Stripe does not
+  //     promise it away.
+  //
+  // So: one wasted API call against a lost purchase. The journal keeps exactly the
+  // job DD-42 gives it — making a redelivery of an event WE ALREADY ACTED ON cost
+  // nothing — and gives up the part that was only ever saving us a round trip.
+  //
+  // (`matched: true` counts as landed even when the monotonic guard silently dropped
+  // the update: a redelivery would lose the same comparison, so nothing is lost by
+  // journalling it.)
+  //
   // A journal write that fails after a successful status write LOGS AND RESOLVES
   // (200). Turning a completed write into a 503 would ask Stripe to redo work that
   // is already done — harmless, because it is idempotent, but it would misreport
@@ -471,16 +513,20 @@ export function createSubscriptionService(
           // event type we do not handle must stay a plain 200 (AC6/C4) and must not
           // acquire a dependency on the store being reachable.
           if (await alreadyProcessed(event)) return
-          await handleCheckoutSession(event.id, event.type, event.data.object)
-          await recordProcessed(event)
+          // Journalled only if a status write landed. A transient failure throws
+          // straight past this line, so a 503 never journals either.
+          if (await handleCheckoutSession(event.id, event.type, event.data.object)) {
+            await recordProcessed(event)
+          }
           return
         }
 
         case 'customer.subscription.updated':
         case 'customer.subscription.deleted': {
           if (await alreadyProcessed(event)) return
-          await handleSubscriptionEvent(event.id, event.type, event.data.object)
-          await recordProcessed(event)
+          if (await handleSubscriptionEvent(event.id, event.type, event.data.object)) {
+            await recordProcessed(event)
+          }
           return
         }
 

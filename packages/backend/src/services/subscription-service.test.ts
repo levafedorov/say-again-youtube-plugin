@@ -458,6 +458,70 @@ describe('SubscriptionService.handleEvent — classifying a failed live Stripe r
   })
 })
 
+// The journal records ONE thing: that a status write landed. These pin the rule
+// against being widened back to "everything we handled" — see recordProcessed for
+// why one wasted Stripe read is the right price for not closing the last door on a
+// purchase somebody has already paid for.
+describe('SubscriptionService.handleEvent — what reaches the event journal', () => {
+  it('a landed status write IS journalled', async () => {
+    const repo = makeRepo()
+    const events = makeEvents()
+    await makeService(repo, { events }).handleEvent(checkoutEvent())
+    expect(events.markProcessed).toHaveBeenCalledWith(
+      'evt_test_checkout', 'checkout.session.completed',
+    )
+  })
+
+  it('a resource_missing subscription is NOT journalled, so a redelivery can still land', async () => {
+    const repo = makeRepo()
+    const events = makeEvents()
+    const service = makeService(repo, {
+      events,
+      subscriptions: stripeFailure(
+        Object.assign(new Error('No such subscription'), { code: 'resource_missing' }),
+      ),
+    })
+    await service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active'))
+    expect(events.markProcessed).not.toHaveBeenCalled()
+  })
+
+  it('an unmatched customer is NOT journalled (the profile may yet turn up)', async () => {
+    const repo = makeRepo({
+      setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false })),
+    })
+    const events = makeEvents()
+    await makeService(repo, { events }).handleEvent(
+      subscriptionEvent('customer.subscription.updated', 'active'),
+    )
+    expect(events.markProcessed).not.toHaveBeenCalled()
+  })
+
+  it('a transient failure (503) is NOT journalled', async () => {
+    const repo = makeRepo({
+      setSubscriptionByStripeCustomerId: vi.fn(async () => { throw new Error('db down') }),
+    })
+    const events = makeEvents()
+    await expect(
+      makeService(repo, { events }).handleEvent(
+        subscriptionEvent('customer.subscription.updated', 'active'),
+      ),
+    ).rejects.toBeInstanceOf(DomainError)
+    expect(events.markProcessed).not.toHaveBeenCalled()
+  })
+
+  it('a journal write that fails after a successful status write still resolves (200)', async () => {
+    const repo = makeRepo()
+    const events = makeEvents({
+      markProcessed: vi.fn(async () => { throw new Error('journal down') }),
+    })
+    await expect(
+      makeService(repo, { events }).handleEvent(checkoutEvent()),
+    ).resolves.toBeUndefined()
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalled()
+    expect(silentLogger.error).toHaveBeenCalled()
+  })
+})
+
 describe('SubscriptionService.handleEvent — other event types (AC6)', () => {
   it('an unhandled event type → no write, resolves (200)', async () => {
     const repo = makeRepo()

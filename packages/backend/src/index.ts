@@ -132,7 +132,19 @@ function main(): void {
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
-    const rateLimit = createRateLimiter()
+    // DD-40: the identity it keys on comes from configuration, and it is believed only
+    // when our edge's shared secret comes with it. Unset — local dev and the e2e harness
+    // — is today's X-Forwarded-For keying, unchanged.
+    //
+    // The pair is passed as one object or not at all. `loadEnv` has already refused to
+    // start on a half-configured deploy, so this condition can only be "both" or
+    // "neither"; the `&&` is what carries that guarantee into the type.
+    const rateLimit = createRateLimiter({
+      trusted:
+        config.trustedClientIpHeader && config.edgeSharedSecret
+          ? { header: config.trustedClientIpHeader, secret: config.edgeSharedSecret }
+          : undefined,
+    })
     app = createApp({
       translationService,
       identityProvider,

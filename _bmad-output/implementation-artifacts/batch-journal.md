@@ -139,6 +139,17 @@ documents are the batch branch's (§13.2 duty 3).
 
 | Track | Sent out | Returned | Reason |
 |---|---|---|---|
+| `chore/tests-strip-goes-blank` (tests, §13.6) | 2026-08-14 | — | Written on its OWN branch, in parallel with the fix, by an author who could not see it — the strongest form of the separation. 14 tests, committed before their first run, **all 14 red on the unfixed code**, three of them reproducing the screenshot state exactly (`{strip:false, skeleton:true}` mid-playback). Merged into the fix branch: all green, nothing else moved. |
+| `fix/strip-goes-blank` (item 1) | 2026-08-14 | — | Cause confirmed **live, twice independently**: YouTube fetches the pre-roll advertisement's own caption track and the sniffer forwards it tagged with the ad's video id (`rzO81StoLZM`, a Czech dish-soap commercial, 1102 B; `LVdnvbQSixQ` at ms 2820 with `ad-showing` true). Fix is two lines in `setTranscript`. Merged into the batch at `18c6521`. Under review. |
+
+### Live-YouTube run (§13.2 — once per batch, on this branch, main worktree)
+
+Production build, real Chromium, real youtube.com, on the **fixed** code:
+
+- **`seeking forward, then back, then by clicking the progress bar` — PASSED.** And it passed through a **mid-roll ad** (`state=none t=3.23s ad=true` at the 415 s seek), after which the strip returned with the correct text for the new position. That is the exact ordering the defect needs — a foreign caption body arriving *after* the strip is already up — and it is the one the check's author could not produce on the unfixed build.
+- **`the strip … is still there a minute later, untouched` — INCONCLUSIVE on three attempts**, always for the same harness reason: `playback never started (currentTime 4.14 → 0.75)`. Time running backwards is the harness mis-reading an ad's own clock as the content's. Per `e2e/live/README.md` that is neither a pass nor a failure. **It is not evidence the fix works and it is not evidence it does not** — it is a gap in the harness, recorded as such and carried to the deferred list rather than dressed up.
+
+So the live suite contributes one genuine pass on the seek path and one unusable verdict. The untouched-playback path is proved at the unit level and by Lev's manual check, not by the live suite.
 
 ## Questions for Lev (§13.7)
 
@@ -149,3 +160,7 @@ documents are the batch branch's (§13.2 duty 3).
 
 | Item | Why it was deferred |
 |---|---|
+| **The capture path has the SAME defect, one layer down.** `createMainWorldBodyTimingSource` keeps its own private word list and it is still overwritten by the advertisement's body (`transcript-source-mainworld-body.ts:145`). That list is what gives a saved phrase its precise spoken time, so after a pre-roll a phrase saved from the strip is not found in it and the save silently falls back to coarse timing. | Same defect class, same message, but the capture path is fenced out of this item and the fix is a different file with a different owner. **It does not blank anything and it does not lose a card** — the card is still saved, its start time is just less precise. Small, and it wants its own item rather than being smuggled into a hotfix. |
+| **The watch app appears to remount on the same video.** Every live run showed two `request-timedtext` / `request-caption-tracks` / `request-auto-captions` triples for the *same* video id, 2–6 seconds apart. DD-20's same-`?v=` churn guard in `content/index.ts` exists to prevent exactly that. | Currently benign — the buffered replay refills the store — but it re-issues the auto-caption toggle and restarts the DW-71 wait clock, so it is a latent cause of exactly the class of bug this batch is fixing. Diagnosing it is its own investigation, not a line in this one. |
+| **The live check's untouched-playback half cannot reach a verdict.** Three runs, all `playback never started (currentTime 4.14 → 0.75)` — the harness reads the ad's own clock as the content's and concludes nothing is playing. | The check is committed and its seek half works; the fix is in `e2e/live/harness.mjs`'s playback detection, which is harness work outside this item's fence. Recorded rather than left as an unexplained inconclusive that the next person reads as flakiness. |
+| **The extension suite's skip count is environment-conditional** — 13 skipped in the main worktree, 21 in the track's, on unmodified trees. The Firefox build-target checks skip when the build predates `package.json`. | Not caused by this work and not hiding a failure, but it means "skipped" is not a stable number to compare across worktrees, which is worth knowing before someone reads a diff in it as a regression. Related to the frozen batch's DW-154. |

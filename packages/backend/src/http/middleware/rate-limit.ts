@@ -43,9 +43,17 @@
 //     produce it, so their identity header is never read.
 //   - With the variables UNSET the keying is byte-for-byte what it always was. That is
 //     the state local dev, the unit suite and the e2e harness are in — and it still
-//     carries the spoofing hole described above. It is not safe; it is merely
-//     unchanged, and it is tolerable only because nothing publicly reachable runs
-//     that way.
+//     carries the spoofing hole described above. It is not safe; it is merely unchanged.
+//     AND IT IS THE STATE PRODUCTION IS IN RIGHT NOW. The clause that used to close this
+//     bullet — "tolerable only because nothing publicly reachable runs that way" — was
+//     false in the same shape as the sentence that let this hole sit for six weeks
+//     (review finding, 2026-08-14). Step 1 of the deploy order in docs/DELIVERY.md
+//     §2.1.1 ships this backend with BOTH variables unset, and that step's own "what is
+//     broken" column says so: "Nothing new. Today's vulnerability, unchanged." Steps 2
+//     and 3 — pasting the Worker into Cloudflare and setting the pair on Cloud Run — are
+//     MANUAL and may follow days later. For that whole window the publicly reachable
+//     production service runs unset, with the spoofing hole open. So: MERGING THIS
+//     BRANCH DOES NOT CLOSE THE HOLE. Setting both variables on Cloud Run does.
 //   - What this DOES stop: using the `run.app` URL to defeat the throttle. Every
 //     request that did not come through our edge shares ONE counter, whatever headers
 //     it carries.

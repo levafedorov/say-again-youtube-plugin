@@ -57,6 +57,11 @@
 // deploy order, the two-observation post-deploy check and the rollback).
 
 import type { AnalyticsEnvironment } from '@say-again/shared'
+// The secret's header NAME, imported rather than re-spelled: this file refuses to start
+// when the identity variable is set to it, and a second copy of the string here would let
+// the two drift apart silently. The dependency does not cycle — rate-limit.ts imports only
+// hono + services/errors.ts, never the config.
+import { EDGE_KEY_HEADER } from '../http/middleware/rate-limit.js'
 
 export interface BackendConfig {
   supabaseUrl: string
@@ -313,6 +318,27 @@ function resolveTrustedEdge(source: NodeJS.ProcessEnv): {
       `TRUSTED_CLIENT_IP_HEADER (not a legal HTTP header name: "${raw}". A whole ` +
         'NAME=value line pasted into the value field, or spaces instead of hyphens, ' +
         'does this. Reading such a name throws on EVERY request)',
+    ])
+  }
+  // The ONE wrong-but-legal name that is decidable here (added on review, 2026-08-14).
+  // DD-40 is right in general: the loader cannot know which header our Worker actually
+  // stamps, so a "legal but wrong" name cannot be caught at load. But there is exactly one
+  // value we know for certain it must NOT be — the secret's own header. An operator who
+  // types TRUSTED_CLIENT_IP_HEADER=x-sa-edge-key boots green (the name is a legal token,
+  // so the check above passes it) and then every request that comes through our edge keys
+  // on the SECRET's value, which is identical for all of them: the entire user base shares
+  // one counter, which is the service-wide throttle outage DD-40 names by hand, and the
+  // shared secret additionally ends up sitting in memory as a counter key. Refusing the
+  // boot is this function's own principle — an unusable configuration stops the service
+  // starting rather than failing once per request — applied to the case that is decidable.
+  if (header === EDGE_KEY_HEADER) {
+    throw new EnvValidationError([
+      `TRUSTED_CLIENT_IP_HEADER (must not be "${EDGE_KEY_HEADER}": that name belongs to ` +
+        'the header our edge proves ITSELF with, not to the client identity. Keying on it ' +
+        'would put every user who comes through the edge into one shared counter — a ' +
+        'service-wide rate-limit outage — and store the shared secret as a counter key. ' +
+        'Set it to the header the Worker stamps the client IP into, e.g. ' +
+        'x-say-again-client-ip — see DD-40 and DELIVERY.md §2.1.1)',
     ])
   }
   if (secret !== undefined && header === undefined) {

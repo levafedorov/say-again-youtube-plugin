@@ -264,10 +264,26 @@ describe('configured but the request did not come through our edge', () => {
     // straight at the run.app URL — no secret at all — and each one mints a brand-new
     // identity header, the exact move that used to buy a brand-new counter every time.
     // Without the secret they would all be believed and none would ever be refused.
+    //
+    // THE ROTATING x-forwarded-for IS LOAD-BEARING — do not simplify it away (review
+    // finding, 2026-08-14). `app.request` builds a request with no socket, so on code
+    // WITHOUT the fix the unconfigured path finds no x-forwarded-for, no connection info,
+    // and collapses every request to the literal key 'unknown'. All four would then share
+    // one counter and the third would answer 429 BY ACCIDENT — the expectation below would
+    // hold in both worlds and the test would guard nothing. Forging a different
+    // x-forwarded-for per request removes that coincidence: unfixed code reads the first
+    // hop, mints four different counters, answers 200 four times, and this test goes red,
+    // as it must. Fixed code presents no secret, so neither header is read at all and all
+    // four land in the one `direct` bucket. (Same trap the author found and fixed in
+    // edge-authenticated-identity.test.ts, commit 6fee43d; it survived in this file.)
     const app = throttledApp({ limit: 2, windowMs: 60_000 }, TRUSTED)
     const statuses: number[] = []
     for (let i = 0; i < 4; i++) {
-      const res = await get(app, { [TRUSTED]: `198.51.100.${i}` }, false)
+      const res = await get(
+        app,
+        { [TRUSTED]: `198.51.100.${i}`, 'x-forwarded-for': `203.0.113.${i}` },
+        false,
+      )
       statuses.push(res.status)
     }
     expect(statuses).toEqual([200, 200, 429, 429])

@@ -120,6 +120,45 @@ describe('A8 — the two variables are one setting, and half of it is a boot fai
   })
 })
 
+// The one wrong-but-legal name the loader CAN decide. Added after this file's author
+// finished, as a criterion Lev added on the second return (2026-08-14) — hence it is here
+// rather than in the blind set proper. Spelled literally, on this suite's convention for
+// the edge key header (see src/http/invalid-header-name-damage.test.ts): the name is fixed
+// public interface, not configuration, so a test may state it.
+const EDGE_KEY_HEADER = 'x-sa-edge-key'
+
+describe('A8 — the identity variable may not be set to the secret\'s own header', () => {
+  // The user-visible stake: if this boots, every request that comes through our edge keys
+  // on the SECRET's value — one value for the whole world — so all users share a single
+  // counter and the throttle refuses everybody at once. A legal token passes the
+  // header-name check, so nothing else in this loader would stop it.
+  it('refuses to start when TRUSTED_CLIENT_IP_HEADER names the edge key header', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: EDGE_KEY_HEADER, EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('says in the message which variable is wrong and that the name belongs to the secret', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: EDGE_KEY_HEADER, EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(/TRUSTED_CLIENT_IP_HEADER.*x-sa-edge-key/s)
+  })
+
+  it('refuses it however it is cased or padded — header names are case-insensitive', () => {
+    expect(() =>
+      load({ TRUSTED_CLIENT_IP_HEADER: '  X-SA-Edge-Key  ', EDGE_SHARED_SECRET: A_REAL_SECRET }),
+    ).toThrow(EnvValidationError)
+  })
+
+  it('still accepts a normal identity header name — the check is this one value, not a pattern', () => {
+    const config = load({
+      TRUSTED_CLIENT_IP_HEADER: 'x-sa-client-ip',
+      EDGE_SHARED_SECRET: A_REAL_SECRET,
+    })
+    expect(config.trustedClientIpHeader).toBe('x-sa-client-ip')
+  })
+})
+
 describe('A8 — with neither half set the service boots exactly as today (A4)', () => {
   it('boots with both variables absent, and carries neither', () => {
     const config = load({})

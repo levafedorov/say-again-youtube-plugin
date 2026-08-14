@@ -52,9 +52,12 @@
 //    already get).
 //
 // What still cannot be detected here is a name that is legal but WRONG — one our Worker
-// does not set. That presents on the first request as every caller sharing one bucket, and
-// is cleared by unsetting both variables (docs/DELIVERY.md §2.1.1 has the three-step
-// deploy order, the two-observation post-deploy check and the rollback).
+// does not set — EXCEPT for the closed set of such names that is decidable without knowing
+// the deployment, which `resolveTrustedEdge` refuses by hand and explains there. The
+// undetectable remainder (a typo like `x-sa-clientip`) presents on the first request as
+// every caller sharing one bucket, and is cleared by unsetting both variables
+// (docs/DELIVERY.md §2.1.1 has the three-step deploy order, the two-observation
+// post-deploy check and the rollback).
 
 import type { AnalyticsEnvironment } from '@say-again/shared'
 // The secret's header NAME, imported rather than re-spelled: this file refuses to start
@@ -320,25 +323,77 @@ function resolveTrustedEdge(source: NodeJS.ProcessEnv): {
         'does this. Reading such a name throws on EVERY request)',
     ])
   }
-  // The ONE wrong-but-legal name that is decidable here (added on review, 2026-08-14).
+  // The wrong-but-legal names that are decidable here (added on review, 2026-08-14;
+  // WIDENED on the integration review the same day, which is also why the sentence this
+  // comment used to open with — "there is exactly one value we know for certain it must
+  // not be" — is gone. It was false, and it named the mildest member of the set).
+  //
   // DD-40 is right in general: the loader cannot know which header our Worker actually
-  // stamps, so a "legal but wrong" name cannot be caught at load. But there is exactly one
-  // value we know for certain it must NOT be — the secret's own header. An operator who
-  // types TRUSTED_CLIENT_IP_HEADER=x-sa-edge-key boots green (the name is a legal token,
-  // so the check above passes it) and then every request that comes through our edge keys
-  // on the SECRET's value, which is identical for all of them: the entire user base shares
-  // one counter, which is the service-wide throttle outage DD-40 names by hand, and the
-  // shared secret additionally ends up sitting in memory as a counter key. Refusing the
-  // boot is this function's own principle — an unusable configuration stops the service
-  // starting rather than failing once per request — applied to the case that is decidable.
+  // stamps, so a "legal but wrong" name cannot be caught at load in general. But a CLOSED
+  // set of names is decidable, because they share one property the loader can know without
+  // knowing the deployment — OUR WORKER DOES NOT SET THEM, and the caller (or an
+  // intermediary between the caller and us) does. Point the limiter's key at any of them
+  // and the key becomes a string the attacker writes; rotate it per request and the
+  // six-digit-code brute force runs exactly as freely as before this batch — which is
+  // DW-7, the hole this variable exists to close, reopened by a configuration that boots
+  // green. Note that `rate-limit.ts` takes the WHOLE value of the configured header as the
+  // key (it does not split on commas — the first-hop logic lives only in the unconfigured
+  // branch), so an attacker does not even have to fight an appended edge value: whatever
+  // they send is the key.
+  //
+  // The two failure modes are opposite in loudness, which is why they get separate
+  // messages below. The secret's own header is the LOUD one: everybody lands in a single
+  // counter, sign-in dies service-wide, somebody notices within minutes. The
+  // caller-written names are the QUIET one: /health is fine, sign-in works, translation
+  // works, payment works, the console field looks correctly filled — and the limiter binds
+  // nobody. `x-forwarded-for` is the name an operator reaches for first, because the
+  // variable is *called* "trusted client IP header" and Cloudflare only APPENDS to what the
+  // caller sent. `cf-connecting-ip` is the same argument one notch weaker and is refused on
+  // DD-40's own evidence: Cloudflare's documentation nowhere states that a client-supplied
+  // value of it is overwritten at the edge, which is precisely why the design does not lean
+  // on it — an operator who types it there is leaning on it.
+  //
+  // Refusing the boot is this function's own principle — an unusable configuration stops
+  // the service starting rather than failing once per request, or in these cases rather
+  // than not failing at all — applied to the cases that are decidable. The cost is one
+  // string comparison against a six-element set.
+  // The name to put in the message as the RIGHT answer, spelled once for both messages.
+  // It is a literal and not an import on purpose: the backend deliberately does not know
+  // which header carries the identity — that is the entire point of this variable — so
+  // this is a pointer at the documented deployment (`DELIVERY.md` §2.1.1, where the
+  // Worker's own `CLIENT_IP_HEADER` has this value), not a value any code path depends on.
+  // It was `x-say-again-client-ip` here until the integration review: a name the Worker
+  // has never set, which would have sent an operator reading the message straight into the
+  // "legal but wrong" state the message exists to steer them out of.
+  const CLIENT_IP_HEADER = 'x-sa-client-ip'
+  const CALLER_WRITABLE_HEADERS = new Set([
+    EDGE_KEY_HEADER, // our own secret's header — the loud case, see the message below
+    'x-forwarded-for', // written by the caller; Cloudflare only appends — this IS DW-7
+    'forwarded', // RFC 7239, same nature
+    'x-real-ip', // a proxy convention, and nothing stops a caller sending it
+    'cf-connecting-ip', // DD-40 — nowhere promised that a client value is overwritten
+    'true-client-ip', // Cloudflare/Akamai enterprise convention, same nature
+  ])
   if (header === EDGE_KEY_HEADER) {
     throw new EnvValidationError([
       `TRUSTED_CLIENT_IP_HEADER (must not be "${EDGE_KEY_HEADER}": that name belongs to ` +
         'the header our edge proves ITSELF with, not to the client identity. Keying on it ' +
         'would put every user who comes through the edge into one shared counter — a ' +
         'service-wide rate-limit outage — and store the shared secret as a counter key. ' +
-        'Set it to the header the Worker stamps the client IP into, e.g. ' +
-        'x-say-again-client-ip — see DD-40 and DELIVERY.md §2.1.1)',
+        `Set it to the header the Worker stamps the client IP into, ${CLIENT_IP_HEADER} ` +
+        '— see DD-40 and DELIVERY.md §2.1.1)',
+    ])
+  }
+  if (header !== undefined && CALLER_WRITABLE_HEADERS.has(header)) {
+    throw new EnvValidationError([
+      `TRUSTED_CLIENT_IP_HEADER (must not be "${header}": that name is one the CALLER — ` +
+        'or a proxy between the caller and us — writes, not one our Worker stamps. The ' +
+        'rate limiter would take its whole value as the counter key, so a caller could ' +
+        'change the key on every request and the limiter would bind nobody: that is ' +
+        'exactly the unlimited-attempts hole (DW-7) this variable exists to close, and ' +
+        'the service would boot green and look correctly configured while it was open. ' +
+        `Set it to the header the Worker stamps the client IP into, ${CLIENT_IP_HEADER} ` +
+        '— see DD-40 and DELIVERY.md §2.1.1)',
     ])
   }
   if (secret !== undefined && header === undefined) {

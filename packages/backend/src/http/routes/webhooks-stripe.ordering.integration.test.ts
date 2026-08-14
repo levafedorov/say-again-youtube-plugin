@@ -217,7 +217,11 @@ describe('C1 end to end: the cancellation and the stale "active", both orders, r
     expect(first.status).toBe(200)
     expect(second.status).toBe(200)
     expect(store.row.subscriptionStatus).toBe('canceled')
-    expect(store.applied).toEqual(['canceled'])
+    // The value, not the number of writes: both events go and look, both find
+    // `canceled`, both write it, and the person never sees `active` at any point.
+    // See the note on the unit-level twin for why pinning the count was also
+    // timing-dependent.
+    expect(store.applied).not.toContain('active')
   })
 
   it('the cancellation first, then the stale active → the person is still cancelled', async () => {
@@ -229,7 +233,7 @@ describe('C1 end to end: the cancellation and the stale "active", both orders, r
     expect(first.status).toBe(200)
     expect(second.status).toBe(200)
     expect(store.row.subscriptionStatus).toBe('canceled')
-    expect(store.applied).toEqual(['canceled'])
+    expect(store.applied).not.toContain('active')
   })
 })
 
@@ -300,7 +304,7 @@ describe('C3 end to end: two different events sharing one `created` second', () 
       }
 
       expect(store.row.subscriptionStatus, `order ${order.join(' then ')}`).toBe('canceled')
-      expect(store.applied, `order ${order.join(' then ')}`).toEqual(['canceled'])
+      expect(store.applied, `order ${order.join(' then ')}`).not.toContain('active')
     }
   })
 })

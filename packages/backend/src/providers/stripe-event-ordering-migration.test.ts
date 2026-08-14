@@ -151,8 +151,14 @@ describe('C5: it is safe to apply to a database that already holds real accounts
 describe('C1: the comparison that drops a stale write lives in the database, in one statement', () => {
   it('the function updates only when the stored stamp is null or strictly older than the incoming one', () => {
     const sql = migrationSql().replace(/\s+/g, ' ').toLowerCase()
+    // The column may be reached through a table ALIAS — the shipped migration writes
+    // `p.subscription_synced_at is null or p.subscription_synced_at < p_synced_at`.
+    // What has to be true is the SHAPE of the comparison; how the table is spelled on
+    // the way to the column is not something this test has any business pinning, and
+    // the first version of this pattern allowed `profiles.` but not `p.` — it was
+    // asserting a house style nobody had agreed, dressed up as a correctness check.
     expect(sql).toMatch(
-      /subscription_synced_at is null or\s*(profiles\.)?subscription_synced_at < p_synced_at/,
+      /(?:[a-z_][a-z_0-9]*\.)?subscription_synced_at\s+is\s+null\s+or\s+(?:[a-z_][a-z_0-9]*\.)?subscription_synced_at\s*<\s*p_synced_at/,
     )
   })
 
@@ -190,7 +196,17 @@ describe('C6 / posture: the webhook-owned write path is not a way into anyone el
   it('no execute grant reaches anon or authenticated', () => {
     for (const stmt of statements()) {
       if (!/grant\s+execute/.test(stmt)) continue
-      expect(stmt, `an execute grant reaches a client role: ${stmt}`).not.toMatch(/\b(anon|authenticated|public)\b/)
+      // Read the GRANTEES — everything after the final `to` — and judge only those.
+      // The first version matched the whole statement, which meant the `public.` in
+      // `public.apply_subscription_status` failed it: that word is the SCHEMA
+      // qualifier, not a role, so the test was reporting a privilege problem that
+      // did not exist while being blind to whether the grantee was right at all.
+      const grantees = stmt.match(/\bto\s+([a-z_0-9, ]+)$/)?.[1]?.trim() ?? ''
+      expect(grantees, `could not read the grantee list from: ${stmt}`).not.toBe('')
+      expect(grantees, `an execute grant reaches a client role: ${stmt}`).not.toMatch(
+        /\b(anon|authenticated|public)\b/,
+      )
+      expect(grantees, `the grant does not go to service_role: ${stmt}`).toContain('service_role')
     }
   })
 

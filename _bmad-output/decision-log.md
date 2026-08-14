@@ -2,6 +2,48 @@
 
 **Updated:** 2026-08-14
 
+## Batch `throttle-bulk-billing` — three decisions worth outliving the batch — 2026-08-14
+
+The batch's journal is deleted at close-out (§13.12), and three of its decisions are the kind
+somebody re-derives wrongly a year later. Recorded here, briefly, with the reasoning that made
+them rather than the conclusion alone.
+
+**A failed chunk stops the upload; the remaining chunks are not sent.** The acceptance was
+silent and both answers are safe, because a re-run is idempotent — so this was a free choice and
+it is written down rather than left to be inferred from the code. Continuing spends the bulk
+route's rate budget on requests that will almost certainly fail identically (an over-cap chunk is
+a deterministic `400`, not a blip), and it makes the number of requests a first sign-in costs
+depend on how far down the list the failure happened. **No test pins it**, deliberately: freezing
+it before anyone has a reason to care would be the wrong kind of certainty.
+
+**The upload-pending flag and the upload-failed flag are two facts, not one value with two
+states.** The temptation to merge them is strong and wrong for two reasons. They must answer the
+*unknown* case in opposite directions — a worker evicted mid-upload must still block hydration
+(conservative) and must still say nothing to the user (also conservative) — and the memory of a
+refusal has to survive the *start of the retry*, because the pending flag is raised again at the
+top of the next sign-in and a single value would erase `failed` there, blinking the warning off
+the instant the retry began. That would announce success while nothing had reached the cloud.
+The consistency risk of holding two is closed inside the repository, not at the call sites:
+clearing pending clears failed too, because `failed ⇒ pending`.
+
+**Nothing in the Stripe path reads `event.created`, and that is a decision rather than an
+oversight.** It is second-resolution, and a cancel flow genuinely emits
+`customer.subscription.updated` and `.deleted` inside one second: a strict `<` silently drops the
+second event, a `<=` restores last-writer-wins. There is no correct answer to that tie — only two
+wrong ones — which is the strongest argument for not ordering on the field at all. The
+subscription is re-read from Stripe instead, and the monotonic guard runs on **our** clock at the
+moment of that read, where ties are practically unreachable and harmless when reached.
+
+**And one lesson about how the batch found what it found.** Four separate times, a green test
+suite meant nothing: three test authors wrote assertions that passed against the broken code for
+a false reason (twice because unit requests have no socket, so every caller collapsed to one key
+and a `429` arrived by accident; once because two writes landed in the same millisecond, making a
+test that was green in a full run red in isolation), and once a data-loss guard had no test at
+all — it could be deleted with all 1623 tests still passing. **Every one of those was caught by
+somebody reading, not by anything running**, and two of the batch's worst defects were found the
+same way: a *comment* whose justification did not match the mechanism it described. Both times
+the sentence was confident and false, and both times a real hole sat underneath it.
+
 ## The subtitle strip was blank from the very first release — 2026-08-14
 
 Recorded here rather than in a batch journal, because the journal is deleted at close-out

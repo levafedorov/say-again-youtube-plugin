@@ -1,6 +1,41 @@
 # Decision & Progress Log
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-14
+
+## The subtitle strip was blank from the very first release — 2026-08-14
+
+Recorded here rather than in a batch journal, because the journal is deleted at close-out
+and this is the fact somebody will go looking for in six months.
+
+**What was wrong.** YouTube fetches the caption track of the **pre-roll advertisement**, and
+the sniffer forwarded that body correctly tagged with the *ad's* video id. `setTranscript`
+wrote it into the store unconditionally, so the store began claiming it held the transcript
+of a video nobody was watching. The strip's readiness test then failed, and the DW-71
+skeleton took its place permanently — the words were still there, so nothing retried, nothing
+was ever exhausted, and the honest "no subtitles here" notice was never reached. Measured
+live, twice independently: `rzO81StoLZM` (a Czech dish-soap commercial, 1102 B) and
+`LVdnvbQSixQ` (arriving at ms 2820 with `ad-showing` true).
+
+**It was never a regression.** `setTranscript` has been unguarded since it was written
+(`99e9ab4`, Story 5.1), and the strip shipped with it in **1.0.0**. The store is poisoned on
+essentially every playback; the strip survived only when the content's body happened to arrive
+*after* the ad's and overwrite it — which is why it reproduced for one person and not another,
+and why it looked intermittent.
+
+**What DID change was the appearance of the failure, at 1.0.1.** Before the DW-71 skeleton
+(`7404a03`, not an ancestor of `v1.0.0`, ancestor of `v1.0.1`) the same poisoning made the
+strip silently vanish and native captions return — which reads as "it gave up". From 1.0.1 the
+same state paints two shimmering bars, which is what the 1.2.1 production report shows. So the
+defect is eleven months older than the screenshot that finally made it legible.
+
+**The fix** is two lines in the store, giving `setTranscript` the same per-video guard its two
+neighbours already had and explained: an arrival may name a video, it may never un-name one,
+and `''` in the store means "not known yet" rather than "a mismatch". It also repairs
+`setCaptionTracks` and `markAutoCaptionsExhausted` as a side effect — both compare against the
+same `videoId`, so both stopped working once an ad had poisoned it.
+
+**The lesson worth keeping:** three sibling setters, two guarded with the reason written down,
+one not. The comment explaining *why* the guard exists was present next door the whole time.
 
 Narrative history of the project, newest first. Rescued verbatim from
 `sprint-status.yaml` YAML comments during reconstruction phase 3 (2026-07-23) â€”

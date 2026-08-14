@@ -437,7 +437,28 @@ Who holds what, and what came back. A returned item names the track it went home
 | `fix/trusted-client-ip` (item 1) | 2026-08-12 — review | **RETURNED 2026-08-12** | Two findings, both fixable on the branch. (1) A value that is not a legal HTTP header name makes `Headers.get` throw → `500` on every throttled route while `/health` stays green — now **A8**. (2) The code comment claims the `run.app` bypass is "throttled as one caller"; it is not — a bypassing caller who sends the identity header themselves is not throttled at all, and the test whose name asserts that claim does not measure it. That is the defect **A7** now closes. Sent back with the revised public interface above. |
 | batch branch (mine, not a track) | — | — | Two of the review's findings were **not the track's** and were fixed here (§13.2 duty 3): the Worker source in `DELIVERY.md` §2.1.1 used `new Request(url, { ...request, headers })`, which copies **nothing** — verified on Node 24, `Object.keys({...request})` is `[]` — so every `POST` would have reached Cloud Run as a bodiless `GET` at deploy step 2, taking down sign-in, sign-up, translation, card saves and the Stripe webhook while `/health` stayed green. And the post-deploy check could not tell success from the outage DD-40 itself names, because both answer `429`; it now takes two observations. |
 | `fix/bulk-upload-capacity` (item 2) | 2026-08-12 — implementation | — | In flight. |
-| `fix/stripe-event-ordering` (item 3) | not yet cut | — | Serialized behind item 1 (`index.ts`). Item 1's `index.ts` edit is now in the batch's base for it, as planned. |
+| `fix/stripe-event-ordering` (item 3) | not yet cut | — | Serialized behind item 1 (`index.ts`). Still waiting: item 1 has not merged into the batch, so its `index.ts` edit is not yet in item 3's base. |
+
+### Interruption and resume — 2026-08-12 → 2026-08-14
+
+**The batch was frozen for two days** while a production defect took priority (the subtitle
+strip going blank, `batch/subtitle-strip-blanks`, released as **1.2.2** and confirmed fixed).
+A session restart killed two agents mid-run. State on resume, established by inspection rather
+than assumption:
+
+- **Item 1 lost nothing and gained nothing.** The returned-work agent merged the batch branch
+  and was killed before writing a line, so `1506cf6` (implementation) and `d168df1` (30 tests,
+  green) stand exactly as reviewed. A7 and A8 are unstarted and have been re-commissioned.
+- **Item 2 was much further along than feared.** The dev agent had already committed the whole
+  implementation (`ea7e37f` — the byte-bounded upload and the hydrate guard) and was killed
+  while editing `e2e/COVERAGE.md`. That edit was complete and coherent; the orchestrator
+  reviewed it and committed it as `3aabd34` rather than discarding work.
+- `main` moved during the freeze (the 1.2.2 release), and has been forward-merged down the
+  chain — `main` → batch → both tracks (§13.10 rule 4).
+
+**Three stages now run in parallel**, and their surfaces are disjoint: item 1's A7/A8
+implementation, item 2's unit tests (own branch `chore/tests-bulk-capacity`, author cannot see
+the implementation), and item 2's e2e work (`e2e/` only, on the track branch).
 
 ## Questions for Lev (§13.7)
 

@@ -17,6 +17,8 @@ import { createCardsService } from './services/cards-service.js'
 import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
 import { createProfilesService } from './services/profiles-service.js'
 import { createStripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
+import { createStripeSubscriptions } from './providers/stripe-subscriptions.js'
+import { createSupabaseStripeEventsRepository } from './providers/stripe-events-repository.js'
 import { createStripeBillingPortal } from './providers/stripe-billing-portal.js'
 import { createSubscriptionService } from './services/subscription-service.js'
 import { createBillingService } from './services/billing-service.js'
@@ -94,7 +96,14 @@ function main(): void {
       stripe,
       config.stripeWebhookSecret,
     )
-    const subscriptionService = createSubscriptionService({ repository: profilesRepository })
+    // DD-42: the webhook no longer trusts the order events arrive in. It re-reads the
+    // subscription from the SAME stripe instance (no second client, no new secret) and
+    // journals each event.id in Postgres on the SAME service-role data client.
+    const subscriptionService = createSubscriptionService({
+      repository: profilesRepository,
+      subscriptions: createStripeSubscriptions(stripe),
+      events: createSupabaseStripeEventsRepository(supabase),
+    })
     // Billing portal (Story 4.3): reuse the SAME stripe instance + profilesRepository
     // (one Stripe client, one profiles read path). The provider is the only SDK
     // boundary; the service is SDK-free and maps store/Stripe failures to 404/503.

@@ -1,3 +1,13 @@
+// Updated for DD-42 (DW-44). Two things moved and every change below follows from
+// them, not from a change of mind about what these tests are for:
+//   * the status the service writes now comes from a LIVE read of the subscription,
+//     never from the event payload — so a test that used to state "the event says
+//     canceled" now states "Stripe currently says canceled";
+//   * the two repository writers take a `syncedAt` stamp, so every call assertion
+//     carries one more argument.
+// The ordering / duplicate / tie behaviour itself (C1–C3) is covered by the suite
+// written separately from the acceptance criteria; this file keeps its original
+// subjects — the status mapping, the linkage handling and the failure classes.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type Stripe from 'stripe'
 import {
@@ -6,6 +16,8 @@ import {
 } from './subscription-service.js'
 import { DomainError } from './errors.js'
 import type { ProfilesRepository } from '../providers/profiles-repository.js'
+import type { StripeSubscriptions } from '../providers/stripe-subscriptions.js'
+import type { StripeEventsRepository } from '../providers/stripe-events-repository.js'
 
 // Mock ProfilesRepository — the service is tested against the interface only, no
 // Supabase (DD-11). Both subscription writers default to a matched profile.
@@ -21,11 +33,50 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
   }
 }
 
+// The live read (DD-42). `fields` is what Stripe currently says about the
+// subscription — deliberately independent of whatever the event payload carried.
+function liveSub(fields: Partial<Stripe.Subscription> = {}): StripeSubscriptions {
+  return {
+    retrieve: vi.fn(async (subscriptionId: string) =>
+      ({
+        id: subscriptionId,
+        customer: 'cus_ABC',
+        status: 'active',
+        ...fields,
+      }) as Stripe.Subscription),
+  }
+}
+
+function stripeFailure(err: unknown): StripeSubscriptions {
+  return { retrieve: vi.fn(async () => { throw err }) }
+}
+
+// The event.id journal. Default: nothing seen before, recording succeeds.
+function makeEvents(overrides: Partial<StripeEventsRepository> = {}): StripeEventsRepository {
+  return {
+    wasProcessed: vi.fn(async () => false),
+    markProcessed: vi.fn(async () => {}),
+    ...overrides,
+  }
+}
+
 const silentLogger = { error: vi.fn(), warn: vi.fn() }
 beforeEach(() => {
   silentLogger.error.mockClear()
   silentLogger.warn.mockClear()
 })
+
+function makeService(
+  repo: ProfilesRepository,
+  extras: { subscriptions?: StripeSubscriptions; events?: StripeEventsRepository } = {},
+) {
+  return createSubscriptionService({
+    repository: repo,
+    subscriptions: extras.subscriptions ?? liveSub(),
+    events: extras.events ?? makeEvents(),
+    logger: silentLogger,
+  })
+}
 
 // profiles.user_id is a Postgres uuid — the fixture must be shaped like one (the
 // service shape-checks client_reference_id before it reaches the repository).
@@ -46,6 +97,9 @@ function checkoutEvent(
         payment_status: 'paid',
         client_reference_id: USER_UUID,
         customer: 'cus_ABC',
+        // The address of the subscription to go and read (DD-42) — the one thing
+        // this arm still takes from the payload.
+        subscription: 'sub_test_1',
         ...overrides,
       } as Stripe.Checkout.Session,
     },
@@ -93,70 +147,88 @@ describe('mapSubscriptionStatus (AC3, pure)', () => {
 describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)', () => {
   it('resolves the user via client_reference_id and writes active + customer id', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent())
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_ABC')
+    await makeService(repo).handleEvent(checkoutEvent())
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(
+      USER_UUID, 'active', 'cus_ABC', expect.any(String),
+    )
   })
 
   it('checkout.session.async_payment_succeeded activates too (delayed payment settled)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({}, 'checkout.session.async_payment_succeeded'))
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_ABC')
+    await makeService(repo).handleEvent(
+      checkoutEvent({}, 'checkout.session.async_payment_succeeded'),
+    )
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(
+      USER_UUID, 'active', 'cus_ABC', expect.any(String),
+    )
   })
 
-  it('normalises an expanded customer object to its id', async () => {
+  it('normalises an expanded customer object on the LIVE subscription to its id', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({ customer: { id: 'cus_OBJ' } as Stripe.Customer }))
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_OBJ')
+    const service = makeService(repo, {
+      subscriptions: liveSub({ customer: { id: 'cus_OBJ' } as Stripe.Customer }),
+    })
+    await service.handleEvent(checkoutEvent())
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(
+      USER_UUID, 'active', 'cus_OBJ', expect.any(String),
+    )
   })
 
   it('a non-subscription-mode session → NO write, logged (never mint a subscription)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({ mode: 'payment' }))
+    await makeService(repo).handleEvent(checkoutEvent({ mode: 'payment' }))
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
 
   it('payment_status unpaid (async payment pending) → NO write yet, logged', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({ payment_status: 'unpaid' }))
+    await makeService(repo).handleEvent(checkoutEvent({ payment_status: 'unpaid' }))
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
 
   it('payment_status no_payment_required (e.g. trial) → writes active', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({ payment_status: 'no_payment_required' }))
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_ABC')
+    await makeService(repo).handleEvent(checkoutEvent({ payment_status: 'no_payment_required' }))
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(
+      USER_UUID, 'active', 'cus_ABC', expect.any(String),
+    )
   })
 
   it('AC12: missing client_reference_id → no write, logged, resolves (200)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
     await expect(
-      service.handleEvent(checkoutEvent({ client_reference_id: null })),
+      makeService(repo).handleEvent(checkoutEvent({ client_reference_id: null })),
     ).resolves.toBeUndefined()
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
 
-  it('AC12: missing customer → no write, resolves (200)', async () => {
+  it('AC12: the live subscription carries no customer → no write, resolves (200)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent({ customer: null }))
+    const service = makeService(repo, { subscriptions: liveSub({ customer: null as never }) })
+    await expect(service.handleEvent(checkoutEvent())).resolves.toBeUndefined()
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
+    expect(silentLogger.warn).toHaveBeenCalled()
+  })
+
+  it('AC12: a paid session with no subscription to read → no write, logged, resolves (200)', async () => {
+    const repo = makeRepo()
+    const subscriptions = liveSub()
+    const service = makeService(repo, { subscriptions })
+    await expect(
+      service.handleEvent(checkoutEvent({ subscription: null })),
+    ).resolves.toBeUndefined()
+    expect(subscriptions.retrieve).not.toHaveBeenCalled()
+    expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
+    expect(silentLogger.warn).toHaveBeenCalled()
   })
 
   it('AC12: a malformed (non-UUID) client_reference_id → no write, logged, resolves (200)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
     await expect(
-      service.handleEvent(checkoutEvent({ client_reference_id: 'not-a-uuid' })),
+      makeService(repo).handleEvent(checkoutEvent({ client_reference_id: 'not-a-uuid' })),
     ).resolves.toBeUndefined()
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
     expect(silentLogger.warn).toHaveBeenCalled()
@@ -166,8 +238,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
     const repo = makeRepo({
       setSubscriptionByUserId: vi.fn(async () => ({ matched: false, previousCustomerId: null })),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await expect(service.handleEvent(checkoutEvent())).resolves.toBeUndefined()
+    await expect(makeService(repo).handleEvent(checkoutEvent())).resolves.toBeUndefined()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
 
@@ -178,8 +249,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
         previousCustomerId: 'cus_OLD',
       })),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent())
+    await makeService(repo).handleEvent(checkoutEvent())
     expect(silentLogger.warn).toHaveBeenCalledWith(
       expect.stringContaining('repeat checkout'),
       expect.objectContaining({ previousCustomerId: 'cus_OLD', customerId: 'cus_ABC' }),
@@ -193,8 +263,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
         previousCustomerId: 'cus_ABC',
       })),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await service.handleEvent(checkoutEvent())
+    await makeService(repo).handleEvent(checkoutEvent())
     expect(silentLogger.warn).not.toHaveBeenCalled()
   })
 
@@ -202,8 +271,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
     const repo = makeRepo({
       setSubscriptionByUserId: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await expect(service.handleEvent(checkoutEvent())).rejects.toMatchObject({
+    await expect(makeService(repo).handleEvent(checkoutEvent())).rejects.toMatchObject({
       code: 'service_unavailable',
     })
   })
@@ -214,53 +282,67 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
         throw Object.assign(new Error('duplicate key'), { code: '23505' })
       }),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    await expect(service.handleEvent(checkoutEvent())).resolves.toBeUndefined()
+    await expect(makeService(repo).handleEvent(checkoutEvent())).resolves.toBeUndefined()
     expect(silentLogger.error).toHaveBeenCalled()
   })
 
-  it('AC4: re-processing the same event yields an identical repo call', async () => {
+  it('AC4: two copies that both pass the journal check write the identical value', async () => {
+    // DD-42's concurrency case: two deliveries of one event can both pass the
+    // "already processed?" check. That is safe rather than merely tolerated —
+    // both read the same live state and write the same thing.
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo)
     await service.handleEvent(checkoutEvent())
     await service.handleEvent(checkoutEvent())
-    expect(repo.setSubscriptionByUserId).toHaveBeenNthCalledWith(1, USER_UUID, 'active', 'cus_ABC')
-    expect(repo.setSubscriptionByUserId).toHaveBeenNthCalledWith(2, USER_UUID, 'active', 'cus_ABC')
+    expect(repo.setSubscriptionByUserId).toHaveBeenNthCalledWith(
+      1, USER_UUID, 'active', 'cus_ABC', expect.any(String),
+    )
+    expect(repo.setSubscriptionByUserId).toHaveBeenNthCalledWith(
+      2, USER_UUID, 'active', 'cus_ABC', expect.any(String),
+    )
   })
 })
 
 describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)', () => {
-  it('updated/active → writes active resolved by customer id', async () => {
+  it('Stripe currently says active → writes active resolved by customer id', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, { subscriptions: liveSub({ status: 'active' }) })
     await service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active'))
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_ABC', 'active')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_ABC', 'active', expect.any(String),
+    )
   })
 
-  it('deleted/canceled → writes canceled', async () => {
+  it('Stripe currently says canceled → writes canceled', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, { subscriptions: liveSub({ status: 'canceled' }) })
     await service.handleEvent(subscriptionEvent('customer.subscription.deleted', 'canceled'))
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_ABC', 'canceled')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_ABC', 'canceled', expect.any(String),
+    )
   })
 
   it('past_due → active (dunning, access kept)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, { subscriptions: liveSub({ status: 'past_due' }) })
     await service.handleEvent(subscriptionEvent('customer.subscription.updated', 'past_due'))
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_ABC', 'active')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_ABC', 'active', expect.any(String),
+    )
   })
 
   it('paused → writes canceled (trial ended unpaid — review 2026-07-07)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, { subscriptions: liveSub({ status: 'paused' }) })
     await service.handleEvent(subscriptionEvent('customer.subscription.updated', 'paused'))
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_ABC', 'canceled')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_ABC', 'canceled', expect.any(String),
+    )
   })
 
   it('incomplete → NO write (no-op, AC3), no unknown-status warning', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, { subscriptions: liveSub({ status: 'incomplete' }) })
     await service.handleEvent(subscriptionEvent('customer.subscription.updated', 'incomplete'))
     expect(repo.setSubscriptionByStripeCustomerId).not.toHaveBeenCalled()
     expect(silentLogger.warn).not.toHaveBeenCalled()
@@ -268,7 +350,9 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
 
   it('an unknown subscription status → NO write, logged', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const service = makeService(repo, {
+      subscriptions: liveSub({ status: 'some_future_status' as Stripe.Subscription.Status }),
+    })
     await service.handleEvent(
       subscriptionEvent(
         'customer.subscription.updated',
@@ -279,17 +363,17 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
     expect(silentLogger.warn).toHaveBeenCalled()
   })
 
-  it('a subscription event with NO customer field at all → no crash, logged, resolves (200)', async () => {
+  it('a LIVE subscription with no customer field at all → no crash, logged, resolves (200)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
-    // Built by hand: the object must genuinely LACK the customer key (passing
-    // `undefined` to the fixture would trigger its default value instead).
-    const event = {
-      id: 'evt_no_customer',
-      type: 'customer.subscription.updated',
-      data: { object: { id: 'sub_no_cust', status: 'active' } },
-    } as unknown as Stripe.Event
-    await expect(service.handleEvent(event)).resolves.toBeUndefined()
+    // Built by hand: the live object must genuinely LACK the customer key.
+    const subscriptions: StripeSubscriptions = {
+      retrieve: vi.fn(async (id: string) =>
+        ({ id, status: 'active' }) as unknown as Stripe.Subscription),
+    }
+    const service = makeService(repo, { subscriptions })
+    await expect(
+      service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+    ).resolves.toBeUndefined()
     expect(repo.setSubscriptionByStripeCustomerId).not.toHaveBeenCalled()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
@@ -298,9 +382,8 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
     const repo = makeRepo({
       setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false })),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
     await expect(
-      service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+      makeService(repo).handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
     ).resolves.toBeUndefined()
     expect(silentLogger.warn).toHaveBeenCalled()
   })
@@ -309,9 +392,8 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
     const repo = makeRepo({
       setSubscriptionByStripeCustomerId: vi.fn(async () => { throw new Error('db down') }),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
     await expect(
-      service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+      makeService(repo).handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
     ).rejects.toBeInstanceOf(DomainError)
   })
 
@@ -321,10 +403,57 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
         throw Object.assign(new Error('invalid input syntax'), { code: '22P02' })
       }),
     })
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    await expect(
+      makeService(repo).handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+    ).resolves.toBeUndefined()
+    expect(silentLogger.error).toHaveBeenCalled()
+  })
+})
+
+// Implementer's coverage of a branch this change INTRODUCES, not a restatement of
+// the acceptance suite: the live read is a fourth SOURCE of failure and DD-42 sorts
+// it into the three buckets that already existed. It is here because the alternative
+// was shipping a new error-classification path that nothing exercises.
+describe('SubscriptionService.handleEvent — classifying a failed live Stripe read', () => {
+  it('a transient Stripe failure (network / 5xx) → serviceUnavailable so Stripe redelivers', async () => {
+    const repo = makeRepo()
+    const service = makeService(repo, {
+      subscriptions: stripeFailure(
+        Object.assign(new Error('connection error'), { type: 'StripeConnectionError' }),
+      ),
+    })
+    await expect(
+      service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+    ).rejects.toMatchObject({ code: 'service_unavailable' })
+    expect(repo.setSubscriptionByStripeCustomerId).not.toHaveBeenCalled()
+  })
+
+  it('an authentication failure is transient too (a misconfiguration we can fix) → 503', async () => {
+    const repo = makeRepo()
+    const service = makeService(repo, {
+      subscriptions: stripeFailure(
+        Object.assign(new Error('Invalid API Key'), { statusCode: 401 }),
+      ),
+    })
+    await expect(
+      service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
+    ).rejects.toMatchObject({ code: 'service_unavailable' })
+  })
+
+  it('resource_missing is a PERMANENT data problem → no throw, logged, resolves (200)', async () => {
+    const repo = makeRepo()
+    const service = makeService(repo, {
+      subscriptions: stripeFailure(
+        Object.assign(new Error('No such subscription'), {
+          code: 'resource_missing',
+          statusCode: 404,
+        }),
+      ),
+    })
     await expect(
       service.handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
     ).resolves.toBeUndefined()
+    expect(repo.setSubscriptionByStripeCustomerId).not.toHaveBeenCalled()
     expect(silentLogger.error).toHaveBeenCalled()
   })
 })
@@ -332,10 +461,15 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
 describe('SubscriptionService.handleEvent — other event types (AC6)', () => {
   it('an unhandled event type → no write, resolves (200)', async () => {
     const repo = makeRepo()
-    const service = createSubscriptionService({ repository: repo, logger: silentLogger })
+    const events = makeEvents()
+    const service = makeService(repo, { events })
     const event = { type: 'invoice.paid', data: { object: {} } } as unknown as Stripe.Event
     await expect(service.handleEvent(event)).resolves.toBeUndefined()
     expect(repo.setSubscriptionByUserId).not.toHaveBeenCalled()
     expect(repo.setSubscriptionByStripeCustomerId).not.toHaveBeenCalled()
+    // The type is dispatched before the journal is touched, so an event we do not
+    // handle never acquires a dependency on the store being reachable (C4).
+    expect(events.wasProcessed).not.toHaveBeenCalled()
+    expect(events.markProcessed).not.toHaveBeenCalled()
   })
 })

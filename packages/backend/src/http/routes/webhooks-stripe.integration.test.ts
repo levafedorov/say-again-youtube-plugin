@@ -15,6 +15,8 @@ import { createStripeWebhookVerifier } from '../../providers/stripe-webhook-veri
 import { createSubscriptionService } from '../../services/subscription-service.js'
 import { errorHandler } from '../error-handler.js'
 import type { ProfilesRepository } from '../../providers/profiles-repository.js'
+import type { StripeSubscriptions } from '../../providers/stripe-subscriptions.js'
+import type { StripeEventsRepository } from '../../providers/stripe-events-repository.js'
 
 const WEBHOOK_SECRET = 'whsec_test_secret_for_integration'
 
@@ -36,14 +38,39 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
 
 const silentLogger = { error: vi.fn(), warn: vi.fn() }
 
+// Since DD-42 the status written comes from a LIVE read of the subscription, not
+// from the signed payload — so these tests state what Stripe currently says as well
+// as what was signed. Everything else about them is unchanged: the point of this
+// file is the genuine signature contract, not the ordering logic.
+function liveSub(fields: Partial<Stripe.Subscription> = {}): StripeSubscriptions {
+  return {
+    retrieve: vi.fn(async (subscriptionId: string) =>
+      ({
+        id: subscriptionId,
+        customer: 'cus_int_1',
+        status: 'active',
+        ...fields,
+      }) as Stripe.Subscription),
+  }
+}
+
+function makeEvents(): StripeEventsRepository {
+  return { wasProcessed: vi.fn(async () => false), markProcessed: vi.fn(async () => {}) }
+}
+
 // profiles.user_id is a Postgres uuid — the service shape-checks
 // client_reference_id, so the fixture must be a real UUID.
 const USER_UUID = '11111111-2222-4333-8444-555555555555'
 
 // App with the REAL verifier + REAL subscription service over a mock repository.
-function buildApp(repo: ProfilesRepository) {
+function buildApp(repo: ProfilesRepository, subscriptions: StripeSubscriptions = liveSub()) {
   const verifier = createStripeWebhookVerifier(stripe, WEBHOOK_SECRET)
-  const subscriptionService = createSubscriptionService({ repository: repo, logger: silentLogger })
+  const subscriptionService = createSubscriptionService({
+    repository: repo,
+    subscriptions,
+    events: makeEvents(),
+    logger: silentLogger,
+  })
   const app = new Hono()
   app.onError(errorHandler)
   app.route('/webhooks/stripe', createStripeWebhookRoute(verifier, subscriptionService))
@@ -80,36 +107,45 @@ describe('POST /webhooks/stripe — REAL signature verification (integration)', 
           payment_status: 'paid',
           client_reference_id: USER_UUID,
           customer: 'cus_int_1',
+          subscription: 'sub_int_1',
         },
       },
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ received: true })
-    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(USER_UUID, 'active', 'cus_int_1')
+    expect(repo.setSubscriptionByUserId).toHaveBeenCalledWith(
+      USER_UUID, 'active', 'cus_int_1', expect.any(String),
+    )
   })
 
   it('AC3: a genuinely-signed customer.subscription.deleted → 200 and writes canceled by customer', async () => {
     const repo = makeRepo()
-    const res = await post(buildApp(repo), {
+    const app = buildApp(repo, liveSub({ status: 'canceled' }))
+    const res = await post(app, {
       id: 'evt_int_2',
       object: 'event',
       type: 'customer.subscription.deleted',
       data: { object: { id: 'sub_1', object: 'subscription', customer: 'cus_int_1', status: 'canceled' } },
     })
     expect(res.status).toBe(200)
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_int_1', 'canceled')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_int_1', 'canceled', expect.any(String),
+    )
   })
 
   it('AC3: subscription.updated with past_due → writes active (dunning keeps access)', async () => {
     const repo = makeRepo()
-    const res = await post(buildApp(repo), {
+    const app = buildApp(repo, liveSub({ status: 'past_due' }))
+    const res = await post(app, {
       id: 'evt_int_3',
       object: 'event',
       type: 'customer.subscription.updated',
       data: { object: { id: 'sub_2', object: 'subscription', customer: 'cus_int_1', status: 'past_due' } },
     })
     expect(res.status).toBe(200)
-    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith('cus_int_1', 'active')
+    expect(repo.setSubscriptionByStripeCustomerId).toHaveBeenCalledWith(
+      'cus_int_1', 'active', expect.any(String),
+    )
   })
 
   it('AC1: a TAMPERED body (HMAC no longer matches the payload) → 400, no write', async () => {

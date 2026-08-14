@@ -1,17 +1,43 @@
-// SubscriptionService (DD §5.1, §5.3) — the ONE place that turns a verified
+// SubscriptionService (DD §5.1, §5.3, DD-42) — the ONE place that turns a verified
 // Stripe event into a subscription_status write. Vendor-agnostic elsewhere, but
 // the DD explicitly permits THIS service to know the Stripe.Event/Session/
 // Subscription types (Stripe is the boundary; re-abstracting its event shape
 // would be pointless). The SDK's `webhooks`/`constructEvent` is NOT imported here
-// — only the types — so verification stays in providers/stripe-webhook-verifier.ts.
+// — only the types — so verification stays in providers/stripe-webhook-verifier.ts
+// and the live read stays in providers/stripe-subscriptions.ts.
 //
-// Three failure classes are kept strictly distinct (AC5/AC12):
-//   - transient store failure  → throw serviceUnavailable → 503 → Stripe redelivers
-//   - permanent DATA problem   → log + return normally     → 200 (redelivery can't
-//     fix bad/missing data: no-user, malformed reference, constraint violation)
-//   - unhandled event type     → return without action     → 200 (AC6)
+// SINCE DD-42 (DW-44) THE EVENT PAYLOAD IS NOT TRUSTED AS A STATEMENT OF FACT.
+// Stripe does not guarantee delivery order and retries a failed delivery for up to
+// three days, so the status an event carries is only "what was true when this event
+// was generated" — which may be older than what we already know. On every event that
+// would change subscription_status the subscription is RE-READ from Stripe and the
+// status written is the one mapped from THAT read, so arrival order stops mattering.
+// Two supports go with it:
+//   * the write is conditional on `subscription_synced_at`, stamped at the moment WE
+//     read from Stripe and compared with a strict `<` inside the SQL function — this
+//     closes the concurrent-handler window that re-reading alone leaves open;
+//   * the `event.id` journal is CHECKED before processing and WRITTEN after it
+//     succeeds, never before (see recordProcessed below for why the order is the
+//     decision and not a detail).
+// Nothing here reads `event.created`: it is second-resolution, and a cancel flow
+// genuinely emits customer.subscription.updated and .deleted inside the same second,
+// where a strict `<` drops the second event and a `<=` restores last-writer-wins.
+// There is no correct answer to that tie, so the field is not used to order anything.
+//
+// The failure classes are kept strictly distinct (AC5/AC12/C4). The Stripe read adds
+// a fourth SOURCE of failure and DD-42 sorts it into the same three BUCKETS:
+//   - transient store failure          → throw serviceUnavailable → 503 → redelivery
+//   - transient Stripe failure         → same bucket: network, timeout, 5xx, rate
+//     limit, authentication/permission (a misconfiguration we can fix, and we want
+//     the redelivery once we have)
+//   - permanent DATA problem           → log + return normally → 200 (redelivery
+//     can't fix bad/missing data: no-user, malformed reference, constraint
+//     violation, and now a `resource_missing` subscription)
+//   - unhandled event type             → return without action → 200 (AC6)
 import type Stripe from 'stripe'
 import type { ProfilesRepository } from '../providers/profiles-repository.js'
+import type { StripeSubscriptions } from '../providers/stripe-subscriptions.js'
+import type { StripeEventsRepository } from '../providers/stripe-events-repository.js'
 import { serviceUnavailable } from './errors.js'
 
 export interface SubscriptionService {
@@ -20,6 +46,10 @@ export interface SubscriptionService {
 
 export interface SubscriptionServiceDeps {
   repository: ProfilesRepository
+  // DD-42: the live read that makes arrival order irrelevant.
+  subscriptions: StripeSubscriptions
+  // DD-42: the event.id journal that makes a redelivery cost nothing.
+  events: StripeEventsRepository
   logger?: Pick<Console, 'error' | 'warn'>
 }
 
@@ -32,6 +62,9 @@ type MappedStatus = 'active' | 'canceled'
 // result so the caller physically cannot write on a no-op event (AC3). `unknown`
 // marks a status outside the known table so the caller can log the gap (a pure
 // function cannot). Kept exported for direct unit testing.
+//
+// Since DD-42 the status handed to this function is the one read LIVE from Stripe,
+// never the one carried by the event.
 export type StatusMapping = { status: MappedStatus } | { noop: true; unknown?: boolean }
 
 export function mapSubscriptionStatus(
@@ -81,6 +114,18 @@ function isPermanentDbError(err: unknown): boolean {
   return typeof code === 'string' && (code.startsWith('22') || code.startsWith('23'))
 }
 
+// The Stripe SDK puts its machine-readable reason on `.code` and the HTTP status on
+// `.statusCode`. Per DD-42 exactly ONE Stripe failure is permanent: the subscription
+// is not there. A cancelled subscription stays retrievable from Stripe with
+// `status: 'canceled'`, so a 404 here means genuine drift and a redelivery would
+// replay it identically. EVERYTHING ELSE — network, timeout, 5xx, rate limit,
+// authentication, permission — is transient: the answer will be there later, and a
+// misconfiguration is one we can fix while Stripe keeps redelivering.
+function isMissingStripeResource(err: unknown): boolean {
+  const e = err as { code?: unknown; statusCode?: unknown } | null
+  return e?.code === 'resource_missing' || e?.statusCode === 404
+}
+
 export function createSubscriptionService(
   deps: SubscriptionServiceDeps,
 ): SubscriptionService {
@@ -94,11 +139,66 @@ export function createSubscriptionService(
     return typeof customer === 'string' ? customer : customer.id
   }
 
+  // `session.subscription` has the same three shapes as `customer`.
+  function subscriptionIdOf(
+    subscription: string | { id: string } | null | undefined,
+  ): string | null {
+    if (subscription == null) return null
+    const id = typeof subscription === 'string' ? subscription : subscription.id
+    return typeof id === 'string' && id !== '' ? id : null
+  }
+
+  // THE LIVE READ (DD-42). Returns null when the subscription is a permanent data
+  // problem (already logged — the caller returns and the route answers 200); throws
+  // serviceUnavailable on anything transient, so Stripe redelivers.
+  //
+  // The stamp is taken AFTER the read returns, on our own clock. That is the closest
+  // honest reading of "the moment we observed this state": Stripe evaluates the
+  // request at its own end, so the observation sits near the end of the round trip,
+  // not at its beginning. Stamping before the call would let a slow read that saw
+  // NEWER state carry an older stamp and lose to a fast read that saw older state —
+  // which on a cancellation is the money-losing direction.
+  async function readSubscriptionLive(
+    context: { eventId: string; type: string },
+    subscriptionId: string,
+  ): Promise<{ subscription: Stripe.Subscription; syncedAt: string } | null> {
+    try {
+      const subscription = await deps.subscriptions.retrieve(subscriptionId)
+      return { subscription, syncedAt: new Date().toISOString() }
+    } catch (err) {
+      if (isMissingStripeResource(err)) {
+        logger.error('[subscription] stripe has no such subscription; acknowledging', {
+          ...context,
+          subscriptionId,
+          err,
+        })
+        return null
+      }
+      logger.error(
+        '[subscription] reading the subscription from stripe failed',
+        { ...context, subscriptionId },
+        err,
+      )
+      throw serviceUnavailable('Stripe is temporarily unavailable.', err)
+    }
+  }
+
   // Shared by checkout.session.completed and checkout.session.async_payment_succeeded:
   // the latter is how a delayed payment method (which completes the session with
   // payment_status 'unpaid') eventually activates (review decision 2026-07-07).
+  //
+  // THIS ARM RE-READS TOO, AND THAT IS THE HALF THAT LOSES MONEY IF IT DOESN'T.
+  // DW-44's second window is a first purchase where customer.subscription.deleted
+  // outruns checkout.session.completed: the `.deleted` resolves the user by
+  // stripe_customer_id, which has not been stored yet, so it matches no row and is
+  // dropped — there is nothing for any timestamp to compare against. The window
+  // closes only because the checkout event, when it is finally handled, reads the
+  // subscription live, finds it already `canceled`, and writes `canceled`. A version
+  // of this fix that re-read only on the customer.subscription.* arm would leave the
+  // window wide open while looking finished.
   async function handleCheckoutSession(
     eventId: string,
+    type: string,
     session: Stripe.Checkout.Session,
   ): Promise<void> {
     // The event fires when the SESSION completes, not when money settles. Only a
@@ -124,16 +224,13 @@ export function createSubscriptionService(
       return
     }
     const userId = session.client_reference_id
-    const customerId = customerIdOf(session.customer)
-    // Missing linkage is a DATA problem redelivery can't fix (AC12): a checkout
-    // with no user reference or no customer can never be resolved. Log (with the
-    // ids support needs to reconcile against the Stripe dashboard) and 200.
-    if (!userId || !customerId) {
-      logger.warn('[subscription] checkout session missing linkage; acknowledging', {
+    // Missing user linkage is a DATA problem redelivery can't fix (AC12): a checkout
+    // with no user reference can never be resolved. Log (with the ids support needs
+    // to reconcile against the Stripe dashboard) and 200.
+    if (!userId) {
+      logger.warn('[subscription] checkout session missing client_reference_id; acknowledging', {
         eventId,
         sessionId: session.id,
-        hasUserId: Boolean(userId),
-        hasCustomerId: Boolean(customerId),
       })
       return
     }
@@ -145,9 +242,62 @@ export function createSubscriptionService(
       })
       return
     }
+    // The one thing this arm still takes from the payload: WHICH subscription to go
+    // and look at. That is an address, not a fact about its state. A completed, paid
+    // subscription-mode session always carries one; its absence is data drift.
+    const subscriptionId = subscriptionIdOf(session.subscription)
+    if (!subscriptionId) {
+      logger.warn('[subscription] paid checkout session carries no subscription; acknowledging', {
+        eventId,
+        sessionId: session.id,
+        userId,
+      })
+      return
+    }
+    const read = await readSubscriptionLive({ eventId, type }, subscriptionId)
+    if (read === null) return
+    const { subscription, syncedAt } = read
+    // The customer id comes from the LIVE subscription, not from the session: it is
+    // the id every later customer.subscription.* event will carry, so it is the one
+    // that has to be stored for those events to resolve this user at all.
+    const customerId = customerIdOf(subscription.customer)
+    if (!customerId) {
+      logger.warn('[subscription] live subscription has no customer; acknowledging', {
+        eventId,
+        sessionId: session.id,
+        userId,
+        subscriptionId,
+      })
+      return
+    }
+    const mapping = mapSubscriptionStatus(subscription.status)
+    if ('noop' in mapping) {
+      // Practically unreachable on this arm — we only get here with payment_status
+      // 'paid' or 'no_payment_required', which means Stripe has already moved the
+      // subscription to active/trialing. If it ever IS reached (an `incomplete` or a
+      // status outside our table) the rule from AC3 still holds: never guess an
+      // access grant. The consequence is stated rather than hidden — the customer id
+      // is not stored either, so later subscription events for this account cannot
+      // resolve it, which is exactly why this is logged loudly instead of returning
+      // in silence.
+      logger.warn('[subscription] live subscription is not in a writable state; no linkage stored', {
+        eventId,
+        sessionId: session.id,
+        userId,
+        subscriptionId,
+        status: subscription.status,
+        unknownStatus: Boolean(mapping.unknown),
+      })
+      return
+    }
     let result: { matched: boolean; previousCustomerId: string | null }
     try {
-      result = await deps.repository.setSubscriptionByUserId(userId, 'active', customerId)
+      result = await deps.repository.setSubscriptionByUserId(
+        userId,
+        mapping.status,
+        customerId,
+        syncedAt,
+      )
     } catch (err) {
       if (isPermanentDbError(err)) {
         logger.error('[subscription] permanent store error on checkout write; acknowledging', {
@@ -183,72 +333,154 @@ export function createSubscriptionService(
     }
   }
 
+  // customer.subscription.updated / .deleted. The event tells us WHICH subscription
+  // changed; everything we act on — its status and its customer — comes from the
+  // live read, so two events delivered in either order land on the same state.
+  async function handleSubscriptionEvent(
+    eventId: string,
+    type: string,
+    sub: Stripe.Subscription,
+  ): Promise<void> {
+    const subscriptionId = subscriptionIdOf(sub?.id)
+    if (!subscriptionId) {
+      logger.warn('[subscription] subscription event has no subscription id; acknowledging', {
+        type,
+        eventId,
+      })
+      return
+    }
+    const read = await readSubscriptionLive({ eventId, type }, subscriptionId)
+    if (read === null) return
+    const { subscription, syncedAt } = read
+    const customerId = customerIdOf(subscription.customer)
+    if (!customerId) {
+      logger.warn('[subscription] live subscription has no customer; acknowledging', {
+        type,
+        eventId,
+        subscriptionId,
+      })
+      return
+    }
+    const mapping = mapSubscriptionStatus(subscription.status)
+    if ('noop' in mapping) {
+      // e.g. incomplete — never write (AC3). An unknown status is still a
+      // no-op but is logged: silence here could strand a user's access.
+      if (mapping.unknown) {
+        logger.warn('[subscription] unknown stripe subscription status; no-op', {
+          type,
+          eventId,
+          customerId,
+          status: subscription.status,
+        })
+      }
+      return
+    }
+
+    let matched: boolean
+    try {
+      ;({ matched } = await deps.repository.setSubscriptionByStripeCustomerId(
+        customerId,
+        mapping.status,
+        syncedAt,
+      ))
+    } catch (err) {
+      if (isPermanentDbError(err)) {
+        logger.error('[subscription] permanent store error on subscription write; acknowledging', {
+          type,
+          eventId,
+          customerId,
+          err,
+        })
+        return
+      }
+      logger.error(
+        '[subscription] setSubscriptionByStripeCustomerId failed',
+        { type, eventId, customerId },
+        err,
+      )
+      throw serviceUnavailable('Subscription store is temporarily unavailable.', err)
+    }
+    // Unknown customer = data drift (AC12): no profile carries this id. NOTE this is
+    // NOT the same as "the write was skipped": an event whose read lost the
+    // monotonic comparison returns matched:true and writes nothing, which is the
+    // correct outcome and nothing for a human to reconcile.
+    // Redelivery won't help here, so log and acknowledge (the route returns 200).
+    if (!matched) {
+      logger.warn('[subscription] no profile for stripe customer; acknowledging', {
+        type,
+        eventId,
+        customerId,
+      })
+    }
+  }
+
+  // THE JOURNAL CHECK, before any processing (C2). A failure to READ the journal is
+  // a transient store failure like any other → 503 → Stripe redelivers. Proceeding
+  // blind would also be defensible (processing is idempotent), but it would hide a
+  // broken journal behind work that merely looks fine, and if the store is genuinely
+  // down the status write is about to fail anyway.
+  async function alreadyProcessed(event: Stripe.Event): Promise<boolean> {
+    let seen: boolean
+    try {
+      seen = await deps.events.wasProcessed(event.id)
+    } catch (err) {
+      logger.error(
+        '[subscription] reading the processed-event journal failed',
+        { type: event.type, eventId: event.id },
+        err,
+      )
+      throw serviceUnavailable('Subscription store is temporarily unavailable.', err)
+    }
+    if (seen) {
+      logger.warn('[subscription] event already processed; acknowledging without reprocessing', {
+        type: event.type,
+        eventId: event.id,
+      })
+    }
+    return seen
+  }
+
+  // THE JOURNAL WRITE, after processing has succeeded — never before. A row written
+  // first would be atomic and would be wrong: a transient store failure after it
+  // exists returns 503, Stripe redelivers, the redelivery sees "already processed"
+  // and skips, and the write is lost for good — the very failure DW-44 exists to
+  // prevent.
+  //
+  // A journal write that fails after a successful status write LOGS AND RESOLVES
+  // (200). Turning a completed write into a 503 would ask Stripe to redo work that
+  // is already done — harmless, because it is idempotent, but it would misreport
+  // success as failure and spend three days of redeliveries saying so.
+  async function recordProcessed(event: Stripe.Event): Promise<void> {
+    try {
+      await deps.events.markProcessed(event.id, event.type)
+    } catch (err) {
+      logger.error(
+        '[subscription] the status write succeeded but journalling the event failed; a redelivery will simply redo it',
+        { type: event.type, eventId: event.id },
+        err,
+      )
+    }
+  }
+
   return {
     async handleEvent(event) {
       switch (event.type) {
         case 'checkout.session.completed':
-        case 'checkout.session.async_payment_succeeded':
-          return handleCheckoutSession(event.id, event.data.object)
+        case 'checkout.session.async_payment_succeeded': {
+          // The type is dispatched BEFORE the journal is touched, deliberately: an
+          // event type we do not handle must stay a plain 200 (AC6/C4) and must not
+          // acquire a dependency on the store being reachable.
+          if (await alreadyProcessed(event)) return
+          await handleCheckoutSession(event.id, event.type, event.data.object)
+          await recordProcessed(event)
+          return
+        }
 
         case 'customer.subscription.updated':
         case 'customer.subscription.deleted': {
-          const sub = event.data.object
-          const customerId = customerIdOf(sub.customer)
-          if (!customerId) {
-            logger.warn('[subscription] subscription event missing customer; acknowledging', {
-              type: event.type,
-              eventId: event.id,
-              subscriptionId: sub.id,
-            })
-            return
-          }
-          const mapping = mapSubscriptionStatus(sub.status)
-          if ('noop' in mapping) {
-            // e.g. incomplete — never write (AC3). An unknown status is still a
-            // no-op but is logged: silence here could strand a user's access.
-            if (mapping.unknown) {
-              logger.warn('[subscription] unknown stripe subscription status; no-op', {
-                type: event.type,
-                eventId: event.id,
-                customerId,
-                status: sub.status,
-              })
-            }
-            return
-          }
-
-          let matched: boolean
-          try {
-            ;({ matched } = await deps.repository.setSubscriptionByStripeCustomerId(
-              customerId,
-              mapping.status,
-            ))
-          } catch (err) {
-            if (isPermanentDbError(err)) {
-              logger.error('[subscription] permanent store error on subscription write; acknowledging', {
-                type: event.type,
-                eventId: event.id,
-                customerId,
-                err,
-              })
-              return
-            }
-            logger.error(
-              '[subscription] setSubscriptionByStripeCustomerId failed',
-              { type: event.type, eventId: event.id, customerId },
-              err,
-            )
-            throw serviceUnavailable('Subscription store is temporarily unavailable.', err)
-          }
-          // Unknown customer = data drift (AC12): no profile carries this id.
-          // Redelivery won't help, so log and acknowledge (the route returns 200).
-          if (!matched) {
-            logger.warn('[subscription] no profile for stripe customer; acknowledging', {
-              type: event.type,
-              eventId: event.id,
-              customerId,
-            })
-          }
+          if (await alreadyProcessed(event)) return
+          await handleSubscriptionEvent(event.id, event.type, event.data.object)
+          await recordProcessed(event)
           return
         }
 

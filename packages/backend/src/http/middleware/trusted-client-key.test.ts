@@ -1,18 +1,26 @@
 // DW-7 / DD-40 — the throttle's client identity.
 //
 // Written from the batch journal's acceptance (A1, A2, A3a, A4) and from the public
-// interface it publishes, WITHOUT reading the implementation (DEV_RULES §13.6). The
-// spec this file encodes is the three-row table:
+// interface it publishes, WITHOUT reading the implementation (DEV_RULES §13.6).
 //
-//   trustedHeader | that header on the request | key
-//   --------------|----------------------------|-------------------------------------
-//   undefined     | —                          | today's: x-forwarded-for first hop
-//                 |                            | -> socket peer -> 'unknown'
-//   set           | present, non-blank         | that value, trimmed. x-forwarded-for
-//                 |                            | is NOT consulted at all
-//   set           | absent or blank            | DIRECT_CLIENT_KEY
+// CARRIED FORWARD to the interface the journal REVISED on 2026-08-12 for A7 — the trusted
+// identity is now authenticated by a shared secret, so `trusted` is one object and the
+// spec this file encodes gained a row. Every assertion below still means what it meant;
+// what changed is that a configured request has to arrive through the edge to be believed,
+// which the harness expresses by sending the secret. The table:
 //
-// There is no fourth branch, so there is no test here for one.
+//   trusted   | x-sa-edge-key      | the identity header | key
+//   ----------|--------------------|---------------------|----------------------------
+//   undefined | —                  | —                   | today's: x-forwarded-for
+//             |                    |                     | first hop -> socket peer
+//             |                    |                     | -> 'unknown'
+//   set       | matches            | present, non-blank  | that value, trimmed.
+//             |                    |                     | x-forwarded-for NOT consulted
+//   set       | matches            | absent or blank     | DIRECT_CLIENT_KEY
+//   set       | absent or wrong    | anything            | DIRECT_CLIENT_KEY
+//
+// There is no fifth branch, so there is no test here for one. The A7/A8 coverage proper is
+// a separate author's; what is here is this file's own rows, corrected.
 //
 // NOT tested here, deliberately:
 //  - A3b (a forged inbound copy of the trusted header is discarded) — a request that
@@ -23,7 +31,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Hono } from 'hono'
 import type { MiddlewareHandler } from 'hono'
-import { getClientKey, createRateLimiter, DIRECT_CLIENT_KEY } from './rate-limit.js'
+import {
+  getClientKey,
+  createRateLimiter,
+  DIRECT_CLIENT_KEY,
+  EDGE_KEY_HEADER,
+} from './rate-limit.js'
 import type { RateLimitPolicy } from './rate-limit.js'
 import { errorHandler } from '../error-handler.js'
 import { createApp } from '../../app.js'
@@ -35,9 +48,34 @@ import type { TranslationService } from '../../services/translation-service.js'
 // file may depend on a particular spelling — every test that uses it passes it in.
 const TRUSTED = 'x-say-again-client-ip'
 
+// The secret our edge proves itself with. Its HEADER's name is NOT configuration
+// (EDGE_KEY_HEADER is imported, not invented here); only the value is.
+const SECRET = 'b6f0c1a7e2d94f38a5c7e10b9d4f6a23b6f0c1a7e2d94f38a5c7e10b9d4f6a23'
+
 // ---------------------------------------------------------------------------
 // Harness
 // ---------------------------------------------------------------------------
+//
+// A configured request has to come through the edge to be believed, so these helpers send
+// the correct secret BY DEFAULT whenever a trusted header is configured — that is the
+// normal path, and spelling it out in twenty test bodies would bury the thing each one is
+// actually about. The tests that care about the secret itself override it: `edgeKey: false`
+// sends none (a caller straight at the run.app URL) and a string sends a wrong one.
+type EdgeKey = string | false | undefined
+
+function edgeHeaders(
+  headers: Record<string, string>,
+  trustedHeader: string | undefined,
+  edgeKey: EdgeKey,
+): Record<string, string> {
+  if (!trustedHeader) return headers
+  const presented = edgeKey === undefined ? SECRET : edgeKey
+  return presented === false ? headers : { ...headers, [EDGE_KEY_HEADER]: presented }
+}
+
+function trustedEdge(trustedHeader?: string) {
+  return trustedHeader ? { header: trustedHeader, secret: SECRET } : undefined
+}
 
 /** Asks `getClientKey` what it would key a request on, through a real Hono Context
  *  (rather than a hand-built fake) so header lookup behaves exactly as it does in
@@ -45,26 +83,35 @@ const TRUSTED = 'x-say-again-client-ip'
 async function keyFor(
   headers: Record<string, string>,
   trustedHeader?: string,
+  edgeKey?: EdgeKey,
 ): Promise<string> {
   const app = new Hono()
-  app.get('/probe', (c) => c.text(getClientKey(c, trustedHeader)))
-  const res = await app.request('/probe', { headers })
+  app.get('/probe', (c) => c.text(getClientKey(c, trustedEdge(trustedHeader))))
+  const res = await app.request('/probe', {
+    headers: edgeHeaders(headers, trustedHeader, edgeKey),
+  })
   return res.text()
 }
 
 /** A minimal app carrying the REAL limiter middleware and the REAL error seam
  *  (`errorHandler`), so a refusal has to reach the wire the way it does in production
  *  rather than being asserted on an internal throw. */
-function throttledApp(policy: RateLimitPolicy, trustedClientIpHeader?: string) {
-  const limiter = createRateLimiter({ trustedClientIpHeader })
+function throttledApp(policy: RateLimitPolicy, trustedHeader?: string) {
+  const limiter = createRateLimiter({ trusted: trustedEdge(trustedHeader) })
   const app = new Hono()
   app.onError(errorHandler)
   app.get('/probe', limiter.middleware('probe', policy), (c) => c.json({ ok: true }))
-  return app
+  // The app remembers which header it was configured with, so `get` can stamp the secret
+  // the same way the Worker would without every call site repeating it.
+  return Object.assign(app, { trustedHeader })
 }
 
-function get(app: Hono, headers: Record<string, string>) {
-  return app.request('/probe', { headers })
+function get(
+  app: Hono & { trustedHeader?: string },
+  headers: Record<string, string>,
+  edgeKey?: EdgeKey,
+) {
+  return app.request('/probe', { headers: edgeHeaders(headers, app.trustedHeader, edgeKey) })
 }
 
 // ---------------------------------------------------------------------------
@@ -195,9 +242,14 @@ describe('configured but the request did not come through our edge', () => {
     expect(key).not.toContain('203.0.113.7')
   })
 
-  it('puts every edge-bypassing caller in ONE bucket, so the bypass is throttled rather than free', async () => {
-    // The improvement DD-40 actually claims: bypass traffic is throttled as one caller
-    // instead of unthrottled as any caller it likes.
+  it('shares ONE bucket when our edge stamps the secret but sends no identity — the named DD-40 outage', async () => {
+    // RENAMED, because the old name ("puts every edge-bypassing caller in ONE bucket, so
+    // the bypass is throttled rather than free") asserted something this body never
+    // measured: every request here carries our edge's secret, so none of them is a bypass.
+    // What it really pins down is the outage DD-40 names by hand — the Worker still
+    // proving itself but no longer setting the identity header (a bad edit, a re-created
+    // binding, CF-Connecting-IP absent). Every real user then shares one counter, which is
+    // loud, and reversible by clearing both variables. The bypass proper is the test below.
     const app = throttledApp({ limit: 2, windowMs: 60_000 }, TRUSTED)
     const first = await get(app, { 'x-forwarded-for': '203.0.113.1' })
     const second = await get(app, { 'x-forwarded-for': '203.0.113.2' })
@@ -205,6 +257,20 @@ describe('configured but the request did not come through our edge', () => {
     expect(first.status).toBe(200)
     expect(second.status).toBe(200)
     expect(third.status).toBe(429)
+  })
+
+  it('puts every caller who cannot prove they came through our edge in ONE bucket, however they identify themselves', async () => {
+    // The companion the rename owes: the bypass DD-40 is actually about. These requests go
+    // straight at the run.app URL — no secret at all — and each one mints a brand-new
+    // identity header, the exact move that used to buy a brand-new counter every time.
+    // Without the secret they would all be believed and none would ever be refused.
+    const app = throttledApp({ limit: 2, windowMs: 60_000 }, TRUSTED)
+    const statuses: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const res = await get(app, { [TRUSTED]: `198.51.100.${i}` }, false)
+      statuses.push(res.status)
+    }
+    expect(statuses).toEqual([200, 200, 429, 429])
   })
 })
 
@@ -258,6 +324,9 @@ describe('A1 — a forged X-Forwarded-For no longer mints a fresh client', () =>
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          // The pair our Worker stamps: the secret that makes the request ours, and the
+          // identity it minted from CF-Connecting-IP.
+          [EDGE_KEY_HEADER]: SECRET,
           [TRUSTED]: '198.51.100.5',
           // A different forgery every single time — the whole point.
           'x-forwarded-for': `203.0.113.${i}`,
@@ -356,7 +425,7 @@ const stubRequireAuth: MiddlewareHandler = async () => {
   throw unauthenticated()
 }
 
-function buildFullApp(identityProvider: IdentityProvider, trustedClientIpHeader?: string) {
+function buildFullApp(identityProvider: IdentityProvider, trustedHeader?: string) {
   return createApp({
     translationService: { translate: vi.fn() } as unknown as TranslationService,
     identityProvider,
@@ -383,6 +452,6 @@ function buildFullApp(identityProvider: IdentityProvider, trustedClientIpHeader?
     stripeWebhookVerifier: { constructEvent: vi.fn() },
     subscriptionService: { handleEvent: vi.fn(async () => {}) },
     requireAuth: stubRequireAuth,
-    rateLimit: createRateLimiter({ trustedClientIpHeader }),
+    rateLimit: createRateLimiter({ trusted: trustedEdge(trustedHeader) }),
   })
 }

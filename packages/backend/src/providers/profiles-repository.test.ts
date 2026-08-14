@@ -87,56 +87,73 @@ describe('ProfilesRepository.getStripeCustomerId (internal-only read, AC10)', ()
   })
 })
 
-// A fake for setSubscriptionByUserId: the same `from()` serves the initial
-// stripe_customer_id read (select().eq().maybeSingle()) and the subsequent write
-// (update().eq()). Captures the exact UPDATE payload so a test can assert every
-// subscription mutation also refreshes updated_at.
-function makeUserIdSetterClient(existing: { stripe_customer_id: string | null } | null) {
-  const maybeSingle = vi.fn(() => Promise.resolve({ data: existing, error: null }))
-  const selectEq = vi.fn((_col: string, _val: string) => ({ maybeSingle }))
-  const select = vi.fn((_cols: string) => ({ eq: selectEq }))
-  const updateEq = vi.fn((_col: string, _val: string) => Promise.resolve({ error: null }))
-  const update = vi.fn((_payload: Record<string, unknown>) => ({ eq: updateEq }))
-  const from = vi.fn(() => ({ select, update }))
-  return { client: { from } as unknown as SupabaseClient, update, updateEq }
+// Both subscription writers went through a hand-built read-then-UPDATE pair until
+// DD-42 (DW-44) moved them onto public.apply_subscription_status(...), so what these
+// two tests can observe changed with them: the old ones asserted the UPDATE payload
+// carried `updated_at` (the function now does that, inside SQL); these assert the
+// arguments handed to the function, including the monotonic stamp the whole fix
+// turns on. A fake for `.rpc(name, params)` returning the function's single row.
+function makeRpcClient(
+  row: { matched: boolean; applied: boolean; previous_customer_id: string | null } | null,
+) {
+  const rpc = vi.fn((_fn: string, _params: Record<string, unknown>) =>
+    Promise.resolve({ data: row === null ? [] : [row], error: null }),
+  )
+  return { client: { rpc } as unknown as SupabaseClient, rpc }
 }
 
-describe('ProfilesRepository.setSubscriptionByUserId (updated_at refresh)', () => {
-  it('includes updated_at alongside the subscription columns', async () => {
-    const { client, update, updateEq } = makeUserIdSetterClient({ stripe_customer_id: 'cus_old' })
+describe('ProfilesRepository.setSubscriptionByUserId (the conditional write, DD-42)', () => {
+  it('calls apply_subscription_status with the user id, the customer id to WRITE and the stamp', async () => {
+    const { client, rpc } = makeRpcClient({ matched: true, applied: true, previous_customer_id: 'cus_old' })
     const repo = createSupabaseProfilesRepository(client)
 
-    await repo.setSubscriptionByUserId('user-123', 'active', 'cus_new')
+    const result = await repo.setSubscriptionByUserId(
+      'user-123', 'active', 'cus_new', '2026-08-14T10:00:00.000Z',
+    )
 
-    const payload = update.mock.calls[0][0] as Record<string, unknown>
-    expect(payload).toMatchObject({ subscription_status: 'active', stripe_customer_id: 'cus_new' })
-    expect(payload).toHaveProperty('updated_at')
-    expect(typeof payload.updated_at).toBe('string')
-    expect(updateEq).toHaveBeenCalledWith('user_id', 'user-123')
+    expect(rpc).toHaveBeenCalledWith('apply_subscription_status', {
+      p_user_id: 'user-123',
+      p_stripe_customer_id: 'cus_new',
+      p_status: 'active',
+      p_synced_at: '2026-08-14T10:00:00.000Z',
+    })
+    expect(result).toEqual({ matched: true, applied: true, previousCustomerId: 'cus_old' })
+  })
+
+  it('reports matched:false when no profile carries that user id', async () => {
+    const { client } = makeRpcClient({ matched: false, applied: false, previous_customer_id: null })
+    const repo = createSupabaseProfilesRepository(client)
+
+    expect(
+      await repo.setSubscriptionByUserId('user-123', 'active', 'cus_new', '2026-08-14T10:00:00.000Z'),
+    ).toEqual({ matched: false, applied: false, previousCustomerId: null })
   })
 })
 
-// A fake for setSubscriptionByStripeCustomerId: update().eq().select() returns the
-// touched rows. Captures the UPDATE payload to assert updated_at is refreshed.
-function makeCustomerSetterClient(matchedRows: unknown[]) {
-  const select = vi.fn((_cols: string) => Promise.resolve({ data: matchedRows, error: null }))
-  const eq = vi.fn((_col: string, _val: string) => ({ select }))
-  const update = vi.fn((_payload: Record<string, unknown>) => ({ eq }))
-  const from = vi.fn(() => ({ update }))
-  return { client: { from } as unknown as SupabaseClient, update, eq }
-}
-
-describe('ProfilesRepository.setSubscriptionByStripeCustomerId (updated_at refresh)', () => {
-  it('includes updated_at alongside subscription_status', async () => {
-    const { client, update, eq } = makeCustomerSetterClient([{ user_id: 'user-123' }])
+describe('ProfilesRepository.setSubscriptionByStripeCustomerId (the conditional write, DD-42)', () => {
+  it('passes a NULL user id, which is what selects the resolve-by-customer arm', async () => {
+    const { client, rpc } = makeRpcClient({ matched: true, applied: true, previous_customer_id: 'cus_123' })
     const repo = createSupabaseProfilesRepository(client)
 
-    await repo.setSubscriptionByStripeCustomerId('cus_123', 'canceled')
+    const result = await repo.setSubscriptionByStripeCustomerId(
+      'cus_123', 'canceled', '2026-08-14T10:00:00.000Z',
+    )
 
-    const payload = update.mock.calls[0][0] as Record<string, unknown>
-    expect(payload).toMatchObject({ subscription_status: 'canceled' })
-    expect(payload).toHaveProperty('updated_at')
-    expect(typeof payload.updated_at).toBe('string')
-    expect(eq).toHaveBeenCalledWith('stripe_customer_id', 'cus_123')
+    expect(rpc).toHaveBeenCalledWith('apply_subscription_status', {
+      p_user_id: null,
+      p_stripe_customer_id: 'cus_123',
+      p_status: 'canceled',
+      p_synced_at: '2026-08-14T10:00:00.000Z',
+    })
+    expect(result).toEqual({ matched: true, applied: true })
+  })
+
+  it('reports matched:false when no profile carries that customer id', async () => {
+    const { client } = makeRpcClient({ matched: false, applied: false, previous_customer_id: null })
+    const repo = createSupabaseProfilesRepository(client)
+
+    expect(
+      await repo.setSubscriptionByStripeCustomerId('cus_123', 'canceled', '2026-08-14T10:00:00.000Z'),
+    ).toEqual({ matched: false, applied: false })
   })
 })

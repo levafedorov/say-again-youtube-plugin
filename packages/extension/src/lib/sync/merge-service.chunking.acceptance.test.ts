@@ -106,6 +106,10 @@ function makeDeps(overrides: Partial<Deps> = {}): Deps {
     bulkUploadCards: vi.fn(async () => ({ ok: true }) as const),
     mergeProfileSettings: vi.fn(async () => ({ ok: true }) as const),
     setUploadPending: vi.fn(async () => {}),
+    // Added when the review sent B4 home: the footer must say "failed", not "in
+    // progress", so the refusal is its own recorded fact. Fixture-only line — no
+    // assertion in this file was changed.
+    markUploadFailed: vi.fn(async () => {}),
     clearUploadPending: vi.fn(async () => {}),
     ...overrides,
   }
@@ -493,5 +497,76 @@ describe('runMerge — the upload-pending flag (B3)', () => {
     expect(await runMerge(deps)).toEqual({ status: 'failed' })
     expect(deps.clearUploadPending).toHaveBeenCalledWith('user-123')
     expect(deps.markMerged).not.toHaveBeenCalled()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Added after review, with the rest of B4's fix. The flag above is a data-safety
+// fact and is up for the whole of a HEALTHY upload; the one below is the fact the
+// user is shown, and it is only ever raised by an upload that was actually refused.
+// ─────────────────────────────────────────────────────────────────────────────
+describe('runMerge — the upload-FAILED flag, which is what the user is shown (B4)', () => {
+  it('a healthy upload never raises it, so an ordinary sign-in says nothing alarming', async () => {
+    // The bug this half prevents, in the user's terms: sign in with a hundred cards on
+    // a slow connection, and for the several seconds the upload takes the sidebar —
+    // which is open, because signing in is what makes it re-pull — says "Server
+    // problem" at somebody whose sign-in is working perfectly.
+    const deps = makeDeps({ getLocalCards: vi.fn(async () => multiChunkCards()) })
+    const result = await runMerge(deps, { reuploadIfMerged: true })
+    expect(result).toEqual({ status: 'merged' })
+    expect(deps.markUploadFailed).not.toHaveBeenCalled()
+  })
+
+  it('a refused chunk raises it, and only after the refusal has actually happened', async () => {
+    const order: string[] = []
+    const deps = makeDeps({
+      getLocalCards: vi.fn(async () => multiChunkCards()),
+      setUploadPending: vi.fn(async () => {
+        order.push('set-pending')
+      }),
+      markUploadFailed: vi.fn(async () => {
+        order.push('mark-failed')
+      }),
+      bulkUploadCards: vi.fn(async () => {
+        order.push('upload')
+        return { ok: false, code: 'service_unavailable' } as const
+      }),
+    })
+    expect(await runMerge(deps, { reuploadIfMerged: true })).toEqual({ status: 'failed' })
+    expect(deps.markUploadFailed).toHaveBeenCalledWith('user-123')
+    // The pending flag still goes up FIRST — a worker evicted mid-upload has to leave
+    // hydration blocked, and that property is untouched by this addition.
+    expect(order[0]).toBe('set-pending')
+    expect(order.indexOf('mark-failed')).toBeGreaterThan(order.indexOf('upload'))
+  })
+
+  it('an oversized card raises it too — that upload did not put every card in the cloud', async () => {
+    const monster = cardOfSize(999, BULK_CHUNK_BUDGET_BYTES + 10 * 1024)
+    const deps = makeDeps({
+      getLocalCards: vi.fn(async () => [realisticCard(1), monster]),
+    })
+    expect(await runMerge(deps, { reuploadIfMerged: true })).toEqual({ status: 'failed' })
+    expect(deps.markUploadFailed).toHaveBeenCalledWith('user-123')
+  })
+
+  it('a failed SETTINGS merge does not raise it — the cards DID reach the cloud', async () => {
+    // Same settled reading as the flag above: the settings merge runs after the last
+    // chunk landed, so its failure says nothing about whether the cards are in the
+    // cloud. Warning the user their cards are not synced would simply be false.
+    const deps = makeDeps({
+      mergeProfileSettings: vi.fn(async () => ({ ok: false, code: 'service_unavailable' }) as const),
+    })
+    expect(await runMerge(deps)).toEqual({ status: 'failed' })
+    expect(deps.markUploadFailed).not.toHaveBeenCalled()
+  })
+
+  it('the `inactive` and `already-merged` paths never touch it either', async () => {
+    const inactive = makeDeps({ getSession: vi.fn(async () => null) })
+    expect(await runMerge(inactive)).toEqual({ status: 'inactive' })
+    expect(inactive.markUploadFailed).not.toHaveBeenCalled()
+
+    const merged = makeDeps({ hasMerged: vi.fn(async () => true) })
+    expect(await runMerge(merged)).toEqual({ status: 'already-merged' })
+    expect(merged.markUploadFailed).not.toHaveBeenCalled()
   })
 })

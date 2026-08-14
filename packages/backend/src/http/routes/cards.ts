@@ -86,6 +86,16 @@ export function createCardsRoute(
   // Middleware order is deliberate: the rate limiter runs BEFORE the body is read,
   // so a throttled caller costs us nothing but a counter increment — reading a
   // 256 KB body and then refusing it would make the limiter itself the amplifier.
+  //
+  // And it is mounted HERE, on this one handler, never as `route.use('/*', …)`. The
+  // router-wide version is one line shorter and looks tidier, and it would give the
+  // ordinary single-card save the BULK policy: someone saving phrases steadily through
+  // an episode would start getting refusals past ~120 in five minutes, with each card
+  // kept locally, never reaching the cloud, and the panel footer saying "Server
+  // problem" until the window rolls. Two tests in
+  // `cards-bulk-capacity.acceptance.test.ts` fire 200 sequential `POST /cards` and
+  // `GET /cards` on a frozen clock and expect every one to pass, so that move goes red
+  // instead of shipping.
   route.post('/bulk', bulkRateLimit, bulkBodyLimit, async (c) => {
     const userId = c.get('userId')
     const raw = await parseJson(c)

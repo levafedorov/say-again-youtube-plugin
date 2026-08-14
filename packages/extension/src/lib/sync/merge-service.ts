@@ -39,7 +39,14 @@ export interface MergeDeps {
    *  MV3 evicts the worker constantly, and a flag lost on eviction would let the very
    *  next wake-up hydrate over the cards this upload failed to save. */
   setUploadPending(userId: string): Promise<void>
-  /** Called only after the LAST chunk has succeeded. */
+  /** Record that an upload attempt was actually REFUSED — the fact the sidebar footer
+   *  reads (B4). Separate from `setUploadPending` because that one is up for the whole
+   *  duration of a perfectly healthy upload, and a footer driven by it would tell a
+   *  user whose sign-in is working fine that the server has a problem. This one is
+   *  only ever set after a refusal, so the footer says "failed", never "in progress". */
+  markUploadFailed(userId: string): Promise<void>
+  /** Called only after the LAST chunk has succeeded. Clears the refusal memory too —
+   *  the debt is paid, so there is nothing left to warn about (see the repository). */
   clearUploadPending(userId: string): Promise<void>
 }
 
@@ -122,9 +129,10 @@ export interface MergeOptions {
 //   2. Already merged AND not a re-upload pass → short-circuit, do nothing (AC6).
 //   3. Bulk-upload the (capped) local cards in byte-sized chunks, newest first and
 //      SEQUENTIALLY (idempotent, dedup server-side). On ANY failure → 'failed'
-//      WITHOUT marking merged and with the upload-pending flag LEFT SET, so it
-//      retries on a later sign-in/wake-up (AC12) and no hydrate can delete the local
-//      cards in the meantime (DD-41).
+//      WITHOUT marking merged, with the upload-pending flag LEFT SET so it retries on
+//      a later sign-in/wake-up (AC12) and no hydrate can delete the local cards in the
+//      meantime, and with the upload-FAILED flag raised so the sidebar footer can say
+//      so (DD-41, B4).
 //   4. FIRST merge only: merge settings non-destructively, then mark the account merged
 //      — a failed settings merge retries too (the idempotent bulk re-run is harmless).
 //      On a re-upload pass of an already-merged account, settings are left untouched.
@@ -183,15 +191,31 @@ export async function runMerge(deps: MergeDeps, opts: MergeOptions = {}): Promis
   // exists.
   for (const chunk of chunks) {
     const bulkResult = await deps.bulkUploadCards(token, chunk)
-    if (!bulkResult.ok) return { status: 'failed' }
+    if (!bulkResult.ok) {
+      // The refusal actually happened, so now — and only now — the user is told
+      // (B4). Marked AFTER the failure rather than beside `setUploadPending` above
+      // because that is the whole difference between "your cards did not reach the
+      // cloud" and "your cards are on their way", and the sidebar shows this one.
+      // A worker evicted between this line and the one above leaves the account
+      // upload-pending and unmarked: hydration still blocked, nothing alarming said
+      // — the safe direction on both counts.
+      await deps.markUploadFailed(userId)
+      return { status: 'failed' }
+    }
   }
 
   // A card too big for a request of its own never reached the cloud, so this upload
   // did NOT put every local card there. Reported after the sendable chunks have gone
   // up — those cards are worth saving either way — and reported as a failure, which is
   // what suppresses the hydrate and keeps everything on the device.
-  if (oversized.length > 0) return { status: 'failed' }
+  if (oversized.length > 0) {
+    await deps.markUploadFailed(userId)
+    return { status: 'failed' }
+  }
 
+  // Every chunk landed: the debt is paid, and with it any memory of an earlier
+  // refusal (the repository clears both here — failed implies pending, and only a
+  // completed upload ends either).
   await deps.clearUploadPending(userId)
 
   // Settings merge + mark are ONE-SHOT per account (first sign-in only). Skipped on a

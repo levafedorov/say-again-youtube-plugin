@@ -13,6 +13,10 @@
 // The three guards that already exist (a non-empty outbox, the DW-51 re-read, the DD-29
 // sign-out epoch) are each asserted elsewhere. This file only pins the fourth, plus the
 // part that is easy to get wrong: the outbox flush is NOT skipped with it.
+//
+// ONE test here was added later, after review, and says so where it sits: the race half
+// of the fourth guard (a sign-in starting mid-download) was held by no test at all,
+// because every fixture answered the flag with a constant.
 import { describe, it, expect, vi } from 'vitest'
 import { runSyncPass } from './sync-engine'
 import type { SyncPassDeps } from './sync-engine'
@@ -138,6 +142,57 @@ describe('runSyncPass — the fourth hydrate guard: an outstanding card upload (
     expect(result.status).toBe('partial')
     expect(result.hydrated).toBe(false)
     expect(deps.applyHydration).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in that STARTS while the card list is downloading still stops the hydration', async () => {
+    // Added after review. Every other test in this file — and in every other file that
+    // touches this dep — answers `isUploadPending` with a constant, so none of them can
+    // tell the two halves of the guard apart: the check before the download (line ~159)
+    // and the re-read immediately before the write (line ~219). Disabling the second
+    // one alone left the whole extension suite green, which means a future tidy-up
+    // could delete it as a duplicate and nothing would notice.
+    //
+    // This is the case only the second half can catch, in the user's terms: the worker
+    // wakes up and starts pulling the card list; while that request is in the air the
+    // user signs in on another tab, and the sign-in merge raises the flag before its
+    // first chunk goes out. The list now in flight was fetched BEFORE this device's
+    // cards were uploaded, so applying it is exactly the DW-147 wipe — and the check
+    // above the download passed, because at that moment nothing was pending.
+    //
+    // Same shape as `sync-engine.hydration-race.test.ts`, which exists for precisely
+    // this on the sibling DW-51 outbox guard.
+    let resolveDownload!: (value: { ok: true; cards: Card[] }) => void
+    const download = new Promise<{ ok: true; cards: Card[] }>((r) => {
+      resolveDownload = r
+    })
+    let downloadStarted!: () => void
+    const started = new Promise<void>((r) => {
+      downloadStarted = r
+    })
+
+    let uploadPending = false
+    const deps = makeDeps({
+      isUploadPending: vi.fn(async () => uploadPending),
+      listCards: vi.fn(() => {
+        downloadStarted()
+        return download
+      }),
+    })
+
+    const pass = runSyncPass(deps)
+    await started
+    // The sign-in merge lands mid-flight and marks the account upload-pending.
+    uploadPending = true
+    resolveDownload({ ok: true, cards: [CLOUD_CARD] })
+    const result = await pass
+
+    expect(deps.applyHydration).not.toHaveBeenCalled()
+    expect(result.hydrated).toBe(false)
+    // Premise check: the first read really did say "nothing pending" — otherwise the
+    // download would never have been attempted and this would be testing the first
+    // half of the guard all over again.
+    expect(deps.listCards).toHaveBeenCalled()
+    expect(deps.isUploadPending).toHaveBeenCalledTimes(2)
   })
 
   it('an inactive pass (no session) does not hydrate and does not care about the flag', async () => {

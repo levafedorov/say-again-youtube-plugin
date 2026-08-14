@@ -322,8 +322,12 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
         markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
         // DD-41: the durable "this account's cards are not all in the cloud" flag.
         // Set before the first chunk, cleared after the last one succeeds; while it is
-        // set, runSyncPass refuses to hydrate and the sidebar footer says so.
+        // set, runSyncPass refuses to hydrate.
         setUploadPending: (userId) => mergedAccountsRepo.setUploadPending(userId),
+        // …and the separate "and an attempt was actually refused" flag, which is the
+        // one the sidebar footer reads (B4). Two facts, because the first is up during
+        // a perfectly healthy upload and must never be shown to the user as a problem.
+        markUploadFailed: (userId) => mergedAccountsRepo.markUploadFailed(userId),
         clearUploadPending: (userId) => mergedAccountsRepo.clearUploadPending(userId),
         getLocalCards: () => cardsRepo.getAll(),
         getLocalSettings: () => settingsRepo.getSettings(),
@@ -402,9 +406,10 @@ function performSignOut(opts: { involuntary: boolean }): Promise<void> {
   // Bump BEFORE clearing so an in-flight refresh's pre-persist check sees it and
   // won't write the refreshed session back over this sign-out (E1).
   signOutEpoch += 1
-  // DD-41: the upload-pending flag is this account's local state, like the card cache
-  // and the outbox that runSignOut clears — it must not outlive the account, or the
-  // sidebar would keep telling whoever signs in next that THEIR cards did not sync.
+  // DD-41: the upload flags (pending + failed) are this account's local state, like the
+  // card cache and the outbox that runSignOut clears — they must not outlive the
+  // account, or the sidebar would keep telling whoever signs in next that THEIR cards
+  // did not sync.
   // Best-effort and awaited-but-never-fatal, exactly like the clears inside
   // runSignOut: a storage failure here must not stop the sign-out itself.
   //
@@ -412,9 +417,9 @@ function performSignOut(opts: { involuntary: boolean }): Promise<void> {
   // outside this item's surface map; recorded as a finding so the seam can be tidied
   // later, in the branch that owns that file.
   return mergedAccountsRepo
-    .clearAllUploadPending()
+    .clearAllUploadState()
     .catch((err) => {
-      console.error('[SayAgain] failed to clear the upload-pending flag on sign-out', err)
+      console.error('[SayAgain] failed to clear the upload flags on sign-out', err)
     })
     .then(() => runSignOut(signOutDeps, opts))
 }

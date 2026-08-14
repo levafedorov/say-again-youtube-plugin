@@ -255,21 +255,14 @@ test.describe('a refused upload must not be followed by a hydrate (DW-147, B3 + 
     // nothing until the next time they open a YouTube page. This test IS that next time.
     const watch = await openWatch(WATCH_FIXTURE)
     await watch.locator('say-again-ui').waitFor({ state: 'attached' })
-    // The footer's priority is limit → no-subtitles → server-problem, so without a
-    // captured transcript the panel would truthfully say "No subtitles here" and this
-    // assertion would be measuring the wrong line. Feed one in the way the main-world
-    // sniffer does (the snapshot ships none).
-    await watch.evaluate(() => {
-      window.postMessage(
-        {
-          source: 'sayagain-sniffer',
-          type: 'timedtext-body',
-          videoId: 'SMOKE_TEST',
-          body: JSON.stringify({ events: [{ tStartMs: 0, segs: [{ utf8: 'hello world' }] }] }),
-        },
-        '*',
-      )
-    })
+    // Deliberately on a snapshot that ships NO captions, with nothing fed in. This used
+    // to inject a transcript first, because the footer's order put the upload signal
+    // BELOW "No subtitles here" and the assertion would otherwise have measured the
+    // wrong line — which meant the test was green in a combination of conditions that
+    // may never occur in life. The order now puts a failed upload first (review
+    // finding; `src/lib/cards/footer-status.ts` owns it and unit-tests it), so this
+    // runs in the ordinary case instead: a video with no captions, which is most of
+    // them, and a user who would otherwise have been told about the captions.
     await watch.getByRole('button', { name: 'Cards' }).click()
 
     // Scoped to our own host: the player banner carries the same words for its own,

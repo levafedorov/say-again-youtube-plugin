@@ -27,7 +27,11 @@ function makeCardsService() {
   return {
     list: vi.fn(async () => []),
     create: vi.fn(async () => {}),
-    bulkCreate: vi.fn(async () => {}),
+    // Parameters declared, unused, on purpose: without them `vi.fn` infers an empty
+    // argument tuple and `mock.calls[0]![1]` below is a compile error under
+    // `tsconfig.check.json` — which vitest never sees, because it strips types instead
+    // of checking them, so the file ran green while CI's typecheck job did not.
+    bulkCreate: vi.fn(async (_userId: string, _cards: Card[]) => {}),
     delete: vi.fn(async () => {}),
     review: vi.fn(async () => {}),
   }
@@ -257,6 +261,47 @@ describe('POST /cards/bulk — rate limited (B8)', () => {
       expect(res.status, `chunk ${i} of a legitimate first sign-in was refused`).toBe(200)
     }
     expect(service.bulkCreate).toHaveBeenCalledTimes(10)
+  })
+
+  it('the bulk policy does NOT follow onto the ordinary single-card save', async () => {
+    // Added after review, and it is the same thought the body-cap tests above already
+    // carry: the widened rule is for ONE path, and nothing today pins it there. The
+    // limiter is mounted on the `/bulk` handler; moving it to the router is one line
+    // and looks tidier, and every /cards route would silently inherit "120 per five
+    // minutes".
+    //
+    // What that would cost a real person, spelled out: somebody working through an
+    // episode saves a phrase every few seconds. Past the hundred-and-twentieth save in
+    // a five-minute window the backend starts refusing — the card is kept locally and
+    // queued, never reaches the cloud, and the panel footer says "Server problem" until
+    // the window rolls. Nothing in the suite would have gone red.
+    const service = makeCardsService()
+    const app = buildApp(service, limiter())
+
+    // Comfortably past BULK_CARDS_RATE_LIMIT (MAX_BULK_CARDS + 20 = 120), on a frozen
+    // clock, so the window cannot roll over and rescue a wrong answer.
+    const ATTEMPTS = 200
+    const card = cardOfSize(1, 300)
+    for (let i = 1; i <= ATTEMPTS; i++) {
+      const res = await app.request('/cards', {
+        method: 'POST',
+        body: JSON.stringify(card),
+        headers: { 'content-type': 'application/json' },
+      })
+      expect(res.status, `single-card save ${i} of ${ATTEMPTS} was throttled by the BULK policy`).toBe(200)
+    }
+    expect(service.create).toHaveBeenCalledTimes(ATTEMPTS)
+  })
+
+  it('nor onto reading the card list', async () => {
+    const service = makeCardsService()
+    const app = buildApp(service, limiter())
+    const ATTEMPTS = 200
+    for (let i = 1; i <= ATTEMPTS; i++) {
+      const res = await app.request('/cards')
+      expect(res.status, `GET /cards ${i} of ${ATTEMPTS} was throttled by the BULK policy`).toBe(200)
+    }
+    expect(service.list).toHaveBeenCalledTimes(ATTEMPTS)
   })
 
   it('with no limiter injected the route is unthrottled, exactly as every other route', async () => {

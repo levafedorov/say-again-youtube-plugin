@@ -1,5 +1,5 @@
 # E2E coverage map
-**Updated:** 2026-08-10
+**Updated:** 2026-08-12
 
 What each e2e test covers, grouped by spec file and mapped to the MVP story it
 exercises. Run all with `pnpm --filter @say-again/extension e2e` (build first, or
@@ -34,6 +34,21 @@ and `OPTIONS` is answered on every path with the real CORS middleware's headers 
 reflection. Neither is scriptable through `configureBackend` — a switch is how the fake
 would quietly go soft again, and a soft fake means a green suite over a shipped
 regression. Those two rules have their own spec: `fake-backend-contract.spec.ts`, below.
+
+**Request bodies are capped here too, as of DD-41** — and until then they were not capped
+at all, which is exactly how `DW-147` stayed invisible: the 60-card merge test below passed
+against a fake that would take any payload, while the real service refused the same request
+and the failed merge then let the sign-in hydrate delete the user's local cards. The fake
+now mirrors the real shape: one **16 KB** global cap before routing, with `/cards/bulk`
+exempted by exact path and carrying its own **`MAX_BULK_BODY_BYTES`** bound, both answering
+`400 validation_failed` like the real routes. `/__test/*` is outside the cap — it is the
+harness's control plane, not the product's API, so seeding sixty cloud cards is not a client
+sending an over-cap request. One check is deliberately **stricter** than the real backend,
+which is the one direction allowed: a `/cards/bulk` body above **`BULK_CHUNK_BUDGET_BYTES`**
+is refused because the client promised never to build one, so that refusal can only ever
+catch a client regression. Both bulk numbers are imported from `@say-again/shared` rather
+than copied. **No spec asserts these caps yet** — they are harness behaviour added with the
+fix, and the specs that pin them are still to be written.
 
 ## Shared helpers (`helpers.ts`)
 

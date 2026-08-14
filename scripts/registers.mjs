@@ -41,7 +41,7 @@ export const AREAS = [
 ];
 
 /** The "next free id" announcement in each header is a promise, not a citation. */
-export const NEXT_FREE = new Set(['DW-159', 'T-75']);
+export const NEXT_FREE = new Set(['DW-169', 'T-75']);
 
 const INDEX_START = '<!-- registers:index:start';
 const INDEX_END = '<!-- registers:index:end -->';

@@ -460,6 +460,45 @@ than assumption:
 implementation, item 2's unit tests (own branch `chore/tests-bulk-capacity`, author cannot see
 the implementation), and item 2's e2e work (`e2e/` only, on the track branch).
 
+### Item 2's unit tests, written blind — the result
+
+**45 red before the implementation, all green after.** Written on `chore/tests-bulk-capacity`
+by an author who never opened the fix, committed before their first run, with no second commit.
+Measured with the implementation merged in: backend **573/30**, shared **46/3**, extension
+**1623/108 (32 skipped)**, **zero failures**. Two of the red ones were the defect itself rather
+than a proxy for it: `POST /cards/bulk` refusing 100 realistic cards (~68 KB) with `400` against
+the 16 KB global cap, and `applyHydration` being called with the cloud's list **after a failed
+upload** — which is the deletion of the user's cards, observed rather than argued.
+
+### Three questions the test author raised, settled here (orchestrator, 2026-08-14)
+
+The test author is not allowed to invent the answers, and was right to stop and hand them back
+rather than guess and pin the guess.
+
+1. **B4's visible signal has moved to `e2e-author`, not dropped.** The footer state lives in two
+   `.vue` components driven by watching the persisted flag; vitest runs in `node` with no DOM in
+   this package, so a unit test there could only be a guess about the wiring. The harness is its
+   honest home — the spec asserts the `server-problem` footer **and** that the cards are still on
+   the device, since a signal over an emptied deck would be worse than silence. Reassigned by
+   message while that agent was still running.
+2. **After a chunk fails, the remaining chunks are NOT sent.** The acceptance was silent and both
+   behaviours are safe, because a re-run is idempotent — so this is a technical choice and it is
+   made here rather than left to drift: stop at the first failure. Continuing spends the B8 rate
+   budget on requests that will almost certainly fail the same way (an over-cap chunk is a
+   deterministic `400`, not a blip), and it makes the number of requests a first sign-in costs
+   depend on how far down the list the failure happened. **No test pins this** — deliberately, so
+   it is not frozen before anyone has a reason to care; it is recorded so the next reader knows it
+   was chosen.
+3. **A settings-merge failure does not re-arm the upload flag.** The cards are already in the
+   cloud at that point, so holding hydration hostage to a settings problem would cut the person
+   off from their other device for no benefit. The test author read the interface this way, the
+   implementation agrees, and the reading is now the ruling.
+
+One more thing the test author flagged for the reviewer rather than for me: nothing checks that
+the B8 limiter was attached to `POST /cards/bulk` **only**. Hung on the whole `/cards` router it
+would throttle ordinary single-card saves with the bulk policy's numbers, which no test would
+catch and every user would feel.
+
 ## Questions for Lev (§13.7)
 
 Never a block. The option already taken is part of the entry.

@@ -31,17 +31,30 @@ export interface ProfilesRepository {
   // (PATCH /profile, merge) touches them, so 3.7's AC5 holds: the client still
   // cannot write subscription_status.
 
+  // Both writers below go through public.apply_subscription_status(...) since
+  // DD-42 (DW-44). Two things follow from that and neither is optional:
+  //
+  //   * `syncedAt` is the moment WE read the subscription from Stripe, on our own
+  //     clock — NEVER event.created. The function updates only when the stored
+  //     `subscription_synced_at` is null or STRICTLY older, so a concurrent
+  //     handler that read Stripe earlier cannot land its write later.
+  //   * `matched` means A PROFILE ROW EXISTS for the key, not "the update
+  //     happened". A stale event that correctly loses the comparison returns
+  //     matched:true and writes nothing — that is success, and reporting it as
+  //     matched:false would make the service log real data drift that isn't.
+
   // checkout.session.completed (AC2): first checkout resolves the user by
-  // client_reference_id and sets BOTH columns — status active + the Stripe
-  // customer id that keys every later subscription.* event. Returns whether a
-  // profile matched (an unknown user is AC12 data drift the service logs, not a
-  // crash) and the customer id the write replaced (a repeat checkout stores a
-  // NEW Stripe customer — the service warns so the orphaned still-billing
-  // subscription can be reconciled; review 2026-07-07).
+  // client_reference_id and sets BOTH columns — the status mapped from the LIVE
+  // subscription + the Stripe customer id that keys every later subscription.*
+  // event. Returns whether a profile matched (an unknown user is AC12 data drift
+  // the service logs, not a crash) and the customer id the write replaced (a
+  // repeat checkout stores a NEW Stripe customer — the service warns so the
+  // orphaned still-billing subscription can be reconciled; review 2026-07-07).
   setSubscriptionByUserId(
     userId: string,
     status: string,
     stripeCustomerId: string,
+    syncedAt: string,
   ): Promise<{ matched: boolean; previousCustomerId: string | null }>
 
   // customer.subscription.updated / .deleted (AC3): resolve the user by the
@@ -51,8 +64,18 @@ export interface ProfilesRepository {
   setSubscriptionByStripeCustomerId(
     stripeCustomerId: string,
     status: string,
+    syncedAt: string,
   ): Promise<{ matched: boolean }>
 }
+
+// The one row public.apply_subscription_status(...) returns. `matched` is
+// row-existence, never "the update fired" — see the interface comment above.
+interface ApplySubscriptionStatusRow {
+  matched: boolean
+  previous_customer_id: string | null
+}
+
+const APPLY_SUBSCRIPTION_STATUS_FN = 'apply_subscription_status'
 
 const PROFILES_TABLE = 'profiles'
 
@@ -129,57 +152,52 @@ export function createSupabaseProfilesRepository(
       if (error) throw error
     },
 
-    async setSubscriptionByUserId(userId, status, stripeCustomerId) {
-      // First-checkout write (AC2): both columns, scoped to the user the
-      // checkout session referenced (client_reference_id). The row always exists
-      // (T-37 trigger), so this is a deterministic UPDATE — re-processing the same
-      // event overwrites to the identical state (idempotent, AC4). Only the two
-      // webhook-owned columns are named; native_language / hover_to_pause are
-      // never touched (AC10). Raw PostgREST error propagates; the service maps it.
-      //
-      // The current customer id is read FIRST: an UPDATE cannot report the OLD
-      // value, and the service needs it to log an AC12 unknown-user checkout
-      // (matched:false) and to flag a repeat checkout that replaces a still-live
-      // Stripe customer (review 2026-07-07). No row-existence race: profiles rows
-      // are trigger-created and never deleted.
-      const { data: existing, error: readError } = await client
-        .from(PROFILES_TABLE)
-        .select('stripe_customer_id')
-        .eq('user_id', userId)
-        .maybeSingle()
-      if (readError) throw readError
-      if (!existing) return { matched: false, previousCustomerId: null }
-      const { error } = await client
-        .from(PROFILES_TABLE)
-        .update({
-          subscription_status: status,
-          stripe_customer_id: stripeCustomerId,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('user_id', userId)
+    async setSubscriptionByUserId(userId, status, stripeCustomerId, syncedAt) {
+      // First-checkout write (AC2): both columns, scoped to the user the checkout
+      // session referenced (client_reference_id). Since DD-42 the read of the old
+      // customer id, the monotonic comparison and the UPDATE all happen inside ONE
+      // statement in the database rather than as two round trips from here — so two
+      // handlers racing on the same profile cannot both read the pre-write value and
+      // cannot land their writes out of order. Only the webhook-owned columns are
+      // touched; native_language / hover_to_pause are never named (AC10). Raw
+      // PostgREST error propagates; the service maps it.
+      const { data, error } = await client.rpc(APPLY_SUBSCRIPTION_STATUS_FN, {
+        p_user_id: userId,
+        // On THIS arm the customer id is the value to WRITE — the linkage every
+        // later customer.subscription.* event resolves through.
+        p_stripe_customer_id: stripeCustomerId,
+        p_status: status,
+        p_synced_at: syncedAt,
+      })
       if (error) throw error
-      return {
-        matched: true,
-        previousCustomerId:
-          (existing as { stripe_customer_id: string | null }).stripe_customer_id ?? null,
-      }
+      const row = (data as ApplySubscriptionStatusRow[] | null)?.[0]
+      // The function always returns exactly one row; an empty result would mean the
+      // contract moved under us, and answering "no profile" is the safe reading (the
+      // service logs it as data drift and acknowledges rather than crashing).
+      if (!row) return { matched: false, previousCustomerId: null }
+      return { matched: row.matched, previousCustomerId: row.previous_customer_id ?? null }
     },
 
-    async setSubscriptionByStripeCustomerId(stripeCustomerId, status) {
-      // Later-event write (AC3): resolve the user by the stored customer id and
-      // set ONLY subscription_status (never the customer id / settings, AC10).
-      // `.select('user_id')` returns the rows the UPDATE actually touched, so an
-      // empty result means no profile carries this customer id — a data drift the
-      // service logs and acknowledges with 200 (AC12), not a crash. The unique
-      // partial index on stripe_customer_id (migration 005) keeps this 0-or-1;
-      // even without it, treating "any matched row" as success is correct.
-      const { data, error } = await client
-        .from(PROFILES_TABLE)
-        .update({ subscription_status: status, updated_at: new Date().toISOString() })
-        .eq('stripe_customer_id', stripeCustomerId)
-        .select('user_id')
+    async setSubscriptionByStripeCustomerId(stripeCustomerId, status, syncedAt) {
+      // Later-event write (AC3): resolve the user BY the stored customer id and set
+      // ONLY subscription_status (never the customer id / settings, AC10) — passing
+      // p_user_id as null is what selects that arm inside the function. The unique
+      // partial index on stripe_customer_id (migration 005) keeps the match 0-or-1.
+      //
+      // matched:false means no profile carries this customer id — data drift the
+      // service logs and acknowledges with 200 (AC12), not a crash. It does NOT mean
+      // the write was skipped by the monotonic guard: a stale event returns
+      // matched:true and writes nothing, which is the correct outcome and not
+      // something to log at anyone.
+      const { data, error } = await client.rpc(APPLY_SUBSCRIPTION_STATUS_FN, {
+        p_user_id: null,
+        p_stripe_customer_id: stripeCustomerId,
+        p_status: status,
+        p_synced_at: syncedAt,
+      })
       if (error) throw error
-      return { matched: (data?.length ?? 0) > 0 }
+      const row = (data as ApplySubscriptionStatusRow[] | null)?.[0]
+      return { matched: row?.matched ?? false }
     },
   }
 }

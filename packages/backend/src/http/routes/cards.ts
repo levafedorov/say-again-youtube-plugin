@@ -24,11 +24,25 @@ import type { MiddlewareHandler } from 'hono'
 //
 // The numbers are chosen so a legitimate merge is NEVER throttled. One sign-in sends
 // at most MAX_BULK_CARDS cards; the client packs them into chunks of
-// BULK_CHUNK_BUDGET_BYTES, so the absolute worst case — every card its own chunk —
-// is MAX_BULK_CARDS requests, and a realistic 100-card merge is ONE. The limit sits
-// above that worst case with headroom, over a window long enough to cover a whole
-// merge plus a retry, while still bounding the widened path to a few tens of
-// megabytes per client per window.
+// BULK_CHUNK_BUDGET_BYTES. What that buys differs by case, and the two cases are worth
+// keeping apart so nobody re-derives them wrongly:
+//
+// - A REAL first sign-in is ONE request (DD-41: 100 realistic cards are ~68 KB, well
+//   inside a single chunk). That upload and a retry of it cost 2 of the limit, so the
+//   path a user actually walks has enormous room to spare.
+// - The ABSOLUTE WORST CASE — every card its own chunk — is MAX_BULK_CARDS requests.
+//   It fits the window once, and only once: an immediate retry of a hundred-chunk
+//   upload is refused partway through, and waits for the window to roll.
+//
+// The limit is deliberately NOT raised to cover a retry of that worst case, because
+// the worst case is unreachable in practice: for every card to need its own chunk,
+// each card's JSON would have to exceed half of BULK_CHUNK_BUDGET_BYTES — a phrase of
+// tens of kilobytes — and YouTube captions do not produce phrases that size (DD-41).
+// Buying an unreachable scenario would widen the fattest path in the API, which is
+// the exact thing this bound exists to narrow.
+//
+// The window still bounds that widened path to a few tens of megabytes per client
+// per window.
 export const BULK_CARDS_RATE_LIMIT: RateLimitPolicy = {
   limit: MAX_BULK_CARDS + 20,
   windowMs: 5 * 60_000,

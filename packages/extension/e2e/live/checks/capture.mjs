@@ -29,15 +29,23 @@ import {
 // An ordinary long-lived public video that carries an English auto-generated (ASR) track.
 // If it is ever taken down these checks fail for the wrong reason — override with
 // LIVE_VIDEO_CAPTIONS.
-const VIDEO = process.env.LIVE_VIDEO_CAPTIONS || 'dQw4w9WgXcQ'
+export const VIDEO = process.env.LIVE_VIDEO_CAPTIONS || 'dQw4w9WgXcQ'
 
 // Shared setup: land on the video, prove it is PLAYING, and wait for the strip. Returns a
 // discriminated result so both checks report the same failure the same way.
-async function reachStrip({ page, serviceWorker, log }) {
+//
+// EXPORTED because `checks/strip-persists.mjs` needs the identical preamble and, more to
+// the point, the identical vocabulary for the ways it can go wrong: an empty-bodied
+// /api/timedtext (TRAP 6) and an ad that outlasts the window are INCONCLUSIVE there for the
+// same reasons they are here, and a second, drifting copy of that reasoning is how one of
+// the two eventually starts blaming the product for YouTube's behaviour. Importing this
+// file does NOT run its checks twice — the runner collects `checks` from the files it
+// listed, not from what they import.
+export async function reachStrip({ page, serviceWorker, log, videoId = VIDEO }) {
   await reseed(serviceWorker, { cards: [] })
   const tt = watchTimedtext(page)
   try {
-    await openWatch(page, VIDEO)
+    await openWatch(page, videoId)
 
     // (a) Did the MAIN-world script reach the page at all? Cheapest possible probe, and it
     // separates "the sniffer is missing" from "the sniffer had nothing to capture" — two

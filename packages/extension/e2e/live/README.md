@@ -58,6 +58,8 @@ by design and they play real videos.
 | `checks/deck-jump.mjs` | a jump the user abandons never yanks them later | needs a stale timer to survive inside one real document across two real navigations |
 | `checks/capture.mjs` | the real sniffer captures YouTube's own transcript and the strip draws it | needs YouTube's real player to issue a real `/api/timedtext` request — a snapshot has none, so there is nothing for the sniffer to intercept |
 | `checks/capture.mjs` | a phrase dragged on that strip opens the capture popup | same, one step further: the words must carry real per-word timings, not seeded ones |
+| `checks/strip-persists.mjs` | the strip a viewer is already reading is still there a minute later, untouched | the 1.2.1 blank-strip report (S1). Nothing in the snapshot harness ever sends the extension a SECOND transcript, and a second arrival is what the defect turns on — the snapshot has no player to issue one |
+| `checks/strip-persists.mjs` | seeking forward, then back, then by clicking the progress bar leaves the strip in place | the same report's second half (S2). A seek on a real video re-runs YouTube's caption machinery and can cross a mid-roll cue point; a snapshot's `currentTime = n` does neither |
 
 ### The capture checks, and why they matter more than their runtime suggests
 
@@ -74,6 +76,34 @@ the mount while the strip is inactive, and real content once `store.captured` is
 assert on class names here: they are content-hashed CSS-module names, and an earlier attempt
 that matched on them picked up YouTube's own `line-clamp` classes and reported a strip that
 was not on screen.
+
+### The strip checks, and the one thing that makes them worth anything
+
+`checks/strip-persists.mjs` exists for a defect that shipped in **1.2.1**: our strip appears
+on a captioned video, works, and five to ten seconds later is replaced by the shimmering
+DW-71 placeholder while YouTube's own captions carry on underneath — and again after every
+seek (`prod-reports/1.2.1/image.png`).
+
+The load-bearing part of those checks is not the waiting or the seeking. It is that they
+tell **three** states apart, because the whole defect is one being mistaken for another:
+
+| State | How it is recognised | What the viewer sees |
+|---|---|---|
+| the real strip | line `<span>`s that are direct children of a `<div>`, carrying text | our subtitles |
+| the DW-71 placeholder | a `[data-sayagain-skeleton]` node in the same mount | two or three shimmering empty bars |
+| neither | mount empty of both | YouTube's own caption line, alone |
+
+The skeleton is Teleported into the **same shadow host as the reel**
+(`RollingSubtitles.vue:36-65`), so on the broken build `document.querySelector('[data-sayagain-strip]')`
+is still there and the mount still has children. Any check that asks "is our UI mounted?"
+goes green on the exact bug it was written for. `readCaptionLayer()` in `harness.mjs` is
+the trichotomy; it also reads the ad flag, the video id and the clock **in the same
+`evaluate`**, because a strip sampled in one turn and an ad flag sampled in the next make a
+legitimately suppressed strip look like a defect when the break ends in between.
+
+Matching the skeleton by its `data-` attribute rather than a class is the same rule as
+everywhere else here: the CSS-module names are content-hashed. The attribute is in
+`SubtitleSkeleton.vue` as a declared test hook.
 
 ## Writing a new check
 
@@ -145,12 +175,13 @@ behaving strangely.
 
 The video ids are ordinary public videos picked only for being long-lived. If one is taken
 down a check fails for the wrong reason — override with an environment variable. There are
-**four**, and they are not interchangeable:
+**five**, and they are not interchangeable:
 
 | Variable | Used by | What the replacement must be |
 |---|---|---|
 | `LIVE_VIDEO_A` / `LIVE_VIDEO_B` / `LIVE_VIDEO_C` | `checks/deck-jump.mjs` | any three distinct long-lived public videos |
 | `LIVE_VIDEO_CAPTIONS` | `checks/capture.mjs` | a video that genuinely carries captions — an English auto-generated (ASR) track. Without one there is no `/api/timedtext` response for the sniffer to capture, and the checks have nothing to work with |
+| `LIVE_VIDEO_LONG_CAPTIONS` | `checks/strip-persists.mjs` | a **long** (15 min+) captioned, ad-supported video. The length is the point, not incidental: a short video only ever gets a pre-roll, and a pre-roll cannot disturb a strip that is not on screen yet. Only a long video carries **mid-roll cue points**, which is where an ad break can start while the viewer is already reading — and where a seek across one can start it on demand. Substitute a three-minute video here and the checks still pass, having quietly stopped testing the interesting half |
 
 The capture one is easy to miss precisely because it matters most. `checks/capture.mjs`
 does **not** read `LIVE_VIDEO_A`, so overriding that changes nothing there; and when its

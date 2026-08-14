@@ -264,14 +264,30 @@ curl -i -X POST https://api.say-again.app/auth/password-reset \
 `405` means it is not** — the request arrived as a `GET`, and the Worker must be
 fixed before step 3, not after.
 
-**Never do step 3 before step 2**, and never set `TRUSTED_CLIENT_IP_HEADER` without
-`EDGE_SHARED_SECRET` — the service refuses to start on the second, which is the
-point. With the variables set and the Worker not sending the headers, *every* real
-request looks like a caller that bypassed the edge, so they all share one counter
-and the whole user base is throttled: sign-in dies at ten attempts per fifteen
-minutes for everybody. **The rollback is step 3 in reverse:** clear both variables,
-one revision, back to today's behaviour. That reversibility is the reason the
-switch is configuration and not code.
+**Never do step 3 before step 2**, and never set one of the two variables without
+the other — a half-configured service **refuses to start**, deliberately, and that
+is the design (DD-40 rule 1), not a bug. With both variables set and the Worker not
+sending the headers, *every* real request looks like a caller that bypassed the
+edge, so they all share one counter and the whole user base is throttled: sign-in
+dies at ten attempts per fifteen minutes for everybody.
+
+**The rollback is step 3 in reverse — and BOTH variables must be cleared in the
+SAME revision.** This is the part to read before you need it, at 3am, because
+getting it half right fails in a way that looks like the rollback did not work:
+
+- Clear **both** fields, then deploy. Behaviour returns to what it was before this
+  batch, in one revision. That reversibility is the reason the switch is
+  configuration and not code.
+- Clear **one** of them and deploy, and the new revision **will not start** — the
+  service refuses a half-configured pair on purpose. Cloud Run does not route
+  traffic to a revision that failed to boot, so the **broken old revision keeps
+  serving** and the outage continues. From the console it looks as though the
+  rollback changed nothing; what it actually did was fail to deploy. The cure is to
+  clear the second variable and deploy again.
+
+That failure mode is safe rather than catastrophic — the previous revision keeps
+answering, so nothing new breaks — but it costs minutes of believing the rollback
+did not help, which is exactly the wrong thing to be uncertain about mid-incident.
 
 **Verify it after step 3, by hand, once — and it takes TWO observations, not one.**
 The claim is behavioural, so check it behaviourally; but a single observation cannot

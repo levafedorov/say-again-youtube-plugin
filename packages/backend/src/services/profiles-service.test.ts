@@ -21,8 +21,8 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
     // Story 4.3 added the internal-only getStripeCustomerId — neither is exercised
     // by the ProfilesService, but both are required to satisfy the type.
     getStripeCustomerId: vi.fn(async () => null),
-    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
-    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
+    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, applied: true, previousCustomerId: null })),
+    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true, applied: true })),
     ...overrides,
   }
 }

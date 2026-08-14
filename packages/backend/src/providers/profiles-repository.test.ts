@@ -93,7 +93,9 @@ describe('ProfilesRepository.getStripeCustomerId (internal-only read, AC10)', ()
 // carried `updated_at` (the function now does that, inside SQL); these assert the
 // arguments handed to the function, including the monotonic stamp the whole fix
 // turns on. A fake for `.rpc(name, params)` returning the function's single row.
-function makeRpcClient(row: { matched: boolean; previous_customer_id: string | null } | null) {
+function makeRpcClient(
+  row: { matched: boolean; applied: boolean; previous_customer_id: string | null } | null,
+) {
   const rpc = vi.fn((_fn: string, _params: Record<string, unknown>) =>
     Promise.resolve({ data: row === null ? [] : [row], error: null }),
   )
@@ -102,7 +104,7 @@ function makeRpcClient(row: { matched: boolean; previous_customer_id: string | n
 
 describe('ProfilesRepository.setSubscriptionByUserId (the conditional write, DD-42)', () => {
   it('calls apply_subscription_status with the user id, the customer id to WRITE and the stamp', async () => {
-    const { client, rpc } = makeRpcClient({ matched: true, previous_customer_id: 'cus_old' })
+    const { client, rpc } = makeRpcClient({ matched: true, applied: true, previous_customer_id: 'cus_old' })
     const repo = createSupabaseProfilesRepository(client)
 
     const result = await repo.setSubscriptionByUserId(
@@ -115,22 +117,22 @@ describe('ProfilesRepository.setSubscriptionByUserId (the conditional write, DD-
       p_status: 'active',
       p_synced_at: '2026-08-14T10:00:00.000Z',
     })
-    expect(result).toEqual({ matched: true, previousCustomerId: 'cus_old' })
+    expect(result).toEqual({ matched: true, applied: true, previousCustomerId: 'cus_old' })
   })
 
   it('reports matched:false when no profile carries that user id', async () => {
-    const { client } = makeRpcClient({ matched: false, previous_customer_id: null })
+    const { client } = makeRpcClient({ matched: false, applied: false, previous_customer_id: null })
     const repo = createSupabaseProfilesRepository(client)
 
     expect(
       await repo.setSubscriptionByUserId('user-123', 'active', 'cus_new', '2026-08-14T10:00:00.000Z'),
-    ).toEqual({ matched: false, previousCustomerId: null })
+    ).toEqual({ matched: false, applied: false, previousCustomerId: null })
   })
 })
 
 describe('ProfilesRepository.setSubscriptionByStripeCustomerId (the conditional write, DD-42)', () => {
   it('passes a NULL user id, which is what selects the resolve-by-customer arm', async () => {
-    const { client, rpc } = makeRpcClient({ matched: true, previous_customer_id: 'cus_123' })
+    const { client, rpc } = makeRpcClient({ matched: true, applied: true, previous_customer_id: 'cus_123' })
     const repo = createSupabaseProfilesRepository(client)
 
     const result = await repo.setSubscriptionByStripeCustomerId(
@@ -143,15 +145,15 @@ describe('ProfilesRepository.setSubscriptionByStripeCustomerId (the conditional 
       p_status: 'canceled',
       p_synced_at: '2026-08-14T10:00:00.000Z',
     })
-    expect(result).toEqual({ matched: true })
+    expect(result).toEqual({ matched: true, applied: true })
   })
 
   it('reports matched:false when no profile carries that customer id', async () => {
-    const { client } = makeRpcClient({ matched: false, previous_customer_id: null })
+    const { client } = makeRpcClient({ matched: false, applied: false, previous_customer_id: null })
     const repo = createSupabaseProfilesRepository(client)
 
     expect(
       await repo.setSubscriptionByStripeCustomerId('cus_123', 'canceled', '2026-08-14T10:00:00.000Z'),
-    ).toEqual({ matched: false })
+    ).toEqual({ matched: false, applied: false })
   })
 })

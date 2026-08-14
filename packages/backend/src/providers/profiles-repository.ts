@@ -38,10 +38,15 @@ export interface ProfilesRepository {
   //     clock — NEVER event.created. The function updates only when the stored
   //     `subscription_synced_at` is null or STRICTLY older, so a concurrent
   //     handler that read Stripe earlier cannot land its write later.
-  //   * `matched` means A PROFILE ROW EXISTS for the key, not "the update
-  //     happened". A stale event that correctly loses the comparison returns
-  //     matched:true and writes nothing — that is success, and reporting it as
-  //     matched:false would make the service log real data drift that isn't.
+  //   * `matched` and `applied` are DIFFERENT QUESTIONS and both are returned.
+  //     `matched` = a profile row exists for the key; its opposite is genuine data
+  //     drift. `applied` = the UPDATE changed the row; its opposite means the
+  //     incoming stamp lost the strict-`<` comparison, which is the guard working.
+  //     A caller that has only `matched` is forced to assume a matched write landed
+  //     — and on the checkout arm a write that did NOT apply also did not store the
+  //     new stripe_customer_id, because the linkage sits inside the same conditional
+  //     UPDATE. Journalling that delivery would leave the person invisible as a
+  //     payer for good, so `applied` is what the service journals on.
 
   // checkout.session.completed (AC2): first checkout resolves the user by
   // client_reference_id and sets BOTH columns — the status mapped from the LIVE
@@ -55,7 +60,7 @@ export interface ProfilesRepository {
     status: string,
     stripeCustomerId: string,
     syncedAt: string,
-  ): Promise<{ matched: boolean; previousCustomerId: string | null }>
+  ): Promise<{ matched: boolean; applied: boolean; previousCustomerId: string | null }>
 
   // customer.subscription.updated / .deleted (AC3): resolve the user by the
   // stored stripe_customer_id and set ONLY subscription_status (never the
@@ -65,13 +70,15 @@ export interface ProfilesRepository {
     stripeCustomerId: string,
     status: string,
     syncedAt: string,
-  ): Promise<{ matched: boolean }>
+  ): Promise<{ matched: boolean; applied: boolean }>
 }
 
 // The one row public.apply_subscription_status(...) returns. `matched` is
-// row-existence, never "the update fired" — see the interface comment above.
+// row-existence and `applied` is "the update fired" — see the interface comment
+// above for why collapsing the two costs a paying customer.
 interface ApplySubscriptionStatusRow {
   matched: boolean
+  applied: boolean
   previous_customer_id: string | null
 }
 
@@ -174,8 +181,12 @@ export function createSupabaseProfilesRepository(
       // The function always returns exactly one row; an empty result would mean the
       // contract moved under us, and answering "no profile" is the safe reading (the
       // service logs it as data drift and acknowledges rather than crashing).
-      if (!row) return { matched: false, previousCustomerId: null }
-      return { matched: row.matched, previousCustomerId: row.previous_customer_id ?? null }
+      if (!row) return { matched: false, applied: false, previousCustomerId: null }
+      return {
+        matched: row.matched,
+        applied: row.applied,
+        previousCustomerId: row.previous_customer_id ?? null,
+      }
     },
 
     async setSubscriptionByStripeCustomerId(stripeCustomerId, status, syncedAt) {
@@ -187,8 +198,8 @@ export function createSupabaseProfilesRepository(
       // matched:false means no profile carries this customer id — data drift the
       // service logs and acknowledges with 200 (AC12), not a crash. It does NOT mean
       // the write was skipped by the monotonic guard: a stale event returns
-      // matched:true and writes nothing, which is the correct outcome and not
-      // something to log at anyone.
+      // matched:true, applied:false, which is the correct outcome and not something
+      // to log at anyone — but it IS something the service must not journal.
       const { data, error } = await client.rpc(APPLY_SUBSCRIPTION_STATUS_FN, {
         p_user_id: null,
         p_stripe_customer_id: stripeCustomerId,
@@ -197,7 +208,7 @@ export function createSupabaseProfilesRepository(
       })
       if (error) throw error
       const row = (data as ApplySubscriptionStatusRow[] | null)?.[0]
-      return { matched: row?.matched ?? false }
+      return { matched: row?.matched ?? false, applied: row?.applied ?? false }
     },
   }
 }

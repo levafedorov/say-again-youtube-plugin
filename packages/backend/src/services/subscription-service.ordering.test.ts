@@ -103,7 +103,7 @@ function makeProfileStore(initial: {
           row.stripeCustomerId = stripeCustomerId
           row.subscriptionSyncedAt = (syncedAt as string | null) ?? row.subscriptionSyncedAt
         }
-        return { matched, previousCustomerId }
+        return { matched, applied, previousCustomerId }
       },
     ) as ProfilesRepository['setSubscriptionByUserId'],
 
@@ -119,7 +119,7 @@ function makeProfileStore(initial: {
           row.subscriptionStatus = status
           row.subscriptionSyncedAt = (syncedAt as string | null) ?? row.subscriptionSyncedAt
         }
-        return { matched }
+        return { matched, applied }
       },
     ) as ProfilesRepository['setSubscriptionByStripeCustomerId'],
   }

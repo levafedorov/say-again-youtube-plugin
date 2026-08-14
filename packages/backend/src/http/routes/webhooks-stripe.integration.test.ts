@@ -30,8 +30,8 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
     getProfile: vi.fn(),
     updateProfile: vi.fn(async () => {}),
     getStripeCustomerId: vi.fn(async () => null),
-    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
-    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
+    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, applied: true, previousCustomerId: null })),
+    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true, applied: true })),
     ...overrides,
   }
 }

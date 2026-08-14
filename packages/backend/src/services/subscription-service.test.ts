@@ -27,8 +27,8 @@ function makeRepo(overrides: Partial<ProfilesRepository> = {}): ProfilesReposito
     getProfile: vi.fn(),
     updateProfile: vi.fn(async () => {}),
     getStripeCustomerId: vi.fn(async () => null),
-    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, previousCustomerId: null })),
-    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true })),
+    setSubscriptionByUserId: vi.fn(async () => ({ matched: true, applied: true, previousCustomerId: null })),
+    setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: true, applied: true })),
     ...overrides,
   }
 }
@@ -236,7 +236,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
 
   it('AC12: a valid UUID matching NO profile (matched:false) → no throw, logged, resolves (200)', async () => {
     const repo = makeRepo({
-      setSubscriptionByUserId: vi.fn(async () => ({ matched: false, previousCustomerId: null })),
+      setSubscriptionByUserId: vi.fn(async () => ({ matched: false, applied: false, previousCustomerId: null })),
     })
     await expect(makeService(repo).handleEvent(checkoutEvent())).resolves.toBeUndefined()
     expect(silentLogger.warn).toHaveBeenCalled()
@@ -246,6 +246,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
     const repo = makeRepo({
       setSubscriptionByUserId: vi.fn(async () => ({
         matched: true,
+        applied: true,
         previousCustomerId: 'cus_OLD',
       })),
     })
@@ -260,6 +261,7 @@ describe('SubscriptionService.handleEvent — checkout.session.completed (AC2)',
     const repo = makeRepo({
       setSubscriptionByUserId: vi.fn(async () => ({
         matched: true,
+        applied: true,
         previousCustomerId: 'cus_ABC',
       })),
     })
@@ -380,7 +382,7 @@ describe('SubscriptionService.handleEvent — customer.subscription.* (AC3/AC12)
 
   it('AC12: unmatched customer (matched:false) → no throw, logged', async () => {
     const repo = makeRepo({
-      setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false })),
+      setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false, applied: false })),
     })
     await expect(
       makeService(repo).handleEvent(subscriptionEvent('customer.subscription.updated', 'active')),
@@ -472,6 +474,42 @@ describe('SubscriptionService.handleEvent — what reaches the event journal', (
     )
   })
 
+  // The two findings that returned this track, pinned. A checkout write the guard
+  // refused stored NEITHER the status NOR the new customer id — the linkage sits
+  // inside the same conditional UPDATE — so journalling it would leave the person
+  // invisible as a payer for good, when the redelivery (a fresher stamp on our own
+  // clock) would have won the comparison and landed both.
+  it('a checkout write the guard refused is NOT journalled, so the redelivery can land the linkage', async () => {
+    const repo = makeRepo({
+      setSubscriptionByUserId: vi.fn(async () => ({
+        matched: true,
+        applied: false,
+        previousCustomerId: 'cus_OLD',
+      })),
+    })
+    const events = makeEvents()
+    await makeService(repo, { events }).handleEvent(checkoutEvent())
+    expect(events.markProcessed).not.toHaveBeenCalled()
+  })
+
+  it('and it does not send anyone hunting a repeat checkout that never happened', async () => {
+    // previousCustomerId is read BEFORE the UPDATE and comes back either way, so an
+    // ungated warning would report an orphaned still-billing subscription that was
+    // never created — while the real problem, the unwritten linkage, went unreported.
+    const repo = makeRepo({
+      setSubscriptionByUserId: vi.fn(async () => ({
+        matched: true,
+        applied: false,
+        previousCustomerId: 'cus_OLD',
+      })),
+    })
+    await makeService(repo).handleEvent(checkoutEvent())
+    expect(silentLogger.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('repeat checkout'),
+      expect.anything(),
+    )
+  })
+
   it('a resource_missing subscription is NOT journalled, so a redelivery can still land', async () => {
     const repo = makeRepo()
     const events = makeEvents()
@@ -487,7 +525,7 @@ describe('SubscriptionService.handleEvent — what reaches the event journal', (
 
   it('an unmatched customer is NOT journalled (the profile may yet turn up)', async () => {
     const repo = makeRepo({
-      setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false })),
+      setSubscriptionByStripeCustomerId: vi.fn(async () => ({ matched: false, applied: false })),
     })
     const events = makeEvents()
     await makeService(repo, { events }).handleEvent(

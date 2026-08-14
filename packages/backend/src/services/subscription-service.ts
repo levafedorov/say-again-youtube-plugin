@@ -284,7 +284,7 @@ export function createSubscriptionService(
       // is not stored either, so later subscription events for this account cannot
       // resolve it, which is exactly why this is logged loudly instead of returning
       // in silence.
-      logger.warn('[subscription] live subscription is not in a writable state; no linkage stored', {
+      logger.error('[subscription] live subscription is not in a writable state; no linkage stored', {
         eventId,
         sessionId: session.id,
         userId,
@@ -294,7 +294,7 @@ export function createSubscriptionService(
       })
       return false
     }
-    let result: { matched: boolean; previousCustomerId: string | null }
+    let result: { matched: boolean; applied: boolean; previousCustomerId: string | null }
     try {
       result = await deps.repository.setSubscriptionByUserId(
         userId,
@@ -325,10 +325,31 @@ export function createSubscriptionService(
       })
       return false
     }
+    // A matched row whose UPDATE the guard refused. NOT an error — some other
+    // delivery for this profile wrote with a fresher stamp — but on THIS arm it also
+    // means the new stripe_customer_id was not stored, because the linkage sits
+    // inside the same conditional UPDATE. Returning false keeps the event out of the
+    // journal, so Stripe's redelivery (a fresh Stripe read, therefore a fresher
+    // stamp on our own clock, therefore a comparison it WINS) lands both the status
+    // and the linkage. Logged because it is rare enough that a sudden run of these
+    // would be worth seeing, and silence here once cost the linkage outright.
+    if (!result.applied) {
+      logger.warn(
+        '[subscription] checkout write lost the sync comparison; NOT journalled so the redelivery can land it',
+        { eventId, userId, customerId, syncedAt },
+      )
+      return false
+    }
     // Repeat checkout (review decision 2026-07-07): Payment Links create a NEW
     // Stripe customer per purchase, so a second buy replaces the stored id and
     // orphans the first (still-billing!) subscription. The newest paid checkout
     // wins the row, but the replacement is warned for manual reconciliation.
+    //
+    // Gated on `applied` for the same reason the journal is: `previousCustomerId` is
+    // read BEFORE the UPDATE and comes back whether or not the UPDATE fired, so
+    // warning without this check sends somebody into the Stripe dashboard hunting an
+    // orphaned still-billing subscription that was never created — while the real
+    // problem in that case, the linkage not being written, goes unreported.
     if (result.previousCustomerId && result.previousCustomerId !== customerId) {
       logger.warn(
         '[subscription] repeat checkout replaced a stored stripe customer — reconcile in the Stripe dashboard',
@@ -385,8 +406,9 @@ export function createSubscriptionService(
     }
 
     let matched: boolean
+    let applied: boolean
     try {
-      ;({ matched } = await deps.repository.setSubscriptionByStripeCustomerId(
+      ;({ matched, applied } = await deps.repository.setSubscriptionByStripeCustomerId(
         customerId,
         mapping.status,
         syncedAt,
@@ -423,8 +445,10 @@ export function createSubscriptionService(
       // within Stripe's three days of redeliveries, the next one can still land.
       return false
     }
-    // The status write landed — the one outcome the journal records.
-    return true
+    // A matched row whose UPDATE the guard refused — another delivery wrote with a
+    // fresher stamp. Correct, and nothing to log at anyone, but still not a landed
+    // write: it stays out of the journal so a redelivery is free to try again.
+    return applied
   }
 
   // THE JOURNAL CHECK, before any processing (C2). A failure to READ the journal is
@@ -484,9 +508,17 @@ export function createSubscriptionService(
   // job DD-42 gives it — making a redelivery of an event WE ALREADY ACTED ON cost
   // nothing — and gives up the part that was only ever saving us a round trip.
   //
-  // (`matched: true` counts as landed even when the monotonic guard silently dropped
-  // the update: a redelivery would lose the same comparison, so nothing is lost by
-  // journalling it.)
+  // "Landed" means the UPDATE actually fired — `applied`, not `matched`. An earlier
+  // version of this file counted a matched-but-refused write as landed, on the
+  // reasoning that "a redelivery would lose the same comparison anyway". THAT WAS
+  // FALSE, and the stamp is why: it is our own clock at the moment of the Stripe read
+  // (readSubscriptionLive), so a redelivery an hour later carries a stamp an hour
+  // fresher and WINS the comparison. Journalling the refused delivery threw that away
+  // — and on the checkout arm the thing thrown away included the new
+  // stripe_customer_id, leaving the person invisible as a payer: every later
+  // customer.subscription.* event carries an id no row holds, so a cancellation or a
+  // failed card is never heard about. There is no exception to the one-sentence rule
+  // above, and this paragraph exists so nobody re-derives the exception.
   //
   // A journal write that fails after a successful status write LOGS AND RESOLVES
   // (200). Turning a completed write into a 503 would ask Stripe to redo work that

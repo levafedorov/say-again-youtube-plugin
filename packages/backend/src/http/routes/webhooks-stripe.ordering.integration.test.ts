@@ -67,25 +67,27 @@ function makeProfileStore(initial: { stripeCustomerId: string | null; subscripti
     setSubscriptionByUserId: vi.fn(
       async (userId: string, status: string, customerId: string, syncedAt?: unknown) => {
         const matched = userId === row.userId
+        const didApply = matched && guardAllows(syncedAt)
         const previousCustomerId = row.stripeCustomerId
-        if (matched && guardAllows(syncedAt)) {
+        if (didApply) {
           row.subscriptionStatus = status
           row.stripeCustomerId = customerId
           row.subscriptionSyncedAt = (syncedAt as string | null) ?? row.subscriptionSyncedAt
           applied.push(status)
         }
-        return { matched, previousCustomerId }
+        return { matched, applied: didApply, previousCustomerId }
       },
     ) as ProfilesRepository['setSubscriptionByUserId'],
     setSubscriptionByStripeCustomerId: vi.fn(
       async (customerId: string, status: string, syncedAt?: unknown) => {
         const matched = row.stripeCustomerId !== null && row.stripeCustomerId === customerId
-        if (matched && guardAllows(syncedAt)) {
+        const didApply = matched && guardAllows(syncedAt)
+        if (didApply) {
           row.subscriptionStatus = status
           row.subscriptionSyncedAt = (syncedAt as string | null) ?? row.subscriptionSyncedAt
           applied.push(status)
         }
-        return { matched }
+        return { matched, applied: didApply }
       },
     ) as ProfilesRepository['setSubscriptionByStripeCustomerId'],
   }

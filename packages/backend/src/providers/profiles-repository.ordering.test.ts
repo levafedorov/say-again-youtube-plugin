@@ -30,7 +30,7 @@ const SYNCED_AT = '2026-08-14T09:15:30.250Z'
  * unpacks the reply, because the reply shape is not part of the interface the
  * test author was given.
  */
-function makeRecordingClient(rpcResult: { data: unknown; error: unknown } = { data: [{ matched: true, previous_customer_id: null }], error: null }) {
+function makeRecordingClient(rpcResult: { data: unknown; error: unknown } = { data: [{ matched: true, applied: true, previous_customer_id: null }], error: null }) {
   const rpc = vi.fn(async (_fn: string, _params: Record<string, unknown>) => rpcResult)
 
   const selects: string[] = []

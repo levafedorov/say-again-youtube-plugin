@@ -1,4 +1,4 @@
--- 012_stripe_event_ordering — the subscription status write becomes conditional on OUR
+-- 013_stripe_event_ordering — the subscription status write becomes conditional on OUR
 -- clock, and every Stripe event id is journalled once it has been processed
 -- (mvp/dd.md DD-42, DW-44).
 --
@@ -126,19 +126,42 @@ alter table public.stripe_processed_events enable row level security;
 --   * p_user_id NULL      — the SUBSCRIPTION arm. The user is resolved BY the stored
 --     `stripe_customer_id`, and that column is left exactly as it stands.
 --
--- WHAT `matched` MEANS, precisely, because the service branches on it: a profiles row EXISTS
--- for the key it was given. It does NOT mean the update happened. Those are different facts
--- and conflating them would be a bug with a user behind it — a stale event that correctly
--- loses the timestamp comparison would otherwise be reported as "no profile carries this
--- customer id", i.e. as data drift, and logged as something for a human to go and reconcile
--- when in fact the system did exactly the right thing.
+-- THE TWO BOOLEANS ARE DIFFERENT FACTS AND THE CALLER NEEDS BOTH:
+--
+--   * `matched`  — a profiles row EXISTS for the key it was given. Its opposite is genuine
+--     data drift, which a redelivery cannot fix, so the service logs it for a human.
+--   * `applied`  — the UPDATE actually changed the row. Its opposite means the incoming
+--     stamp lost the timestamp comparison, which is the guard doing its job and nothing for
+--     anyone to reconcile.
+--
+-- Conflating them would be a bug with a user behind it, in BOTH directions. Reporting a
+-- stale-but-matched event as `matched = false` would send somebody hunting for data drift
+-- that does not exist. And reporting a matched-but-not-applied event as a completed write —
+-- which is what returning only `matched` forces the caller to assume — is worse: on the
+-- checkout arm a write that did not apply also did not store the new `stripe_customer_id`,
+-- because the linkage is set inside this same conditional UPDATE and is gated by the same
+-- `where`. A caller that believed the write landed would journal the event, and the person
+-- would be left invisible as a payer — every later customer.subscription.* event carries the
+-- new customer id, matches no row, and is dropped, so a cancellation or a failed card is
+-- never heard about. `applied` is what lets the caller decline to journal and let Stripe's
+-- redelivery (which arrives with a FRESHER stamp on our own clock, and therefore WINS the
+-- comparison) land both the status and the linkage.
+--
+-- NOTE FOR ANYONE EDITING THIS FILE: `create or replace function` CANNOT change the set of
+-- returned columns — it fails with "cannot change return type of existing function" against
+-- any database that already has the two-column version. Hence the explicit `drop` below. It
+-- is written as `if exists` so it is a no-op on a database that has never seen this function,
+-- and it costs nothing on one that has: the function is recreated on the next statement,
+-- inside the same transaction that `supabase db push` wraps each migration in.
+drop function if exists public.apply_subscription_status(uuid, text, text, timestamptz);
+
 create or replace function public.apply_subscription_status(
   p_user_id            uuid,
   p_stripe_customer_id text,
   p_status             text,
   p_synced_at          timestamptz
 )
-returns table (matched boolean, previous_customer_id text)
+returns table (matched boolean, applied boolean, previous_customer_id text)
 language plpgsql
 security invoker
 set search_path = ''
@@ -146,6 +169,7 @@ as $$
 declare
   v_user_id  uuid;
   v_previous text;
+  v_applied  integer;
 begin
   -- Resolve the row and LOCK it. `for update` is what makes the value reported back as
   -- previous_customer_id, and the comparison made below, both true of the row as it stands
@@ -169,14 +193,14 @@ begin
   else
     -- Neither key. Not reachable through the shipped caller (the service refuses to call
     -- without one), and answered rather than assumed.
-    return query select false, null::text;
+    return query select false, false, null::text;
     return;
   end if;
 
   if v_user_id is null then
     -- No profile carries this key. Genuine data drift the service logs and acknowledges with
     -- 200 — a redelivery cannot fix it (AC12).
-    return query select false, null::text;
+    return query select false, false, null::text;
     return;
   end if;
 
@@ -204,12 +228,19 @@ begin
    where p.user_id = v_user_id
      and (p.subscription_synced_at is null or p.subscription_synced_at < p_synced_at);
 
-  return query select true, v_previous;
+  -- IMMEDIATELY after the UPDATE, before any other statement can overwrite it: how many
+  -- rows the guard actually let through. Zero is a legitimate outcome, not an error — it is
+  -- a handler whose Stripe read was older than the stamp already stored — but the caller has
+  -- to be able to TELL, because on the checkout arm zero rows also means the linkage was not
+  -- written (see the header).
+  get diagnostics v_applied = row_count;
+
+  return query select true, v_applied > 0, v_previous;
 end;
 $$;
 
 comment on function public.apply_subscription_status(uuid, text, text, timestamptz) is
-  'Writes one subscription status onto a profile, but only if p_synced_at is strictly newer than the stamp already stored (DD-42). p_user_id set = the checkout arm (resolve by user, WRITE p_stripe_customer_id); p_user_id null = the subscription arm (resolve BY p_stripe_customer_id, leave that column alone). Returns matched = "a profiles row exists for that key", which is NOT the same as "the update happened": a stale event that loses the timestamp comparison returns matched=true and writes nothing, and that is success, not drift. previous_customer_id is the customer id the row carried BEFORE the call, so the caller can flag a repeat checkout that replaced a still-billing Stripe customer. Called by the backend as service_role via PostgREST rpc.';
+  'Writes one subscription status onto a profile, but only if p_synced_at is strictly newer than the stamp already stored (DD-42). p_user_id set = the checkout arm (resolve by user, WRITE p_stripe_customer_id); p_user_id null = the subscription arm (resolve BY p_stripe_customer_id, leave that column alone). Returns THREE facts, and the first two are different questions: matched = "a profiles row exists for that key" (false = genuine data drift a redelivery cannot fix); applied = "the UPDATE changed the row" (false = the incoming stamp lost the strict-< comparison, which is the guard working, not an error). On the checkout arm applied=false also means the new stripe_customer_id was NOT stored, because the linkage is gated by the same where-clause — so the caller must not treat that delivery as done. previous_customer_id is the customer id the row carried BEFORE the call, and is only meaningful when applied is true. Called by the backend as service_role via PostgREST rpc.';
 
 -- Only the backend (service role) may call this. anon/authenticated go through the HTTP API,
 -- which never exposes subscription writes at all — subscription_status is webhook-owned and

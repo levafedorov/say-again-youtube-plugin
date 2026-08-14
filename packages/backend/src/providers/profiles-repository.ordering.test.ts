@@ -79,6 +79,7 @@ describe('C1: the subscription write is conditional in the database, not a bare 
 
     await repo.setSubscriptionByStripeCustomerId(CUSTOMER, 'canceled', SYNCED_AT)
 
+    expect(rpc, 'the write never reached apply_subscription_status at all').toHaveBeenCalled()
     // Parameter NAMES are not part of the interface handed to this test author,
     // so this asserts the values arrived, not what they are called.
     const params = Object.values(rpc.mock.calls[0][1] ?? {})
@@ -93,7 +94,7 @@ describe('C1: the subscription write is conditional in the database, not a bare 
 
     await repo.setSubscriptionByUserId(USER_UUID, 'active', CUSTOMER, SYNCED_AT)
 
-    expect(rpc).toHaveBeenCalled()
+    expect(rpc, 'the write never reached apply_subscription_status at all').toHaveBeenCalled()
     expect(rpc.mock.calls[0][0]).toBe('apply_subscription_status')
     const params = Object.values(rpc.mock.calls[0][1] ?? {})
     expect(params).toContain(USER_UUID)

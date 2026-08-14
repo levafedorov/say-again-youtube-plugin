@@ -415,13 +415,20 @@ describe('C2: Stripe redelivers an event it already sent', () => {
   })
 
   it('the second delivery resolves normally, so the route can answer 200 and Stripe stops retrying', async () => {
-    const { service } = scene()
+    const { events, service } = scene()
     const event = subscriptionEvent('customer.subscription.deleted', 'canceled', {
       id: 'evt_redelivered',
     })
 
     await service.handleEvent(event)
     await expect(service.handleEvent(event)).resolves.toBeUndefined()
+
+    // "It resolves" is true of the broken world too — nothing throws there either,
+    // it simply writes the status a second time. So this pins WHY it resolved: the
+    // second delivery was recognised as one, by the journal, before anything else
+    // happened. Without these two lines the test cannot tell the two worlds apart.
+    expect(events.wasProcessed).toHaveBeenCalledWith('evt_redelivered')
+    expect(await events.wasProcessed.mock.results[1].value).toBe(true)
   })
 
   it('the event is recorded as handled only AFTER the status write succeeded', async () => {
@@ -458,6 +465,11 @@ describe('C2: Stripe redelivers an event it already sent', () => {
       ),
     ).rejects.toMatchObject({ code: 'service_unavailable' })
 
+    // The second line is what makes the first one mean anything: "the journal was
+    // not written" is trivially true of a world with no journal at all. Asserting
+    // it was CONSULTED proves the journal is wired into this path, so "not written"
+    // is a decision rather than an absence.
+    expect(events.wasProcessed).toHaveBeenCalledWith('evt_store_down')
     expect(events.markProcessed).not.toHaveBeenCalled()
   })
 })
@@ -609,6 +621,14 @@ describe('two handlers running at once: the one that looked earlier must not ove
     )
 
     expect(store.row.subscriptionStatus).toBe('canceled')
+    // Asserting only the status above would be worth nothing here: both writes say
+    // `canceled`, so the row reads the same whether the second one was dropped or
+    // applied. What has to be observed is that the second write was ATTEMPTED and
+    // did NOT land — that is the strict `<`. A `<=` would apply it, and a `<=` is
+    // last-writer-wins, which is the defect this item exists to remove.
+    expect(store.attempts.length, 'both events must reach the store').toBe(2)
+    expect(store.attempts[0].applied).toBe(true)
+    expect(store.attempts[1].applied, 'an equal stamp must be dropped, not applied').toBe(false)
   })
 })
 

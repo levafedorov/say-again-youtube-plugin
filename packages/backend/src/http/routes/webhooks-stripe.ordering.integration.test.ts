@@ -355,6 +355,9 @@ describe('C4 end to end: what Stripe is told when the live read fails', () => {
     const res = await post(app, subscriptionEvent('customer.subscription.deleted', 'canceled', { id: 'evt_int_db_down' }))
 
     expect(res.status).toBe(503)
+    // "The journal was not written" is trivially true of a world with no journal.
+    // Asserting it was consulted first proves it is wired into this path.
+    expect(events.wasProcessed).toHaveBeenCalledWith('evt_int_db_down')
     expect(events.markProcessed).not.toHaveBeenCalled()
   })
 

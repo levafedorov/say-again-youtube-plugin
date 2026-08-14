@@ -253,8 +253,16 @@ describe('A7 — the run.app bypass is throttled as ONE caller', () => {
     // Exactly the attack: six attempts at a six-digit code, each one wearing a
     // different client IP, all arriving without the edge secret. A limit of 3
     // stands in for the real 10/15 min OTP policy.
+    //
+    // Each attempt rotates BOTH headers a caller off our edge can write — the
+    // self-minted identity and x-forwarded-for. That is what the attacker
+    // actually sends, and it is load-bearing here: without the forged
+    // x-forwarded-for this test passes against the very code it is meant to
+    // reproduce, because `app.request` has no socket peer and every attempt
+    // collapses into the single 'unknown' key by accident rather than by design.
     const app = buildThrottledApp(3, TRUSTED)
-    const attempt = (n: number) => post(app, { [IDENTITY_HEADER]: `203.0.113.${n}` })
+    const attempt = (n: number) =>
+      post(app, { [IDENTITY_HEADER]: `203.0.113.${n}`, 'x-forwarded-for': `198.51.100.${n}` })
 
     expect((await attempt(1)).status).toBe(200)
     expect((await attempt(2)).status).toBe(200)
@@ -273,6 +281,7 @@ describe('A7 — the run.app bypass is throttled as ONE caller', () => {
     const attempt = (n: number, secret?: string) =>
       post(app, {
         [IDENTITY_HEADER]: `203.0.113.${n}`,
+        'x-forwarded-for': `198.51.100.${n}`,
         ...(secret === undefined ? {} : { [EDGE_KEY_HEADER]: secret }),
       })
 

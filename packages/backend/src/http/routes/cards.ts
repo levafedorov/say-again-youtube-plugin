@@ -2,17 +2,62 @@
 // All routes requireAuth-gated — userId from c.get('userId'), never from body (AC9).
 // Mirrors auth.ts structure: parseJson, safeParse, validationFailed.
 import { Hono } from 'hono'
-import { CardSchema, BulkCardsRequestSchema, ReviewRequestSchema } from '@say-again/shared'
+import { bodyLimit } from 'hono/body-limit'
+import {
+  CardSchema,
+  BulkCardsRequestSchema,
+  ReviewRequestSchema,
+  MAX_BULK_BODY_BYTES,
+  MAX_BULK_CARDS,
+} from '@say-again/shared'
 import { validationFailed } from '../../services/errors.js'
 import { parseJson, formatIssues } from '../request-validation.js'
 import type { CardsService } from '../../services/cards-service.js'
 import type { AuthVariables, RequireAuth } from '../middleware/require-auth.js'
+import type { RateLimiter, RateLimitPolicy } from '../middleware/rate-limit.js'
+import type { MiddlewareHandler } from 'hono'
+
+// POST /cards/bulk is authenticated, so the signed-in caller is the real gate; this
+// bound exists because the SAME change that makes this route useful also makes it
+// 16x fatter than every other route (256 KB instead of the global 16 KB), and a
+// change that widens a surface bounds it in the same change (DD-41 / B8).
+//
+// The numbers are chosen so a legitimate merge is NEVER throttled. One sign-in sends
+// at most MAX_BULK_CARDS cards; the client packs them into chunks of
+// BULK_CHUNK_BUDGET_BYTES, so the absolute worst case — every card its own chunk —
+// is MAX_BULK_CARDS requests, and a realistic 100-card merge is ONE. The limit sits
+// above that worst case with headroom, over a window long enough to cover a whole
+// merge plus a retry, while still bounding the widened path to a few tens of
+// megabytes per client per window.
+export const BULK_CARDS_RATE_LIMIT: RateLimitPolicy = {
+  limit: MAX_BULK_CARDS + 20,
+  windowMs: 5 * 60_000,
+}
 
 export function createCardsRoute(
   service: CardsService,
   requireAuth: RequireAuth,
+  rateLimit?: RateLimiter,
 ) {
   const route = new Hono<{ Variables: AuthVariables }>()
+
+  // Same shape as the Stripe webhook route: an absent limiter (unit tests) means the
+  // route runs unthrottled exactly as before, and index.ts injects a real one.
+  const passthrough: MiddlewareHandler = async (_c, next) => { await next() }
+  const bulkRateLimit: MiddlewareHandler = rateLimit
+    ? rateLimit.middleware('cards-bulk', BULK_CARDS_RATE_LIMIT)
+    : passthrough
+
+  // This route is EXEMPT from app.ts's global 16 KB cap (DD-41) and carries its own,
+  // still-bounded one. An over-cap body is mapped to `validation_failed` (400)
+  // through the single onError seam — the same shape /webhooks/stripe already has,
+  // so a client sees one error envelope whatever refused it.
+  const bulkBodyLimit = bodyLimit({
+    maxSize: MAX_BULK_BODY_BYTES,
+    onError: () => {
+      throw validationFailed('Request body is too large.')
+    },
+  })
 
   // Apply requireAuth to all routes in this group (AC9).
   route.use('/*', requireAuth)
@@ -37,7 +82,21 @@ export function createCardsRoute(
   // POST /cards/bulk — first-sign-in bulk upload (Story 3.5, AC 2/3/7/8/9).
   // Distinct POST path from `/` (single create); `/:id` is DELETE-only, so no
   // route collision. userId comes from auth, never the body (AC9).
-  route.post('/bulk', async (c) => {
+  //
+  // Middleware order is deliberate: the rate limiter runs BEFORE the body is read,
+  // so a throttled caller costs us nothing but a counter increment — reading a
+  // 256 KB body and then refusing it would make the limiter itself the amplifier.
+  //
+  // And it is mounted HERE, on this one handler, never as `route.use('/*', …)`. The
+  // router-wide version is one line shorter and looks tidier, and it would give the
+  // ordinary single-card save the BULK policy: someone saving phrases steadily through
+  // an episode would start getting refusals past ~120 in five minutes, with each card
+  // kept locally, never reaching the cloud, and the panel footer saying "Server
+  // problem" until the window rolls. Two tests in
+  // `cards-bulk-capacity.acceptance.test.ts` fire 200 sequential `POST /cards` and
+  // `GET /cards` on a frozen clock and expect every one to pass, so that move goes red
+  // instead of shipping.
+  route.post('/bulk', bulkRateLimit, bulkBodyLimit, async (c) => {
     const userId = c.get('userId')
     const raw = await parseJson(c)
     const parsed = BulkCardsRequestSchema.safeParse(raw)

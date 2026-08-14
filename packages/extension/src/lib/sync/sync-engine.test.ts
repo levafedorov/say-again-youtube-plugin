@@ -38,6 +38,8 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     applyHydration: vi.fn(async () => {}),
     // No sign-out during the pass unless a test says otherwise (DW-49).
     getSignOutEpoch: vi.fn(() => 0),
+    // DD-41: no bulk upload outstanding unless a test says otherwise.
+    isUploadPending: vi.fn(async () => false),
     ...overrides,
   }
 }

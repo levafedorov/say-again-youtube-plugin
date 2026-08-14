@@ -265,6 +265,15 @@ import {
   type TranslationRetryState,
 } from '../../lib/storage/translation-retry-repository'
 import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+// DD-41 / DW-147: "your cards did not reach the cloud". Read id-free — the sidebar
+// has no user id and must not learn one (NFR13); the worker owns the per-account flag.
+// The FAILED flag, not the pending one: the pending flag is up for the whole duration
+// of a healthy upload, and a footer driven by it would tell a user whose sign-in is
+// working perfectly that the server has a problem.
+import {
+  isAnyUploadFailed,
+  watchAnyUploadFailed,
+} from '../../lib/storage/merged-accounts-repository'
 import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
@@ -292,6 +301,9 @@ import {
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 import type { UpgradeMessage } from '../../lib/messaging/upgrade-message'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
+// The footer's priority order, shared with DashboardApp so the two containers cannot
+// disagree about which line wins (Story 5.3 + DD-41/B4).
+import { deriveFooterStatus } from '../../lib/cards/footer-status'
 // Analytics (DD-32, SRS §4.19). `track` is the ONE seam: from a content script it
 // scrubs against the shared per-event allowlist and sends the worker one message — it
 // never writes storage and never reaches a network. It cannot throw, cannot reject and
@@ -355,6 +367,13 @@ let cardsPlayAdTimer: ReturnType<typeof setTimeout> | null = null
 let cardsPlayAdDeadline = 0
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
+let unwatchUploadFailed: (() => void) | null = null
+
+// DD-41: the sign-in bulk upload of this device's cards was REFUSED, so they are on the
+// device and not in the cloud. The worker keeps the flag; this is the sidebar's live
+// copy of it, primed on mount and kept current by the storage watch, exactly like the
+// translation-retry map above.
+const cardsUploadFailed = ref(false)
 
 // Cards whose background translation has exhausted its automatic retries
 // (attempts >= MAX_ATTEMPTS) — they stay translation_status='pending' forever, so
@@ -795,26 +814,28 @@ const cardsAvatarLabel = computed(() =>
   authStore.email ? authStore.email[0]!.toUpperCase() : 'U',
 )
 
-// Story 5.3: footer status line with the FIXED priority limit → no-subtitles →
-// server-problem → offline, falling back to the normal "auto" count. `limit` = the
-// effective card cap is reached (phrasesStore.atLimit, subscription-aware); `subtitles` =
-// this video has no captured transcript; `server-problem` = a 503 from the backend
-// (signed-in); `offline`/`offline-anon` = no connectivity. Derived from the same
-// translate signals the banner uses — no new tracking.
-const cardsFooterStatus = computed<FooterStatus>(() => {
-  if (phrasesStore.atLimit) return 'limit'
-  // DW-71: the panel footer carries the SAME "No subtitles here" wording as the player
-  // notice, so it tells the same lie in the same moment. Held back by the same term —
-  // while a transcript may still land the footer falls through to the plain card count,
-  // which claims nothing about the video.
-  if (!transcriptStore.captured && !transcriptStore.stillTrying) return 'subtitles'
-  // 503 (backend reached but erroring) → "Server problem" (signed-in). No connectivity →
-  // signed-in "Not synced" (cards sync when back online); anonymous "Offline" (an anon
-  // never syncs, so "Not synced" would mislead).
-  if (serverProblem.value) return 'server-problem'
-  if (offline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
-  return 'auto'
-})
+// Story 5.3 + DD-41/B4: the footer status line. The ORDER lives in
+// `lib/cards/footer-status.ts` — one home for it, shared with DashboardApp, and unit
+// tested there. This end only says which real signals fill each slot.
+//
+// A failed sign-in upload wears the existing `server-problem` state and its existing
+// wording (Lev's call, DD-41): the cards are safe on the device but are not in the
+// cloud, and the cause on our side is the same class of thing — the backend refused or
+// could not be reached. No new string, no new permission. What it cannot do is reach a
+// user who signs in and closes the browser, since this line only exists while a YouTube
+// page with the sidebar is open.
+const cardsFooterStatus = computed<FooterStatus>(() =>
+  deriveFooterStatus({
+    uploadFailed: cardsUploadFailed.value,
+    atLimit: phrasesStore.atLimit,
+    // Only once it is KNOWN there is no transcript — while one may still land, the
+    // footer must claim nothing about the video (DW-71).
+    noSubtitles: !transcriptStore.captured && !transcriptStore.stillTrying,
+    serverProblem: serverProblem.value,
+    offline: offline.value,
+    signedIn: authStore.signedIn,
+  }),
+)
 
 // Story 5.3: empty-state hint. With the "current video only" filter ON and no cards for
 // this video, show the "none in this video — turn off the filter" hint; otherwise the
@@ -1284,6 +1305,13 @@ onMounted(() => {
     .then(applyRetryState)
     .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
   unwatchRetry = watchRetryState(applyRetryState)
+  // DD-41 / B4: the one visible sign that a sign-in upload failed and the user's cards
+  // are still only on this device. Primed then watched, same shape as the retry map —
+  // the worker writes the flag, the footer below reads it. Torn down in onUnmounted.
+  isAnyUploadFailed()
+    .then((failed) => { cardsUploadFailed.value = failed })
+    .catch((err) => console.error('[SayAgain] failed to read the upload-failed flag', err))
+  unwatchUploadFailed = watchAnyUploadFailed((failed) => { cardsUploadFailed.value = failed })
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   // Pull the auth session on open (DD-09 "pull on open"). Re-pulls after sign-out
@@ -1346,6 +1374,8 @@ onUnmounted(() => {
   unwatchCards = null
   unwatchRetry?.()
   unwatchRetry = null
+  unwatchUploadFailed?.()
+  unwatchUploadFailed = null
   timingSource.disconnect()
   stopCaptionAvailability()
   if (noSubsTimer !== null) {

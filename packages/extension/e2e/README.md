@@ -1,6 +1,6 @@
 # E2E harness (Playwright + loaded extension)
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-14
 
 Automates the browser checks that were manual-only under DD-11. A real Chromium
 loads the **built** extension and drives it against a **local snapshot** of a
@@ -239,7 +239,7 @@ fake backend and bind no port.
   real backend accepts breaks loudly the same afternoon somebody writes it; a fake that
   *accepts* something the real backend refuses is invisible — the client can lose a
   required header and every spec here stays green over a regression that reaches every
-  user. Two rules are enforced for that reason, and neither is switchable through
+  user. Three rules are enforced for that reason, and none is switchable through
   `/__test/config`, because a switch is exactly how the fake would go soft again:
   1. **`POST /translate` refuses a body whose media type is not `application/json`**
      with `400 { error: { code: 'validation_failed', … } }`, tolerating parameters and
@@ -259,13 +259,37 @@ fake backend and bind no port.
      header **values are Hono's bytes**, bare commas and all, not an RFC-equivalent
      respelling: the licence is *stricter, never looser, and never merely different* —
      one divergence accepted as harmless is how the mirror stops being a mirror.
+  3. **Request bodies are capped, in the real backend's shape** (DD-41, added 2026-08-14
+     with the `DW-147` fix). One **16 KB** global cap before routing, exactly one
+     exact-path opt-out — `/cards/bulk`, carrying its own `MAX_BULK_BODY_BYTES` — plus
+     that route's `BULK_CHUNK_BUDGET_BYTES` and `MAX_BULK_CARDS` bounds, all answering
+     `400 validation_failed`. **`/__test/*` is outside all of it**: it is the harness's
+     control plane, not the product's API, so seeding sixty cloud cards is not a client
+     sending an over-cap request. This rule is the reason the other two are worth writing
+     down: until it existed the fake capped **nothing**, and `merge.spec.ts` went green for
+     months over a request the real service refused with a 400 — after which the sign-in
+     hydrate deleted the user's local cards. One check is deliberately **stricter** than
+     the real service, which is the one direction allowed: a body above
+     `BULK_CHUNK_BUDGET_BYTES` is refused because the CLIENT promised never to build one,
+     so that refusal can only ever catch a client regression.
 
   The error **message** is the fake's own wording on purpose: what a client branches on
   is the status and the code, and the human-readable string keeps its single home in the
-  real route. If a spec ever goes red against either rule, the finding is about the
-  **client**. Loosening the fake back is not an available answer. What holds these two
+  real route. If a spec ever goes red against one of these rules, the finding is about the
+  **client**. Loosening the fake back is not an available answer. What holds all three
   rules in place is `fake-backend-contract.spec.ts` — the one spec here that tests the
   harness rather than the product.
+- **A spec cannot `import` from `@say-again/shared`, and the failure is total rather than
+  partial.** The package is ESM-only (its `exports` declare an `import` condition and no
+  `require` one) while Playwright loads `*.spec.ts` through CommonJS, so
+  `import { MAX_BULK_BODY_BYTES } from '@say-again/shared'` throws
+  `No "exports" main defined` at **load** time — the whole file errors before a single test
+  runs, and a file that never loads reports no tests rather than a failure. The fake
+  backend imports it happily, because it is a real `.mjs` module. So when a spec needs a
+  number that lives in `shared`, it **asks the fake for it**: `GET /__test/limits`, wrapped
+  as `backendLimits(request)`. That is better than the copy the restriction would otherwise
+  force — the assertion is then made against the number the server actually enforces, one
+  hop from `shared`'s single definition site.
 
 ## Structure
 
@@ -300,8 +324,10 @@ fake backend and bind no port.
   the fixtures table in `COVERAGE.md`).
 - `fake-backend/server.mjs` — scripted API responses, a real **served page** (the
   review-player relay, `/review-player.html` + `/review-player.js`, since Epic 12), and
-  the parity rules above: a global CORS preamble and the `/translate` media-type gate,
-  both unconditional. It is neither only a JSON stub nor only a permissive one.
+  the parity rules above: a global CORS preamble, the `/translate` media-type gate and the
+  body-size caps, all unconditional. It is neither only a JSON stub nor only a permissive
+  one. It also answers `GET /__test/limits` with the caps it enforces, because a spec
+  cannot import them (see the ESM/CommonJS note above).
 - `*.spec.ts` — the tests, one file per area. The authoritative list of spec
   files and what each covers is the table in `COVERAGE.md` (kept in sync there,
   not here — the old sidebar/settings specs were retired under T-56).

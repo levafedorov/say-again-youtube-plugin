@@ -46,6 +46,24 @@ export async function backendState(
   return res.json()
 }
 
+/** The size contract the fake backend enforces on request bodies (DD-41), read from the
+ *  server rather than copied into the spec — and read rather than IMPORTED because
+ *  `@say-again/shared` is ESM-only while Playwright loads specs through CommonJS, so a
+ *  direct import fails the whole file at load time. The fake gets these from `shared`'s
+ *  single definition site, so a cap that moves moves every assertion with it. */
+export async function backendLimits(request: APIRequestContext): Promise<{
+  /** What every route that has NOT opted out accepts (the real backend's `app.ts`). */
+  globalMaxBodyBytes: number
+  /** What `POST /cards/bulk` accepts — its own, larger bound. */
+  maxBulkBodyBytes: number
+  /** What the CLIENT promised never to exceed in one request; the fake holds it to that. */
+  bulkChunkBudgetBytes: number
+  /** How many cards one bulk request may carry, whatever they weigh. */
+  maxBulkCards: number
+}> {
+  return (await request.get(`${FAKE_BACKEND}/__test/limits`)).json()
+}
+
 /**
  * Let go of every `GET /cards` the fake backend is holding open, and put the route back to
  * answering normally. Returns how many were released and the SERVER's clock reading at the
@@ -343,6 +361,85 @@ export function makeDueCards(n: number, minutesAgo = 60, overrides: Partial<Seed
 /** Seed N generated cards. */
 export function makeCards(n: number, overrides: Partial<SeedCard> = {}): SeedCard[] {
   return Array.from({ length: n }, (_, i) => makeCard(i + 1, overrides))
+}
+
+// ── a card the SIZE a real one is (DW-147 / DD-41) ───────────────────────────
+// `makeCard` above is deliberately tiny — `seeded phrase 3`, a two-word title — because
+// almost every spec here is about behaviour and wants the smallest thing that is a card.
+// That tininess is exactly how DW-147 hid: a hundred of those fit in a couple of
+// kilobytes, so no spec ever built a payload big enough for a body cap to notice, and the
+// 60-card merge test passed for months against a request the real service refused with a
+// 400 — after which the sign-in hydrate deleted the user's local cards.
+//
+// So the "realistic" in the acceptance is pinned HERE, as a fixture, rather than asserted
+// in a sentence: a genuine YouTube title, a phrase the length a caption line actually is,
+// and a translation. The translation is Cyrillic on purpose. Bytes are the unit the caps
+// are written in, and a Russian caption is roughly TWO bytes per character on the wire —
+// so a fixture in ASCII alone would quietly understate a real payload by a third and the
+// harness would be back to proving nothing. `jsonByteLength` below is how a spec keeps
+// this honest without hard-coding a number that drifts when the prose is edited.
+const REALISTIC_TITLES = [
+  'How Cinematographers Light a Night Scene — Shot Breakdown',
+  'The Physics of Skipping Stones (and Why It Fails at Angle 20°)',
+  'I Spent Three Months Learning to Restore This 1962 Espresso Machine',
+]
+const REALISTIC_PHRASES = [
+  'and if you look closely at the way the light bends around the edge of the lens here, you can see why this shot took eleven takes',
+  'the whole point is that the stone never really touches the water twice in the same way, which is what makes the angle matter so much',
+  'so the brass had corroded right through in two places, and honestly at that point most people would have thrown the whole boiler away',
+]
+const REALISTIC_TRANSLATIONS = [
+  'и если внимательно посмотреть, как свет огибает край объектива, станет понятно, почему этот кадр снимали одиннадцать раз',
+  'весь смысл в том, что камень никогда не касается воды дважды одинаково, и именно поэтому угол так важен',
+  'латунь проржавела насквозь в двух местах, и, честно говоря, большинство людей на этом месте просто выбросили бы котёл',
+]
+const REALISTIC_VIDEO_IDS = ['dQw4w9WgXcQ', 'aqz-KE-bpKQ', 'jNQXAC9IVRw']
+
+/**
+ * One card at the size a real one is (~700–900 bytes on the wire). Same id/ordering
+ * contract as `makeCard` — `i` drives a unique uuid, a unique `timestamp_seconds` and an
+ * ascending `created_at`, so a higher `i` is newer and no two cards collide on the
+ * server's dedup key `(platform, video_id, timestamp_seconds, phrase_text)`.
+ */
+export function makeRealisticCard(i: number, overrides: Partial<SeedCard> = {}): SeedCard {
+  const pick = <T>(list: T[]): T => list[i % list.length] as T
+  const videoId = pick(REALISTIC_VIDEO_IDS)
+  return makeCard(i, {
+    phrase_text: `${pick(REALISTIC_PHRASES)} (${i})`,
+    video_id: videoId,
+    video_title: pick(REALISTIC_TITLES),
+    video_url: `https://www.youtube.com/watch?v=${videoId}&t=${i * 37}s`,
+    translation: pick(REALISTIC_TRANSLATIONS),
+    translation_status: 'done',
+    translation_lang: 'ru',
+    ...overrides,
+  })
+}
+
+/** N realistic cards, oldest first (`i` ascending) — the shape a real local deck has. */
+export function makeRealisticCards(n: number, overrides: Partial<SeedCard> = {}): SeedCard[] {
+  return Array.from({ length: n }, (_, i) => makeRealisticCard(i + 1, overrides))
+}
+
+/**
+ * How many BYTES a value occupies as JSON — the unit every cap in DD-41 is written in,
+ * and deliberately not `JSON.stringify(x).length`, which counts UTF-16 units and would
+ * report a Cyrillic translation at half its wire size.
+ */
+export function jsonByteLength(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8')
+}
+
+/**
+ * The accounts whose card upload is known to be outstanding — `local:upload-pending-user-ids`
+ * (DD-41), a bare unversioned list like `merged-user-ids` beside it. Non-empty means the
+ * merge's bulk upload did not finish, and `runSyncPass` must therefore refuse to hydrate;
+ * it is the one durable trace a failed upload leaves, so it is how a spec proves the guard
+ * is ARMED rather than inferring it from something not having happened.
+ */
+export async function readUploadPendingUserIds(context: BrowserContext): Promise<string[]> {
+  const all = await storageGetAll(context)
+  return (all['upload-pending-user-ids'] as string[]) ?? []
 }
 
 // Seed local:cards BEFORE opening the watch page, so the content script hydrates

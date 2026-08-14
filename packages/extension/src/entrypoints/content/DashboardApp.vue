@@ -136,11 +136,20 @@ import {
   type TranslationRetryState,
 } from '../../lib/storage/translation-retry-repository'
 import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+// DD-41 / DW-147 — same id-free read as the watch page: "your cards did not reach the
+// cloud". The worker owns the per-account flag; this surface only sees a boolean. The
+// FAILED flag, not the pending one — see the watch page for why they are two facts.
+import {
+  isAnyUploadFailed,
+  watchAnyUploadFailed,
+} from '../../lib/storage/merged-accounts-repository'
 import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
 import { useAuthStore } from '../../stores/auth'
 import { useAccountActions } from '../../lib/cards/use-account-actions'
+// The footer's priority order, shared with the watch page (Story 5.3 + DD-41/B4).
+import { deriveFooterStatus } from '../../lib/cards/footer-status'
 import type { AuthMessage } from '../../lib/messaging/auth-message'
 // Analytics (DD-32). The SURFACE this container is — `dashboard` — is declared once by
 // the entrypoint that mounts it (`content/index.ts`, at the mount commit), before this
@@ -176,10 +185,23 @@ const cardsAccount = computed<AccountState>(() => {
   return authStore.signedIn ? 'signedIn' : 'guest'
 })
 
-// Off-watch there is no transcript ("no subtitles here" is meaningless) and no
-// translate-derived connectivity signal, so the footer is just limit → auto.
+// DD-41: the sign-in bulk upload of this device's cards was refused. Primed on mount,
+// kept current by the storage watch — the same live copy the watch page keeps, because
+// the dashboard is reached from the same sidebar.
+const cardsUploadFailed = ref(false)
+
+// Same shared order as the watch page, with the signals this surface does not have left
+// out: off-watch there is no transcript ("no subtitles here" is meaningless) and no
+// translate-derived connectivity signal, so what remains is upload-failed → limit →
+// auto. Passing them as absent rather than re-writing the order is the point of the
+// shared function — a condition added there arrives here too (DD-41 / B4: a failed
+// sign-in upload wears the existing "Server problem" state, since the cards are on the
+// device and not in the cloud).
 const cardsFooterStatus = computed<FooterStatus>(() =>
-  phrasesStore.atLimit ? 'limit' : 'auto',
+  deriveFooterStatus({
+    uploadFailed: cardsUploadFailed.value,
+    atLimit: phrasesStore.atLimit,
+  }),
 )
 
 const cardsEmail = computed(() => authStore.email ?? '')
@@ -315,6 +337,7 @@ watch(
 
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
+let unwatchUploadFailed: (() => void) | null = null
 let authMessageListener: Parameters<typeof browser.runtime.onMessage.addListener>[0] | null = null
 
 onMounted(() => {
@@ -324,6 +347,11 @@ onMounted(() => {
     .then(applyRetryState)
     .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
   unwatchRetry = watchRetryState(applyRetryState)
+  // DD-41 / B4 — the footer's "your cards did not reach the cloud" signal. Torn down below.
+  isAnyUploadFailed()
+    .then((failed) => { cardsUploadFailed.value = failed })
+    .catch((err) => console.error('[SayAgain] failed to read the upload-failed flag', err))
+  unwatchUploadFailed = watchAnyUploadFailed((failed) => { cardsUploadFailed.value = failed })
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   authStore.refresh().catch((err) => console.error('[SayAgain] failed to pull auth session', err))
@@ -360,6 +388,8 @@ onUnmounted(() => {
   unwatchCards = null
   unwatchRetry?.()
   unwatchRetry = null
+  unwatchUploadFailed?.()
+  unwatchUploadFailed = null
 })
 
 // ---- Epic 12 (Stories 12.2 / 12.4): the review session ----------------------------

@@ -1,5 +1,5 @@
 # DD — SayAgain MVP
-**Updated:** 2026-08-12 | **Status:** Approved
+**Updated:** 2026-08-14 | **Status:** Approved
 
 ---
 
@@ -1176,7 +1176,7 @@ The Worker's source lives in `docs/DELIVERY.md` §2.1 and nowhere else — it is
 #### Consequences, including what this cannot do
 
 - **It does not close the `run.app` bypass; it makes the bypass useless for defeating the throttle.** A caller reaching Cloud Run directly carries no valid `x-sa-edge-key`, so whatever they put in `x-sa-client-ip` is ignored and every such request lands in the single `DIRECT_CLIENT_KEY` bucket — throttled as one caller rather than free. **The first version of this decision claimed that outcome without the mechanism that produces it**, which was wrong: without the secret, a bypassing caller sets the identity header themselves and is not throttled at all. The URL being reachable at all is a separate, still-open question and stays `DW-7`'s remainder — it is an ingress concern (Cloud Run ingress settings, or an authenticated origin), not a limiter one.
-- **It does not fix per-IP throttling's own limits.** Everyone behind one NAT still shares a counter; more importantly, a caller with an **IPv6 /64** has 2^64 addresses and defeats a per-address throttle without forging anything. Aggregating IPv6 to its /64 prefix would close that, and is deliberately **not** done here: it would make two genuinely different clients in one /64 share a counter, which the batch's own acceptance forbids. It is recorded as separate debt, not silently absorbed.
+- **It does not fix per-IP throttling's own limits.** Everyone behind one NAT still shares a counter; more importantly, a caller with an **IPv6 /64** has 2^64 addresses and defeats a per-address throttle without forging anything. Aggregating IPv6 to its /64 prefix would close that, and is deliberately **not** done here: it would make two genuinely different clients in one /64 share a counter, which the batch's own acceptance forbids. It is recorded as separate debt — **`DW-161`** — not silently absorbed.
 - **The header name now lives in two places that must agree** — the Worker (in `DELIVERY.md` §2.1) and the Cloud Run variable. They are written down side by side in that one section for exactly that reason, and disagreement is not silent: it presents as the "configured but absent" outage above, on the first request.
 - **Deploy order is part of the design, not an operational detail** — see `DELIVERY.md` §2.1. Backend first with the variable **unset** (behaviour identical to today), then the Worker, then set the variable. The window between the halves carries today's vulnerability and no new one. **The reverse order is the outage**: setting the variable before the Worker sets the header collapses every real user into one bucket.
 
@@ -1237,7 +1237,7 @@ They cannot be one value with two states, for two reasons that are not stylistic
 - **A persistent upload failure now blocks hydration for that account**, so cards created on another device stop arriving, with only the footer state to say so. That is the deliberate direction of the trade: keeping what the user has beats fetching what they might. It is the same shape as `DW-60`'s outbox wedge and is why the visible signal is part of the acceptance rather than a nicety.
 - **The wake-up path still hydrates without re-uploading.** `already-merged` on a worker revival proceeds exactly as today; cards saved while signed out *after* a successful merge are protected by the sign-in re-upload and by nothing else. Unchanged, and named so it is not mistaken for something this decision fixed.
 - **The e2e fake backend now enforces both caps**, importing them from `shared` like everything else, so the harness can no longer pass a payload the real service would refuse. The existing 60-card merge spec still sends one request and still passes: 60 realistic cards are ~40 KB, comfortably inside one chunk.
-- **DD-38's couplings table is amended, not contradicted.** Its `MAX_DRAIN_BODY_BYTES < MAX_BODY_BYTES` row records that "the *right* long-term home for a client/server size contract is `shared/`" and that no track then owned the change. That home now exists for the bulk contract. The analytics drain pair is untouched here and still checked by reading `app.ts` as text; unifying it is separate debt.
+- **DD-38's couplings table is amended, not contradicted.** Its `MAX_DRAIN_BODY_BYTES < MAX_BODY_BYTES` row records that "the *right* long-term home for a client/server size contract is `shared/`" and that no track then owned the change. That home now exists for the bulk contract. The analytics drain pair is untouched here and still checked by reading `app.ts` as text; unifying it is separate debt — **`DW-167`**, which also records that the `app.ts` number now has a third hand-copied consumer in the e2e fake backend.
 
 ### DD-42 — Stripe event order is not trusted at all: the subscription's current state is re-read and written under a monotonic guard
 

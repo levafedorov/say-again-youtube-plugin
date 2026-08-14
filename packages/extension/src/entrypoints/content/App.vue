@@ -265,6 +265,12 @@ import {
   type TranslationRetryState,
 } from '../../lib/storage/translation-retry-repository'
 import { MAX_ATTEMPTS } from '../../lib/translation/retry-pending'
+// DD-41 / DW-147: "your cards have not reached the cloud". Read id-free — the sidebar
+// has no user id and must not learn one (NFR13); the worker owns the per-account flag.
+import {
+  isAnyUploadPending,
+  watchAnyUploadPending,
+} from '../../lib/storage/merged-accounts-repository'
 import type { TranslateRetryMessage } from '../../lib/messaging/translate-message'
 import { useUiStore } from '../../stores/ui'
 import { useSettingsStore } from '../../stores/settings'
@@ -355,6 +361,12 @@ let cardsPlayAdTimer: ReturnType<typeof setTimeout> | null = null
 let cardsPlayAdDeadline = 0
 let unwatchCards: (() => void) | null = null
 let unwatchRetry: (() => void) | null = null
+let unwatchUploadPending: (() => void) | null = null
+
+// DD-41: the sign-in bulk upload has not (yet) put this device's cards in the cloud.
+// The worker keeps the flag; this is the sidebar's live copy of it, primed on mount and
+// kept current by the storage watch, exactly like the translation-retry map above.
+const cardsUploadPending = ref(false)
 
 // Cards whose background translation has exhausted its automatic retries
 // (attempts >= MAX_ATTEMPTS) — they stay translation_status='pending' forever, so
@@ -811,7 +823,14 @@ const cardsFooterStatus = computed<FooterStatus>(() => {
   // 503 (backend reached but erroring) → "Server problem" (signed-in). No connectivity →
   // signed-in "Not synced" (cards sync when back online); anonymous "Offline" (an anon
   // never syncs, so "Not synced" would mislead).
-  if (serverProblem.value) return 'server-problem'
+  //
+  // The sign-in upload having failed shows the SAME state (DD-41 / B4, Lev's call): the
+  // cards are safe on the device but are not in the cloud, and the cause on our side is
+  // the same class of thing — the backend refused or could not be reached. Reusing the
+  // existing state costs no new string and no new permission; what it cannot do is
+  // reach a user who signs in and closes the browser, since this line only exists while
+  // a YouTube page with the sidebar is open.
+  if (serverProblem.value || cardsUploadPending.value) return 'server-problem'
   if (offline.value) return authStore.signedIn ? 'offline' : 'offline-anon'
   return 'auto'
 })
@@ -1284,6 +1303,13 @@ onMounted(() => {
     .then(applyRetryState)
     .catch((err) => console.error('[SayAgain] failed to read translation retry state', err))
   unwatchRetry = watchRetryState(applyRetryState)
+  // DD-41 / B4: the one visible sign that a sign-in upload failed and the user's cards
+  // are still only on this device. Primed then watched, same shape as the retry map —
+  // the worker writes the flag, the footer below reads it. Torn down in onUnmounted.
+  isAnyUploadPending()
+    .then((pending) => { cardsUploadPending.value = pending })
+    .catch((err) => console.error('[SayAgain] failed to read the upload-pending flag', err))
+  unwatchUploadPending = watchAnyUploadPending((pending) => { cardsUploadPending.value = pending })
   uiStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate UI state', err))
   settingsStore.hydrate().catch((err) => console.error('[SayAgain] failed to hydrate settings', err))
   // Pull the auth session on open (DD-09 "pull on open"). Re-pulls after sign-out
@@ -1346,6 +1372,8 @@ onUnmounted(() => {
   unwatchCards = null
   unwatchRetry?.()
   unwatchRetry = null
+  unwatchUploadPending?.()
+  unwatchUploadPending = null
   timingSource.disconnect()
   stopCaptionAvailability()
   if (noSubsTimer !== null) {

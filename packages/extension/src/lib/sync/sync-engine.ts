@@ -24,6 +24,13 @@ export interface SyncPassDeps {
    *  begins; re-read immediately before applyHydration. A changed value means a sign-out
    *  landed during the pass and the download belongs to an account that has left. */
   getSignOutEpoch(): number
+  /** "This account has local cards that are not in the cloud" (DD-41), read from the
+   *  flag the sign-in merge maintains. Called TWICE per pass for the same reason
+   *  `getOutbox` is, and it must be a fresh read both times: once before the download
+   *  (so a known-pending upload does not even cost a round trip), and once immediately
+   *  before the hydration write, because a sign-in merge can START while that download
+   *  is in flight. Only the HYDRATE is skipped — the flush above still runs. */
+  isUploadPending(): Promise<boolean>
 }
 
 export interface SyncPassResult {
@@ -127,8 +134,29 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
   // limit_reached create does NOT block hydration (align-on-403): letting the
   // authoritative cloud list overwrite local is exactly how the server-rejected
   // card is reconciled away, so the local list can never diverge from the server.
+  // FOURTH hydration guard (DD-41), beside the three that already live in this
+  // function: a non-empty outbox (AC5), a re-read that found something queued again
+  // (DW-51), and a sign-out landing mid-flight (DD-29, DW-49). All four say the same
+  // thing in different words — do not let the cloud overwrite local while we know
+  // local holds something the cloud does not.
+  //
+  // The fact this one reads is the sign-in merge's own: while a bulk upload is
+  // outstanding, the cloud list is by definition missing cards this device has, and
+  // hydration treats the cloud as authoritative (DD-26) — so hydrating here is
+  // precisely the "sign in and my cards vanished" defect (DW-147).
+  //
+  // It lives HERE, in the pass, and not at the two `runSync()` call sites. There are
+  // two today (`auth/session-established` and worker startup), a third arrives with
+  // any alarm-driven pass, and a data-loss rule re-stated at each caller is a rule
+  // that will be forgotten at the next one. Every future caller inherits this one
+  // without knowing it exists.
+  //
+  // What it cannot do, said plainly: a persistent upload failure now blocks hydration
+  // for that account, so cards created on another device stop arriving, with only the
+  // cards-panel footer state to say so. That is the deliberate direction of the trade
+  // — keeping what the user has beats fetching what they might.
   let hydrated = false
-  if (failedCount === 0) {
+  if (failedCount === 0 && !(await deps.isUploadPending())) {
     // listCards now flows through the refresh wrapper (AC13): a 401 triggers a
     // refresh + retry inside the injected listCards; a malformed body surfaces as
     // a non-401 failure and simply skips hydration (no session loss).
@@ -175,13 +203,24 @@ export async function runSyncPass(deps: SyncPassDeps): Promise<SyncPassResult> {
       // family — the same few-millisecond lost-update window, on the card cache rather than
       // the outbox, accepted for the same reason — and the two close together or not at all.
       const stillQueued = await deps.getOutbox()
+      // Re-read for exactly the same reason, and it is not the same question as the
+      // one asked above the download: a SIGN-IN can land inside this round trip
+      // (`auth/session-established` runs the merge, and a pass started by the worker
+      // waking up may already be in flight). The flag then goes up after the check
+      // above passed, and the list we are about to write is one fetched before that
+      // account's local cards were uploaded (DD-41).
+      const uploadPending = await deps.isUploadPending()
       // Re-read the epoch IMMEDIATELY before the write, not the session (DW-49): "there is
       // a session now" would wave through the case where the user signed out and straight
       // back in as ANOTHER account — a session exists, but not this download's. The epoch
       // answers the question that actually matters: has a sign-out happened at all since
       // this pass started? If it has, drop the write silently — no notice, no retry; the
       // first pass after a fresh sign-in hydrates normally.
-      if (stillQueued.length === 0 && deps.getSignOutEpoch() === signOutEpochAtStart) {
+      if (
+        stillQueued.length === 0 &&
+        !uploadPending &&
+        deps.getSignOutEpoch() === signOutEpochAtStart
+      ) {
         await deps.applyHydration(listResult.cards)
         hydrated = true
       }

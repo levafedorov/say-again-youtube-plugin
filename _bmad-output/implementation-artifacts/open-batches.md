@@ -1,6 +1,6 @@
 # Open batches
 
-**Updated:** 2026-08-14
+**Updated:** 2026-08-17
 
 The trunk's view of what is in flight. It answers exactly one question — **which batches are
 open right now** — and nothing below that level: what is happening *inside* a batch lives in
@@ -36,4 +36,3 @@ Run it before opening a batch and as part of closing one.
 
 | Batch | Opened | What is in it |
 |---|---|---|
-| `batch/throttle-bulk-billing` | 2026-08-12 | DW-7 client-IP trust for rate limiting; DW-147 bulk upload exceeds the 16 KB body cap; DW-44 Stripe event ordering and duplicate journal |

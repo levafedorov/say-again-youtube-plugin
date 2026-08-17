@@ -224,6 +224,14 @@ async function runSync() {
       // hydration write, so a Sign out that lands mid-fetch cannot have the departed
       // account's cards written back into local storage after the cache was cleared.
       getSignOutEpoch,
+      // DD-41: the fourth hydration guard. The flag is per-account, so the session is
+      // read HERE rather than handed down — the pass has no business knowing user ids
+      // (NFR13). With no session the pass has already returned 'inactive' long before
+      // this is called, so `false` is the honest answer for the impossible case.
+      isUploadPending: async () => {
+        const session = await authSessionRepo.getSession()
+        return session ? mergedAccountsRepo.isUploadPending(session.user.id) : false
+      },
     })
 
     // Story 4.2 (align-on-403): a create op rejected by the server's free/anon
@@ -312,6 +320,15 @@ async function runMergeOnce(opts: { reuploadIfMerged?: boolean } = {}) {
         getSession: () => authSessionRepo.getSession(),
         hasMerged: (userId) => mergedAccountsRepo.hasMerged(userId),
         markMerged: (userId) => mergedAccountsRepo.markMerged(userId),
+        // DD-41: the durable "this account's cards are not all in the cloud" flag.
+        // Set before the first chunk, cleared after the last one succeeds; while it is
+        // set, runSyncPass refuses to hydrate.
+        setUploadPending: (userId) => mergedAccountsRepo.setUploadPending(userId),
+        // …and the separate "and an attempt was actually refused" flag, which is the
+        // one the sidebar footer reads (B4). Two facts, because the first is up during
+        // a perfectly healthy upload and must never be shown to the user as a problem.
+        markUploadFailed: (userId) => mergedAccountsRepo.markUploadFailed(userId),
+        clearUploadPending: (userId) => mergedAccountsRepo.clearUploadPending(userId),
         getLocalCards: () => cardsRepo.getAll(),
         getLocalSettings: () => settingsRepo.getSettings(),
         // Route the merge's authenticated calls through the same refresh wrapper
@@ -389,7 +406,22 @@ function performSignOut(opts: { involuntary: boolean }): Promise<void> {
   // Bump BEFORE clearing so an in-flight refresh's pre-persist check sees it and
   // won't write the refreshed session back over this sign-out (E1).
   signOutEpoch += 1
-  return runSignOut(signOutDeps, opts)
+  // DD-41: the upload flags (pending + failed) are this account's local state, like the
+  // card cache and the outbox that runSignOut clears — they must not outlive the
+  // account, or the sidebar would keep telling whoever signs in next that THEIR cards
+  // did not sync.
+  // Best-effort and awaited-but-never-fatal, exactly like the clears inside
+  // runSignOut: a storage failure here must not stop the sign-out itself.
+  //
+  // Done here rather than as a fifth SignOutDep because `lib/sync/sign-out.ts` is
+  // outside this item's surface map; recorded as a finding so the seam can be tidied
+  // later, in the branch that owns that file.
+  return mergedAccountsRepo
+    .clearAllUploadState()
+    .catch((err) => {
+      console.error('[SayAgain] failed to clear the upload flags on sign-out', err)
+    })
+    .then(() => runSignOut(signOutDeps, opts))
 }
 
 // The ONLY worker→content push (AC15). Notify every open YouTube tab so its

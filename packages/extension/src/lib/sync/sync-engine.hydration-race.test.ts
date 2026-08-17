@@ -108,6 +108,8 @@ function makeDeps(overrides: Partial<SyncPassDeps> = {}): SyncPassDeps {
     listCards: vi.fn(async () => ({ ok: true as const, cards: [OLD_CARD] })),
     applyHydration: vi.fn(async () => {}),
     getSignOutEpoch: vi.fn(() => 0),
+    // DD-41: no bulk upload outstanding unless a test says otherwise.
+    isUploadPending: vi.fn(async () => false),
     ...overrides,
   }
 }

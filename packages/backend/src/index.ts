@@ -17,6 +17,8 @@ import { createCardsService } from './services/cards-service.js'
 import { createSupabaseProfilesRepository } from './providers/profiles-repository.js'
 import { createProfilesService } from './services/profiles-service.js'
 import { createStripeWebhookVerifier } from './providers/stripe-webhook-verifier.js'
+import { createStripeSubscriptions } from './providers/stripe-subscriptions.js'
+import { createSupabaseStripeEventsRepository } from './providers/stripe-events-repository.js'
 import { createStripeBillingPortal } from './providers/stripe-billing-portal.js'
 import { createSubscriptionService } from './services/subscription-service.js'
 import { createBillingService } from './services/billing-service.js'
@@ -94,7 +96,14 @@ function main(): void {
       stripe,
       config.stripeWebhookSecret,
     )
-    const subscriptionService = createSubscriptionService({ repository: profilesRepository })
+    // DD-42: the webhook no longer trusts the order events arrive in. It re-reads the
+    // subscription from the SAME stripe instance (no second client, no new secret) and
+    // journals each event.id in Postgres on the SAME service-role data client.
+    const subscriptionService = createSubscriptionService({
+      repository: profilesRepository,
+      subscriptions: createStripeSubscriptions(stripe),
+      events: createSupabaseStripeEventsRepository(supabase),
+    })
     // Billing portal (Story 4.3): reuse the SAME stripe instance + profilesRepository
     // (one Stripe client, one profiles read path). The provider is the only SDK
     // boundary; the service is SDK-free and maps store/Stripe failures to 404/503.
@@ -132,7 +141,19 @@ function main(): void {
     const requireAuth = createRequireAuth(config.supabaseJwksUrl)
     // Per-IP rate limiter for the public routes (Epic 3 retro audit). One in-memory
     // instance for the process lifetime; unit tests omit it (routes run unthrottled).
-    const rateLimit = createRateLimiter()
+    // DD-40: the identity it keys on comes from configuration, and it is believed only
+    // when our edge's shared secret comes with it. Unset — local dev and the e2e harness
+    // — is today's X-Forwarded-For keying, unchanged.
+    //
+    // The pair is passed as one object or not at all. `loadEnv` has already refused to
+    // start on a half-configured deploy, so this condition can only be "both" or
+    // "neither"; the `&&` is what carries that guarantee into the type.
+    const rateLimit = createRateLimiter({
+      trusted:
+        config.trustedClientIpHeader && config.edgeSharedSecret
+          ? { header: config.trustedClientIpHeader, secret: config.edgeSharedSecret }
+          : undefined,
+    })
     app = createApp({
       translationService,
       identityProvider,

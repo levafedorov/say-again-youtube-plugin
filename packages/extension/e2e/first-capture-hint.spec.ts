@@ -96,11 +96,22 @@ test.describe('first-capture hint (6.2)', () => {
     const page = await openWatch('youtube-watch-player')
     await waitForApp(page)
     // Feed a transcript (matches the native caption text) → captured=true → hint shows.
+    //
+    // `videoId` is REQUIRED and must be the id this page was opened with (openWatch's
+    // default, `SMOKE_TEST`). Since DD-43 the transcript store refuses an arrival that
+    // names no video — that guard is what stops the pre-roll ADVERTISEMENT's own caption
+    // track being adopted as this video's transcript (DW-147's sibling defect, shipped in
+    // 1.2.2). An untagged message like the one that used to be here is a shape the real
+    // sniffer cannot produce: it tags every body with `videoIdOf(url) || pageVideoId()`
+    // (`timedtext-sniffer.content.ts:182`), and a watch page always carries `?v=`. Without
+    // the id this test failed on the trunk for three days and nobody could tell whether the
+    // product or the fixture was wrong — see DW-169.
     await page.evaluate(() => {
       window.postMessage(
         {
           source: 'sayagain-sniffer',
           type: 'timedtext-body',
+          videoId: 'SMOKE_TEST',
           body: JSON.stringify({ events: [{ tStartMs: 5000, segs: [{ utf8: 'Hello there general Kenobi' }] }] }),
         },
         '*',

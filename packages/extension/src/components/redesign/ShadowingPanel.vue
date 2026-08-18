@@ -12,7 +12,12 @@
   <Transition :name="$style.fade" appear>
     <div v-if="line" :class="$style.panel">
       <div :class="$style.card">
-        <ShadowingControls :line="line" @replay="emit('replay')" @attempt="emit('attempt', $event)" />
+        <ShadowingControls
+          :line="line"
+          :track-lang="trackLang"
+          @replay="emit('replay')"
+          @attempt="emit('attempt', $event)"
+        />
         <IconX
           :size="14"
           :class="$style.close"
@@ -32,6 +37,8 @@ import ShadowingControls from './ShadowingControls.vue'
 defineProps<{
   /** The subtitle line being shadowed. Null closes the panel. */
   line: string | null
+  /** The subtitle track's language code — what the recogniser listens for. */
+  trackLang?: string
 }>()
 
 const emit = defineEmits<{

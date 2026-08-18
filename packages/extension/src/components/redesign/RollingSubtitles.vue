@@ -49,6 +49,7 @@
       <!-- EXP-01 (AI shadowing): opens on the line the viewer just replayed. -->
       <ShadowingPanel
         :line="shadowLine"
+        :track-lang="store.lang"
         @replay="replayShadowLine"
         @close="shadowLine = null"
       />

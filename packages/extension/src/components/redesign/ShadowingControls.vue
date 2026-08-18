@@ -5,7 +5,8 @@
        microphone needs lives here rather than in props, so a host adds shadowing with one
        tag and no wiring; the hosts differ only in what they already show for themselves —
        hence `showTarget` (the card prints the phrase above us) and `showListen` (the card
-       has its own Play again). -->
+       has its own Play again). The language is not among them: it is the subtitle
+       track's, handed down as `trackLang`, because the viewer is repeating that text. -->
   <div :class="$style.wrap">
     <!-- The attempt, scored word by word. The target text is shown only where the host
          does not already print it — otherwise the same sentence would appear twice. -->
@@ -35,14 +36,6 @@
 
       <span v-if="score" :class="[$style.score, $style[scoreTone]]">{{ score.percent }}%</span>
       <span v-else-if="message" :class="$style.message">{{ message }}</span>
-
-      <!-- Which language to listen for. The recogniser cannot guess it, and a wrong
-           language scores a perfect repetition at 0% — see lib/shadowing/lang.ts. -->
-      <select :class="$style.lang" :value="lang" aria-label="Language" @change="onLangChange">
-        <option v-for="l in SHADOWING_LANGUAGES" :key="l.code" :value="l.code">
-          {{ l.label }}
-        </option>
-      </select>
     </div>
   </div>
 </template>
@@ -56,12 +49,7 @@ import {
   type Recognizer,
   type ShadowingFailure,
 } from '../../lib/shadowing/recognizer'
-import {
-  DEFAULT_LANGUAGE,
-  SHADOWING_LANGUAGES,
-  loadLanguage,
-  saveLanguage,
-} from '../../lib/shadowing/lang'
+import { toRecognitionLang } from '../../lib/shadowing/lang'
 
 const props = withDefaults(
   defineProps<{
@@ -71,8 +59,11 @@ const props = withDefaults(
     showListen?: boolean
     /** Print the target text above the controls. Off where the host already prints it. */
     showTarget?: boolean
+    /** The subtitle track's own language code, straight from the transcript store.
+     *  Empty/unknown falls back to English inside `toRecognitionLang`. */
+    trackLang?: string
   }>(),
-  { showListen: true, showTarget: true },
+  { showListen: true, showTarget: true, trackLang: '' },
 )
 
 const emit = defineEmits<{
@@ -88,25 +79,12 @@ const state = ref<State>('idle')
 const score = ref<ShadowingScore | null>(null)
 const message = ref<string | null>(null)
 
-// The chosen language, remembered across sessions. Loaded async — until it arrives the
-// picker shows the default, which is also what the recogniser would use.
-const lang = ref(DEFAULT_LANGUAGE)
-void loadLanguage().then((code) => {
-  lang.value = code
-})
+// What the recogniser listens for: the language of the very text being repeated.
+const lang = computed(() => toRecognitionLang(props.trackLang))
 
-// Rebuilt per attempt so a language change takes effect on the very next press rather
-// than the one after it. Held so a new target (or a second press) can abort a live listen.
+// Rebuilt per attempt so a track change takes effect on the very next press rather than
+// the one after it. Held so a new target (or a second press) can abort a live listen.
 let recognizer: Recognizer | null = null
-
-function onLangChange(e: Event) {
-  const code = (e.target as HTMLSelectElement).value
-  lang.value = code
-  void saveLanguage(code)
-  // A verdict scored against the previous language says nothing about this one.
-  score.value = null
-  message.value = null
-}
 
 // A new target means a new attempt: never show the previous one's verdict against it.
 watch(
@@ -259,24 +237,6 @@ async function onMic() {
   font-size: 12px;
   opacity: 0.85;
   max-width: 280px;
-}
-
-.lang {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
-  font-size: 11px;
-  padding: 4px 6px;
-  max-width: 130px;
-  cursor: pointer;
-}
-
-/* The dropdown itself is painted by the OS, which does not inherit the host's dark
-   background — without this the options are white-on-white on some platforms. */
-.lang option {
-  background: #101012;
-  color: #fff;
 }
 
 @keyframes pulse {

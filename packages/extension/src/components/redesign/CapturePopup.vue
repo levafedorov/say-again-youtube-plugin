@@ -92,7 +92,12 @@
          dozen props and events through the parent for an experiment that may be
          deleted next week. -->
     <div :class="$style.shadowRow">
-      <ShadowingControls :line="phrase" :show-listen="false" :show-target="false" />
+      <ShadowingControls
+        :line="phrase"
+        :track-lang="trackLang"
+        :show-listen="false"
+        :show-target="false"
+      />
     </div>
 
     <!-- Limit row (mockup: Save dimmed + a quiet Go Pro; play/loop still work). -->
@@ -139,6 +144,9 @@ const props = withDefaults(
     looping?: boolean
     /** True once the phrase is saved — Save turns into a green check (card stays open). */
     saved?: boolean
+    /** EXP-01: the subtitle track's language code, so the microphone listens for the
+     *  language the phrase is actually in. */
+    trackLang?: string
     /** Per-word timing available (ASR). When false (manual / whole-block captions) the
      *  phrase has no precise sub-timing, so Play again / Loop are hidden — only Save. */
     preciseTiming?: boolean

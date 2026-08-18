@@ -11,14 +11,10 @@
 // youtube.com. That is why the panel says what it is about to ask for BEFORE the
 // prompt appears: an unexplained microphone prompt on YouTube reads as a bug.
 //
-// LANGUAGE is hardcoded to English for the experiment — see LANG below.
+// LANGUAGE comes from the viewer, through the panel's picker — see `lang.ts` for why it
+// is picked rather than detected.
 
-/** English only for EXP-01: the caption track's own language is not plumbed through to
- *  the strip today, and threading it (sniffer → transcript source → store) is a change
- *  to shipped message shapes that this experiment has not earned yet. If shadowing
- *  survives, this is the first thing to fix — until then a viewer shadowing a non-English
- *  video gets scored against an English recogniser and will see it as broken. */
-export const LANG = 'en-US'
+import { DEFAULT_LANGUAGE } from './lang'
 
 /** Why an attempt ended without text. Each maps to one sentence the viewer can act on. */
 export type ShadowingFailure =
@@ -91,7 +87,7 @@ function toFailure(error: string): ShadowingFailure {
   }
 }
 
-export function createRecognizer(lang: string = LANG): Recognizer {
+export function createRecognizer(lang: string = DEFAULT_LANGUAGE): Recognizer {
   const Ctor = resolveCtor()
   let active: SpeechRecognitionLike | null = null
 

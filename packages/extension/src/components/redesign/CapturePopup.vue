@@ -84,6 +84,17 @@
       </button>
     </div>
 
+    <!-- EXP-01 (AI shadowing): the same repeat-out-loud control the strip panel uses,
+         on the phrase the viewer picked. `showTarget` is off because the phrase is
+         already printed at the top of this card, and `showListen` is off because the
+         card has its own Play again. This is the one place the card is not purely
+         presentational — the control owns its microphone rather than threading half a
+         dozen props and events through the parent for an experiment that may be
+         deleted next week. -->
+    <div :class="$style.shadowRow">
+      <ShadowingControls :line="phrase" :show-listen="false" :show-target="false" />
+    </div>
+
     <!-- Limit row (mockup: Save dimmed + a quiet Go Pro; play/loop still work). -->
     <div v-if="limit" :class="$style.limitRow">
       <IconBookmarkOff :size="14" :class="$style.limitIcon" />
@@ -110,6 +121,8 @@ import {
   IconRocket,
   IconAlertTriangle,
 } from '@tabler/icons-vue'
+
+import ShadowingControls from './ShadowingControls.vue'
 
 export type CaptureTranslationState = 'loading' | 'translated' | 'no-language' | 'error'
 
@@ -348,6 +361,14 @@ function onSave() {
 
 .ib:hover .tip {
   opacity: 1;
+}
+
+/* EXP-01: separated from the action pill the same way the limit row is, so the card
+   reads as "the phrase, what to do with it, and — below the line — say it yourself". */
+.shadowRow {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
 }
 
 .limitRow {

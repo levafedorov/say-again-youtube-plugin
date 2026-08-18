@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { seedSettings } from './helpers'
+import { seedSettings, selectCaption } from './helpers'
 
 // EXP-01 (AI shadowing) — after a strip line is replayed, a panel offers "repeat it out
 // loud" and scores what the viewer said against that line.
@@ -98,6 +98,51 @@ test.describe('AI shadowing (EXP-01)', () => {
     await expect
       .poll(() => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime))
       .toBeGreaterThanOrEqual(1.9)
+  })
+
+  test('the panel offers the common shadowing languages, not English only', async ({
+    openWatch,
+    context,
+  }) => {
+    const page = await stripWithTranscript(openWatch, context)
+    await page.getByText(LINE1).click()
+
+    const picker = page.getByLabel('Language')
+    await expect(picker).toBeVisible()
+    const codes = await picker.locator('option').evaluateAll((os) =>
+      os.map((o) => (o as HTMLOptionElement).value),
+    )
+    expect(codes).toEqual(expect.arrayContaining(['en-US', 'es-ES', 'fr-FR', 'de-DE', 'it-IT']))
+  })
+
+  test('the chosen language is remembered on the next video', async ({ openWatch, context }) => {
+    const page = await stripWithTranscript(openWatch, context)
+    await page.getByText(LINE1).click()
+    await page.getByLabel('Language').selectOption('es-ES')
+
+    // A fresh page is the same viewer coming back — the picker must not be English again.
+    const next = await stripWithTranscript(openWatch, context)
+    await next.getByText(LINE1).click()
+    await expect(next.getByLabel('Language')).toHaveValue('es-ES')
+  })
+
+  test('the capture card offers the same repeat-out-loud control on the picked phrase', async ({
+    openWatch,
+    context,
+  }) => {
+    await seedSettings(context, { hover_to_pause: false, native_language: 'en' })
+    const page = await openWatch('youtube-watch-player')
+    await page.locator('say-again-ui').waitFor({ state: 'attached' })
+
+    await selectCaption(page)
+
+    const popup = page.getByRole('dialog', { name: 'Saved phrase' })
+    await expect(popup.getByRole('button', { name: 'Repeat it' })).toBeVisible()
+    await expect(popup.getByLabel('Language')).toBeVisible()
+    // The card prints the phrase itself and has its own replay, so the control must not
+    // duplicate either of them.
+    await expect(popup.getByRole('button', { name: 'Listen' })).toHaveCount(0)
+    await expect(popup.getByText('Hello there general Kenobi', { exact: true })).toHaveCount(1)
   })
 
   test('the close button puts the panel away and leaves the strip working', async ({

@@ -19,6 +19,7 @@
 | UX-требования и карта макетов (UX-DR-xx) | `docs/mvp/ux.md` |
 | Принятые компромиссы (T-xx) | `docs/mvp/considerations.md` |
 | Известные баги (KI-xx) | `docs/mvp/known-issues.md` |
+| Выкаченные эксперименты (EXP-xx) — какую ветку откатывать | `docs/experiments.md` |
 | Отложенные долги (DW-xx) | `_bmad-output/implementation-artifacts/deferred-work.md` |
 | Полное видение продукта (не MVP) | `docs/target/` |
 | Эпики и разбивка на истории | `_bmad-output/planning-artifacts/epics.md` |

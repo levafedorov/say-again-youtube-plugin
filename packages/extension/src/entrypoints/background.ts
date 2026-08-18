@@ -1136,6 +1136,18 @@ export default defineBackground(() => {
   // nothing at all, while `chrome_update` / `browser_update` arrive and are deliberately dropped.
   // The OUTCOME line carries the three counts even when all of them are zero, because zero is the
   // answer that needs explaining and the one a reader will otherwise assume never happened.
+  // EXP-02: the welcome tab. `tabs.create` on an extension page of our own needs no
+  // `tabs` permission, exactly like the auth page above it. Failure is logged and
+  // dropped — nothing downstream depends on the tab existing, and the language question
+  // it asks is still asked (less well) by the in-player window on the first capture.
+  async function openWelcomeTab(): Promise<void> {
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL('/welcome.html') })
+    } catch (err) {
+      console.error('[SayAgain] could not open the welcome tab', err)
+    }
+  }
+
   browser.runtime.onInstalled.addListener((details) => {
     if (details.reason !== 'install' && details.reason !== 'update') {
       console.log(
@@ -1173,6 +1185,15 @@ export default defineBackground(() => {
     }
     console.log(`[SayAgain] onInstalled reason=${details.reason}`)
     void activateOnce(details.reason)
+    // EXP-02: a fresh INSTALL — and only an install, never an update — opens the welcome
+    // tab. An extension leaves nothing on screen after it is added, so without this the
+    // viewer's next move is to go back to whatever they were doing and forget; and the
+    // one question the extension cannot work without (which language to translate into)
+    // is otherwise asked by a modal that interrupts their first capture.
+    //
+    // Un-awaited and swallowed: a tab that will not open is not a reason to abandon the
+    // activation that runs beside it.
+    if (details.reason === 'install') void openWelcomeTab()
   })
 
   // THE OTHER TRIGGER, and the one that finishes what the install-and-update path started

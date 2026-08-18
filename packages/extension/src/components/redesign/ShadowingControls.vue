@@ -50,6 +50,7 @@ import {
   type ShadowingFailure,
 } from '../../lib/shadowing/recognizer'
 import { toRecognitionLang } from '../../lib/shadowing/lang'
+import { track } from '../../lib/analytics/track'
 
 const props = withDefaults(
   defineProps<{
@@ -62,6 +63,10 @@ const props = withDefaults(
     /** The subtitle track's own language code, straight from the transcript store.
      *  Empty/unknown falls back to English inside `toRecognitionLang`. */
     trackLang?: string
+    /** Which host this is, for the analytics events. The two are counted apart because
+     *  they answer different questions: the strip panel is offered to everyone who
+     *  clicks a line, the card only to someone who already picked a phrase. */
+    surface: 'strip_panel' | 'capture_card'
   }>(),
   { showListen: true, showTarget: true, trackLang: '' },
 )
@@ -139,14 +144,29 @@ async function onMic() {
   message.value = null
   state.value = 'listening'
   recognizer = createRecognizer(lang.value)
+  // Raised on the PRESS, not on the outcome: whether anybody reaches for the microphone
+  // at all is the question this experiment exists to answer, and an attempt that ends in
+  // a denied permission still answers it.
+  track('shadowing_started', { surface: props.surface, lang: lang.value })
   try {
     const heard = await recognizer.listen()
     state.value = 'scoring'
     const result = scoreAttempt(line, heard)
     score.value = result
+    track('shadowing_scored', {
+      surface: props.surface,
+      lang: lang.value,
+      percent: result.percent,
+      word_count: result.words.length,
+    })
     emit('attempt', result.percent)
   } catch (failure) {
     message.value = explain(failure as ShadowingFailure)
+    track('shadowing_failed', {
+      surface: props.surface,
+      lang: lang.value,
+      reason: failure as ShadowingFailure,
+    })
   } finally {
     state.value = 'idle'
   }

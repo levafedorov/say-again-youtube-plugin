@@ -95,6 +95,7 @@
       <ShadowingControls
         :line="phrase"
         :track-lang="trackLang"
+        surface="capture_card"
         :show-listen="false"
         :show-target="false"
       />

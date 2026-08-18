@@ -15,6 +15,7 @@
         <ShadowingControls
           :line="line"
           :track-lang="trackLang"
+          surface="strip_panel"
           @replay="emit('replay')"
           @attempt="emit('attempt', $event)"
         />

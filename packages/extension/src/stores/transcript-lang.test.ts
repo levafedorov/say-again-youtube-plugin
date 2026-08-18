@@ -14,8 +14,8 @@ import type { TranscriptWord, TranscriptCue } from '../lib/capture/timedtext'
 // The value's whole journey is: the timedtext URL names it → the MAIN-world sniffer puts
 // it on the `timedtext-body` message → the feeder passes it to `setTranscript` → here.
 
-const WORDS: TranscriptWord[] = [{ text: 'hola', startMs: 0 }]
-const CUES: TranscriptCue[] = [{ text: 'hola', startMs: 0 }]
+const WORDS: TranscriptWord[] = [{ w: 'hola', startMs: 0 }]
+const CUES: TranscriptCue[] = [{ startMs: 0, text: 'hola', words: WORDS }]
 
 describe('the transcript store remembers which language the cues are in', () => {
   beforeEach(() => setActivePinia(createPinia()))

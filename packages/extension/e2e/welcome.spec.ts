@@ -32,6 +32,25 @@ test.describe('the welcome page (EXP-02)', () => {
     await expect(page.getByText('Review what you saved')).toBeVisible()
   })
 
+  test('the headline feature is on the page, with what the microphone is for', async ({
+    context,
+    extensionId,
+  }) => {
+    // EXP-01. A new user who reads nothing else should still leave knowing they can talk
+    // back to the video — and should meet the microphone prompt having been told why.
+    const page = await context.newPage()
+    await open(page, extensionId)
+
+    await expect(
+      page.getByRole('heading', { name: 'Say it back, and hear how close you were' }),
+    ).toBeVisible()
+    await expect(page.getByText('Hear the line once more')).toBeVisible()
+    await expect(page.getByText('Press the microphone and repeat it')).toBeVisible()
+    await expect(page.getByText('See what landed')).toBeVisible()
+    // The prompt says youtube.com, which reads as a bug unless it was explained first.
+    await expect(page.getByText(/will ask for the microphone/)).toBeVisible()
+  })
+
   test('nothing is chosen for the user in advance', async ({ context, extensionId }) => {
     const page = await context.newPage()
     await open(page, extensionId)

@@ -14,6 +14,19 @@
 //   echo '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | node scripts/guard-git.mjs
 
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+/**
+ * This repository's root — the only one these rules speak for.
+ *
+ * `SAYAGAIN_GUARD_REPO` overrides it, and exists for exactly one caller: the test beside
+ * this file, which builds a throwaway repository in a temp directory and needs the rules
+ * to apply to THAT. Without the override, scoping the guard to its own repository would
+ * make every case in that suite pass by being skipped — a green suite proving nothing,
+ * which is worse than a red one.
+ */
+const REPO = process.env.SAYAGAIN_GUARD_REPO || join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const read = async () => {
   let raw = '';
@@ -33,6 +46,42 @@ const branchAt = (dir) => {
     return execFileSync('git', args, { encoding: 'utf8' }).trim();
   } catch {
     return ''; // not a repo / git missing — do not block on our own failure
+  }
+};
+
+/**
+ * Which repository a command acts on — because these rules are THIS repository's, and a
+ * rule that follows you into someone else's is not a guard, it is a nuisance.
+ *
+ * Measured: editing the privacy-policy repo next door, whose `main` IS its publishing
+ * branch and has only ever been committed to directly, was refused with a quotation of
+ * DEV_RULES §3 — a document that repo has never heard of. The guard was reading a branch
+ * NAME and nothing else, so every `main` in the world looked like our trunk.
+ *
+ * Unknown means "ours": a path we cannot resolve must not become a way to switch the
+ * guard off by making it fail.
+ */
+const insideThisRepo = (dir) => {
+  try {
+    const args = ['rev-parse', '--show-toplevel'];
+    if (dir) args.unshift('-C', dir);
+    const top = execFileSync('git', args, { encoding: 'utf8' }).trim();
+    if (!top) return true;
+    const norm = (v) => v.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    // A worktree of this repo resolves to its own toplevel, so compare on the common
+    // ancestor `.git` instead: `git rev-parse --git-common-dir` points every worktree
+    // back at the one repository they share.
+    const common = execFileSync('git', [...(dir ? ['-C', dir] : []), 'rev-parse', '--git-common-dir'], {
+      encoding: 'utf8',
+      cwd: dir || undefined,
+    }).trim();
+    const ourCommon = execFileSync('git', ['-C', REPO, 'rev-parse', '--git-common-dir'], {
+      encoding: 'utf8',
+    }).trim();
+    const resolve = (v, base) => norm(v.startsWith('/') || /^[A-Za-z]:/.test(v) ? v : `${base}/${v}`);
+    return resolve(common, top) === resolve(ourCommon, REPO);
+  } catch {
+    return true; // cannot tell — assume ours, and keep guarding
   }
 };
 
@@ -68,6 +117,10 @@ for (const segment of segments) {
 
   const dir = segment.match(/-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
   const cwd = dir ? quoted(dir[1] ?? dir[2] ?? dir[3]) : shellCwd;
+  // Not ours → not our rules. Checked before anything else so no branch of another
+  // project can trip a rule written about this one.
+  if (!insideThisRepo(cwd)) continue;
+
   const onMain = () => branchAt(cwd) === 'main';
 
   if (/\bworktree\s+add\b/.test(segment))

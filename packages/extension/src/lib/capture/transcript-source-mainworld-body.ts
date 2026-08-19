@@ -131,12 +131,24 @@ export function listenCaptionAvailability(handlers: {
  *   (the private `words` list still drives selection timing exactly as before).
  */
 export function createMainWorldBodyTimingSource(
-  onTranscript?: (t: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) => void,
+  onTranscript?: (t: {
+    videoId: string
+    words: TranscriptWord[]
+    cues: TranscriptCue[]
+    /** BCP-47-ish code of the track this body came from ('' when the URL did not say). */
+    lang: string
+  }) => void,
 ): CaptionTimingSource {
   let words: TranscriptWord[] = []
 
   const onMessage = (e: MessageEvent) => {
-    const d = e.data as { source?: string; type?: string; videoId?: string; body?: string }
+    const d = e.data as {
+      source?: string
+      type?: string
+      videoId?: string
+      body?: string
+      lang?: string
+    }
     if (d?.source !== 'sayagain-sniffer' || d.type !== 'timedtext-body' || !d.body) return
     try {
       const json = JSON.parse(d.body)
@@ -146,7 +158,12 @@ export function createMainWorldBodyTimingSource(
         // Additive: publish the full transcript (per-word list + line/cue structure),
         // tagged with the videoId it belongs to, for rendering/instrumentation.
         // parseJson3 stays the untouched MVP source.
-        onTranscript?.({ videoId: d.videoId ?? '', words: parsed, cues: parseJson3Cues(json) })
+        onTranscript?.({
+          videoId: d.videoId ?? '',
+          words: parsed,
+          cues: parseJson3Cues(json),
+          lang: typeof d.lang === 'string' ? d.lang : '',
+        })
       }
     } catch {
       /* body wasn't json3 (e.g. XML fmt) — ignore for this prototype */

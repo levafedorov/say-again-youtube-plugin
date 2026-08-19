@@ -15,3 +15,4 @@ git revert -m 1 <хеш мерж-коммита ветки>
 | id | ветка |
 |---|---|
 | EXP-01 | `exp/ai-shadowing` |
+| EXP-02 | `exp/welcome-page` |

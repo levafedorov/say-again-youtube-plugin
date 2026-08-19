@@ -48,9 +48,9 @@ test.describe('the welcome page (EXP-02)', () => {
     await expect(page.getByRole('heading', { name: 'How it works' })).toHaveCount(1)
     await expect(page.getByText('Click a line to hear it again')).toBeVisible()
     await expect(page.getByText('Select a phrase to keep it')).toBeVisible()
-    // The microphone prompt says www.youtube.com, which reads as a bug unless it was
-    // explained first.
-    await expect(page.getByText(/will ask for it/)).toBeVisible()
+    // A precondition, not a caveat: another extension rewriting the same caption line is
+    // the one setup problem that makes everything else on this page look broken.
+    await expect(page.getByText('Turn off other subtitle extensions')).toBeVisible()
   })
 
   test('opening the page is counted, and says whether this is a first arrival', async ({

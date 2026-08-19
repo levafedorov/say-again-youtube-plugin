@@ -78,14 +78,6 @@
         </li>
       </ol>
 
-      <p :class="$style.fineprint">
-        One thing that trips people up: the video needs subtitles, and they need to be
-        turned on. If a video has none, SayAgain has nothing to work with and stays out of
-        your way. And when you first press the microphone the browser will ask for it —
-        the prompt says <em>www.youtube.com</em>, because that is the page SayAgain runs
-        on. Nothing is recorded or uploaded: your words are turned into text and compared
-        right there, and the audio is gone the moment it is done.
-      </p>
     </section>
 
     <footer :class="$style.footer">
@@ -112,6 +104,7 @@ import {
   IconCursorText,
   IconCards,
   IconMicrophoneFilled,
+  IconPuzzleOff,
 } from '@tabler/icons-vue'
 
 export interface WelcomeLanguage {
@@ -146,6 +139,11 @@ const selectedLabel = computed(
  * one is a thing they can go and try in the next minute.
  */
 const HOW_IT_WORKS = [
+  {
+    icon: IconPuzzleOff,
+    title: 'Turn off other subtitle extensions',
+    text: 'Anything else that rewrites YouTube’s captions will fight SayAgain for the same line — switch those off first, or neither of them will behave.',
+  },
   {
     icon: IconSubtask,
     title: 'Open a video with subtitles',
@@ -375,14 +373,6 @@ const HOW_IT_WORKS = [
   color: #9a9a9a;
 }
 
-.fineprint {
-  margin: 22px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: #7d7d7d;
-}
 
 /* ===== footer ===== */
 .footer {

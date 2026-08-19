@@ -353,6 +353,62 @@ so the old URL redirects rather than dies.
 
 ---
 
+## 5a. What 1.3.0 changes in the privacy answers — the short version
+
+**In the Developer Dashboard, exactly one field changes: Single purpose.** Paste the text
+in §4 above, which now names repeating a phrase out loud and being shown how closely it
+matched.
+
+**Nothing else on that tab moves, and each "no change" is a decision rather than an
+oversight:**
+
+- **Permission justifications — unchanged, because no permission was added.** Speech
+  recognition runs through the browser's own Web Speech API from the content script, so
+  Chrome asks for the microphone on behalf of `www.youtube.com`. The manifest is
+  byte-for-byte what it shipped before (`analytics.spec.ts` asserts it).
+- **Data-use checkboxes — unchanged.** The extension does not collect audio: the browser
+  transcribes, our code receives a string, compares it to the subtitle line already on the
+  page, and drops it. The new counters are the same "user activity" already declared.
+- **Remote code — still No.** Nothing new is fetched or evaluated.
+
+**OUTSIDE the dashboard, and this is the one that can fail the review: the privacy policy
+page is now out of date.** It enumerates a *fixed list* of events, and 1.3.0 adds seven —
+`extension_installed`, `welcome_opened`, `welcome_language_chosen`, `welcome_cta_clicked`,
+`shadowing_started`, `shadowing_scored`, `shadowing_failed`. A policy that lists events and
+omits the ones being sent is the exact disagreement the store's review is built to find,
+and it is the same reasoning §5 already gives for analytics itself. It also says nothing
+about the microphone. Both paragraphs to paste are in §5b, and the policy needs no
+submission of its own — publish it in the same sitting.
+
+## 5b. Privacy-policy additions for 1.3.0 — paste into `say-again-privacy-policy`
+
+Extend the existing **"What is counted"** sentence so the list is complete again:
+
+> Also counted: that the extension was installed; that the welcome page was opened, that a
+> language was chosen on it, and that its button to YouTube was pressed; and that a
+> repeat-out-loud attempt was started, scored, or could not be completed — the score being
+> the share of the line's words that matched, alongside how many words the line had.
+
+Add a section of its own, because voice is what a reader will look for:
+
+> ### Your voice
+>
+> When you press the microphone to repeat a line, your speech is transcribed by your
+> browser's own speech recognition — the same feature behind voice typing in Chrome. In
+> Chrome that transcription is performed by a Google service, so the audio leaves your
+> computer the way it does for any other use of that feature, and it is covered by Google's
+> privacy policy rather than by ours.
+>
+> **We never receive the audio.** What reaches SayAgain is the text your browser produced.
+> It is compared with the subtitle line already on the page, used to colour that line and
+> to work out a score, and then discarded. It is not stored on your computer, is not sent
+> to our servers, and is not part of a saved card. The only thing that ever leaves for us
+> is the anonymous count described above: that an attempt happened, and the score — never
+> the words.
+>
+> If you do not press the microphone, none of this happens: the extension does not listen
+> in the background and asks for the microphone only at the moment you press it.
+
 ## 5. Privacy-policy text to publish before the analytics build ships
 
 **This is a hand-over, not a repo artifact.** The privacy policy lives in a **different

@@ -1,6 +1,6 @@
 # Chrome Web Store listing — SayAgain
 
-**Updated:** 2026-08-10
+**Updated:** 2026-08-19
 
 Copy-paste source for the Chrome Web Store dashboard, plus the reasoning behind the
 answers that are easy to get wrong. Keep this file and the live listing in step: the
@@ -123,7 +123,7 @@ costs its own review cycle.
 >
 > You hear a phrase, you say it back, you repeat it until it sounds like theirs —
 > the way actors and interpreters train. The hard part was always the rewinding;
-> SayAgain gives you the phrase in one move.
+> SayAgain gives you the phrase in one move — and now tells you how close you got.
 >
 > It stays small on purpose, and it grows in one direction only: to make
 > shadowing comfortable at every level.
@@ -136,6 +136,7 @@ costs its own review cycle.
 > • Select any phrase and see the translation right there
 > • Replay that one phrase — not the whole scene
 > • Loop it with a pause, so you can say it back
+> • Say it into the mic and see, word by word, how close you got
 > • Set YouTube's playback speed once — it follows you everywhere, review included
 > • Save it as a card that keeps the video, the moment and the voice
 > • Review by ear: the real clip and the real voice, not text
@@ -156,10 +157,19 @@ costs its own review cycle.
 > Select the words you want, like any text — no buttons, no menus.
 >
 >
-> HEAR IT. SAY IT. AGAIN.
+> HEAR IT. SAY IT. AGAIN — AND FIND OUT HOW YOU DID
 >
 > The speaker says it. Then you say it. Then again. Three rounds, and a phrase
 > you could not catch this morning is yours.
+>
+> The part you could never do alone is knowing whether you actually said it.
+> Press the mic and repeat the line: it comes back word by word — green for what
+> landed, red for what slipped — with a score for the whole sentence. In the
+> language of the video, picked up from its own subtitles.
+>
+> Your voice is turned into text by Chrome's own speech recognition — the same one
+> behind voice typing in the browser — and compared right there. We never receive
+> the audio, never record it and never keep it.
 >
 >
 > IT COMES BACK TO YOU
@@ -231,9 +241,9 @@ must not be read as an instruction to re-add the enumeration.
 
 > SayAgain has one purpose: to help a person learn a foreign language from YouTube
 > videos. It shows the video's own subtitles inside the player, translates a phrase the
-> user selects, replays that exact fragment, and saves it as a flashcard for later
-> review. Everything the extension does serves that one flow; it has no unrelated
-> features.
+> user selects, replays that exact fragment, lets the user repeat it out loud and shows
+> how closely they matched it, and saves it as a flashcard for later review. Everything
+> the extension does serves that one flow; it has no unrelated features.
 
 ### Permission justifications
 
@@ -245,6 +255,24 @@ must not be read as an instruction to re-add the enumeration.
 | `scripting` | Chrome injects declared content scripts only into pages that load *after* an install or an update, so a YouTube tab the user already had open contains none of the extension's code and shows nothing until it is reloaded. On install, on update, and when the user switches the extension back on from the toolbar, it injects its own content scripts — the exact files listed in this manifest, and no others — into the already-open tabs matching `*://*.youtube.com/*`, so it starts working there without asking the user to reload. It injects nothing into any other site, injects no code from a remote source, and is used at no other moment. |
 | `*://*.youtube.com/*` (host) | The extension's entire function is on YouTube watch pages: it reads the subtitle track the page already loads, draws the subtitle strip inside the player, and controls playback position to replay a phrase. It runs on no other site. |
 | `https://api.say-again.app/*` (host) | Our own backend. It performs the translation the user asks for, holds the account and the synced card deck, serves the small relay page the review card frames to replay a clip, and receives the anonymous usage counts described in our privacy policy — which it forwards on to our analytics provider from the server, so that no third party is ever contacted by the extension itself. It is the only remote origin the extension contacts. |
+
+**The microphone needs NO new manifest permission, and that is a fact to state rather
+than a gap to hope nobody notices.** Speech recognition runs through the browser's own
+Web Speech API from the content script, so Chrome asks the user for the microphone **on
+behalf of `www.youtube.com`**, the page the extension runs on — the same prompt any site
+gets. The manifest is byte-for-byte what it was (`analytics.spec.ts` asserts exactly
+that). Two consequences worth writing down before a reviewer finds them:
+
+- **The audio does leave the machine, and not to us.** Chrome's speech recognition is a
+  Google service; the audio goes there the same way it does for voice typing. The
+  extension never receives it, never records it and never stores it — what comes back to
+  our code is a string, which is compared to the subtitle line in the page and then
+  dropped. The listing copy says exactly this and must keep saying it: claiming "nothing
+  is uploaded" would be false, and a listing that disagrees with this tab is the most
+  common reason a submission comes back.
+- **The prompt names YouTube, not us**, which reads as a bug to a user who was not told.
+  The welcome page (EXP-02) says so before it can happen; if that page is ever removed,
+  this needs somewhere else to live.
 
 ### Remote code
 

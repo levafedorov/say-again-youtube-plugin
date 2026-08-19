@@ -76,6 +76,16 @@ const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
 const ANALYTICS_ALARM = 'analytics-flush'
 
+/** Events raised somewhere the product will not wake the worker again on its own — the
+ *  welcome tab, and the install itself. They get a drain of their own rather than waiting
+ *  for an action that may never come. */
+const NEEDS_OWN_FLUSH: ReadonlySet<string> = new Set([
+  'extension_installed',
+  'welcome_opened',
+  'welcome_language_chosen',
+  'welcome_cta_clicked',
+])
+
 // Create a 1-min repeating alarm when there is pending work; clear it when done.
 // `create()` with the same name replaces any existing alarm (no duplicates).
 // periodInMinutes:1 is the portable minimum — Chrome MV3 clamps sub-minute,
@@ -760,7 +770,24 @@ export default defineBackground(() => {
       // nothing else (AC-107) — deliberately without a console line, because a save
       // raises several events and a persistent failure would print on every one.
       sendResponse(undefined)
-      receiveAnalyticsEvent(msg.event, msg.surface ?? null).catch(() => {})
+      receiveAnalyticsEvent(msg.event, msg.surface ?? null)
+        // AN EVENT WITH NO FOLLOW-UP HAS TO MAKE ITS OWN WAKE.
+        //
+        // The drain deliberately does not run per event — it rides on the wakes the
+        // product was going to make anyway (a save, a rating, a sync pass), and while
+        // somebody is watching a video one of those is coming. That reasoning does not
+        // survive the welcome page (EXP-02), whose whole point is that the person may do
+        // nothing else at all — which is precisely the case we most need to hear about.
+        // Measured: install → open the page → pick a language → nothing ever reached
+        // PostHog, because no drain had run with a non-empty queue, so the retry alarm
+        // was never armed either.
+        //
+        // So: the page's own events flush at once (the drain is single-flighted, so a
+        // burst of them coalesces into one request), and everything else arms the
+        // once-a-minute retry — which also closes the same hole for a viewing session in
+        // which nobody ever saves anything.
+        .then(() => (NEEDS_OWN_FLUSH.has(msg.event?.name) ? flushAnalytics() : ensureAnalyticsAlarm()))
+        .catch(() => {})
     } else if (msg?.type === 'translate') {
       requestTranslation(apiDeps, { text: msg.text, targetLang: msg.targetLang }).then(sendResponse)
     } else if (msg?.type === 'translate/retry') {
@@ -1204,6 +1231,9 @@ export default defineBackground(() => {
       // person who never sees it still installed. `installed` minus `welcome_opened` is
       // exactly the group that installed and never even looked.
       track('extension_installed')
+      // Same reason as the message handler below: an install may be followed by nothing
+      // at all, and the event that says "somebody installed this" is worthless late.
+      void flushAnalytics()
       void openWelcomeTab()
     }
   })

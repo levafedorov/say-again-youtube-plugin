@@ -81,43 +81,10 @@
       <p :class="$style.fineprint">
         One thing that trips people up: the video needs subtitles, and they need to be
         turned on. If a video has none, SayAgain has nothing to work with and stays out of
-        your way.
-      </p>
-    </section>
-
-    <!-- ===== the headline feature ===== -->
-    <!-- EXP-01 lives on its own card rather than as a fifth bullet in "How it works".
-         The four steps above are the mechanics; this is the reason to bother, and it is
-         the thing the store listing promises — a new user who reads nothing else should
-         still leave this page knowing they can talk back to the video. -->
-    <section :class="[$style.card, $style.spotlight]">
-      <div :class="$style.spotHead">
-        <span :class="$style.chip">New</span>
-        <h2 :class="$style.h2">Say it back, and hear how close you were</h2>
-      </div>
-      <p :class="$style.spotLead">
-        Understanding a sentence and being able to say it are different skills. Shadowing
-        — repeating a line out loud right after you hear it — is how the second one is
-        built, and SayAgain scores every attempt for you.
-      </p>
-
-      <ol :class="$style.steps">
-        <li v-for="(step, i) in SHADOWING_STEPS" :key="i" :class="$style.step">
-          <span :class="[$style.stepIcon, $style.stepIconAccent]">
-            <component :is="step.icon" :size="18" />
-          </span>
-          <div>
-            <p :class="$style.stepTitle">{{ step.title }}</p>
-            <p :class="$style.stepText">{{ step.text }}</p>
-          </div>
-        </li>
-      </ol>
-
-      <p :class="$style.fineprint">
-        Your browser will ask for the microphone the first time — it says
-        <em>www.youtube.com</em>, because that is the page SayAgain is running on. Nothing
-        is recorded or uploaded: the words are turned into text and compared right there,
-        and the audio is gone the moment it is done.
+        your way. And when you first press the microphone the browser will ask for it —
+        the prompt says <em>www.youtube.com</em>, because that is the page SayAgain runs
+        on. Nothing is recorded or uploaded: your words are turned into text and compared
+        right there, and the audio is gone the moment it is done.
       </p>
     </section>
 
@@ -145,7 +112,6 @@ import {
   IconCursorText,
   IconCards,
   IconMicrophoneFilled,
-  IconChartBar,
 } from '@tabler/icons-vue'
 
 export interface WelcomeLanguage {
@@ -171,27 +137,14 @@ const selectedLabel = computed(
   () => props.languages.find((l) => l.code === props.selectedCode)?.label ?? '',
 )
 
-/** The headline feature, in the same shape as the steps above. */
-const SHADOWING_STEPS = [
-  {
-    icon: IconRotate,
-    title: 'Hear the line once more',
-    text: 'Click it and the video replays exactly that line, then stops — so the sentence is fresh in your ear.',
-  },
-  {
-    icon: IconMicrophoneFilled,
-    title: 'Press the microphone and repeat it',
-    text: 'Say the line out loud, the way you just heard it. No recording to manage, no take to approve.',
-  },
-  {
-    icon: IconChartBar,
-    title: 'See what landed',
-    text: 'The line comes back word by word — green for what you said, red for what slipped — with a score for the whole sentence.',
-  },
-]
-
-/** Written as what the viewer DOES and what they then SEE — not as a feature list. Each
- *  one is a thing they can go and try in the next minute. */
+/**
+ * ONE list, in the order a person actually does these things. Shadowing used to sit in a
+ * card of its own with a "New" badge; it is the reason to bother rather than a bolt-on,
+ * and splitting it off made the page read as two products.
+ *
+ * Written as what the viewer DOES and what they then SEE — not as a feature list. Each
+ * one is a thing they can go and try in the next minute.
+ */
 const HOW_IT_WORKS = [
   {
     icon: IconSubtask,
@@ -202,6 +155,11 @@ const HOW_IT_WORKS = [
     icon: IconRotate,
     title: 'Click a line to hear it again',
     text: 'The video jumps back and replays exactly that line, then stops. No dragging the timeline hunting for where it started.',
+  },
+  {
+    icon: IconMicrophoneFilled,
+    title: 'Say it back, and see how close you were',
+    text: 'Press the microphone and repeat the line out loud. It comes back word by word — green for what you said, red for what slipped — with a score for the whole sentence.',
   },
   {
     icon: IconCursorText,
@@ -424,45 +382,6 @@ const HOW_IT_WORKS = [
   font-size: 12.5px;
   line-height: 1.6;
   color: #7d7d7d;
-}
-
-/* ===== the headline feature ===== */
-.spotlight {
-  /* Lifted off the other cards with the accent, so it reads as the thing to try rather
-     than as a fourth paragraph of instructions. */
-  border-color: rgba(62, 166, 255, 0.35);
-  background: linear-gradient(180deg, rgba(62, 166, 255, 0.09), rgba(62, 166, 255, 0.02));
-}
-
-.spotHead {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.chip {
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.spotLead {
-  margin: 0 0 20px;
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: #a6a6a6;
-}
-
-.stepIconAccent {
-  background: rgba(62, 166, 255, 0.18);
 }
 
 /* ===== footer ===== */

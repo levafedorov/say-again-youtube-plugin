@@ -33,23 +33,24 @@ test.describe('the welcome page (EXP-02)', () => {
     await expect(page.getByText('Review what you saved')).toBeVisible()
   })
 
-  test('the headline feature is on the page, with what the microphone is for', async ({
+  test('saying it back is one of the steps, not a separate pitch', async ({
     context,
     extensionId,
   }) => {
-    // EXP-01. A new user who reads nothing else should still leave knowing they can talk
-    // back to the video — and should meet the microphone prompt having been told why.
+    // EXP-01 lives IN the one "How it works" list, in the order a person does things —
+    // it is the reason to bother, not a bolt-on, and a card of its own made the page read
+    // as two products.
     const page = await context.newPage()
     await open(page, extensionId)
 
-    await expect(
-      page.getByRole('heading', { name: 'Say it back, and hear how close you were' }),
-    ).toBeVisible()
-    await expect(page.getByText('Hear the line once more')).toBeVisible()
-    await expect(page.getByText('Press the microphone and repeat it')).toBeVisible()
-    await expect(page.getByText('See what landed')).toBeVisible()
-    // The prompt says youtube.com, which reads as a bug unless it was explained first.
-    await expect(page.getByText(/will ask for the microphone/)).toBeVisible()
+    await expect(page.getByText('Say it back, and see how close you were')).toBeVisible()
+    // One list: no second card, and the steps are in doing-order around it.
+    await expect(page.getByRole('heading', { name: 'How it works' })).toHaveCount(1)
+    await expect(page.getByText('Click a line to hear it again')).toBeVisible()
+    await expect(page.getByText('Select a phrase to keep it')).toBeVisible()
+    // The microphone prompt says www.youtube.com, which reads as a bug unless it was
+    // explained first.
+    await expect(page.getByText(/will ask for it/)).toBeVisible()
   })
 
   test('opening the page is counted, and says whether this is a first arrival', async ({
@@ -106,6 +107,33 @@ test.describe('the welcome page (EXP-02)', () => {
         (await eventsNamed(context, request, 'welcome_cta_clicked')).map((e) => e.props?.language_set),
       )
       .toEqual([true])
+  })
+
+  test('the events actually LEAVE — a person who only visits this page is still counted', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    // The bug this guards, seen in prod: install → open the page → pick a language →
+    // nothing in PostHog. The events were queued but nothing ever drained them. The drain
+    // normally rides on a wake the product makes anyway (a save, a sync), and this page's
+    // whole point is that the person may do nothing else — so it has to make its own.
+    //
+    // Note what is asserted: what reached the BACKEND, not what sits in the queue.
+    const page = await context.newPage()
+    await open(page, extensionId)
+    await page.getByRole('button', { name: /Español/ }).click()
+
+    await expect
+      .poll(
+        async () =>
+          (await analyticsRequests(request))
+            .flatMap((b) => b.events ?? [])
+            .map((e) => e.name)
+            .filter((n) => String(n).startsWith('welcome_')),
+        { timeout: 20_000 },
+      )
+      .toEqual(expect.arrayContaining(['welcome_opened', 'welcome_language_chosen']))
   })
 
   test('nothing is chosen for the user in advance', async ({ context, extensionId }) => {

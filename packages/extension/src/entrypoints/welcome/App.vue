@@ -31,24 +31,34 @@ const settings = useSettingsStore()
 // A fresh install has nothing stored, but the page is also reachable later (the worker
 // re-opens nothing, yet a viewer can bookmark it) — so read the current value rather
 // than assuming "nothing chosen yet".
+//
+// HELD AS A PROMISE, and every click waits on it. This is the page's first screen and the
+// hydrate is a round trip to the worker, so a quick hand beats it easily — and a hydrate
+// that lands AFTER a choice writes the pre-choice value straight over it: for a signed-in
+// user the store learns it is signed in too late, so the pick goes to local storage,
+// never to the cloud profile, and then the hydrate replaces it with the cloud's null. On
+// screen the choice simply undoes itself, and the person meets the "choose your language"
+// window on YouTube as if they had never answered.
+const hydrated = settings
+  .hydrate()
+  .catch((err) => console.error('[SayAgain] welcome hydrate failed', err))
+
 onMounted(() => {
-  settings
-    .hydrate()
-    .catch((err) => console.error('[SayAgain] welcome hydrate failed', err))
-    // AFTER the hydrate, so `language_already_set` is the truth and not a default: it is
-    // what separates a first arrival from a re-install, and reading it too early would
-    // report every returning user as new.
-    .finally(() => {
-      track('welcome_opened', { language_already_set: settings.nativeLanguage !== null })
-    })
+  // AFTER the hydrate, so `language_already_set` is the truth and not a default: it is
+  // what separates a first arrival from a re-install, and reading it too early would
+  // report every returning user as new.
+  void hydrated.then(() => {
+    track('welcome_opened', { language_already_set: settings.nativeLanguage !== null })
+  })
 })
 
-function onSelect(code: string) {
+async function onSelect(code: string) {
+  await hydrated
   // Read BEFORE the write — afterwards there is no way to tell a first choice from a
   // change of mind, and counting them together would answer "do people pick a language
   // here" with a number inflated by people picking three.
   const changed = settings.nativeLanguage !== null && settings.nativeLanguage !== code
-  settings.setNativeLanguage(code).catch((err) => {
+  await settings.setNativeLanguage(code).catch((err) => {
     console.error('[SayAgain] welcome language save failed', err)
   })
   track('welcome_language_chosen', { language: code as SupportedLanguageCode, changed })

@@ -123,7 +123,7 @@ costs its own review cycle.
 >
 > You hear a phrase, you say it back, you repeat it until it sounds like theirs —
 > the way actors and interpreters train. The hard part was always the rewinding;
-> SayAgain gives you the phrase in one move — and now tells you how close you got.
+> SayAgain gives you the phrase in one move, and tells you how close you got.
 >
 > It stays small on purpose, and it grows in one direction only: to make
 > shadowing comfortable at every level.
@@ -157,19 +157,13 @@ costs its own review cycle.
 > Select the words you want, like any text — no buttons, no menus.
 >
 >
-> HEAR IT. SAY IT. AGAIN — AND FIND OUT HOW YOU DID
+> HEAR IT. SAY IT. AGAIN
 >
 > The speaker says it. Then you say it. Then again. Three rounds, and a phrase
 > you could not catch this morning is yours.
 >
-> The part you could never do alone is knowing whether you actually said it.
-> Press the mic and repeat the line: it comes back word by word — green for what
-> landed, red for what slipped — with a score for the whole sentence. In the
-> language of the video, picked up from its own subtitles.
->
-> Your voice is turned into text by Chrome's own speech recognition — the same one
-> behind voice typing in the browser — and compared right there. We never receive
-> the audio, never record it and never keep it.
+> Press the mic and say it back. The line returns word by word — green for what
+> you got, red for what you missed — with a score.
 >
 >
 > IT COMES BACK TO YOU

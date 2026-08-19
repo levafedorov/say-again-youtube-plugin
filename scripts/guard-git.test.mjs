@@ -198,7 +198,10 @@ try {
       // Where the hook itself is spawned — the session's main worktree in real use, which is
       // also what the bare relative paths above are relative to.
       cwd: MAIN,
-      env: { ...process.env, SAYAGAIN_MERGE_OK: '' },
+      // The guard only polices ITS OWN repository, so the fixture has to say it is that
+      // one — otherwise every case below passes by being skipped, which is a green suite
+      // that proves nothing.
+      env: { ...process.env, SAYAGAIN_MERGE_OK: '', SAYAGAIN_GUARD_REPO: MAIN },
     });
     const got = r.status === 2 ? 'block' : 'pass';
     if (got !== want) { failed++; console.log(`FAIL  ${name}  → ${got} (want ${want})`); if (r.stderr) console.log(`      ${r.stderr.trim()}`); }

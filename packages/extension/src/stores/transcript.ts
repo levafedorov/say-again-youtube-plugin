@@ -31,6 +31,11 @@ import {
 export const useTranscriptStore = defineStore('transcript', () => {
   const words = ref<TranscriptWord[]>([])
   const cues = ref<TranscriptCue[]>([])
+  // EXP-01 (AI shadowing): the language of the track these cues came from, as the
+  // timedtext request named it ('' when it did not). It decides what the speech
+  // recogniser listens for — the viewer is repeating THIS text, so the language is not
+  // a preference to be asked about.
+  const lang = ref('')
   // The video these words/cues were captured for; '' until a transcript arrives.
   const videoId = ref<string>('')
 
@@ -125,7 +130,12 @@ export const useTranscriptStore = defineStore('transcript', () => {
   // rule placed there would not reach an already-open tab; and the isolated side is the
   // only one that knows which video the app is mounted on. One boundary, next to the two
   // guards that already state the same rule.
-  function setTranscript(next: { videoId: string; words: TranscriptWord[]; cues: TranscriptCue[] }) {
+  function setTranscript(next: {
+    videoId: string
+    words: TranscriptWord[]
+    cues: TranscriptCue[]
+    lang?: string
+  }) {
     if (next.videoId === '') return
     if (videoId.value !== '' && next.videoId !== videoId.value) return
     videoId.value = next.videoId
@@ -139,6 +149,9 @@ export const useTranscriptStore = defineStore('transcript', () => {
       next.cues.length > MAX_TRANSCRIPT_CUES
         ? next.cues.slice(0, MAX_TRANSCRIPT_CUES)
         : next.cues
+    // Only overwrite when the new body actually named a language: a later body for the
+    // same video that omits it must not erase what an earlier one told us.
+    if (next.lang) lang.value = next.lang
   }
 
   // Record what the sniffer told us about THIS video's caption tracks (DW-71). A reply
@@ -172,6 +185,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
     videoId.value = nextVideoId
     words.value = []
     cues.value = []
+    lang.value = ''
     captionTrackCount.value = null
     autoCaptionsExhausted.value = false
     waitStartedAtMs.value = Date.now()
@@ -180,6 +194,7 @@ export const useTranscriptStore = defineStore('transcript', () => {
   return {
     words,
     cues,
+    lang,
     videoId,
     captured,
     wordCount,

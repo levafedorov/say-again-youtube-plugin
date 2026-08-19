@@ -139,6 +139,20 @@ export default defineContentScript({
         return ''
       }
     }
+    // EXP-01 (AI shadowing): which language the viewer is about to hear, taken from the
+    // request that fetched the very text on screen. `tlang` wins when present — it is the
+    // TRANSLATED track, so the displayed text is in `tlang` and `lang` is only what it was
+    // translated FROM. Empty when the URL carries neither, which downstream reads as
+    // "unknown" rather than guessing.
+    const langOf = (u: string): string => {
+      try {
+        const q = new URL(u, location.href).searchParams
+        return q.get('tlang') || q.get('lang') || ''
+      } catch {
+        return ''
+      }
+    }
+
     const pageVideoId = (): string => {
       try {
         return new URL(location.href).searchParams.get('v') ?? ''
@@ -150,7 +164,7 @@ export default defineContentScript({
     // Per-video buffer of the last json3 body, bounded so a long session can't
     // retain transcripts for every video ever visited (feasibility §6 memory note).
     const MAX_BUFFERED = 5
-    const buffered = new Map<string, string>()
+    const buffered = new Map<string, { body: string; lang: string }>()
     // Cheap json3 gate: json3 bodies are JSON objects ('{'), XML `fmt` bodies start
     // with '<'. Only buffer json3 so a stale XML body can't clobber a good json3 one.
     const looksJson3 = (b: string): boolean => b.trimStart().startsWith('{')
@@ -163,10 +177,10 @@ export default defineContentScript({
     // notice. A substring test on purpose: parsing every body twice, on the page's own
     // thread, to answer a yes/no question is not worth it.
     const hasCues = (b: string): boolean => b.includes('"segs"')
-    const remember = (videoId: string, body: string): void => {
+    const remember = (videoId: string, body: string, lang: string): void => {
       if (!videoId || !looksJson3(body) || !hasCues(body)) return
       buffered.delete(videoId) // re-insert to refresh recency (Map keeps insertion order)
-      buffered.set(videoId, body)
+      buffered.set(videoId, { body, lang })
       while (buffered.size > MAX_BUFFERED) {
         const oldest = buffered.keys().next().value
         if (oldest === undefined) break
@@ -174,14 +188,18 @@ export default defineContentScript({
       }
     }
 
-    const post = (videoId: string, body: string): void =>
-      window.postMessage({ source: 'sayagain-sniffer', type: 'timedtext-body', videoId, body }, '*')
+    const post = (videoId: string, body: string, lang: string): void =>
+      window.postMessage(
+        { source: 'sayagain-sniffer', type: 'timedtext-body', videoId, body, lang },
+        '*',
+      )
 
     const capture = (url: string, body: string): void => {
       if (!body) return
       const videoId = videoIdOf(url) || pageVideoId()
-      remember(videoId, body)
-      post(videoId, body)
+      const lang = langOf(url)
+      remember(videoId, body, lang)
+      post(videoId, body, lang)
     }
 
     // Replay channel: a freshly-mounted content script asks for the current video's
@@ -191,8 +209,8 @@ export default defineContentScript({
       const d = e.data as { source?: string; type?: string; videoId?: string }
       if (d?.source !== 'sayagain-content' || d.type !== 'request-timedtext') return
       const videoId = d.videoId || pageVideoId()
-      const body = videoId ? buffered.get(videoId) : undefined
-      if (body) post(videoId, body)
+      const held = videoId ? buffered.get(videoId) : undefined
+      if (held) post(videoId, held.body, held.lang)
     })
 
     // --- DW-71: does this video carry caption tracks AT ALL? -------------------

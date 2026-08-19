@@ -22,6 +22,21 @@ import type { AnalyticsEventName } from './scrub'
 import { ANALYTICS_ERROR_CODES } from './error-codes'
 
 /** The eleven events of SRS §4.19, transcribed from the requirement, not from the code. */
+// EXP-01 (AI shadowing) — events the experiment added. Kept in their OWN list rather
+// than folded into the SRS eleven so this file still proves the criteria's events are
+// intact and unchanged, and so deleting the experiment is deleting one list.
+const EXPERIMENT: AnalyticsEventName[] = [
+  'shadowing_started',
+  'shadowing_scored',
+  'shadowing_failed',
+]
+
+const EXPERIMENT_PROPS: Record<string, string[]> = {
+  shadowing_started: ['surface', 'lang'],
+  shadowing_scored: ['surface', 'lang', 'percent', 'word_count'],
+  shadowing_failed: ['surface', 'lang', 'reason'],
+}
+
 const ELEVEN: AnalyticsEventName[] = [
   'session_started',
   'phrase_selected',
@@ -37,7 +52,7 @@ const ELEVEN: AnalyticsEventName[] = [
 ]
 
 /** Property names per event, transcribed from SRS §4.19's per-event table. */
-const CRITERIA_PROPS: Record<AnalyticsEventName, string[]> = {
+const CRITERIA_PROPS: Record<string, string[]> = {
   session_started: ['surface', 'days_since_install'],
   phrase_selected: ['source', 'word_count', 'has_per_word_timing', 'native_language_set'],
   phrase_saved: ['word_count', 'had_translation', 'translation_lang', 'precise_timing', 'deck_size_after'],
@@ -64,8 +79,15 @@ describe('the allowlist covers exactly the eleven events, and nothing else (AC-1
     }
   })
 
-  it('has no row for anything that is not one of the eleven', () => {
-    expect(Object.keys(EVENT_PROPS).sort()).toEqual([...ELEVEN].sort())
+  it('has no row for anything but the eleven and the experiment’s own events', () => {
+    expect(Object.keys(EVENT_PROPS).sort()).toEqual([...ELEVEN, ...EXPERIMENT].sort())
+  })
+
+  it('the experiment’s events carry exactly the properties they declared, and no phrase', () => {
+    for (const name of EXPERIMENT) {
+      expect(EVENT_PROPS[name], `no allowlist row for ${name}`).toBeDefined()
+      expect([...EVENT_PROPS[name]].sort()).toEqual([...EXPERIMENT_PROPS[name]].sort())
+    }
   })
 
   it('lists exactly the properties the acceptance criteria named for each event', () => {
@@ -77,7 +99,7 @@ describe('the allowlist covers exactly the eleven events, and nothing else (AC-1
   })
 
   it('recognises the eleven names and refuses everything else', () => {
-    for (const name of ELEVEN) expect(isAnalyticsEventName(name)).toBe(true)
+    for (const name of [...ELEVEN, ...EXPERIMENT]) expect(isAnalyticsEventName(name)).toBe(true)
     for (const junk of ['', 'pageview', '$autocapture', 'phrase_selected ', 'PHRASE_SAVED', 'toString'])
       expect(isAnalyticsEventName(junk), `${junk} was accepted as an event name`).toBe(false)
   })

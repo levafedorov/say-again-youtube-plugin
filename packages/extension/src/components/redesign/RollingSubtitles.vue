@@ -46,6 +46,13 @@
         @update:hovered="emit('update:hovered', $event)"
         @seek="onLineSeek"
       />
+      <!-- EXP-01 (AI shadowing): opens on the line the viewer just replayed. -->
+      <ShadowingPanel
+        :line="shadowLine"
+        :track-lang="store.lang"
+        @replay="replayShadowLine"
+        @close="shadowLine = null"
+      />
     </div>
   </Teleport>
   <!-- DW-71: while the transcript has not arrived on a video that DOES have caption
@@ -88,6 +95,7 @@ import SubtitleSkeleton from './SubtitleSkeleton.vue'
 import ControlBarPill from './ControlBarPill.vue'
 import type { YouTubePlayerAdapter } from '../../lib/adapters/youtube-player-adapter'
 import { useTranscriptStore } from '../../stores/transcript'
+import ShadowingPanel from './ShadowingPanel.vue'
 import { findSelectionStartMs } from '../../lib/capture/timedtext'
 import { expandRangeToWords } from '../../lib/capture/expand-selection'
 import { getSelectionWithin } from '../../lib/platform/shadow-selection'
@@ -515,10 +523,35 @@ function onLineSeek(index: number) {
     // SRS §4.19 (`phrase_replayed`) — clicking a line in the strip replays that whole line. Counted on the
     // successful start only: a click that found no player replayed nothing.
     track('phrase_replayed', { surface: 'strip_line' })
+    // EXP-01: the replay IS the invitation to shadow — the line was just spoken, so the
+    // panel opens on the same line with the microphone one click away. Only on a
+    // successful replay: offering "repeat what you just heard" after nothing played is
+    // an invitation to repeat silence.
+    shadowIndex.value = index
   } else {
     loopLineIndex.value = null
   }
 }
+
+// EXP-01 (AI shadowing) — the line the shadowing panel is currently offering, and the
+// re-listen button, which replays exactly that line rather than whatever is live now.
+const shadowIndex = ref<number | null>(null)
+const shadowLine = computed({
+  get: () => (shadowIndex.value === null ? null : (lines.value[shadowIndex.value] ?? null)),
+  set: (v) => {
+    if (v === null) shadowIndex.value = null
+  },
+})
+
+function replayShadowLine() {
+  if (shadowIndex.value !== null) onLineSeek(shadowIndex.value)
+}
+
+// A new video is a new transcript: an open panel would otherwise hold a line that no
+// longer exists in `lines`, or — worse — the text at the same index in the new video.
+watch(currentVideoId, () => {
+  shadowIndex.value = null
+})
 
 // Story 7.5: the control-bar pill acts on the WHOLE current line. Its start is the live
 // cue's start; the end is the next cue's start (resolveLoopEnd, whole-line mode), or a fixed

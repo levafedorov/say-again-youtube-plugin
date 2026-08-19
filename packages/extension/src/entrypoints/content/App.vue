@@ -31,6 +31,7 @@
         :looping="loopActive"
         :saved="cardSaved"
         :precise-timing="capturePreciseTiming"
+        :track-lang="transcriptStore.lang"
         :words="captureKaraoke?.dispWords ?? null"
         :karaoke-index="captureKaraokeIndex"
         @play-again="onPlay"

@@ -34,6 +34,7 @@ export type AnalyticsEventName =
   | 'review_session_started' | 'review_card_rated'
   | 'review_session_completed' | 'review_session_abandoned'
   | 'subtitles_unavailable' | 'subtitle_conflict_detected'
+  | 'shadowing_started' | 'shadowing_scored' | 'shadowing_failed'
   | 'error_occurred'
 
 /** Only these may be a property value. No objects, no arrays of objects, no Error. */
@@ -202,6 +203,7 @@ export type AnalyticsPropSpec =
   | { readonly kind: 'enum'; readonly values: readonly string[] }
 
 const NUMBER: AnalyticsPropSpec = { kind: 'number' }
+const STRING: AnalyticsPropSpec = { kind: 'string' }
 const BOOLEAN: AnalyticsPropSpec = { kind: 'boolean' }
 const enumOf = (values: readonly string[]): AnalyticsPropSpec => ({ kind: 'enum', values })
 
@@ -280,6 +282,36 @@ export const EVENT_PROP_SPEC: Readonly<
   }),
   subtitle_conflict_detected: Object.freeze({
     kind: enumOf(['asr_track_mismatch', 'foreign_mutation']),
+  }),
+  // EXP-01 (AI shadowing) — the three moments of one attempt: the microphone was
+  // pressed, a score came back, or it did not. Split rather than one event with an
+  // outcome property so "how many people press the microphone at all" is a count of one
+  // event and does not depend on summing the ways an attempt can end.
+  //
+  // `lang` is a plain string here, unlike `phrase_saved.translation_lang` which is an
+  // enum. That is deliberate and it is the difference between the two values: the
+  // translation language is a choice the viewer makes from OUR closed list, while this
+  // is whatever the caption track called itself. An enum would drop precisely the
+  // unexpected codes that would explain a low score — the reading we are collecting this
+  // for. It is a language tag by construction (`lib/shadowing/lang.ts` emits nothing
+  // else) and carries no content about the viewer or the video.
+  shadowing_started: Object.freeze({
+    surface: enumOf(['strip_panel', 'capture_card']),
+    lang: STRING,
+  }),
+  shadowing_scored: Object.freeze({
+    surface: enumOf(['strip_panel', 'capture_card']),
+    lang: STRING,
+    /** 0–100, share of the line's words the speaker hit. */
+    percent: NUMBER,
+    /** How long the thing being repeated was — a two-word line and a twenty-word one
+     *  are not the same attempt, and the percentage alone hides that. */
+    word_count: NUMBER,
+  }),
+  shadowing_failed: Object.freeze({
+    surface: enumOf(['strip_panel', 'capture_card']),
+    lang: STRING,
+    reason: enumOf(['unsupported', 'denied', 'no-microphone', 'silence', 'offline', 'failed']),
   }),
   // SRS §4.19 (`error_occurred`) — exactly one property, and its value must be a member of the closed
   // list. `Error.message` has no route to the wire.

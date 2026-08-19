@@ -74,6 +74,10 @@ intent (Lev)
   - `docs/<slug>` — documentation-only work.
   - `chore/<slug>` — process and infrastructure work with no product scope (scripts,
     CI, tooling, reconstruction phases).
+  - `exp/<slug>` — one MVP experiment shipped to the store to see whether anyone uses it
+    (`docs/experiments.md`). Cut from `main` in the main worktree, built and tested there,
+    merged back into `main`. No story file, no acceptance ceremony — it is thrown away or
+    kept on the evidence.
   - `batch/<slug>` — the home of one batch for its whole life (§13): cut from `main` **in
     the main worktree**, never given a worktree of its own (§4.7). Tracks are cut from it,
     return to it, and it holds the shared documents and the architecture — it is a tech

@@ -1095,6 +1095,26 @@ Both files restored, both tests green.
 - **That the alarm itself fires.** The spec proves the follow-up sync did *not* need the alarm; it never waits one out. `chrome.alarms`' own scheduling stays where it was — the SyncEngine unit tests, plus the "Background SyncEngine timing" entry at the bottom of this file.
 - **The millisecond remainder of DW-51.** A save landing *after* the outbox re-read but before the hydration write has finished persisting is still lost, and `chrome.storage` has no compare-and-swap that could close it (T-29 / T-14, and DW-21 / T-33 for the identical sibling window on the card cache). The window went from a whole network round trip to a few milliseconds; this spec proves the round trip is gone, not that the milliseconds are. Named in `sync-engine.ts`'s own comment, and it stays a declared trade-off rather than a missing test.
 
+### EXP-02 — the welcome page on install — `welcome.spec.ts`
+
+The tab the worker opens once, on install and never on update. **Its OPENING is not
+covered and cannot be**: Playwright can neither install an extension nor dispatch
+`runtime.onInstalled` (DW-90 — the same wall the activation work hit), so "a fresh
+install opens this tab" stays a manual check. Everything the tab is FOR is here.
+
+| Test | Verifies |
+|---|---|
+| welcome › greets a new user with the two things they need | The page renders in its own extension tab, with the language question and all four "How it works" steps — if one silently stops rendering the page still "works" and teaches less. |
+| welcome › the headline feature is on the page, with what the microphone is for | EXP-01's own block: the three shadowing steps, plus the sentence explaining the microphone prompt BEFORE the browser shows it saying "www.youtube.com" — unexplained, that prompt reads as a bug. |
+| welcome › opening the page is counted, and says whether this is a first arrival | `welcome_opened`, with `language_already_set` read AFTER the hydrate so a re-install is not reported as a new user. Also guards the silent failure mode: an event name outside the closed union is DROPPED without a word, so an experiment can report nothing while looking fine. |
+| welcome › the language a user picks is counted, and a change of mind is told apart | Two picks in a row produce `welcome_language_chosen` twice — `es/changed:false` then `fr/changed:true` — so "people choose a language here" is not inflated by people choosing three. |
+| welcome › leaving for YouTube is counted, and whether they answered the question first | `welcome_cta_clicked` with `language_set`: someone who leaves without a language meets the in-player window instead, and that is a different journey. |
+| welcome › the events actually LEAVE — a person who only visits this page is still counted | Asserts what reached the BACKEND, not what sits in the queue. The drain normally rides on a wake the product makes anyway (a save, a sync); this page's whole point is that the person may do nothing else, so its events make their own wake. Seen in prod first: install → open → pick a language → nothing in PostHog. |
+| welcome › nothing is chosen for the user in advance | No language is preselected; the page asks rather than assumes. |
+| welcome › choosing a language saves it as the setting the rest of the app reads | Both halves: the confirmation the user sees, AND `local:settings.native_language` on disk — the key every other surface reads. Written through the settings store, so a signed-in user's choice reaches the cloud profile rather than only local storage. |
+| welcome › the choice is still there when the page is opened again | Survives a reload, with the button still marked pressed. |
+| welcome › changing your mind replaces the choice rather than adding to it | The previous button is un-pressed — one language, not a growing set. |
+
 ### The harness's own contract — the fake mirrors the real backend — `fake-backend-contract.spec.ts` (DD-11, DW-127, DW-114)
 
 Unlike every other spec in this file, this one tests the **harness** and not the product,

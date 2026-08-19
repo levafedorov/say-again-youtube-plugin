@@ -40,7 +40,12 @@ import { claimActivation } from '../lib/storage/activation-claim-repository'
 import { createActivateOnce, type ActivationTrigger } from '../lib/install/activate-once'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
-import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
+import {
+  declareAnalyticsWriter,
+  receiveAnalyticsEvent,
+  track,
+  trackError,
+} from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
 import {
@@ -70,6 +75,16 @@ const WORKER_STARTED_AT = Date.now()
 const TRANSLATION_RETRY_ALARM = 'translation-retry'
 const SYNC_ALARM = 'cards-sync'
 const ANALYTICS_ALARM = 'analytics-flush'
+
+/** Events raised somewhere the product will not wake the worker again on its own — the
+ *  welcome tab, and the install itself. They get a drain of their own rather than waiting
+ *  for an action that may never come. */
+const NEEDS_OWN_FLUSH: ReadonlySet<string> = new Set([
+  'extension_installed',
+  'welcome_opened',
+  'welcome_language_chosen',
+  'welcome_cta_clicked',
+])
 
 // Create a 1-min repeating alarm when there is pending work; clear it when done.
 // `create()` with the same name replaces any existing alarm (no duplicates).
@@ -755,7 +770,24 @@ export default defineBackground(() => {
       // nothing else (AC-107) — deliberately without a console line, because a save
       // raises several events and a persistent failure would print on every one.
       sendResponse(undefined)
-      receiveAnalyticsEvent(msg.event, msg.surface ?? null).catch(() => {})
+      receiveAnalyticsEvent(msg.event, msg.surface ?? null)
+        // AN EVENT WITH NO FOLLOW-UP HAS TO MAKE ITS OWN WAKE.
+        //
+        // The drain deliberately does not run per event — it rides on the wakes the
+        // product was going to make anyway (a save, a rating, a sync pass), and while
+        // somebody is watching a video one of those is coming. That reasoning does not
+        // survive the welcome page (EXP-02), whose whole point is that the person may do
+        // nothing else at all — which is precisely the case we most need to hear about.
+        // Measured: install → open the page → pick a language → nothing ever reached
+        // PostHog, because no drain had run with a non-empty queue, so the retry alarm
+        // was never armed either.
+        //
+        // So: the page's own events flush at once (the drain is single-flighted, so a
+        // burst of them coalesces into one request), and everything else arms the
+        // once-a-minute retry — which also closes the same hole for a viewing session in
+        // which nobody ever saves anything.
+        .then(() => (NEEDS_OWN_FLUSH.has(msg.event?.name) ? flushAnalytics() : ensureAnalyticsAlarm()))
+        .catch(() => {})
     } else if (msg?.type === 'translate') {
       requestTranslation(apiDeps, { text: msg.text, targetLang: msg.targetLang }).then(sendResponse)
     } else if (msg?.type === 'translate/retry') {
@@ -1136,6 +1168,18 @@ export default defineBackground(() => {
   // nothing at all, while `chrome_update` / `browser_update` arrive and are deliberately dropped.
   // The OUTCOME line carries the three counts even when all of them are zero, because zero is the
   // answer that needs explaining and the one a reader will otherwise assume never happened.
+  // EXP-02: the welcome tab. `tabs.create` on an extension page of our own needs no
+  // `tabs` permission, exactly like the auth page above it. Failure is logged and
+  // dropped — nothing downstream depends on the tab existing, and the language question
+  // it asks is still asked (less well) by the in-player window on the first capture.
+  async function openWelcomeTab(): Promise<void> {
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL('/welcome.html') })
+    } catch (err) {
+      console.error('[SayAgain] could not open the welcome tab', err)
+    }
+  }
+
   browser.runtime.onInstalled.addListener((details) => {
     if (details.reason !== 'install' && details.reason !== 'update') {
       console.log(
@@ -1173,6 +1217,25 @@ export default defineBackground(() => {
     }
     console.log(`[SayAgain] onInstalled reason=${details.reason}`)
     void activateOnce(details.reason)
+    // EXP-02: a fresh INSTALL — and only an install, never an update — opens the welcome
+    // tab. An extension leaves nothing on screen after it is added, so without this the
+    // viewer's next move is to go back to whatever they were doing and forget; and the
+    // one question the extension cannot work without (which language to translate into)
+    // is otherwise asked by a modal that interrupts their first capture.
+    //
+    // Un-awaited and swallowed: a tab that will not open is not a reason to abandon the
+    // activation that runs beside it.
+    if (details.reason === 'install') {
+      // The counterpart to the goodbye page's `extension_uninstalled`. Raised from the
+      // worker, not from the welcome tab: the tab can be closed before it paints, and a
+      // person who never sees it still installed. `installed` minus `welcome_opened` is
+      // exactly the group that installed and never even looked.
+      track('extension_installed')
+      // Same reason as the message handler below: an install may be followed by nothing
+      // at all, and the event that says "somebody installed this" is worthless late.
+      void flushAnalytics()
+      void openWelcomeTab()
+    }
   })
 
   // THE OTHER TRIGGER, and the one that finishes what the install-and-update path started

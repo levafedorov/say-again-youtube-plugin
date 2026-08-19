@@ -29,12 +29,20 @@ const EXPERIMENT: AnalyticsEventName[] = [
   'shadowing_started',
   'shadowing_scored',
   'shadowing_failed',
+  'extension_installed',
+  'welcome_opened',
+  'welcome_language_chosen',
+  'welcome_cta_clicked',
 ]
 
 const EXPERIMENT_PROPS: Record<string, string[]> = {
   shadowing_started: ['surface', 'lang'],
   shadowing_scored: ['surface', 'lang', 'percent', 'word_count'],
   shadowing_failed: ['surface', 'lang', 'reason'],
+  extension_installed: [],
+  welcome_opened: ['language_already_set'],
+  welcome_language_chosen: ['language', 'changed'],
+  welcome_cta_clicked: ['language_set'],
 }
 
 const ELEVEN: AnalyticsEventName[] = [

@@ -35,6 +35,8 @@ export type AnalyticsEventName =
   | 'review_session_completed' | 'review_session_abandoned'
   | 'subtitles_unavailable' | 'subtitle_conflict_detected'
   | 'shadowing_started' | 'shadowing_scored' | 'shadowing_failed'
+  | 'extension_installed'
+  | 'welcome_opened' | 'welcome_language_chosen' | 'welcome_cta_clicked'
   | 'error_occurred'
 
 /** Only these may be a property value. No objects, no arrays of objects, no Error. */
@@ -312,6 +314,42 @@ export const EVENT_PROP_SPEC: Readonly<
     surface: enumOf(['strip_panel', 'capture_card']),
     lang: STRING,
     reason: enumOf(['unsupported', 'denied', 'no-microphone', 'silence', 'offline', 'failed']),
+  }),
+  // The counterpart to `extension_uninstalled` (which the BACKEND mints from the goodbye
+  // page). Raised by the worker on `runtime.onInstalled` with reason `install`, and never
+  // on an update — so it counts people, not releases.
+  //
+  // Why it is not enough to read the store's own install number: that number counts what
+  // Google saw, and says nothing about whether the extension ever ran on the machine. This
+  // fires from the worker's first breath, so `installed` minus `welcome_opened` is the
+  // size of the group that installed and never even saw the page.
+  //
+  // No properties. Everything worth knowing about an install — when, which install id,
+  // which environment — is already on every event by construction.
+  extension_installed: Object.freeze({}),
+  // EXP-02 (the welcome page on install) — the first three steps of the funnel that was
+  // previously invisible. `welcome_opened` is the one that matters most: it is the first
+  // evidence anywhere that an INSTALL turned into a person. Until it existed, someone who
+  // installed and never captured a phrase produced no events at all, which is why "where
+  // did the other installs go" had no answer.
+  //
+  // Deliberately NO session is opened by this page (it declares no surface): a session is
+  // meant to mean a period of USE, and a tab the extension opened for itself is not that.
+  welcome_opened: Object.freeze({
+    /** True when a language was already set — i.e. this is a re-install or a re-open,
+     *  not a first arrival. Without it every re-install would read as a new user. */
+    language_already_set: BOOLEAN,
+  }),
+  welcome_language_chosen: Object.freeze({
+    language: enumOf(SUPPORTED_LANGUAGE_CODES),
+    /** True when this replaced an earlier choice on the same visit — so "people change
+     *  their mind here" does not get counted as "people choose a language here". */
+    changed: BOOLEAN,
+  }),
+  welcome_cta_clicked: Object.freeze({
+    /** Whether they had answered the language question before pressing it. Someone who
+     *  leaves for YouTube without a language will meet the in-player window instead. */
+    language_set: BOOLEAN,
   }),
   // SRS §4.19 (`error_occurred`) — exactly one property, and its value must be a member of the closed
   // list. `Error.message` has no route to the wire.

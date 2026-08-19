@@ -252,7 +252,13 @@ test.describe('anonymous analytics transport (DD-32)', () => {
     await captureAndSave(first)
     await ingestCount(request).toBeGreaterThan(0)
 
-    const [batchOne] = await analyticsRequests(request)
+    // The batch holding the planted pair — NOT simply the first request. The worker
+    // raises `extension_installed` at its first breath (EXP-02), which is queued before a
+    // test can seed anything, so "the first batch" is no longer "the batch this test is
+    // about". What is being checked is unchanged: that the pair left together, in one
+    // request, in order.
+    const sent = await analyticsRequests(request)
+    const batchOne = sent.find((b) => (b.events ?? []).some(isSeeded)) ?? sent[0]
     // The body is the fixed public interface and nothing else — an extra top-level field
     // is a change to the wire, which has to be a decision rather than a slip.
     expect(Object.keys(batchOne).sort()).toEqual(['events', 'install_id'])

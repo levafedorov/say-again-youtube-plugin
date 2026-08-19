@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
-import { storageGetAll } from './helpers'
+import { storageGetAll, readAnalyticsQueue, analyticsRequests } from './helpers'
+import type { BrowserContext, APIRequestContext } from '@playwright/test'
 
 // EXP-02 — the welcome page that opens in its own tab on install.
 //
@@ -49,6 +50,62 @@ test.describe('the welcome page (EXP-02)', () => {
     await expect(page.getByText('See what landed')).toBeVisible()
     // The prompt says youtube.com, which reads as a bug unless it was explained first.
     await expect(page.getByText(/will ask for the microphone/)).toBeVisible()
+  })
+
+  test('opening the page is counted, and says whether this is a first arrival', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    // The event names are a closed union shared with the backend, and a name that is not
+    // in it is DROPPED SILENTLY — so an experiment can report nothing while looking fine.
+    const page = await context.newPage()
+    await open(page, extensionId)
+
+    await expect.poll(() => eventsNamed(context, request, 'welcome_opened')).not.toHaveLength(0)
+    const [first] = await eventsNamed(context, request, 'welcome_opened')
+    expect(first.props?.language_already_set).toBe(false)
+  })
+
+  test('the language a user picks is counted, and a change of mind is told apart', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    const page = await context.newPage()
+    await open(page, extensionId)
+
+    await page.getByRole('button', { name: /Español/ }).click()
+    await page.getByRole('button', { name: /Français/ }).click()
+
+    await expect
+      .poll(async () =>
+        (await eventsNamed(context, request, 'welcome_language_chosen')).map((e) => [
+          e.props?.language,
+          e.props?.changed,
+        ]),
+      )
+      .toEqual([
+        ['es', false],
+        ['fr', true],
+      ])
+  })
+
+  test('leaving for YouTube is counted, and whether they answered the question first', async ({
+    context,
+    extensionId,
+    request,
+  }) => {
+    const page = await context.newPage()
+    await open(page, extensionId)
+    await page.getByRole('button', { name: /Español/ }).click()
+    await page.getByRole('button', { name: 'Try it on YouTube' }).click()
+
+    await expect
+      .poll(async () =>
+        (await eventsNamed(context, request, 'welcome_cta_clicked')).map((e) => e.props?.language_set),
+      )
+      .toEqual([true])
   })
 
   test('nothing is chosen for the user in advance', async ({ context, extensionId }) => {
@@ -113,3 +170,15 @@ test.describe('the welcome page (EXP-02)', () => {
     )
   })
 })
+
+/** Every queued-or-sent event with this name — on disk or already in a batch going out. */
+async function eventsNamed(
+  context: BrowserContext,
+  request: APIRequestContext,
+  name: string,
+): Promise<Array<{ props?: Record<string, unknown> }>> {
+  return [
+    ...(await readAnalyticsQueue(context)),
+    ...(await analyticsRequests(request)).flatMap((b) => b.events ?? []),
+  ].filter((e) => e.name === name)
+}

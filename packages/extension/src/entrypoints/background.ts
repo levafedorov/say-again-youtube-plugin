@@ -40,7 +40,12 @@ import { claimActivation } from '../lib/storage/activation-claim-repository'
 import { createActivateOnce, type ActivationTrigger } from '../lib/install/activate-once'
 import { createAnalyticsFlusher } from '../lib/analytics/drain'
 import { registerUninstallUrl } from '../lib/analytics/uninstall-url'
-import { declareAnalyticsWriter, receiveAnalyticsEvent, trackError } from '../lib/analytics/track'
+import {
+  declareAnalyticsWriter,
+  receiveAnalyticsEvent,
+  track,
+  trackError,
+} from '../lib/analytics/track'
 import type { AnalyticsTrackMessage } from '../lib/messaging/analytics-message'
 import { createActionProjection } from '../lib/toolbar/action-projection'
 import {
@@ -1193,7 +1198,14 @@ export default defineBackground(() => {
     //
     // Un-awaited and swallowed: a tab that will not open is not a reason to abandon the
     // activation that runs beside it.
-    if (details.reason === 'install') void openWelcomeTab()
+    if (details.reason === 'install') {
+      // The counterpart to the goodbye page's `extension_uninstalled`. Raised from the
+      // worker, not from the welcome tab: the tab can be closed before it paints, and a
+      // person who never sees it still installed. `installed` minus `welcome_opened` is
+      // exactly the group that installed and never even looked.
+      track('extension_installed')
+      void openWelcomeTab()
+    }
   })
 
   // THE OTHER TRIGGER, and the one that finishes what the install-and-update path started

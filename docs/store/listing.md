@@ -177,6 +177,14 @@ costs its own review cycle.
 > Your first 100 phrases are free. No account needed. Sign in and your cards
 > follow you to any computer. Go Pro when you need more.
 
+**To PASTE it, use `docs/store/description.txt`, not the block above.** Same words,
+generated from it, with two differences that matter only at the moment of copying: the
+paragraphs are unwrapped (the hard wrapping here is for reading this file, and it pastes
+as ragged short lines), and it is UTF-8 with no BOM and LF endings. Copying from a
+terminal mangles the three non-ASCII characters the copy uses — the em dash, the bullet,
+and the `×` in `0.75×` — so open the .txt in an editor and copy from there. Regenerate it
+whenever this block changes; the block stays the source of truth.
+
 **This section is a dashboard field, not a repo artifact.** Changing the text above
 is a **listing update** in the Chrome Web Store dashboard — no rebuild, no new
 version, no code change. It lives here so the repository and the storefront cannot
